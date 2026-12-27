@@ -13,11 +13,9 @@ CI calls them too.
 A version tag builds Windows and creates a **draft** GitHub Release; `./scripts/release-upload.sh`
 adds the Linux and Android files built on the server.
 
-## Shared server
+## Build options
 
-The disk is shared with production image builds.
-
-- `DROVER_BUILD_LOCK=<path of the server's shared lock file>` makes a build wait for that lock.
+- `DROVER_BUILD_LOCK=<lock file>` makes a build wait for that lock.
 - A build refuses to start under `DROVER_MIN_FREE_GB` (default 8) of free space.
 - Release build directories are deleted at the end unless `DROVER_KEEP_TARGET=1`.
 
