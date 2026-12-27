@@ -18,6 +18,20 @@ function setup(search = '') {
   return { state, actions: createFleetActions(createMockBackend(search), state) }
 }
 
+function formOf({ label, host, port, user }) {
+  return { label, host, port, user }
+}
+
+function counted(api, name) {
+  const calls = []
+  const working = api[name]
+  api[name] = (...args) => {
+    calls.push(args)
+    return working(...args)
+  }
+  return calls
+}
+
 describe('fleet store', () => {
   it('loads machines and their sessions once the key is ready', async () => {
     const { state, actions } = setup()
@@ -74,7 +88,8 @@ describe('fleet store', () => {
     await expect(actions.resolveKey(selection)).rejects.toMatchObject({ code: 'key_file_locked' })
     const key = await actions.resolveKey({ ...selection, filePassphrase: 'preview-passphrase' })
     expect(key.name).toBe('id_rsa')
-    await actions.setMachineKey('m2', key.name)
+    const machine = state.machines.find((item) => item.id === 'm2')
+    await actions.saveMachine({ machine, form: formOf(machine), selection: { choice: key.name } })
     expect(state.machines.find((machine) => machine.id === 'm2').key).toBe('id_rsa')
     expect((await actions.resolveKey({ choice: 'id_rsa' })).installCommand).toBe(key.installCommand)
     await expect(actions.resolveKey({ choice: 'gone' })).rejects.toMatchObject({ code: 'key_unknown' })
@@ -214,5 +229,75 @@ describe('errors', () => {
     expect(normalizeError(new Error('boom')).code).toBe('unknown')
     expect(normalizeError({ code: 'auth_failed', message: 'x' }).code).toBe('auth_failed')
     expect(normalizeError('text').code).toBe('unknown')
+  })
+
+  it('retries once when asked twice, and says it is connecting meanwhile', async () => {
+    const api = createMockBackend('?refused=1&latency=5')
+    const calls = counted(api, 'machineReconnect')
+    const { state } = setup()
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    expect(state.status.m4.error.code).toBe('auth_failed')
+    const both = [actions.reconnect('m4'), actions.reconnect('m4')]
+    expect(state.status.m4).toMatchObject({ state: 'loading', error: { code: 'auth_failed' } })
+    await Promise.all(both)
+    expect(calls).toHaveLength(1)
+    expect(state.status.m4.state).toBe('error')
+  })
+
+  it('lists a machine again after a change made while it was being listed', async () => {
+    const api = createMockBackend('')
+    const calls = counted(api, 'sessionsList')
+    const { state } = setup()
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    const before = calls.length
+    await Promise.all([actions.refreshSessions('m1'), actions.refreshSessions('m1'), actions.refreshSessions('m1')])
+    expect(calls.length - before).toBe(2)
+  })
+
+  it('renames a machine without contacting it', async () => {
+    const api = createMockBackend('')
+    const contacted = ['machineProbe', 'machineTest', 'sessionsList', 'machineReconnect'].map((name) => counted(api, name))
+    const { state } = setup()
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    const before = contacted.map((calls) => calls.length)
+    await actions.renameMachine('m1', 'Forge')
+    expect(contacted.map((calls) => calls.length)).toEqual(before)
+  })
+
+  it('saves nothing and keeps no key when the test fails', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const selection = { choice: '+import', path: '/home/dev/.ssh/id_ed25519', filePassphrase: '' }
+    const form = { label: 'New', host: 'refused.example.test', port: 22, user: 'dev' }
+    await expect(actions.saveMachine({ form, hostKey: 'key', selection })).rejects.toMatchObject({ code: 'auth_failed' })
+    expect(state.machines).toHaveLength(3)
+    expect(await actions.listKeys()).toHaveLength(0)
+    const saved = await actions.saveMachine({ form, hostKey: 'key', selection })
+    expect(saved.key).toBe('id_ed25519')
+    expect(state.status[saved.id].state).toBe('ok')
+  })
+
+  it('saves nothing once the dialog is closed', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const form = { label: 'New', host: 'new.example.test', port: 22, user: 'dev' }
+    const saved = await actions.saveMachine({ form, hostKey: 'key', selection: { choice: '' }, cancelled: () => true })
+    expect(saved).toBeNull()
+    expect(state.machines).toHaveLength(3)
+  })
+
+  it('saves a new address with the host key that was trusted, and lists its sessions anew', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const machine = state.machines[0]
+    const form = { ...formOf(machine), host: 'other.example.test' }
+    await expect(actions.saveMachine({ machine, form, selection: { choice: '' } })).rejects.toMatchObject({ code: 'host_key_unknown' })
+    expect(state.machines[0].host).toBe('dev.example.test')
+    await actions.saveMachine({ machine, form, hostKey: 'other key', selection: { choice: '' } })
+    expect(state.machines[0]).toMatchObject({ id: 'm1', host: 'other.example.test', hostKey: 'other key' })
+    expect(state.status.m1.state).toBe('ok')
   })
 })

@@ -4,7 +4,8 @@ use crate::images;
 use crate::key_file::{self, KeyCandidate};
 use crate::keys::{decode_stored, install_command, DeviceKeyVault, KeyStatus};
 use crate::machines::{
-    new_machine_id, validate_host, validate_user, Machine, NewMachine, LABEL_MAX,
+    new_machine_id, validate_host, validate_port, validate_user, Machine, MachineChange,
+    MachineTest, NewMachine, LABEL_MAX,
 };
 use crate::names::{
     automatic_number, tmux_name, validate_session_name, validate_tmux_name, TabKind,
@@ -12,8 +13,8 @@ use crate::names::{
 use crate::settings::Settings;
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
-    next_output, parse_host_key, probe_host_key, Connection, HostKeyInfo, TerminalOutput,
-    TerminalWriter,
+    next_output, parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe,
+    TerminalOutput, TerminalWriter,
 };
 use crate::tmux::{self, Session, Tab};
 use russh::keys::{PrivateKey, PublicKey};
@@ -22,7 +23,11 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify};
+
+const REFUSAL_LIMIT: usize = 3;
+const REFUSAL_WINDOW: Duration = Duration::from_secs(600);
 
 pub enum TerminalEvent {
     Data(Vec<u8>),
@@ -31,7 +36,75 @@ pub enum TerminalEvent {
 
 pub type TerminalSink = Arc<dyn Fn(u64, TerminalEvent) + Send + Sync>;
 
-type MachineLink = Arc<Mutex<Option<Arc<Connection>>>>;
+type MachineLink = Arc<Mutex<LinkState>>;
+
+#[derive(Default)]
+struct LinkState {
+    connection: Option<Arc<Connection>>,
+    refused: bool,
+}
+
+type PerEndpoint<T> = HashMap<(String, u16), T>;
+type Gate = Arc<tokio::sync::Mutex<()>>;
+
+#[derive(Default)]
+struct Refusals {
+    times: std::sync::Mutex<PerEndpoint<Vec<Instant>>>,
+    gates: std::sync::Mutex<PerEndpoint<Gate>>,
+}
+
+impl Refusals {
+    fn recent(
+        &self,
+        host: &str,
+        port: u16,
+        change: impl FnOnce(&mut Vec<Instant>),
+    ) -> Result<usize, CoreError> {
+        let mut known = self
+            .times
+            .lock()
+            .map_err(|_| CoreError::Io("the refusal count is unavailable".to_string()))?;
+        let times = known.entry((host.to_ascii_lowercase(), port)).or_default();
+        times.retain(|time| time.elapsed() < REFUSAL_WINDOW);
+        change(times);
+        Ok(times.len())
+    }
+
+    fn gate(&self, host: &str, port: u16) -> Result<Gate, CoreError> {
+        let mut gates = self
+            .gates
+            .lock()
+            .map_err(|_| CoreError::Io("the refusal count is unavailable".to_string()))?;
+        Ok(gates
+            .entry((host.to_ascii_lowercase(), port))
+            .or_default()
+            .clone())
+    }
+
+    async fn open(
+        &self,
+        host: &str,
+        port: u16,
+        user: &str,
+        host_key: &PublicKey,
+        device_key: Arc<PrivateKey>,
+    ) -> Result<Connection, CoreError> {
+        let gate = self.gate(host, port)?;
+        let _turn = gate.lock().await;
+        if self.recent(host, port, |_| {})? >= REFUSAL_LIMIT {
+            return Err(CoreError::AttemptsPaused);
+        }
+        let outcome = Connection::open(host, port, user, host_key, device_key).await;
+        match &outcome {
+            Ok(_) => self.recent(host, port, Vec::clear)?,
+            Err(CoreError::AuthFailed) => {
+                self.recent(host, port, |times| times.push(Instant::now()))?
+            }
+            Err(_) => 0,
+        };
+        outcome
+    }
+}
 
 struct OpenTerminal {
     writer: TerminalWriter,
@@ -79,6 +152,21 @@ fn valid_label(label: &str) -> Result<String, CoreError> {
     Ok(label.to_string())
 }
 
+fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, CoreError> {
+    if output
+        .stdout
+        .lines()
+        .any(|line| line.trim() == tmux::NO_TMUX_MARKER)
+    {
+        return Err(CoreError::TmuxMissing);
+    }
+    match output.status {
+        Some(0) => Ok(output.stdout),
+        _ if connection.is_windows() => Err(CoreError::WindowsMachine),
+        _ => Err(CoreError::RemoteCommand(output.stderr.trim().to_string())),
+    }
+}
+
 pub struct Drover {
     vault: DeviceKeyVault,
     shelf: Option<Box<dyn KeyShelf>>,
@@ -86,6 +174,7 @@ pub struct Drover {
     connections: Mutex<HashMap<String, MachineLink>>,
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
+    refusals: Refusals,
 }
 
 impl Drover {
@@ -97,6 +186,7 @@ impl Drover {
             connections: Mutex::new(HashMap::new()),
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
+            refusals: Refusals::default(),
         }
     }
 
@@ -211,13 +301,67 @@ impl Drover {
         }
     }
 
-    pub async fn machine_set_key(&self, id: &str, key: &str) -> Result<Machine, CoreError> {
-        self.require_known_key(key)?;
-        let previous = self.config.get(id)?.key;
-        let machine = self.config.set_machine_key(id, key)?;
-        self.drop_connection(id).await;
-        self.forget_unused_key(&previous)?;
+    pub async fn machine_update(
+        &self,
+        id: &str,
+        mut change: MachineChange,
+    ) -> Result<Machine, CoreError> {
+        change.label = valid_label(&change.label)?;
+        validate_host(&change.host)?;
+        validate_user(&change.user)?;
+        validate_port(change.port)?;
+        self.require_known_key(&change.key)?;
+        let previous = self.config.get(id)?;
+        let moved = change.host != previous.host || change.port != previous.port;
+        change.host_key = match (moved, change.host_key.as_deref()) {
+            (true, Some(line)) => {
+                Some(HostKeyInfo::from_public_key(&parse_host_key(line)?)?.public_key)
+            }
+            (true, None) => return Err(CoreError::HostKeyUnknown),
+            (false, Some(_)) => return Err(CoreError::InvalidInput("hostKey".to_string())),
+            (false, None) => None,
+        };
+        let machine = self.config.update_machine(id, &change)?;
+        if moved || machine.user != previous.user || machine.key != previous.key {
+            self.drop_connection(id).await;
+        }
+        if machine.key != previous.key {
+            self.forget_unused_key(&previous.key)?;
+        }
         Ok(machine)
+    }
+
+    pub async fn machine_reconnect(&self, id: &str) -> Result<(), CoreError> {
+        self.config.get(id)?;
+        self.link(id).await.lock().await.refused = false;
+        Ok(())
+    }
+
+    pub async fn machine_test(&self, home: &Path, test: MachineTest) -> Result<(), CoreError> {
+        validate_host(&test.host)?;
+        validate_user(&test.user)?;
+        validate_port(test.port)?;
+        let host_key = parse_host_key(&test.host_key)?;
+        let device_key = match &test.file {
+            Some(file) => Arc::new(key_file::read_key(
+                &key_file::resolve_path(&file.path, home),
+                file.file_passphrase.as_deref(),
+            )?),
+            None => {
+                self.require_known_key(&test.key)?;
+                self.machine_key(&test.key)?
+            }
+        };
+        let connection = self
+            .refusals
+            .open(&test.host, test.port, &test.user, &host_key, device_key)
+            .await?;
+        let checked = match connection.exec(&tmux::check_command()).await {
+            Ok(output) => read_output(&connection, output).map(|_| ()),
+            Err(err) => Err(err),
+        };
+        connection.close().await;
+        checked
     }
 
     pub fn key_release(&self, name: &str) -> Result<(), CoreError> {
@@ -269,7 +413,7 @@ impl Drover {
             .collect();
         tokio::spawn(async move {
             for link in links {
-                let previous = link.lock().await.take();
+                let previous = link.lock().await.connection.take();
                 if let Some(connection) = previous {
                     connection.close().await;
                 }
@@ -285,8 +429,9 @@ impl Drover {
         self.config.list()
     }
 
-    pub async fn machine_probe(&self, host: &str, port: u16) -> Result<HostKeyInfo, CoreError> {
+    pub async fn machine_probe(&self, host: &str, port: u16) -> Result<Probe, CoreError> {
         validate_host(host)?;
+        validate_port(port)?;
         probe_host_key(host, port).await
     }
 
@@ -294,6 +439,7 @@ impl Drover {
         let label = valid_label(&new.label)?;
         validate_host(&new.host)?;
         validate_user(&new.user)?;
+        validate_port(new.port)?;
         self.require_known_key(&new.key)?;
         let host_key = HostKeyInfo::from_public_key(&parse_host_key(&new.host_key)?)?;
         let machine = Machine {
@@ -349,8 +495,8 @@ impl Drover {
 
     async fn drop_connection(&self, id: &str) {
         let link = self.link(id).await;
-        let previous = link.lock().await.take();
-        if let Some(connection) = previous {
+        let previous = std::mem::take(&mut *link.lock().await);
+        if let Some(connection) = previous.connection {
             connection.close().await;
         }
     }
@@ -358,10 +504,13 @@ impl Drover {
     async fn connection(&self, machine_id: &str) -> Result<Arc<Connection>, CoreError> {
         let link = self.link(machine_id).await;
         let mut current = link.lock().await;
-        if let Some(existing) = current.as_ref() {
+        if let Some(existing) = current.connection.as_ref() {
             if !existing.is_closed() {
                 return Ok(existing.clone());
             }
+        }
+        if current.refused {
+            return Err(CoreError::AuthFailed);
         }
         let machine = self.config.get(machine_id)?;
         if machine.host_key.is_empty() {
@@ -369,41 +518,39 @@ impl Drover {
         }
         let device_key = self.machine_key(&machine.key)?;
         let host_key = parse_host_key(&machine.host_key)?;
-        let connection = Arc::new(
-            Connection::open(
+        let opened = self
+            .refusals
+            .open(
                 &machine.host,
                 machine.port,
                 &machine.user,
                 &host_key,
                 device_key,
             )
-            .await?,
-        );
-        *current = Some(connection.clone());
+            .await;
+        let connection = match opened {
+            Ok(connection) => Arc::new(connection),
+            Err(err) => {
+                current.refused = matches!(err, CoreError::AuthFailed);
+                return Err(err);
+            }
+        };
+        current.connection = Some(connection.clone());
         Ok(connection)
     }
 
     async fn run(&self, machine_id: &str, command: &str) -> Result<String, CoreError> {
-        let connection = self.connection(machine_id).await?;
+        let mut connection = self.connection(machine_id).await?;
         let output = match connection.exec(command).await {
             Ok(output) => output,
             Err(CoreError::Ssh(_)) => {
                 self.drop_connection(machine_id).await;
-                self.connection(machine_id).await?.exec(command).await?
+                connection = self.connection(machine_id).await?;
+                connection.exec(command).await?
             }
             Err(err) => return Err(err),
         };
-        if output
-            .stdout
-            .lines()
-            .any(|line| line.trim() == tmux::NO_TMUX_MARKER)
-        {
-            return Err(CoreError::TmuxMissing);
-        }
-        match output.status {
-            Some(0) => Ok(output.stdout),
-            _ => Err(CoreError::RemoteCommand(output.stderr.trim().to_string())),
-        }
+        read_output(&connection, output)
     }
 
     pub async fn image_upload(&self, machine_id: &str, data: Vec<u8>) -> Result<String, CoreError> {
@@ -727,6 +874,226 @@ mod tests {
         }
     }
 
+    fn change_of(machine: &Machine, change: impl FnOnce(&mut MachineChange)) -> MachineChange {
+        let mut wanted = MachineChange {
+            label: machine.label.clone(),
+            host: machine.host.clone(),
+            port: machine.port,
+            user: machine.user.clone(),
+            key: machine.key.clone(),
+            host_key: None,
+        };
+        change(&mut wanted);
+        wanted
+    }
+
+    fn plain_drover(dir: &Path) -> (Drover, String) {
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir, None))),
+            ConfigStore::new(dir.join("config.json")),
+        );
+        let public_key = drover
+            .key_create(Some("a long passphrase"))
+            .unwrap()
+            .public_key
+            .unwrap();
+        (drover, public_key)
+    }
+
+    fn machine_at(label: &str, port: u16, host_key: &str) -> NewMachine {
+        NewMachine {
+            label: label.to_string(),
+            host: "127.0.0.1".to_string(),
+            port,
+            user: "dev".to_string(),
+            host_key: host_key.to_string(),
+            key: String::new(),
+        }
+    }
+
+    async fn counted_port() -> (u16, Arc<AtomicU64>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(AtomicU64::new(0));
+        let count = accepted.clone();
+        tokio::spawn(async move {
+            while listener.accept().await.is_ok() {
+                count.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        (port, accepted)
+    }
+
+    #[tokio::test]
+    async fn an_edit_keeps_the_machine_and_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, host_key) = plain_drover(dir.path());
+        let first = drover
+            .machine_add(machine_at("first", 22, &host_key))
+            .unwrap();
+        let second = drover
+            .machine_add(machine_at("second", 22, &host_key))
+            .unwrap();
+
+        let edited = drover
+            .machine_update(
+                &first.id,
+                change_of(&first, |change| {
+                    change.label = " renamed ".to_string();
+                    change.user = "other".to_string();
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(edited.id, first.id);
+        assert_eq!(
+            (edited.label.as_str(), edited.user.as_str()),
+            ("renamed", "other")
+        );
+        assert_eq!(edited.host_key, first.host_key);
+        let listed: Vec<String> = drover
+            .machines_list()
+            .unwrap()
+            .into_iter()
+            .map(|machine| machine.id)
+            .collect();
+        assert_eq!(listed, [first.id, second.id]);
+    }
+
+    #[tokio::test]
+    async fn a_new_address_is_saved_only_with_its_host_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, host_key) = plain_drover(dir.path());
+        let machine = drover
+            .machine_add(machine_at("dev", 22, &host_key))
+            .unwrap();
+        let written = std::fs::read(dir.path().join("config.json")).unwrap();
+
+        for change in [
+            change_of(&machine, |change| {
+                change.host = "new.example.test".to_string()
+            }),
+            change_of(&machine, |change| change.port = 2222),
+        ] {
+            assert!(matches!(
+                drover.machine_update(&machine.id, change).await,
+                Err(CoreError::HostKeyUnknown)
+            ));
+        }
+        assert!(matches!(
+            drover
+                .machine_update(
+                    &machine.id,
+                    change_of(&machine, |change| change.host_key = Some(host_key.clone()))
+                )
+                .await,
+            Err(CoreError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            drover
+                .machine_update(&machine.id, change_of(&machine, |change| change.port = 0))
+                .await,
+            Err(CoreError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            drover.machine_add(machine_at("zero", 0, &host_key)),
+            Err(CoreError::InvalidInput(_))
+        ));
+        assert_eq!(
+            std::fs::read(dir.path().join("config.json")).unwrap(),
+            written
+        );
+
+        let moved = drover
+            .machine_update(
+                &machine.id,
+                change_of(&machine, |change| {
+                    change.port = 2222;
+                    change.host_key = Some(host_key.clone());
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(moved.port, 2222);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_and_then_three_of_them_keep_the_machine_from_being_contacted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, host_key) = plain_drover(dir.path());
+        let (port, accepted) = counted_port().await;
+        let machine = drover
+            .machine_add(machine_at("refused", port, &host_key))
+            .unwrap();
+
+        drover.link(&machine.id).await.lock().await.refused = true;
+        for _ in 0..5 {
+            assert!(matches!(
+                drover.sessions_list(&machine.id).await,
+                Err(CoreError::AuthFailed)
+            ));
+        }
+        assert!(matches!(
+            drover
+                .terminal_open(&machine.id, "drv_a_bash_1", 80, 24, Arc::new(|_, _| {}))
+                .await,
+            Err(CoreError::AuthFailed)
+        ));
+        assert_eq!(accepted.load(Ordering::SeqCst), 0);
+
+        drover.machine_reconnect(&machine.id).await.unwrap();
+        assert!(drover.sessions_list(&machine.id).await.is_err());
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+
+        for _ in 0..REFUSAL_LIMIT {
+            drover
+                .refusals
+                .recent("127.0.0.1", port, |times| times.push(Instant::now()))
+                .unwrap();
+        }
+        drover.machine_reconnect(&machine.id).await.unwrap();
+        assert!(matches!(
+            drover.sessions_list(&machine.id).await,
+            Err(CoreError::AttemptsPaused)
+        ));
+        let test = MachineTest {
+            host: "127.0.0.1".to_string(),
+            port,
+            user: "dev".to_string(),
+            host_key,
+            key: String::new(),
+            file: None,
+        };
+        assert!(matches!(
+            drover.machine_test(dir.path(), test).await,
+            Err(CoreError::AttemptsPaused)
+        ));
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_key_another_machine_uses_survives_an_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = MemoryShelf::default();
+        let (drover, host_key) = plain_drover(dir.path());
+        let drover = drover.with_shelf(Box::new(shelf.clone()));
+        let added = drover
+            .key_add(dir.path(), &key_file_in(dir.path(), "id_work"), None)
+            .unwrap();
+        let mut new = machine_at("one", 22, &host_key);
+        new.key.clone_from(&added.name);
+        let one = drover.machine_add(new).unwrap();
+        let mut new = machine_at("two", 22, &host_key);
+        new.key.clone_from(&added.name);
+        drover.machine_add(new).unwrap();
+
+        drover
+            .machine_update(&one.id, change_of(&one, |change| change.key.clear()))
+            .await
+            .unwrap();
+        assert_eq!(drover.key_list().unwrap().len(), 1);
+    }
+
     fn key_file_in(dir: &Path, name: &str) -> String {
         let key = PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
         let path = dir.join(name);
@@ -771,7 +1138,10 @@ mod tests {
         let second = drover.machine_add(machine("id_work")).unwrap();
         drover.machine_remove(&first.id).await.unwrap();
         assert_eq!(drover.key_list().unwrap().len(), 1);
-        drover.machine_set_key(&second.id, "").await.unwrap();
+        drover
+            .machine_update(&second.id, change_of(&second, |change| change.key.clear()))
+            .await
+            .unwrap();
         assert!(drover.key_list().unwrap().is_empty());
         assert!(shelf.0.lock().unwrap().is_empty());
     }

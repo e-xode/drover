@@ -52,6 +52,30 @@ key. The user compares its SHA-256 fingerprint with the machine's own, and only 
 saved with that key. Every later connection offers only that key's algorithm and refuses any other
 key before authentication (`host_key_changed`). Trusting a new key is a separate, explicit action.
 
+## Adding and editing a machine
+
+One dialog does both. The probe also returns the command that prints the fingerprint of the
+presented key type, and whether the server announced itself as Windows (`OpenSSH_for_Windows`, read
+from its first line before the handshake; a warning the user may pass, never a trust decision). A
+connection that closes during authentication is `unreachable`, not a refused key. The user
+may paste the output of the command: the interface compares it, and trusting stays a click.
+
+`machine_test` then connects with the trusted host key and the chosen key, or a key file not yet
+imported, checks `tmux` and stores nothing. The machine is saved only when it passes. A change of
+name alone is saved at once. `machine_update` keeps the id and the position: a new address or port
+is written only together with its host key, and replacing the host key of an unchanged address
+remains `machine_trust_host_key`.
+
+## Refused connections
+
+A server that bans repeated failures (fail2ban and the like) must not see them:
+
+- after a refusal, the machine is latched: tabs and listings get the same error without touching
+  the network, until Retry (`machine_reconnect`), an edit of its connection or a change of the
+  device key;
+- three refusals within ten minutes for one host and port, tests included, give `attempts_paused`
+  without connecting. A success forgets them, and so does restarting Drover.
+
 ## Sessions and tabs
 
 A tab is a tmux session named `drv_<session>_<kind>_<n>` (`kind`: `claude`, `opencode`, `bash`,
@@ -98,13 +122,17 @@ future conversation view replaces the entry for a kind without touching the rest
 ## Preview data
 
 In a browser (`npm run dev`), `src/backend/mock.js` stands in for the machine. Query parameters:
-`?key=missing`, `?key=locked`, `?storage=passphrase`, `?empty`. Visual checks use it.
+`?key=missing`, `?key=locked`, `?storage=passphrase`, `?empty`, `?refused` (adds a machine that
+refuses the key), `?latency=<ms>`. A new machine whose host starts with `windows`, `notmux`,
+`refused` or `down` behaves accordingly. Visual checks use it.
 
 ## Tests
 
-- `tests/unit/` (Vitest): names, bytes, store behaviour against the preview backend, translation
-  keys.
-- `crates/drover-core` unit tests: names and quoting, tmux commands and parsing, key storage.
+- `tests/unit/` (Vitest): names, bytes, fingerprint comparison, store behaviour against the
+  preview backend, translation keys.
+- `crates/drover-core` unit tests: names and quoting, tmux commands and parsing, key storage, the
+  authorisation command, editing a machine, the pauses after refusals.
 - `crates/drover-core/tests/ssh_integration.rs`, run by `scripts/test-ssh.sh` against a throw-away
   SSH server in a container: key authorisation, host key check, session creation, output, detach,
-  reattach from a fresh process, refusal of an unknown device key and of a wrong host key.
+  reattach from a fresh process, refusal of an unknown device key and of a wrong host key, a key
+  tried without saving anything, missing `tmux`, and a single authentication for a refused machine.

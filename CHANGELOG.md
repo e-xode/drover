@@ -6,6 +6,30 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+### Added
+
+- A saved machine can be edited: name, address, user, port and key. The pencil next to it opens the
+  same window as adding one, and removing the machine is now there.
+- The key is chosen in one list: Drover's, those it already holds, those of the `.ssh` folder, or
+  another file.
+- Retry shows that it is connecting, and a machine that refused the key offers to fix the
+  connection.
+
+### Changed
+
+- Adding a machine: one command for the key type presented, a field where its answer is pasted and
+  compared, then the key is tried. The command that authorises it appears only if it is refused, and
+  names the account it ran under. Nothing is saved until the machine accepts the key and has tmux.
+- A Windows SSH server is recognised before any key is sent: Drover says that sessions need tmux,
+  and continues only if you ask.
+
+### Fixed
+
+- A machine that refuses the key is no longer contacted again by the tabs and refreshes, and three
+  refusals in ten minutes pause the attempts, so that the machine does not ban the device.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added

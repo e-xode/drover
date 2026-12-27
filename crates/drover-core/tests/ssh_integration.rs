@@ -1,6 +1,6 @@
 use drover_core::config::ConfigStore;
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore, Secret};
-use drover_core::machines::NewMachine;
+use drover_core::machines::{KeyFileChoice, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
 use drover_core::shelf::KeyShelf;
 use drover_core::ssh::{parse_host_key, Connection};
@@ -10,8 +10,10 @@ use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{Algorithm, PrivateKey};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::net::{TcpListener, TcpStream};
 
 struct Target {
     host: String,
@@ -114,7 +116,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let host_key = drover
         .machine_probe(&target.host, target.port)
         .await
-        .unwrap();
+        .unwrap()
+        .host_key;
     assert!(host_key.fingerprint.starts_with("SHA256:"));
     let machine = drover
         .machine_add(NewMachine {
@@ -351,6 +354,11 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let mut authorized = std::fs::read_to_string(&target.authorized_keys).unwrap();
     authorized.push_str(&format!("{}\n", imported.public_key.unwrap()));
     std::fs::write(&target.authorized_keys, authorized).unwrap();
+    assert!(matches!(
+        fresh.sessions_list(&machine.id).await,
+        Err(CoreError::AuthFailed)
+    ));
+    fresh.machine_reconnect(&machine.id).await.unwrap();
     assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
 
     let own = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
@@ -361,7 +369,17 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         .key_add(dir.path(), own_file.to_str().unwrap(), None)
         .unwrap();
     shelved
-        .machine_set_key(&machine.id, &added.name)
+        .machine_update(
+            &machine.id,
+            MachineChange {
+                label: machine.label.clone(),
+                host: machine.host.clone(),
+                port: machine.port,
+                user: machine.user.clone(),
+                key: added.name.clone(),
+                host_key: None,
+            },
+        )
         .await
         .unwrap();
     assert!(matches!(
@@ -371,6 +389,11 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let mut authorized = std::fs::read_to_string(&target.authorized_keys).unwrap();
     authorized.push_str(&format!("{}\n", added.public_key));
     std::fs::write(&target.authorized_keys, authorized).unwrap();
+    assert!(matches!(
+        shelved.sessions_list(&machine.id).await,
+        Err(CoreError::AuthFailed)
+    ));
+    shelved.machine_reconnect(&machine.id).await.unwrap();
     assert!(shelved.sessions_list(&machine.id).await.unwrap().is_empty());
 
     let direct_vault = DeviceKeyVault::new(Box::new(PassphraseFileStore::new(
@@ -437,9 +460,9 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let forged = stranger
         .machine_add(NewMachine {
             label: "forged".to_string(),
-            host: target.host,
+            host: target.host.clone(),
             port: target.port,
-            user: target.user,
+            user: target.user.clone(),
             host_key: stranger_key,
             key: String::new(),
         })
@@ -453,4 +476,143 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             other.map(|s| s.len())
         ),
     }
+
+    a_key_is_tried_before_anything_is_saved(
+        &target.host,
+        target.port,
+        &target.user,
+        &target.authorized_keys,
+    )
+    .await;
+}
+
+async fn counting_proxy(host: String, port: u16) -> (u16, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let local = listener.local_addr().unwrap().port();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let count = accepted.clone();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            count.fetch_add(1, Ordering::SeqCst);
+            let host = host.clone();
+            tokio::spawn(async move {
+                if let Ok(mut server) = TcpStream::connect((host.as_str(), port)).await {
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+                }
+            });
+        }
+    });
+    (local, accepted)
+}
+
+async fn a_key_is_tried_before_anything_is_saved(
+    host: &str,
+    port: u16,
+    user: &str,
+    authorized_keys: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let drover = drover_in(dir.path());
+    let public_key = drover
+        .key_create(Some("a passphrase of its own"))
+        .unwrap()
+        .public_key
+        .unwrap();
+    let (proxy, accepted) = counting_proxy(host.to_string(), port).await;
+    let probe = drover.machine_probe("127.0.0.1", proxy).await.unwrap();
+    assert!(!probe.windows);
+    assert!(probe.check_command.starts_with("ssh-keygen -lf /etc/ssh/"));
+    let test = |key_file: Option<&str>| MachineTest {
+        host: "127.0.0.1".to_string(),
+        port: proxy,
+        user: user.to_string(),
+        host_key: probe.host_key.public_key.clone(),
+        key: String::new(),
+        file: key_file.map(|path| KeyFileChoice {
+            path: path.to_string(),
+            file_passphrase: None,
+        }),
+    };
+
+    assert!(matches!(
+        drover.machine_test(dir.path(), test(None)).await,
+        Err(CoreError::AuthFailed)
+    ));
+    let mut authorized = std::fs::read_to_string(authorized_keys).unwrap();
+    authorized.push_str(&format!("{public_key}\n"));
+    std::fs::write(authorized_keys, &authorized).unwrap();
+    drover.machine_test(dir.path(), test(None)).await.unwrap();
+
+    let restricted = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let restricted_file = dir.path().join("id_restricted");
+    std::fs::write(
+        &restricted_file,
+        &*restricted.to_openssh(LineEnding::LF).unwrap(),
+    )
+    .unwrap();
+    authorized.push_str(&format!(
+        "command=\"export PATH=/nonexistent; eval \\\"$SSH_ORIGINAL_COMMAND\\\"\" {}\n",
+        restricted.public_key().to_openssh().unwrap()
+    ));
+    std::fs::write(authorized_keys, &authorized).unwrap();
+    let restricted_path = restricted_file.to_str().unwrap().to_string();
+    assert!(matches!(
+        drover
+            .machine_test(dir.path(), test(Some(&restricted_path)))
+            .await,
+        Err(CoreError::TmuxMissing)
+    ));
+    assert!(drover.machines_list().unwrap().is_empty());
+    assert!(!std::fs::read_to_string(dir.path().join("config.json"))
+        .unwrap()
+        .contains("id_restricted"));
+
+    let other = tempfile::tempdir().unwrap();
+    let stranger = drover_in(other.path());
+    stranger.key_create(Some("yet another passphrase")).unwrap();
+    let machine = stranger
+        .machine_add(NewMachine {
+            label: "refused".to_string(),
+            host: "127.0.0.1".to_string(),
+            port: proxy,
+            user: user.to_string(),
+            host_key: probe.host_key.public_key.clone(),
+            key: String::new(),
+        })
+        .unwrap();
+    let before = accepted.load(Ordering::SeqCst);
+    for _ in 0..10 {
+        assert!(matches!(
+            stranger.sessions_list(&machine.id).await,
+            Err(CoreError::AuthFailed)
+        ));
+    }
+    assert_eq!(accepted.load(Ordering::SeqCst), before + 1);
+
+    let mut others = Vec::new();
+    for _ in 0..4 {
+        let twin = stranger
+            .machine_add(NewMachine {
+                label: "refused too".to_string(),
+                host: "127.0.0.1".to_string(),
+                port: proxy,
+                user: user.to_string(),
+                host_key: probe.host_key.public_key.clone(),
+                key: String::new(),
+            })
+            .unwrap();
+        others.push(twin.id);
+    }
+    let answers = tokio::join!(
+        stranger.sessions_list(&others[0]),
+        stranger.sessions_list(&others[1]),
+        stranger.sessions_list(&others[2]),
+        stranger.sessions_list(&others[3]),
+    );
+    let paused = [answers.0, answers.1, answers.2, answers.3]
+        .into_iter()
+        .filter(|answer| matches!(answer, Err(CoreError::AttemptsPaused)))
+        .count();
+    assert_eq!(paused, 2);
+    assert_eq!(accepted.load(Ordering::SeqCst), before + 3);
 }

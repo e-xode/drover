@@ -5,7 +5,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { isPasteShortcut, pastedImage } from '../shared/clipboard'
-import { errorKey } from '../shared/errors'
+import { errorKey, stopsRetrying } from '../shared/errors'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
 import { actions, fleet } from '../stores/fleet'
@@ -115,14 +115,14 @@ function resize() {
   }
 }
 
-async function onExit() {
+async function onExit(failure) {
   connection = null
   if (disposed) {
     return
   }
   state.value = 'disconnected'
   await actions.refreshSessions(props.machineId)
-  if (disposed) {
+  if (disposed || stopsRetrying(failure) || stopsRetrying(fleet.status[props.machineId]?.error)) {
     return
   }
   if (attempts < RETRY_DELAYS_MS.length) {
@@ -140,6 +140,7 @@ async function connect() {
   state.value = attempts === 0 ? 'connecting' : 'reconnecting'
   let ended = false
   let opened = null
+  let failure = null
   try {
     opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, terminal.cols, terminal.rows, {
       onData(bytes) {
@@ -156,6 +157,7 @@ async function connect() {
   } catch (err) {
     console.error(err)
     ended = true
+    failure = err
   }
   opening = false
   if (disposed || ended) {
@@ -163,7 +165,7 @@ async function connect() {
       opened.close().catch((err) => console.error(err))
     }
     if (!disposed) {
-      onExit()
+      onExit(failure)
     }
     return
   }
@@ -172,8 +174,9 @@ async function connect() {
   resize()
 }
 
-function reconnectNow() {
+async function reconnectNow() {
   attempts = 0
+  await actions.reconnect(props.machineId)
   connect()
 }
 

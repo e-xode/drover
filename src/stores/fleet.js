@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { backend } from '../backend'
 import { normalizeError } from '../shared/errors'
-import { IMPORT_KEY } from '../shared/keys'
+import { IMPORT_KEY, keySource } from '../shared/keys'
 import { selectionKey } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
@@ -26,13 +26,30 @@ let pollTimer = null
 
 export function createFleetActions(api = backend, state = fleet) {
   const pendingOrder = {}
+  const listing = {}
+  const listingNext = {}
+  const reconnecting = {}
 
   function placed(machineId, sessions) {
     const names = pendingOrder[machineId]
     return names ? inOrder(sessions, names, 'name') : sessions
   }
 
-  async function refreshSessions(machineId) {
+  function refreshSessions(machineId) {
+    if (!listing[machineId]) {
+      listing[machineId] = listSessions(machineId).finally(() => {
+        delete listing[machineId]
+      })
+      return listing[machineId]
+    }
+    listingNext[machineId] ||= listing[machineId].then(() => {
+      delete listingNext[machineId]
+      return refreshSessions(machineId)
+    })
+    return listingNext[machineId]
+  }
+
+  async function listSessions(machineId) {
     if (!state.status[machineId] || state.status[machineId].state === 'idle') {
       state.status[machineId] = { state: 'loading', error: null }
     }
@@ -127,10 +144,32 @@ export function createFleetActions(api = backend, state = fleet) {
     reconcileSelection()
   }
 
+  function replaceMachine(updated) {
+    state.machines = state.machines.map((machine) => (machine.id === updated.id ? updated : machine))
+  }
+
   async function trustHostKey(machineId, hostKey) {
-    const updated = await api.machineTrustHostKey(machineId, hostKey)
-    state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
+    replaceMachine(await api.machineTrustHostKey(machineId, hostKey))
     await refreshSessions(machineId)
+  }
+
+  async function retry(machineId) {
+    state.status[machineId] = { state: 'loading', error: state.status[machineId]?.error || null }
+    try {
+      await api.machineReconnect(machineId)
+    } catch (error) {
+      console.error(error)
+      state.status[machineId] = { state: 'error', error: normalizeError(error) }
+      return
+    }
+    await refreshSessions(machineId)
+  }
+
+  function reconnect(machineId) {
+    reconnecting[machineId] ||= retry(machineId).finally(() => {
+      delete reconnecting[machineId]
+    })
+    return reconnecting[machineId]
   }
 
   async function resolveKey({ choice, path, filePassphrase }) {
@@ -138,7 +177,7 @@ export function createFleetActions(api = backend, state = fleet) {
       return api.keyAdd({ path, filePassphrase })
     }
     if (!choice) {
-      return { name: '', installCommand: state.key.installCommand || '' }
+      return { name: '', publicKey: state.key.publicKey || '', installCommand: state.key.installCommand || '' }
     }
     const found = (await api.keyList()).find((key) => key.name === choice)
     if (!found) {
@@ -171,15 +210,40 @@ export function createFleetActions(api = backend, state = fleet) {
     }
   }
 
-  async function setMachineKey(machineId, key) {
-    const updated = await api.machineSetKey(machineId, key)
-    state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
-    await refreshSessions(machineId)
+  async function updateMachine(machine, form, hostKey, selection) {
+    const { name } = await resolveKey(selection)
+    const moved = form.host !== machine.host || form.port !== machine.port
+    let updated
+    try {
+      updated = await api.machineUpdate(machine.id, { ...form, key: name, hostKey: moved ? hostKey : null })
+    } catch (error) {
+      if (name && name !== machine.key) {
+        await releaseKey(name)
+      }
+      throw error
+    }
+    replaceMachine(updated)
+    if (moved || form.user !== machine.user) {
+      delete state.sessions[machine.id]
+    }
+    if (!moved && hostKey && hostKey !== machine.hostKey) {
+      replaceMachine(await api.machineTrustHostKey(machine.id, hostKey))
+    }
+    await reconnect(machine.id)
+    return updated
+  }
+
+  async function saveMachine({ machine, form, hostKey, selection, cancelled = () => false }) {
+    const { host, port, user } = form
+    await api.machineTest({ host, port, user, hostKey: hostKey || machine.hostKey, ...keySource(selection) })
+    if (cancelled()) {
+      return null
+    }
+    return machine ? updateMachine(machine, form, hostKey, selection) : addMachineWithKey(form, hostKey, selection)
   }
 
   async function renameMachine(machineId, label) {
-    const updated = await api.machineRename(machineId, label)
-    state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
+    replaceMachine(await api.machineRename(machineId, label))
   }
 
   async function orderMachines(ids) {
@@ -295,7 +359,8 @@ export function createFleetActions(api = backend, state = fleet) {
     previewKey,
     releaseKey,
     addMachineWithKey,
-    setMachineKey,
+    saveMachine,
+    reconnect,
     addMachine,
     removeMachine,
     renameMachine,

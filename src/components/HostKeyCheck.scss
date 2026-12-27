@@ -1,0 +1,22 @@
+@use '../styles/variables' as *;
+
+.host-key-check {
+  &__step {
+    margin: 0 0 $space-1;
+  }
+
+  &__paste {
+    font-family: $font-mono;
+    font-size: $font-size-small;
+  }
+
+  &__same {
+    margin: $space-2 0;
+    color: $color-success;
+  }
+
+  &__by-eye {
+    margin-bottom: 0;
+    font-size: $font-size-small;
+  }
+}

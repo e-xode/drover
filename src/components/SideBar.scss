@@ -136,9 +136,15 @@
     p {
       margin: 0 0 $space-2;
     }
+  }
 
-    .button + .button {
-      margin-left: $space-2;
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-2;
+
+    .button {
+      flex: 1 1 auto;
     }
   }
 

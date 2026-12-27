@@ -3,10 +3,10 @@ use base64::Engine;
 use drover_core::config::ConfigStore;
 use drover_core::key_file::KeyCandidate;
 use drover_core::keys::{DeviceKeyVault, KeyStatus, SecretStore, SelectedStore};
-use drover_core::machines::{Machine, NewMachine};
+use drover_core::machines::{Machine, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
 use drover_core::settings::Settings;
-use drover_core::ssh::HostKeyInfo;
+use drover_core::ssh::Probe;
 use drover_core::tmux::{Session, Tab};
 use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
 use serde::Serialize;
@@ -170,12 +170,27 @@ async fn key_release(drover: Shared<'_>, name: String) -> Result<(), CoreError> 
 }
 
 #[tauri::command]
-async fn machine_set_key(
+async fn machine_update(
     drover: Shared<'_>,
     machine_id: String,
-    key: String,
+    change: MachineChange,
 ) -> Result<Machine, CoreError> {
-    drover.machine_set_key(&machine_id, &key).await
+    drover.machine_update(&machine_id, change).await
+}
+
+#[tauri::command]
+async fn machine_reconnect(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
+    drover.machine_reconnect(&machine_id).await
+}
+
+#[tauri::command]
+async fn machine_test(
+    app: AppHandle,
+    drover: Shared<'_>,
+    test: MachineTest,
+) -> Result<(), CoreError> {
+    let home = home_dir(&app)?;
+    drover.machine_test(&home, test).await
 }
 
 #[tauri::command]
@@ -189,11 +204,7 @@ async fn machines_list(drover: Shared<'_>) -> Result<Vec<Machine>, CoreError> {
 }
 
 #[tauri::command]
-async fn machine_probe(
-    drover: Shared<'_>,
-    host: String,
-    port: u16,
-) -> Result<HostKeyInfo, CoreError> {
+async fn machine_probe(drover: Shared<'_>, host: String, port: u16) -> Result<Probe, CoreError> {
     drover.machine_probe(&host, port).await
 }
 
@@ -389,7 +400,9 @@ pub fn run() {
             key_add,
             key_preview,
             key_release,
-            machine_set_key,
+            machine_update,
+            machine_reconnect,
+            machine_test,
             settings_get,
             machines_list,
             machine_probe,

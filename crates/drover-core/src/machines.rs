@@ -99,6 +99,48 @@ pub struct NewMachine {
     pub key: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineChange {
+    pub label: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub host_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyFileChoice {
+    pub path: String,
+    #[serde(default)]
+    pub file_passphrase: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineTest {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub host_key: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub file: Option<KeyFileChoice>,
+}
+
+pub fn validate_port(port: u16) -> Result<(), CoreError> {
+    if port == 0 {
+        Err(CoreError::InvalidInput("port".to_string()))
+    } else {
+        Ok(())
+    }
+}
+
 pub fn validate_host(host: &str) -> Result<(), CoreError> {
     let ok = !host.is_empty()
         && host.len() <= 253

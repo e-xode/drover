@@ -3,7 +3,6 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { errorKey } from '../shared/errors'
-import { isLastUseOfKey } from '../shared/keys'
 import { suggestSessionName } from '../shared/names'
 import { moved } from '../shared/order'
 import { useDragOrder } from '../shared/useDragOrder'
@@ -11,9 +10,8 @@ import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
 
-const emit = defineEmits(['add-machine', 'review-host-key', 'choose-key', 'navigate'])
+const emit = defineEmits(['add-machine', 'review-host-key', 'edit-machine', 'navigate'])
 const { t } = useI18n()
-const removing = ref(null)
 const renaming = ref(null)
 const failure = ref(null)
 const creating = ref(null)
@@ -41,6 +39,12 @@ function setCollapsed(machineId, value) {
   collapsed.value = value ? [...others, machineId] : others
   writeCollapsed(collapsed.value)
 }
+
+function unfold(machineId) {
+  setCollapsed(machineId, false)
+}
+
+defineExpose({ unfold })
 
 function sessionsOf(machineId) {
   return fleet.sessions[machineId] || []
@@ -116,10 +120,12 @@ function open(machineId, session) {
   emit('navigate')
 }
 
-async function remove(machineId) {
-  removing.value = null
-  await actions.removeMachine(machineId)
-  setCollapsed(machineId, false)
+function errorOf(machineId) {
+  return fleet.status[machineId]?.error
+}
+
+function isConnecting(machineId) {
+  return fleet.status[machineId]?.state === 'loading'
 }
 </script>
 
@@ -167,39 +173,26 @@ async function remove(machineId) {
             <span class="machine__count" :title="t('sessions.count', { count: sessionsOf(machine.id).length }, sessionsOf(machine.id).length)">{{ sessionsOf(machine.id).length }}</span>
           </template>
           <button class="button button--ghost button--icon" type="button" :title="t('machines.newSession')" :aria-label="t('machines.newSession')" :disabled="creating !== null" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
-          <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon" type="button" :title="t('common.remove')" :aria-label="t('common.remove')" @click="removing = machine.id"><AppIcon name="trash" /></button>
+          <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
         </header>
 
-        <div v-if="removing === machine.id" class="machine__notice">
-          <p>{{ t('machines.removeConfirm', { label: machine.label }) }}</p>
-          <p v-if="isLastUseOfKey(fleet.machines, machine)">{{ t('machines.removeKey') }}</p>
-          <button class="button" type="button" @click="removing = null">{{ t('common.cancel') }}</button>
-          <button class="button button--danger" type="button" @click="remove(machine.id)">{{ t('common.remove') }}</button>
-        </div>
-
-        <p v-if="fleet.status[machine.id]?.state === 'loading'" class="machine__hint muted">{{ t('machines.connecting') }}</p>
-        <div v-else-if="fleet.status[machine.id]?.state === 'error'" class="machine__notice" role="alert">
-          <p class="error-text">{{ t(errorKey(fleet.status[machine.id].error)) }}</p>
-          <button
-            v-if="['host_key_changed', 'host_key_unknown'].includes(fleet.status[machine.id].error.code)"
-            class="button"
-            type="button"
-            @click="emit('review-host-key', machine)"
-          >
-            {{ t('machines.hostKeyReview') }}
-          </button>
-          <template v-else>
-            <button class="button" type="button" @click="actions.refreshSessions(machine.id)">{{ t('common.retry') }}</button>
-            <button
-              v-if="['auth_failed', 'key_unknown'].includes(fleet.status[machine.id].error.code)"
-              class="button"
-              type="button"
-              @click="emit('choose-key', machine)"
-            >
-              {{ t('machines.chooseKey') }}
+        <div v-if="errorOf(machine.id)" class="machine__notice" role="alert">
+          <p class="error-text">{{ t(errorKey(errorOf(machine.id))) }}</p>
+          <div class="machine__actions">
+            <button v-if="['host_key_changed', 'host_key_unknown'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('review-host-key', machine)">
+              {{ t('machines.hostKeyReview') }}
             </button>
-          </template>
+            <template v-else>
+              <button v-if="['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
+                {{ t('machines.fix') }}
+              </button>
+              <button v-if="errorOf(machine.id).code !== 'windows_machine'" class="button" type="button" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
+                {{ isConnecting(machine.id) ? t('machines.connecting') : t('common.retry') }}
+              </button>
+            </template>
+          </div>
         </div>
+        <p v-else-if="isConnecting(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
         <p v-else-if="!isCollapsed(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
 
         <div v-if="failure?.machineId === machine.id" class="machine__notice" role="alert">
