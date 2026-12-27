@@ -1,0 +1,86 @@
+use std::fs;
+
+const INTERPRETERS: [&str; 4] = ["node", "bun", "sh", "bash"];
+const AGENTS: [&str; 2] = ["claude", "opencode"];
+const SCRIPT_WORDS: usize = 3;
+
+fn program(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+pub fn agent(words: &[&str]) -> Option<&'static str> {
+    let first = program(words.first()?);
+    let name = if INTERPRETERS.contains(&first) {
+        words
+            .iter()
+            .skip(1)
+            .take(SCRIPT_WORDS)
+            .find(|word| !word.is_empty() && !word.starts_with('-'))
+            .map_or("", |word| program(word))
+    } else {
+        first
+    };
+    AGENTS.into_iter().find(|agent| *agent == name)
+}
+
+pub fn agent_of(process: i32) -> Option<&'static str> {
+    let line = fs::read(format!("/proc/{process}/cmdline")).ok()?;
+    let line = String::from_utf8_lossy(&line);
+    let words: Vec<&str> = line.split('\0').collect();
+    agent(&words)
+}
+
+pub fn directory_of(process: i32) -> Option<String> {
+    let directory = fs::read_link(format!("/proc/{process}/cwd")).ok()?;
+    directory.into_os_string().into_string().ok()
+}
+
+pub fn printable(text: &str) -> &str {
+    text.split(char::is_control).next().unwrap_or("")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_name_of_an_agent_is_read_from_a_command_line() {
+        let cases: [(&[&str], Option<&str>); 9] = [
+            (
+                &[
+                    "node",
+                    "/usr/local/bin/opencode",
+                    "--token",
+                    "not-to-be-read",
+                ],
+                Some("opencode"),
+            ),
+            (&["mysql", "-pnot-to-be-read"], None),
+            (&["/bin/bash", "/tmp/claude"], Some("claude")),
+            (&["node", "server.js", "claude"], None),
+            (&["node", "--flag", "/x/claude"], Some("claude")),
+            (&["claude"], Some("claude")),
+            (&["/home/dev/.local/bin/claude", "--resume"], Some("claude")),
+            (&["-bash"], None),
+            (&[], None),
+        ];
+        for (words, expected) in cases {
+            assert_eq!(agent(words), expected, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_name_stops_at_a_control_character() {
+        assert_eq!(printable("/srv/a\n//|drv_ghost_bash_1|0"), "/srv/a");
+        assert_eq!(printable("/srv/été|2"), "/srv/été|2");
+        assert_eq!(printable(""), "");
+    }
+
+    #[test]
+    fn this_process_has_a_folder_and_is_no_agent() {
+        let own = std::process::id() as i32;
+        assert!(directory_of(own).is_some_and(|directory| directory.starts_with('/')));
+        assert_eq!(agent_of(own), None);
+        assert_eq!(directory_of(i32::MAX), None);
+    }
+}

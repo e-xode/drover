@@ -5,7 +5,10 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const OUTPUT = join(ROOT, 'THIRD_PARTY_NOTICES.txt')
-const TARGETS = ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-linux-android']
+const SHIPPED = [
+  { root: 'drover', targets: ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-linux-android'] },
+  { root: 'drover-engine', targets: ['x86_64-unknown-linux-musl'] }
+]
 const LICENCE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense|thirdpartynotices)(?!.*\.(rs|js|ts|json)$)/i
 const NOT_SHIPPED = /\/node_modules\/|\/vendor\/dbus\//
 const RULE = '='.repeat(80)
@@ -76,14 +79,14 @@ function licenceTexts(name, directory) {
   return [storedText(TEXT_MISSING_FROM_PACKAGE[name])]
 }
 
-function shippedCrates(target) {
+function shippedCrates(root, target) {
   const metadata = JSON.parse(execFileSync(
     'cargo',
     ['metadata', '--locked', '--format-version', '1', '--filter-platform', target],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 }
   ))
   const nodes = new Map(metadata.resolve.nodes.map(node => [node.id, node]))
-  const pending = metadata.packages.filter(entry => entry.name === 'drover').map(entry => entry.id)
+  const pending = metadata.packages.filter(entry => entry.name === root).map(entry => entry.id)
   const seen = new Set(pending)
   while (pending.length) {
     for (const dependency of nodes.get(pending.pop()).deps) {
@@ -98,7 +101,7 @@ function shippedCrates(target) {
 
 function crates() {
   const found = new Map()
-  for (const entry of TARGETS.flatMap(shippedCrates)) {
+  for (const entry of SHIPPED.flatMap(({ root, targets }) => targets.flatMap(target => shippedCrates(root, target)))) {
     found.set(entry.id, {
       name: `${entry.name} ${entry.version}`,
       licence: entry.license || `see ${basename(entry.license_file)}`,

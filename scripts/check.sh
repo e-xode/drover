@@ -21,8 +21,10 @@ if pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
 else
   echo "webkit2gtk-4.1 not installed: the Tauri shell is not compiled here, only the core crate."
   cargo clippy --locked -p drover-core --all-targets --features keyring-store -- -D warnings
+  cargo clippy --locked -p drover-engine --all-targets -- -D warnings
 fi
 cargo test --locked -p drover-core --features keyring-store --lib
+cargo test --locked -p drover-engine -- --nocapture
 
 say "SSH integration test"
 "$ROOT/scripts/test-ssh.sh"

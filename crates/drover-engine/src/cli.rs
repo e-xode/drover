@@ -1,0 +1,259 @@
+use crate::client::{ask, ask_starting, attach, SERVE_COMMAND};
+use crate::daemon::serve;
+use crate::failure::Failure;
+use crate::history::LINES_MAX;
+use crate::protocol::{directory, history, number, position, tab_name, title, Request, Size};
+use crate::pty::{become_shell, SHELL_COMMAND};
+use crate::tab::now;
+use crate::CONTRACT;
+use std::process::ExitCode;
+
+pub const NOW_MARKER: &str = "__drover_now";
+const DEFAULT_COLS: u32 = 80;
+const DEFAULT_ROWS: u32 = 24;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    Version,
+    Serve,
+    Shell,
+    Attach { name: String, history: u32 },
+    Ask(Request),
+}
+
+fn option<'a>(options: &[&'a str], flag: &str) -> Result<Option<&'a str>, Failure> {
+    let mut found = options
+        .chunks(2)
+        .filter(|pair| pair[0] == flag)
+        .map(|pair| pair.get(1).copied());
+    match (found.next(), found.next()) {
+        (None, _) => Ok(None),
+        (Some(Some(value)), None) => Ok(Some(value)),
+        _ => Err(Failure::Usage),
+    }
+}
+
+fn only(options: &[&str], allowed: &[&str]) -> Result<(), Failure> {
+    let known = options
+        .chunks(2)
+        .all(|pair| pair.len() == 2 && allowed.contains(&pair[0]));
+    if known {
+        Ok(())
+    } else {
+        Err(Failure::Usage)
+    }
+}
+
+fn new_tab(name: &str, options: &[&str]) -> Result<Request, Failure> {
+    only(options, &["--directory", "--order", "--cols", "--rows"])?;
+    let cols = option(options, "--cols")?.map(number).transpose()?;
+    let rows = option(options, "--rows")?.map(number).transpose()?;
+    Ok(Request::New {
+        name: tab_name(name)?,
+        directory: option(options, "--directory")?.map(directory).transpose()?,
+        order: option(options, "--order")?.map(position).transpose()?,
+        size: Size::bounded(cols.unwrap_or(DEFAULT_COLS), rows.unwrap_or(DEFAULT_ROWS)),
+    })
+}
+
+fn attachment(name: &str, options: &[&str]) -> Result<Command, Failure> {
+    only(options, &["--history"])?;
+    let lines = option(options, "--history")?.map(history).transpose()?;
+    Ok(Command::Attach {
+        name: tab_name(name)?,
+        history: lines.unwrap_or(LINES_MAX as u32),
+    })
+}
+
+fn renaming(names: &[&str]) -> Result<Request, Failure> {
+    if names.is_empty() || !names.len().is_multiple_of(2) {
+        return Err(Failure::Usage);
+    }
+    let pairs = names
+        .chunks(2)
+        .map(|pair| Ok((tab_name(pair[0])?, tab_name(pair[1])?)));
+    pairs.collect::<Result<_, Failure>>().map(Request::Rename)
+}
+
+pub fn parse(arguments: &[&str]) -> Result<Command, Failure> {
+    let request = match arguments {
+        ["version"] => return Ok(Command::Version),
+        [SERVE_COMMAND] => return Ok(Command::Serve),
+        [SHELL_COMMAND] => return Ok(Command::Shell),
+        ["attach", name, options @ ..] => return attachment(name, options),
+        ["list"] => Request::List,
+        ["stop"] => Request::Stop,
+        ["has", name] => Request::Has(tab_name(name)?),
+        ["kill", name] => Request::Kill(tab_name(name)?),
+        ["new", name, options @ ..] => new_tab(name, options)?,
+        ["title", name] => Request::Title {
+            name: tab_name(name)?,
+            title: String::new(),
+        },
+        ["title", name, text] => Request::Title {
+            name: tab_name(name)?,
+            title: title(text)?,
+        },
+        ["order", place, names @ ..] if !names.is_empty() => Request::Order {
+            position: position(place)?,
+            names: names
+                .iter()
+                .map(|name| tab_name(name))
+                .collect::<Result<_, _>>()?,
+        },
+        ["rename", names @ ..] => renaming(names)?,
+        _ => return Err(Failure::Usage),
+    };
+    Ok(Command::Ask(request))
+}
+
+fn without_daemon(request: &Request) -> Result<String, Failure> {
+    match request {
+        Request::List | Request::Order { .. } | Request::Rename(_) | Request::Stop => {
+            Ok(String::new())
+        }
+        _ => Err(Failure::UnknownTab),
+    }
+}
+
+fn send(request: &Request) -> Result<String, Failure> {
+    let reply = match request {
+        Request::New { .. } => ask_starting(request),
+        _ => ask(request),
+    };
+    match reply {
+        Err(Failure::NotRunning) if !matches!(request, Request::New { .. }) => {
+            without_daemon(request)
+        }
+        Err(Failure::Protocol | Failure::Io(_)) if matches!(request, Request::Stop) => {
+            Ok(String::new())
+        }
+        reply => reply,
+    }
+}
+
+fn perform(command: Command) -> Result<String, Failure> {
+    match command {
+        Command::Version => Ok(format!(
+            "drover-engine {} contract {CONTRACT}\n",
+            env!("CARGO_PKG_VERSION")
+        )),
+        Command::Shell => Err(become_shell().into()),
+        Command::Attach { name, history } => attach(name, history).map(|()| String::new()),
+        Command::Ask(Request::List) => {
+            send(&Request::List).map(|rows| format!("{rows}{NOW_MARKER}|{}\n", now()))
+        }
+        Command::Ask(request) => send(&request),
+        Command::Serve => Ok(String::new()),
+    }
+}
+
+fn run_daemon() -> ExitCode {
+    match serve() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => {
+            println!("{}", failure.code());
+            eprintln!("drover-engine: {failure}");
+            ExitCode::from(failure.exit_status())
+        }
+    }
+}
+
+pub fn run(arguments: Vec<String>) -> ExitCode {
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let outcome = match parse(&words) {
+        Ok(Command::Serve) => return run_daemon(),
+        Ok(command) => perform(command),
+        Err(failure) => Err(failure),
+    };
+    match outcome {
+        Ok(output) => {
+            print!("{output}");
+            ExitCode::SUCCESS
+        }
+        Err(failure) => {
+            eprintln!("drover-engine: {failure}");
+            ExitCode::from(failure.exit_status())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_carry_names_and_choices() {
+        let created = parse(&[
+            "new",
+            "drv_api_claude_1",
+            "--directory",
+            "/srv/it's; $(id)",
+            "--cols",
+            "9999",
+            "--order",
+            "2",
+        ]);
+        let expected = Request::New {
+            name: "drv_api_claude_1".into(),
+            directory: Some("/srv/it's; $(id)".into()),
+            order: Some(2),
+            size: Size {
+                cols: 500,
+                rows: 24,
+            },
+        };
+        assert_eq!(created, Ok(Command::Ask(expected)));
+        let attached = parse(&["attach", "drv_api_bash_1", "--history", "5000"]);
+        assert_eq!(
+            attached,
+            Ok(Command::Attach {
+                name: "drv_api_bash_1".into(),
+                history: 5000
+            })
+        );
+        let cleared = parse(&["title", "drv_api_bash_1"]);
+        assert_eq!(
+            cleared,
+            Ok(Command::Ask(Request::Title {
+                name: "drv_api_bash_1".into(),
+                title: String::new()
+            }))
+        );
+    }
+
+    #[test]
+    fn no_command_takes_a_program_or_shell_text() {
+        let refused: [&[&str]; 16] = [
+            &[],
+            &["run", "sh"],
+            &["new"],
+            &["new", "main; rm -rf ~"],
+            &["new", "drv_a_bash_1", "--command", "sh"],
+            &["new", "drv_a_bash_1", "--shell", "/bin/sh"],
+            &["new", "drv_a_bash_1", "--directory"],
+            &["new", "drv_a_bash_1", "--directory", "relative"],
+            &["new", "drv_a_bash_1", "--cols", "80", "--cols", "90"],
+            &["new", "drv_a_bash_1", "sh", "-c", "id"],
+            &["shell", "/bin/sh"],
+            &["serve", "--listen", "0.0.0.0"],
+            &["attach", "drv_a_bash_1;id"],
+            &["title", "drv_a_bash_1", "a", "b"],
+            &["order", "1"],
+            &["rename", "drv_a_bash_1"],
+        ];
+        for arguments in refused {
+            assert!(parse(arguments).is_err(), "{arguments:?}");
+        }
+    }
+
+    #[test]
+    fn failures_have_distinct_exit_statuses() {
+        assert_eq!(parse(&["kill", "main"]), Err(Failure::InvalidName));
+        assert_eq!(Failure::InvalidName.exit_status(), 2);
+        assert_eq!(Failure::UnknownTab.exit_status(), 3);
+        assert_eq!(Failure::NameTaken.exit_status(), 4);
+        assert_eq!(Failure::NoDirectory.exit_status(), 5);
+        assert_eq!(Failure::UnsafeRuntime.exit_status(), 1);
+    }
+}

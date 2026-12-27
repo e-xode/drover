@@ -1,0 +1,643 @@
+#![cfg(target_os = "linux")]
+
+use drover_core::tmux::{parse_list, Session};
+use drover_engine::protocol::Size;
+use drover_engine::pty::{open_pair, set_size};
+use drover_engine::runtime::{own_uid, BASE_VARIABLE};
+use std::fs::{self, File, Permissions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{symlink, FileTypeExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+const PATIENCE: Duration = Duration::from_secs(20);
+const SNAPSHOT_BEGINS: &str = "\x1bc\x1b[3J\x1b[?2026h";
+const SNAPSHOT_ENDS: &str = "\x1b[?2026l";
+const USUAL: Size = Size { cols: 80, rows: 24 };
+const RATE: usize = 4 << 20;
+const BURST: usize = 1 << 20;
+
+fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        if let Some(found) = check() {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn processor_seconds(process: u32) -> f64 {
+    let stat = fs::read_to_string(format!("/proc/{process}/stat")).unwrap();
+    let fields: Vec<&str> = stat
+        .rsplit(')')
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    (fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()) as f64 / 100.0
+}
+
+fn resident_megabytes(process: u32) -> f64 {
+    let status = fs::read_to_string(format!("/proc/{process}/status")).unwrap();
+    let line = status
+        .lines()
+        .find(|line| line.starts_with("VmRSS:"))
+        .unwrap();
+    line.split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse::<f64>()
+        .unwrap()
+        / 1024.0
+}
+
+struct Engine {
+    base: TempDir,
+}
+
+impl Engine {
+    fn new() -> Self {
+        Self {
+            base: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_drover-engine"));
+        command.args(arguments).env(BASE_VARIABLE, self.base.path());
+        command
+    }
+
+    fn run(&self, arguments: &[&str]) -> Output {
+        self.command(arguments).output().unwrap()
+    }
+
+    fn ok(&self, arguments: &[&str]) -> String {
+        let output = self.run(arguments);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{arguments:?}: {errors}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn refused(&self, arguments: &[&str]) -> (i32, String) {
+        let output = self.run(arguments);
+        let errors = String::from_utf8(output.stderr).unwrap();
+        (output.status.code().unwrap(), errors.trim().to_string())
+    }
+
+    fn sessions(&self) -> Vec<Session> {
+        parse_list(&self.ok(&["list"])).unwrap()
+    }
+
+    fn directory(&self) -> PathBuf {
+        self.base.path().join(format!("drover-{}", own_uid()))
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.directory().join("engine.sock")
+    }
+
+    fn daemons(&self) -> Vec<u32> {
+        let variable = format!("{BASE_VARIABLE}={}\0", self.base.path().display());
+        let serving = |process: &u32| {
+            let line = fs::read(format!("/proc/{process}/cmdline")).unwrap_or_default();
+            let environment = fs::read(format!("/proc/{process}/environ")).unwrap_or_default();
+            line.ends_with(b"\0serve\0")
+                && String::from_utf8_lossy(&environment).contains(&variable)
+        };
+        let entries = fs::read_dir("/proc").unwrap();
+        let processes = entries.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
+        processes.filter(serving).collect()
+    }
+
+    fn wait_until_gone(&self) {
+        wait_for("the daemon to leave", || {
+            (self.daemons().is_empty() && !self.socket().exists()).then_some(())
+        });
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let stopped = self.run(&["stop"]);
+        if !stopped.status.success() {
+            eprintln!("stop: {}", String::from_utf8_lossy(&stopped.stderr));
+        }
+    }
+}
+
+struct Client {
+    master: File,
+    process: Child,
+    output: Receiver<Vec<u8>>,
+    seen: Vec<u8>,
+    checked: usize,
+    paused: Arc<AtomicBool>,
+}
+
+impl Client {
+    fn attach(engine: &Engine, tab: &str, size: Size) -> Self {
+        let (master, slave, _) = open_pair().unwrap();
+        set_size(&master, size).unwrap();
+        let process = engine
+            .command(&["attach", tab])
+            .stdin(Stdio::from(slave.try_clone().unwrap()))
+            .stdout(Stdio::from(slave.try_clone().unwrap()))
+            .stderr(Stdio::from(slave))
+            .spawn()
+            .unwrap();
+        let master = File::from(master);
+        let mut reader = master.try_clone().unwrap();
+        let (sender, output) = channel();
+        let paused = Arc::new(AtomicBool::new(false));
+        let waiting = paused.clone();
+        thread::spawn(move || {
+            let mut buffer = vec![0u8; 64 * 1024];
+            loop {
+                if waiting.load(Ordering::Relaxed) {
+                    thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                match reader.read(&mut buffer) {
+                    Ok(read) if read > 0 && sender.send(buffer[..read].to_vec()).is_ok() => {}
+                    _ => break,
+                }
+            }
+        });
+        let mut client = Self {
+            master,
+            process,
+            output,
+            seen: Vec::new(),
+            checked: 0,
+            paused,
+        };
+        client.wait(SNAPSHOT_ENDS);
+        client
+    }
+
+    fn send(&mut self, text: &str) {
+        self.master.write_all(text.as_bytes()).unwrap();
+    }
+
+    fn receive(&mut self, patience: Duration) -> bool {
+        match self.output.recv_timeout(patience) {
+            Ok(bytes) => {
+                self.seen.extend_from_slice(&bytes);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn wait(&mut self, marker: &str) -> String {
+        let deadline = Instant::now() + PATIENCE;
+        let start = self.checked;
+        let mut from = start;
+        loop {
+            let unread = &self.seen[from..];
+            if let Some(found) = unread
+                .windows(marker.len())
+                .position(|window| window == marker.as_bytes())
+            {
+                self.checked = from + found + marker.len();
+                return String::from_utf8_lossy(&self.seen[start..self.checked]).into_owned();
+            }
+            from = self.seen.len().saturating_sub(marker.len()).max(start);
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                self.receive(left),
+                "timed out waiting for {marker:?} after {:?}",
+                self.tail()
+            );
+        }
+    }
+
+    fn tail(&self) -> String {
+        let start = self.seen.len().saturating_sub(400).max(self.checked);
+        String::from_utf8_lossy(&self.seen[start..]).into_owned()
+    }
+
+    fn settle(&mut self) {
+        while self.receive(Duration::from_millis(300)) {}
+    }
+
+    fn viewer(&self, size: Size) -> vt100::Parser {
+        let mut viewer = vt100::Parser::new(
+            size.rows.try_into().unwrap(),
+            size.cols.try_into().unwrap(),
+            50_000,
+        );
+        viewer.process(&self.seen);
+        viewer
+    }
+
+    fn snapshots(&self) -> usize {
+        let text = String::from_utf8_lossy(&self.seen);
+        text.matches(SNAPSHOT_BEGINS).count()
+    }
+
+    fn detach(mut self) {
+        self.process.kill().unwrap();
+        self.process.wait().unwrap();
+    }
+
+    fn ended(&mut self) -> bool {
+        wait_for("the client to end", || self.process.try_wait().unwrap()).success()
+    }
+}
+
+fn numbers(viewer: &vt100::Parser) -> Vec<u32> {
+    let mut capture = String::new();
+    let range = vt100::capture::BasicFormattedCaptureRange::Full(&mut Default::default());
+    viewer
+        .screen()
+        .write_contents_formatted_basic(&mut capture, range)
+        .unwrap();
+    let plain: String = vt100::capture::basic_formatted_to_plain(&capture).collect();
+    plain
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
+}
+
+fn consecutive(numbers: &[u32]) -> bool {
+    numbers.windows(2).all(|pair| pair[1] == pair[0] + 1)
+}
+
+#[test]
+fn a_tab_lives_through_detaching_resizing_renaming_and_ending() {
+    let engine = Engine::new();
+    let place = tempfile::tempdir().unwrap();
+    let folder = place.path().join("it's here; $(id)");
+    fs::create_dir(&folder).unwrap();
+    let folder = folder.to_str().unwrap();
+    assert!(engine.ok(&["version"]).ends_with(" contract 1\n"));
+    engine.ok(&[
+        "new",
+        "drv_api_bash_1",
+        "--directory",
+        folder,
+        "--cols",
+        "80",
+        "--rows",
+        "24",
+    ]);
+    let listed = engine.sessions();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, "api");
+    assert_eq!(listed[0].tabs[0].tmux_name, "drv_api_bash_1");
+    assert_eq!(listed[0].tabs[0].directory, folder);
+    assert!(!listed[0].tabs[0].attached);
+
+    let mut first = Client::attach(&engine, "drv_api_bash_1", USUAL);
+    first.send("echo marker-$((6*7))\r");
+    first.wait("marker-42");
+    assert!(engine.sessions()[0].tabs[0].attached);
+    first.detach();
+    wait_for("the detached client to be forgotten", || {
+        (!engine.sessions()[0].tabs[0].attached).then_some(())
+    });
+
+    let wide = Size {
+        cols: 100,
+        rows: 30,
+    };
+    let mut second = Client::attach(&engine, "drv_api_bash_1", wide);
+    assert!(String::from_utf8_lossy(&second.seen).contains("marker-42"));
+    assert_eq!(second.snapshots(), 1);
+    second.send("stty size\r");
+    second.wait("30 100");
+    set_size(
+        &second.master,
+        Size {
+            cols: 120,
+            rows: 40,
+        },
+    )
+    .unwrap();
+    wait_for("the new size to reach the shell", || {
+        second.send("stty size\r");
+        second.settle();
+        String::from_utf8_lossy(&second.seen)
+            .contains("40 120")
+            .then_some(())
+    });
+
+    engine.ok(&["title", "drv_api_bash_1", "  l'été; rm ~  "]);
+    engine.ok(&["order", "2", "drv_api_bash_1", "drv_absent_bash_1"]);
+    let listed = engine.sessions();
+    assert_eq!(listed[0].tabs[0].title, "l'été; rm ~");
+    assert_eq!(listed[0].order, Some(2));
+    engine.ok(&["title", "drv_api_bash_1"]);
+    assert_eq!(engine.sessions()[0].tabs[0].title, "");
+
+    engine.ok(&["new", "drv_other_bash_1"]);
+    assert_eq!(
+        engine.refused(&["rename", "drv_api_bash_1", "drv_other_bash_1"]),
+        (4, "drover-engine: name_taken".into())
+    );
+    engine.ok(&[
+        "rename",
+        "drv_api_bash_1",
+        "drv_web_bash_1",
+        "drv_absent_bash_1",
+        "drv_web_bash_2",
+    ]);
+    assert_eq!(engine.refused(&["has", "drv_api_bash_1"]).0, 3);
+    engine.ok(&["has", "drv_web_bash_1"]);
+    assert_eq!(engine.refused(&["has", "drv_web_bash_2"]).0, 3);
+    assert_eq!(
+        engine.refused(&["new", "drv_web_bash_1"]),
+        (4, "drover-engine: name_taken".into())
+    );
+    assert_eq!(
+        engine
+            .refused(&[
+                "new",
+                "drv_web_bash_3",
+                "--directory",
+                "/nonexistent/folder"
+            ])
+            .0,
+        5
+    );
+    assert_eq!(engine.refused(&["kill", "drv_absent_bash_1"]).0, 3);
+    assert_eq!(
+        engine.refused(&["attach", "drv_web_bash_1"]),
+        (1, "drover-engine: not_a_terminal".into())
+    );
+    second.send("echo still-$((1+1))\r");
+    second.wait("still-2");
+
+    engine.ok(&["kill", "drv_other_bash_1"]);
+    second.send("exit\r");
+    assert!(second.ended());
+    engine.wait_until_gone();
+    assert!(engine.sessions().is_empty());
+    assert_eq!(engine.refused(&["has", "drv_web_bash_1"]).0, 3);
+}
+
+#[test]
+fn an_agent_tab_types_the_name_of_its_agent() {
+    let engine = Engine::new();
+    engine.ok(&["new", "drv_api_claude_1"]);
+    let mut client = Client::attach(&engine, "drv_api_claude_1", USUAL);
+    client.settle();
+    assert!(String::from_utf8_lossy(&client.seen).contains("claude"));
+    engine.ok(&["kill", "drv_api_claude_1"]);
+    assert!(client.ended());
+    engine.wait_until_gone();
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+#[test]
+fn the_engine_is_reachable_by_its_user_only() {
+    let engine = Engine::new();
+    assert!(engine.ok(&["list"]).starts_with("__drover_now|"));
+    assert_eq!(engine.refused(&["has", "drv_api_bash_1"]).0, 3);
+    engine.ok(&["stop"]);
+    assert!(!engine.directory().exists());
+
+    engine.ok(&["new", "drv_api_bash_1"]);
+    assert_eq!(mode(&engine.directory()), 0o700);
+    assert_eq!(mode(&engine.socket()), 0o600);
+    assert!(fs::symlink_metadata(engine.socket())
+        .unwrap()
+        .file_type()
+        .is_socket());
+    let entries: Vec<String> = fs::read_dir(engine.directory())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(entries.len(), 2, "{entries:?}");
+
+    let unsafe_runtime = (1, "drover-engine: unsafe_runtime".to_string());
+    for open in [0o755, 0o750, 0o701] {
+        fs::set_permissions(engine.directory(), Permissions::from_mode(open)).unwrap();
+        assert_eq!(engine.refused(&["list"]), unsafe_runtime);
+        assert_eq!(engine.refused(&["new", "drv_api_bash_2"]), unsafe_runtime);
+    }
+    fs::set_permissions(engine.directory(), Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(engine.socket(), Permissions::from_mode(0o666)).unwrap();
+    assert_eq!(engine.refused(&["list"]), unsafe_runtime);
+    fs::set_permissions(engine.socket(), Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(engine.sessions().len(), 1);
+
+    let linked = Engine::new();
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::set_permissions(elsewhere.path(), Permissions::from_mode(0o700)).unwrap();
+    symlink(elsewhere.path(), linked.directory()).unwrap();
+    assert_eq!(linked.refused(&["new", "drv_api_bash_1"]), unsafe_runtime);
+    assert_eq!(linked.refused(&["list"]), unsafe_runtime);
+    assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+    assert!(linked.daemons().is_empty());
+
+    let planted = Engine::new();
+    fs::create_dir(planted.directory()).unwrap();
+    fs::set_permissions(planted.directory(), Permissions::from_mode(0o700)).unwrap();
+    fs::write(planted.socket(), b"").unwrap();
+    fs::set_permissions(planted.socket(), Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(planted.refused(&["list"]), unsafe_runtime);
+
+    let relative = Command::new(env!("CARGO_BIN_EXE_drover-engine"))
+        .args(["list"])
+        .env(BASE_VARIABLE, "relative/place")
+        .output()
+        .unwrap();
+    assert_eq!(relative.status.code(), Some(1));
+}
+
+#[test]
+fn simultaneous_commands_start_one_daemon_that_leaves_when_empty() {
+    let engine = Engine::new();
+    let names: Vec<String> = (1..=8)
+        .map(|index| format!("drv_many_bash_{index}"))
+        .collect();
+    thread::scope(|scope| {
+        for name in &names {
+            let engine = &engine;
+            scope.spawn(move || engine.ok(&["new", name]));
+        }
+    });
+    assert_eq!(engine.sessions()[0].tabs.len(), 8);
+    assert_eq!(engine.daemons().len(), 1);
+    let mut client = Client::attach(&engine, &names[0], USUAL);
+    for name in &names {
+        engine.ok(&["kill", name]);
+    }
+    assert!(client.ended());
+    engine.wait_until_gone();
+
+    engine.ok(&["new", "drv_again_bash_1"]);
+    assert_eq!(engine.daemons().len(), 1);
+    engine.ok(&["stop"]);
+    engine.wait_until_gone();
+    engine.ok(&["stop"]);
+}
+
+#[test]
+fn a_flood_is_capped_and_ends_with_exact_screen_and_history() {
+    let engine = Engine::new();
+    let size = Size {
+        cols: 120,
+        rows: 40,
+    };
+    let last = 1_500_000;
+    engine.ok(&["new", "drv_flood_bash_1", "--cols", "120", "--rows", "40"]);
+    let mut fast = Client::attach(&engine, "drv_flood_bash_1", size);
+    fast.settle();
+    let daemon = engine.daemons()[0];
+    let before = fast.seen.len();
+    let started = (Instant::now(), processor_seconds(daemon));
+    fast.send(&format!("seq 1 {last}; echo flood-$((40+2))\r"));
+    fast.wait("flood-42");
+    let elapsed = started.0.elapsed().as_secs_f64();
+    let busy = processor_seconds(daemon) - started.1;
+    let received = fast.seen.len() - before;
+    fast.settle();
+    thread::sleep(Duration::from_secs(1));
+    let calm = processor_seconds(daemon);
+    thread::sleep(Duration::from_secs(1));
+    let afterwards = processor_seconds(daemon) - calm;
+    eprintln!(
+        "measure P3 daemon during a flood: {:.2} cores, then {:.0} ms of processor in the second that follows; target 1 core, then rest",
+        busy / elapsed,
+        afterwards * 1000.0
+    );
+    assert!(afterwards <= 0.05, "{afterwards}");
+    eprintln!(
+        "measure F4 flood: {:.1} MB produced, {:.1} MB received in {elapsed:.2} s, {} snapshots",
+        (1..=last)
+            .map(|number: u32| number.to_string().len() + 2)
+            .sum::<usize>() as f64
+            / 1e6,
+        received as f64 / 1e6,
+        fast.snapshots()
+    );
+    assert!(
+        received as f64 <= RATE as f64 * elapsed + 2.0 * BURST as f64,
+        "{received} bytes in {elapsed} s"
+    );
+
+    let mut fresh = Client::attach(&engine, "drv_flood_bash_1", size);
+    fresh.settle();
+    let reference = fresh.viewer(size);
+    let kept = numbers(&reference);
+    assert!(kept.len() >= 10_000, "{}", kept.len());
+    assert!(consecutive(&kept));
+    assert_eq!(kept.last(), Some(&last));
+    assert_eq!(
+        fast.viewer(size).screen().contents(),
+        reference.screen().contents()
+    );
+    let followed = numbers(&fast.viewer(size));
+    assert!(consecutive(
+        &followed[followed.len().saturating_sub(5000)..]
+    ));
+    assert_eq!(followed.last(), Some(&last));
+}
+
+#[test]
+fn a_client_that_stops_reading_is_resynchronised() {
+    let engine = Engine::new();
+    engine.ok(&["new", "drv_slow_bash_1"]);
+    let mut slow = Client::attach(&engine, "drv_slow_bash_1", USUAL);
+    let mut watcher = Client::attach(&engine, "drv_slow_bash_1", USUAL);
+    slow.settle();
+    slow.paused.store(true, Ordering::Relaxed);
+    watcher.send("seq 1 600000; echo slow-$((40+2))\r");
+    watcher.wait("slow-42");
+    watcher.settle();
+    slow.paused.store(false, Ordering::Relaxed);
+    slow.wait("slow-42");
+    slow.settle();
+    assert!(slow.snapshots() >= 2, "{}", slow.snapshots());
+    assert!(slow.seen.len() < 3_000_000, "{}", slow.seen.len());
+    assert_eq!(
+        slow.viewer(USUAL).screen().contents(),
+        watcher.viewer(USUAL).screen().contents()
+    );
+    let followed = numbers(&slow.viewer(USUAL));
+    assert!(consecutive(&followed));
+    assert_eq!(followed.last(), Some(&600_000));
+}
+
+#[test]
+fn measures_processor_and_memory_at_rest_and_the_echo_of_a_key() {
+    let engine = Engine::new();
+    engine.ok(&["new", "drv_rest_bash_1"]);
+    let daemon = engine.daemons()[0];
+    thread::sleep(Duration::from_secs(1));
+    eprintln!(
+        "measure M1 daemon with one idle tab: {:.1} MB resident, target 10 when empty",
+        resident_megabytes(daemon)
+    );
+    for index in 2..=10 {
+        engine.ok(&["new", &format!("drv_rest_bash_{index}")]);
+    }
+    thread::sleep(Duration::from_secs(2));
+    let rest = processor_seconds(daemon);
+    thread::sleep(Duration::from_secs(5));
+    let used = processor_seconds(daemon) - rest;
+    eprintln!(
+        "measure P1 daemon with 10 idle tabs: {:.0} ms of processor in 5 s, target 10 ms in 10 s",
+        used * 1000.0
+    );
+    assert!(used <= 0.05, "{used}");
+
+    for index in 11..=30 {
+        engine.ok(&["new", &format!("drv_rest_bash_{index}")]);
+    }
+    thread::sleep(Duration::from_secs(2));
+    let before = processor_seconds(daemon);
+    for _ in 0..50 {
+        assert_eq!(engine.sessions()[0].tabs.len(), 30);
+    }
+    let each = (processor_seconds(daemon) - before) / 50.0;
+    eprintln!(
+        "measure P5 list of 30 tabs: {:.1} ms of daemon processor each, target 5",
+        each * 1000.0
+    );
+    eprintln!(
+        "measure daemon with 30 idle tabs: {:.1} MB resident",
+        resident_megabytes(daemon)
+    );
+    assert!(each <= 0.05, "{each}");
+
+    let mut client = Client::attach(&engine, "drv_rest_bash_1", USUAL);
+    client.settle();
+    let mut delays: Vec<Duration> = (0..100)
+        .map(|_| {
+            let pressed = Instant::now();
+            client.send("x");
+            client.wait("x");
+            pressed.elapsed()
+        })
+        .collect();
+    delays.sort();
+    eprintln!(
+        "measure F2 echo of a key: {:.2} ms at the 95th percentile, {:.2} ms median, target 5",
+        delays[94].as_secs_f64() * 1000.0,
+        delays[49].as_secs_f64() * 1000.0
+    );
+    assert!(delays[94] < Duration::from_millis(50));
+
+    let relay = client.process.id();
+    let before = processor_seconds(relay);
+    thread::sleep(Duration::from_secs(5));
+    let used = processor_seconds(relay) - before;
+    eprintln!("measure attach at rest, reading its size ten times a second: {:.0} ms of processor in 5 s, {:.1} MB resident", used * 1000.0, resident_megabytes(relay));
+    assert!(used <= 0.1, "{used}");
+}
