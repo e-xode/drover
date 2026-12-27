@@ -7,3 +7,7 @@ export function newKeySelection(choice = '') {
 export function isKeySelectionComplete({ choice, path }) {
   return choice !== IMPORT_KEY || path.trim() !== ''
 }
+
+export function isLastUseOfKey(machines, machine) {
+  return Boolean(machine.key) && !machines.some((other) => other.id !== machine.id && other.key === machine.key)
+}

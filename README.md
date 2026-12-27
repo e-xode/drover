@@ -44,8 +44,9 @@ with the command it shows you.
 
 ## Security
 
-- **Your private key stays on your device**, in the system keychain, or encrypted with a passphrase
-  where there is none. Drover never writes it in clear.
+- **Your private key is never sent**: it is kept in the system keychain (which a Windows domain
+  account may carry to its other computers), or encrypted with a passphrase where there is none.
+  Drover never writes it in clear.
 - **Create a key or use one you have.** On Linux and Windows, Drover imports Ed25519, ECDSA and RSA
   keys; with a system keychain, a machine can also have a key of its own.
 - **Host keys are checked at every connection.** If one changes, Drover stops before signing

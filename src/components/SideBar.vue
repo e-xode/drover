@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
+import { isLastUseOfKey } from '../shared/keys'
 import { suggestSessionName } from '../shared/names'
 import { actions, fleet } from '../stores/fleet'
 import InlineRename from './InlineRename.vue'
@@ -90,6 +91,7 @@ async function remove(machineId) {
 
         <div v-if="removing === machine.id" class="machine__notice">
           <p>{{ t('machines.removeConfirm', { label: machine.label }) }}</p>
+          <p v-if="isLastUseOfKey(fleet.machines, machine)">{{ t('machines.removeKey') }}</p>
           <button class="button" type="button" @click="removing = null">{{ t('common.cancel') }}</button>
           <button class="button button--danger" type="button" @click="remove(machine.id)">{{ t('common.remove') }}</button>
         </div>

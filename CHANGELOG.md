@@ -20,12 +20,14 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
+- Ctrl+V pastes into a terminal, so dictation tools can write in it. It is no longer sent to the
+  program on the machine; in vim, Ctrl+Q starts a block selection.
+- Changing or removing a machine says so before its own SSH key is deleted from the keychain.
 - The browser menu of the right click is gone.
 - The SSH key button at the top of the list moved to Add a machine, where the key is chosen.
 
 ### Fixed
 
-- Pasting text with Ctrl+V, as dictation tools do, works in a terminal.
 - Drop-down lists are readable.
 
 ## [0.2.1] - 2026-12-27

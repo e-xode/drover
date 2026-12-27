@@ -44,7 +44,8 @@
     "importConvertHint": "Si la phrase de passe est bonne, ce fichier utilise un chiffrement que Drover ne sait pas lire. Convertissez-en une copie avec : ssh-keygen -p -f {'<'}copie{'>'}",
     "choice": "Clé SSH de cette machine",
     "choiceDefault": "Clé par défaut de Drover",
-    "choiceImport": "Un autre fichier de clé…"
+    "choiceImport": "Un autre fichier de clé…",
+    "dropConfirm": "Supprimer du trousseau de Drover la clé actuelle de cette machine. Aucune autre machine ne l’utilise ; votre fichier de clé n’est pas modifié."
   },
   "machines": {
     "title": "Machines",
@@ -78,7 +79,8 @@
     "hostKeyNewTrust": "J’ai vérifié sur la machine, faire confiance à cette clé",
     "keyTitle": "Clé SSH de {label}",
     "chooseKey": "Choisir la clé",
-    "rename": "Nouveau nom de la machine"
+    "rename": "Nouveau nom de la machine",
+    "removeKey": "Sa clé SSH, qu’aucune autre machine n’utilise, est supprimée du trousseau de Drover. Votre fichier de clé n’est pas modifié."
   },
   "sessions": {
     "createTitle": "Nouvelle session sur {label}",

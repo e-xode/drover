@@ -31,10 +31,21 @@ pub fn uploaded_path(output: &str, file_name: &str) -> Result<String, CoreError>
         .lines()
         .last()
         .filter(|line| line.starts_with('/') && line.ends_with(file_name))
-        .map(str::to_string)
+        .map(typed)
         .ok_or_else(|| {
             CoreError::RemoteCommand("the machine did not return the image path".to_string())
         })
+}
+
+fn typed(path: &str) -> String {
+    if path
+        .chars()
+        .all(|c| c.is_alphanumeric() || "/._-".contains(c))
+    {
+        path.to_string()
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
 }
 
 pub fn upload_command(file_name: &str) -> String {
@@ -55,6 +66,10 @@ mod tests {
             "/home/dev/.cache/drover/images/paste-1.png"
         );
         assert!(uploaded_path("Welcome\n", "paste-1.png").is_err());
+        assert_eq!(
+            uploaded_path("/home/de v's/paste-1.png", "paste-1.png").unwrap(),
+            "'/home/de v'\\''s/paste-1.png'"
+        );
     }
 
     #[test]

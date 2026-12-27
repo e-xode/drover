@@ -44,7 +44,8 @@
     "importConvertHint": "If the passphrase is right, this file uses an encryption Drover cannot read. Convert a copy of it with: ssh-keygen -p -f {'<'}copy{'>'}",
     "choice": "SSH key of this machine",
     "choiceDefault": "Drover's default key",
-    "choiceImport": "Another key file…"
+    "choiceImport": "Another key file…",
+    "dropConfirm": "Delete this machine’s current key from Drover’s keychain. No other machine uses it; your key file is not changed."
   },
   "machines": {
     "title": "Machines",
@@ -78,7 +79,8 @@
     "hostKeyNewTrust": "I checked on the machine, trust this key",
     "keyTitle": "SSH key of {label}",
     "chooseKey": "Choose the key",
-    "rename": "New name of the machine"
+    "rename": "New name of the machine",
+    "removeKey": "Its SSH key, used by no other machine, is deleted from Drover’s keychain. Your key file is not changed."
   },
   "sessions": {
     "createTitle": "New session on {label}",
