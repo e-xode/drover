@@ -1,5 +1,6 @@
 use crate::client::SERVE_COMMAND;
 use crate::failure::{report, Failure};
+use crate::pty::OWN_EXECUTABLE;
 use rustix::fs::inotify::{self, WatchFlags};
 use rustix::fs::{fchmod, flock, open, FlockOperation, Mode, OFlags};
 use rustix::io::Errno;
@@ -179,10 +180,9 @@ impl Runtime {
     }
 
     fn is_served_by(&self, process: &Path) -> bool {
-        let serving = format!("\0{SERVE_COMMAND}\0");
+        let serving = format!("{OWN_EXECUTABLE}\0{SERVE_COMMAND}\0");
         fs::metadata(process).is_ok_and(|owner| owner.uid() == own_uid())
-            && fs::read(process.join("cmdline"))
-                .is_ok_and(|line| line.ends_with(serving.as_bytes()))
+            && fs::read(process.join("cmdline")).is_ok_and(|line| line == serving.as_bytes())
             && fs::read(process.join("environ"))
                 .is_ok_and(|environment| directory_under(&base_of(&environment)) == self.directory)
     }
@@ -265,6 +265,8 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
     use std::time::Instant;
 
     #[test]
@@ -279,6 +281,67 @@ mod tests {
             directory_under(&base_of(b"HOME=/home/dev\0")),
             PathBuf::from(format!("/tmp/drover-{uid}"))
         );
+    }
+
+    fn default_runtime() -> Runtime {
+        Runtime {
+            directory: directory_under(Path::new(DEFAULT_BASE)),
+        }
+    }
+
+    #[test]
+    fn another_program_that_serves_is_not_taken_for_the_engine() {
+        let mut foreign = Command::new("sh")
+            .args(["-c", "sleep 30; :", SERVE_COMMAND])
+            .env_remove(BASE_VARIABLE)
+            .spawn()
+            .unwrap();
+        let process = PathBuf::from(format!("/proc/{}", foreign.id()));
+        let started = Instant::now();
+        let serving =
+            || fs::read(process.join("cmdline")).is_ok_and(|line| line.ends_with(b"\0serve\0"));
+        while !serving() && started.elapsed().as_secs() < 20 {
+            std::thread::yield_now();
+        }
+        assert!(serving());
+        let taken = default_runtime().is_served_by(&process);
+        foreign.kill().unwrap();
+        foreign.wait().unwrap();
+        assert!(!taken);
+    }
+
+    #[test]
+    fn the_engine_is_known_by_the_exact_command_that_starts_it() {
+        let mut engine = Command::new("sh")
+            .args(["-c", "sleep 30; :", SERVE_COMMAND])
+            .arg0(OWN_EXECUTABLE)
+            .env_remove(BASE_VARIABLE)
+            .spawn()
+            .unwrap();
+        let process = PathBuf::from(format!("/proc/{}", engine.id()));
+        let padded = default_runtime().is_served_by(&process);
+        engine.kill().unwrap();
+        engine.wait().unwrap();
+        assert!(!padded);
+
+        let place = tempfile::tempdir().unwrap();
+        fs::write(place.path().join(SERVE_COMMAND), "sleep 30; :\n").unwrap();
+        let mut engine = Command::new("sh")
+            .arg0(OWN_EXECUTABLE)
+            .arg(SERVE_COMMAND)
+            .current_dir(place.path())
+            .env_remove(BASE_VARIABLE)
+            .spawn()
+            .unwrap();
+        let process = PathBuf::from(format!("/proc/{}", engine.id()));
+        let started = Instant::now();
+        while !default_runtime().is_served_by(&process) && started.elapsed().as_secs() < 20 {
+            std::thread::yield_now();
+        }
+        let seen = default_runtime().is_served_by(&process);
+        engine.kill().unwrap();
+        engine.wait().unwrap();
+        assert!(seen);
     }
 
     #[test]

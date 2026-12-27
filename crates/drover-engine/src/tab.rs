@@ -26,7 +26,6 @@ pub const ROW_MARKER: &str = "//";
 const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
 const LAST_WORDS_MAX: usize = 1 << 20;
-const FOREGROUND_CHECKS: u32 = 40;
 const FOREGROUND_PAUSE: Duration = Duration::from_millis(250);
 const KILL_GRACE: Timespec = Timespec {
     tv_sec: 10,
@@ -398,18 +397,19 @@ impl Tab {
     }
 
     pub fn end_shell(&self, shell_exit: &UnixStream) {
+        let deadline = Instant::now() + Duration::from_secs(KILL_GRACE.tv_sec as u64);
         let mut sources = [PollFd::new(shell_exit, PollFlags::IN)];
         if !matches!(poll(&mut sources, Some(&KILL_GRACE)), Ok(ended) if ended > 0) {
             self.finish_off();
         }
-        self.end_foreground();
+        self.end_foreground(deadline);
     }
 
-    fn end_foreground(&self) {
+    fn end_foreground(&self, deadline: Instant) {
         let Some(group) = locked(&self.hung_up).take() else {
             return;
         };
-        for _ in 0..FOREGROUND_CHECKS {
+        while Instant::now() < deadline {
             if !group_lives_in(self.session, group.as_raw_nonzero().get()) {
                 return;
             }

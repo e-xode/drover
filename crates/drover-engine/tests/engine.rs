@@ -678,8 +678,11 @@ fn no_second_daemon_starts_while_one_has_lost_its_folder() {
     let unreachable = (1, "drover-engine: unreachable".to_string());
     assert_eq!(engine.refused(&["list"]), unreachable);
     assert_eq!(engine.refused(&["new", "drv_newcomer_bash_1"]), unreachable);
+    assert_eq!(engine.refused(&["serve"]), unreachable);
     assert_eq!(engine.daemon(), elder);
     signal(elder, "-CONT");
+    assert_eq!(engine.ok(&["serve"]), "ready\n");
+    assert_eq!(engine.daemon(), elder);
     engine.ok(&["new", "drv_newcomer_bash_1"]);
     assert_eq!(engine.sessions().len(), 2);
     assert_eq!(engine.daemon(), elder);

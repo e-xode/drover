@@ -76,6 +76,12 @@ fn reach_starting(runtime: &Runtime) -> Result<UnixStream, Failure> {
     }
 }
 
+pub fn ensure_running() -> Result<String, Failure> {
+    let runtime = Runtime::locate()?;
+    runtime.create()?;
+    reach_starting(&runtime).map(|_| format!("{READY}\n"))
+}
+
 pub fn ask_starting(request: &Request) -> Result<String, Failure> {
     let runtime = Runtime::locate()?;
     runtime.create()?;
