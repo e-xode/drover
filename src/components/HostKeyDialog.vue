@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { actions } from '../stores/fleet'
@@ -13,6 +13,7 @@ const { t } = useI18n()
 const presented = ref(null)
 const busy = ref(true)
 const error = ref('')
+const unverified = computed(() => !props.machine.hostKeyFingerprint)
 
 onMounted(async () => {
   try {
@@ -37,10 +38,15 @@ async function trust() {
 </script>
 
 <template>
-  <BaseDialog :title="t('machines.hostKeyChangedTitle', { label: machine.label })" @close="emit('close')">
-    <p>{{ t('machines.hostKeyChangedIntro') }}</p>
-    <p class="muted">{{ t('machines.hostKeyKnown') }}</p>
-    <code class="code-block">{{ machine.hostKeyFingerprint }}</code>
+  <BaseDialog
+    :title="t(unverified ? 'machines.hostKeyNewTitle' : 'machines.hostKeyChangedTitle', { label: machine.label })"
+    @close="emit('close')"
+  >
+    <p>{{ t(unverified ? 'machines.hostKeyNewIntro' : 'machines.hostKeyChangedIntro') }}</p>
+    <template v-if="!unverified">
+      <p class="muted">{{ t('machines.hostKeyKnown') }}</p>
+      <code class="code-block">{{ machine.hostKeyFingerprint }}</code>
+    </template>
     <p class="muted">{{ t('machines.hostKeyPresented') }}</p>
     <code v-if="presented" class="code-block">{{ presented.algorithm }} {{ presented.fingerprint }}</code>
     <p v-else-if="busy" class="muted">{{ t('machines.checking') }}</p>
@@ -49,7 +55,9 @@ async function trust() {
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <template #actions>
       <button class="button" type="button" @click="emit('close')">{{ t('common.cancel') }}</button>
-      <button class="button button--danger" type="button" :disabled="busy || !presented" @click="trust">{{ t('machines.hostKeyTrust') }}</button>
+      <button class="button" :class="unverified ? 'button--primary' : 'button--danger'" type="button" :disabled="busy || !presented" @click="trust">
+        {{ t(unverified ? 'machines.hostKeyNewTrust' : 'machines.hostKeyTrust') }}
+      </button>
     </template>
   </BaseDialog>
 </template>

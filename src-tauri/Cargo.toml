@@ -4,6 +4,7 @@ description = "Desktop and mobile client for coding agents running on remote mac
 version.workspace = true
 edition.workspace = true
 publish = false
+license.workspace = true
 
 [lib]
 name = "drover_lib"

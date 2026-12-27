@@ -6,6 +6,33 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+### Added
+
+- Paste an image into a terminal: it is copied to the machine, under `~/.cache/drover/images`, and
+  its path is typed for you. Images older than a day are removed at the next paste.
+- Focus mode: F11, or the button at the right of the tabs, puts the window in full screen and shows
+  the terminal alone.
+- Double-click a machine, or a session on a wide screen, to rename it.
+- Ctrl+Backspace erases a whole word in a terminal, and Ctrl+Shift+C copies the selection.
+- The Windows installer, the application and its uninstaller are code-signed.
+- Drover is open source, under the MIT licence.
+
+### Changed
+
+- Ctrl+V pastes into a terminal, so dictation tools can write in it. It is no longer sent to the
+  program on the machine; in vim, Ctrl+Q starts a block selection.
+- Changing or removing a machine says so before its own SSH key is deleted from the keychain.
+- The browser menu of the right click is gone.
+- The SSH key button at the top of the list moved to Add a machine, where the key is chosen.
+
+### Fixed
+
+- Drop-down lists are readable.
+
+## [0.2.1] - 2026-12-27
+
 ### Added
 
 - Register machines from the interface: host key shown for comparison before the machine is
@@ -19,5 +46,13 @@ All notable changes to Drover are documented here. The format follows
 - The Android package refuses system backup and device-to-device transfer of its data.
 - Touch key bar (Ctrl, Esc, Tab, arrows) and a single-column layout on narrow screens.
 - Interface in English and French.
+- Use an existing SSH key (Ed25519, ECDSA or RSA; OpenSSH, PEM or PuTTY) instead of the generated
+  one, on Linux and Windows.
+- A key of its own for a machine, chosen or imported when the machine is added, on Linux and
+  Windows with a system keychain.
+- One editable JSON file, `~/.drover/config.json`, for machines, language and terminal settings.
+  A machine written there by hand without a `hostKey` is contacted only after you have checked its
+  host key; a `hostKey` you write yourself is trusted as it is.
+- The command that authorises the key never appends it to the previous line of `authorized_keys`.
 - Build scripts for Linux and Android on the development server, and a Windows installer built by
   GitHub Actions.

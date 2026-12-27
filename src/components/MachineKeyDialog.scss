@@ -1,0 +1,10 @@
+@use '../styles/variables' as *;
+
+.machine-key {
+  &__confirm {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    min-height: $touch-target;
+  }
+}

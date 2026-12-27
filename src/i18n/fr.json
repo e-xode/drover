@@ -13,7 +13,7 @@
   },
   "key": {
     "createTitle": "Créer la clé de cet appareil",
-    "createIntro": "Drover se connecte à vos machines avec une clé SSH propre à cet appareil. Sa partie privée n'en sort jamais.",
+    "createIntro": "Drover se connecte à vos machines avec une clé SSH. Créez-en une pour cet appareil, ou utilisez une clé que vous avez déjà. La partie privée ne sort pas de l’appareil.",
     "createKeyring": "Elle sera conservée dans le trousseau du système.",
     "createPassphrase": "Cet appareil n'offre pas de trousseau système à Drover. La clé sera enregistrée chiffrée par une phrase de passe, à saisir au démarrage de l'application.",
     "passphrase": "Phrase de passe",
@@ -24,11 +24,28 @@
     "unlockTitle": "Déverrouiller la clé de l'appareil",
     "unlockIntro": "Saisissez la phrase de passe qui protège la clé de cet appareil.",
     "unlock": "Déverrouiller",
-    "dialogTitle": "Clé publique de cet appareil",
-    "dialogIntro": "Ajoutez cette ligne à ~/.ssh/authorized_keys sur chaque machine, pour l'utilisateur avec lequel Drover se connecte.",
+    "dialogTitle": "Clé SSH",
+    "dialogIntro": "La clé par défaut : les machines qui n’ont pas la leur se connectent avec elle. Si une machine ne l’accepte pas encore, ajoutez cette ligne à ~/.ssh/authorized_keys pour l’utilisateur avec lequel Drover se connecte.",
     "installCommand": "Ou lancez ceci sur la machine :",
     "storeUnavailable": "Rien n'a été créé ni remplacé. Si la clé est dans le trousseau du système, déverrouillez le trousseau, puis réessayez.",
-    "show": "Clé de l'appareil"
+    "show": "Voir la clé publique de Drover",
+    "importAction": "Utiliser une clé existante",
+    "importTitle": "Utiliser une clé SSH existante",
+    "importIntro": "Drover copie la clé dans son propre stockage sécurisé. Votre fichier n’est pas modifié.",
+    "importFound": "Clés trouvées dans votre dossier .ssh",
+    "importEncrypted": "(protégée par une phrase de passe)",
+    "importPath": "Chemin du fichier de clé privée",
+    "importPathHint": "Le fichier sans .pub, par exemple ~/.ssh/id_rsa.",
+    "importFilePassphrase": "Phrase de passe de ce fichier de clé",
+    "importStorePassphrase": "Phrase de passe pour protéger la clé dans Drover",
+    "importSubmit": "Utiliser cette clé",
+    "replaceConfirm": "Supprimer la clé actuelle de Drover et utiliser celle-ci à la place. Les machines qui n’acceptent que la clé actuelle refuseront Drover.",
+    "importUnprotected": "Si votre fichier est protégé par une phrase de passe, la copie est conservée sans elle : c’est le trousseau du système qui la protège, et Drover ne la redemandera pas.",
+    "importConvertHint": "Si la phrase de passe est bonne, ce fichier utilise un chiffrement que Drover ne sait pas lire. Convertissez-en une copie avec : ssh-keygen -p -f {'<'}copie{'>'}",
+    "choice": "Clé SSH de cette machine",
+    "choiceDefault": "Clé par défaut de Drover",
+    "choiceImport": "Un autre fichier de clé…",
+    "dropConfirm": "Supprimer du trousseau de Drover la clé actuelle de cette machine. Aucune autre machine ne l’utilise ; votre fichier de clé n’est pas modifié."
   },
   "machines": {
     "title": "Machines",
@@ -45,8 +62,8 @@
     "fingerprintIntro": "La machine a présenté cette clé d'hôte. Comparez-la au résultat de cette commande, lancée sur la machine elle-même :",
     "fingerprintCommand": "for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf \"$f\"; done",
     "trust": "Elle correspond, ajouter la machine",
-    "authorizeIntro": "Si ce n'est pas déjà fait, lancez ceci sur la machine, avec l'utilisateur de connexion de Drover :",
-    "authorizeTitle": "Autoriser cet appareil",
+    "authorizeIntro": "Si cette clé n’ouvre pas encore la machine, lancez ceci dessus, avec l’utilisateur de connexion de Drover :",
+    "authorizeTitle": "Autoriser la clé",
     "removeConfirm": "Retirer {label} de Drover ? Les sessions en cours sur la machine ne sont pas arrêtées.",
     "connecting": "Connexion…",
     "newSession": "Nouvelle session",
@@ -56,7 +73,14 @@
     "hostKeyKnown": "Clé à laquelle Drover faisait confiance",
     "hostKeyPresented": "Clé présentée maintenant",
     "hostKeyReview": "Examiner la clé",
-    "hostKeyTrust": "J'ai vérifié sur la machine, faire confiance à la nouvelle clé"
+    "hostKeyTrust": "J'ai vérifié sur la machine, faire confiance à la nouvelle clé",
+    "hostKeyNewTitle": "Vérifier la clé d’hôte de {label}",
+    "hostKeyNewIntro": "Cette machine a été ajoutée dans le fichier de configuration sans clé d’hôte. Rien ne lui est envoyé tant que vous n’avez pas vérifié la clé.",
+    "hostKeyNewTrust": "J’ai vérifié sur la machine, faire confiance à cette clé",
+    "keyTitle": "Clé SSH de {label}",
+    "chooseKey": "Choisir la clé",
+    "rename": "Nouveau nom de la machine",
+    "removeKey": "Sa clé SSH, qu’aucune autre machine n’utilise, est supprimée du trousseau de Drover. Votre fichier de clé n’est pas modifié."
   },
   "sessions": {
     "createTitle": "Nouvelle session sur {label}",
@@ -74,16 +98,22 @@
     "closeTab": "Arrêter cet onglet",
     "closeTabConfirm": "Arrêter {name} ? Ce qui y tourne est terminé sur la machine.",
     "stop": "Arrêter",
-    "menu": "Machines et sessions"
+    "menu": "Machines et sessions",
+    "rename": "Nouveau nom de la session"
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
     "connecting": "Rattachement…",
     "disconnected": "Connexion perdue. La session continue sur la machine.",
     "reconnecting": "Reconnexion…",
-    "reconnect": "Reconnecter maintenant"
+    "reconnect": "Reconnecter maintenant",
+    "sendingImage": "Envoi de l’image à la machine…"
   },
   "keys": { "esc": "Échap", "tab": "Tab", "ctrl": "Ctrl" },
+  "focus": {
+    "enter": "Mode concentration (F11)",
+    "leave": "Quitter le mode concentration (F11)"
+  },
   "errors": {
     "key_missing": "Cet appareil n'a pas encore de clé.",
     "key_locked": "La clé de l'appareil est verrouillée.",
@@ -104,6 +134,16 @@
     "terminal_not_found": "Ce terminal est fermé.",
     "io": "Le stockage local n'a pas pu être lu ou écrit.",
     "ssh": "La connexion SSH a échoué.",
-    "unknown": "Une erreur est survenue."
+    "unknown": "Une erreur est survenue.",
+    "key_file_unreadable": "Ce fichier ne peut pas être lu.",
+    "key_file_unsupported": "Ce n’est pas une clé privée utilisable par Drover (Ed25519, ECDSA ou RSA ; OpenSSH, PEM ou PuTTY).",
+    "key_file_locked": "Ce fichier de clé est protégé : saisissez sa phrase de passe.",
+    "key_too_large": "Cette clé est trop grande pour le trousseau du système (RSA jusqu’à 4096 bits).",
+    "config_invalid": "Le fichier de configuration n’est pas valide. Il n’a pas été modifié.",
+    "host_key_unknown": "La clé d’hôte de cette machine n’a pas encore été vérifiée.",
+    "key_unknown": "La clé de cette machine n’est pas dans Drover. Choisissez-la à nouveau.",
+    "image_unsupported": "Seules les images PNG, JPEG, GIF et WebP peuvent être collées.",
+    "image_too_large": "Cette image dépasse 10 Mo.",
+    "session_exists": "Une session porte déjà ce nom."
   }
 }

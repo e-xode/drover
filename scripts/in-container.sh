@@ -3,8 +3,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 MODE="${1:-}"
 case "$MODE" in
-  check|build-linux|clean) ;;
-  *) fail "usage: scripts/in-container.sh check|build-linux|clean" ;;
+  check|build-linux|fmt|clean) ;;
+  *) fail "usage: scripts/in-container.sh check|build-linux|fmt|clean" ;;
 esac
 
 need docker "The container route needs Docker, without sudo."
@@ -39,6 +39,12 @@ if ! docker image inspect "$TOOLS_IMAGE" >/dev/null 2>&1; then
 fi
 
 NETWORK=()
+declare -A BEFORE_FORMAT=()
+if [ "$MODE" = "fmt" ]; then
+  while IFS= read -r file; do
+    BEFORE_FORMAT["$file"]="$(sha256sum < "$ROOT/$file")"
+  done < <(cd "$ROOT" && git ls-files --cached --others --exclude-standard '*.rs')
+fi
 if [ "$MODE" = "check" ]; then
   docker build -q -t "$SSHD_IMAGE" "$ROOT/tests/sshd" >/dev/null
   docker volume create "$KEYS_VOLUME" >/dev/null
@@ -48,6 +54,8 @@ if [ "$MODE" = "check" ]; then
     -e DROVER_TEST_SSH_HOST=127.0.0.1 -e DROVER_TEST_SSH_PORT=22 -e DROVER_TEST_SSH_USER=dev
     -e DROVER_TEST_AUTHORIZED_KEYS=/keys/authorized_keys)
   COMMAND="npm ci --no-audit --no-fund && ./scripts/check.sh"
+elif [ "$MODE" = "fmt" ]; then
+  COMMAND="cargo fmt --all"
 else
   COMMAND="./scripts/build-linux.sh"
 fi
@@ -62,6 +70,19 @@ docker create --name "$RUN_ID" "${NETWORK[@]}" \
 
 STATUS=0
 docker start -a "$RUN_ID" || STATUS=$?
+
+if [ "$STATUS" -eq 0 ] && [ "$MODE" = "fmt" ]; then
+  FORMATTED="$(mktemp)"
+  for file in "${!BEFORE_FORMAT[@]}"; do
+    docker cp "$RUN_ID:/build/$file" "$FORMATTED"
+    cmp -s "$FORMATTED" "$ROOT/$file" && continue
+    [ "$(sha256sum < "$ROOT/$file")" = "${BEFORE_FORMAT[$file]}" ] ||
+      fail "$file changed while it was being formatted: run fmt again"
+    cat "$FORMATTED" > "$ROOT/$file"
+    say "Formatted $file"
+  done
+  rm -f "$FORMATTED"
+fi
 
 if [ "$STATUS" -eq 0 ] && [ "$MODE" = "build-linux" ]; then
   fresh_artifacts linux

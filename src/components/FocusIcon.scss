@@ -1,0 +1,9 @@
+@use '../styles/variables' as *;
+
+.focus-icon {
+  width: $space-4;
+  height: $space-4;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}

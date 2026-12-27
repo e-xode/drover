@@ -53,6 +53,57 @@ describe('fleet store', () => {
     expect(state.machines).toHaveLength(3)
   })
 
+  it('imports an existing key only when the replacement is asked for', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const before = state.key.publicKey
+    const [, protectedKey] = await actions.listKeyCandidates()
+    const request = { path: protectedKey.path, filePassphrase: '', passphrase: null, replace: false }
+    await expect(actions.importKey(request)).rejects.toMatchObject({ code: 'key_exists' })
+    await expect(actions.importKey({ ...request, replace: true })).rejects.toMatchObject({ code: 'key_file_locked' })
+    expect(state.key.publicKey).toBe(before)
+    await actions.importKey({ ...request, replace: true, filePassphrase: 'preview-passphrase' })
+    expect(state.key.publicKey).not.toBe(before)
+    expect(state.machines).toHaveLength(3)
+  })
+
+  it('gives a machine its own key, imported from a file when asked', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const selection = { choice: '+import', path: '/home/dev/.ssh/id_rsa', filePassphrase: '' }
+    await expect(actions.resolveKey(selection)).rejects.toMatchObject({ code: 'key_file_locked' })
+    const key = await actions.resolveKey({ ...selection, filePassphrase: 'preview-passphrase' })
+    expect(key.name).toBe('id_rsa')
+    await actions.setMachineKey('m2', key.name)
+    expect(state.machines.find((machine) => machine.id === 'm2').key).toBe('id_rsa')
+    expect((await actions.resolveKey({ choice: 'id_rsa' })).installCommand).toBe(key.installCommand)
+    await expect(actions.resolveKey({ choice: 'gone' })).rejects.toMatchObject({ code: 'key_unknown' })
+    expect((await actions.resolveKey({ choice: '' })).name).toBe('')
+  })
+
+  it('keeps no key when a machine is only checked', async () => {
+    const { actions } = setup()
+    await actions.start()
+    const selection = { choice: '+import', path: '/home/dev/.ssh/id_ed25519', filePassphrase: '' }
+    expect((await actions.previewKey(selection)).installCommand).toContain('authorized_keys')
+    expect(await actions.listKeys()).toHaveLength(0)
+    await actions.addMachineWithKey({ label: 'New', host: 'new.example.test', port: 22, user: 'dev' }, 'key', selection)
+    expect((await actions.listKeys()).map((key) => key.name)).toEqual(['id_ed25519'])
+  })
+
+  it('renames a machine, and a session that stays selected', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    await actions.renameMachine('m1', 'Forge')
+    expect(state.machines[0].label).toBe('Forge')
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    await expect(actions.renameSession('m1', 'api', 'web-front')).rejects.toMatchObject({ code: 'session_exists' })
+    await actions.renameSession('m1', 'api', 'backend')
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'backend' })
+    expect(state.activeTab['m1/backend']).toBe('drv_backend_bash_2')
+  })
+
   it('creates a session, selects its tab and clears the selection when it ends', async () => {
     const { state, actions } = setup()
     await actions.start()

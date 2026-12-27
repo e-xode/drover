@@ -1,8 +1,15 @@
 import { textToBytes } from '../shared/bytes'
 import { isValidSessionName } from '../shared/names'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
 const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewHostKeyPreviewHostKeyPreviewHostK'
+const IMPORTED_KEY = 'ssh-rsa AAAAB3NzaC1yc2EAAAAPreviewOnlyNotARealKeyPreviewOnlyNotARealKey dev@laptop'
+const FILE_PASSPHRASE = 'preview-passphrase'
+const CANDIDATES = [
+  { name: 'id_ed25519', path: '/home/dev/.ssh/id_ed25519', encrypted: false },
+  { name: 'id_rsa', path: '/home/dev/.ssh/id_rsa', encrypted: true }
+]
 const FINGERPRINT = 'SHA256:PreviewPreviewPreviewPreviewPreviewPreview0'
 
 function fail(code, message) {
@@ -31,6 +38,7 @@ export function createMockBackend(search) {
     needsPassphrase: params.get('storage') === 'passphrase',
     storage: params.get('storage') || 'keyring'
   }
+  const canImport = params.get('import') !== 'off'
   const machines = params.has('empty')
     ? []
     : [
@@ -48,8 +56,36 @@ export function createMockBackend(search) {
   }
   let nextMachine = 10
 
+  const storedKeys = []
+
+  function installLine(publicKey) {
+    return `printf '\\n%s\\n' '${publicKey}' >> ~/.ssh/authorized_keys`
+  }
+
+  function readKeyFile(path, filePassphrase) {
+    if (path.includes('missing')) {
+      return 'key_file_unreadable'
+    }
+    if (path.endsWith('.pub')) {
+      return 'key_file_unsupported'
+    }
+    const encrypted = CANDIDATES.some((candidate) => candidate.path === path && candidate.encrypted)
+    if (encrypted && !filePassphrase) {
+      return 'key_file_locked'
+    }
+    return encrypted && filePassphrase !== FILE_PASSPHRASE ? 'bad_passphrase' : null
+  }
+
   function status() {
-    return { state: key.state, publicKey: key.state === 'ready' ? key.publicKey : null, needsPassphrase: key.needsPassphrase, storage: key.storage }
+    const publicKey = key.state === 'ready' ? key.publicKey : null
+    return {
+      state: key.state,
+      publicKey,
+      installCommand: publicKey && installLine(publicKey),
+      canImport,
+      needsPassphrase: key.needsPassphrase,
+      storage: key.storage
+    }
   }
 
   return {
@@ -68,6 +104,52 @@ export function createMockBackend(search) {
       key.state = 'ready'
       return status()
     },
+    keyCandidates: async () => CANDIDATES.map((candidate) => ({ ...candidate })),
+    async keyImport({ path, filePassphrase, passphrase, replace }) {
+      if (key.state !== 'missing' && !replace) {
+        return fail('key_exists')
+      }
+      const refusal = readKeyFile(path, filePassphrase)
+      if (refusal) {
+        return fail(refusal)
+      }
+      if (key.needsPassphrase && (passphrase || '').length < 8) {
+        return fail('passphrase_too_short')
+      }
+      key.state = 'ready'
+      key.publicKey = IMPORTED_KEY
+      return status()
+    },
+    keyList: async () => storedKeys.map((stored) => ({ ...stored })),
+    async keyAdd({ path, filePassphrase }) {
+      const refusal = readKeyFile(path, filePassphrase)
+      if (refusal) {
+        return fail(refusal)
+      }
+      const name = path.split(/[\\/]/).pop()
+      let stored = storedKeys.find((item) => item.name === name)
+      if (!stored) {
+        stored = { name, publicKey: IMPORTED_KEY, installCommand: installLine(IMPORTED_KEY) }
+        storedKeys.push(stored)
+      }
+      return { ...stored }
+    },
+    async keyPreview({ path, filePassphrase }) {
+      const refusal = readKeyFile(path, filePassphrase)
+      return refusal ? fail(refusal) : { name: '', publicKey: IMPORTED_KEY, installCommand: installLine(IMPORTED_KEY) }
+    },
+    async keyRelease(name) {
+      const index = storedKeys.findIndex((stored) => stored.name === name)
+      if (index >= 0 && !machines.some((machine) => machine.key === name)) {
+        storedKeys.splice(index, 1)
+      }
+    },
+    async machineSetKey(machineId, chosen) {
+      const machine = machines.find((item) => item.id === machineId)
+      machine.key = chosen
+      return { ...machine }
+    },
+    settingsGet: async () => ({ ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }),
     machinesList: async () => machines.map((machine) => ({ ...machine })),
     async machineProbe(host) {
       if (host.startsWith('down')) {
@@ -92,11 +174,29 @@ export function createMockBackend(search) {
       sessions[machineId] = sessions[machineId] || []
       return { ...machines.find((machine) => machine.id === machineId) }
     },
+    imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
+    windowFullscreen: async () => {},
     async sessionsList(machineId) {
       if (sessions[machineId] === null) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
       }
       return (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) }))
+    },
+    async machineRename(machineId, label) {
+      const machine = machines.find((item) => item.id === machineId)
+      machine.label = label
+      return { ...machine }
+    },
+    async sessionRename(machineId, session, name) {
+      if (!isValidSessionName(name)) {
+        return fail('invalid_name')
+      }
+      if (sessions[machineId].some((item) => item.name === name)) {
+        return fail('session_exists')
+      }
+      const target = sessions[machineId].find((item) => item.name === session)
+      target.name = name
+      target.tabs = target.tabs.map((item) => ({ ...item, tmuxName: `drv_${name}_${item.kind}_${item.index}` }))
     },
     async tabCreate(machineId, session, kind, directory) {
       if (!isValidSessionName(session)) {

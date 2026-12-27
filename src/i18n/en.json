@@ -13,7 +13,7 @@
   },
   "key": {
     "createTitle": "Create this device's key",
-    "createIntro": "Drover connects to your machines with an SSH key that belongs to this device only. The private part never leaves it.",
+    "createIntro": "Drover connects to your machines with an SSH key. Create one for this device, or use a key you already have. The private part never leaves the device.",
     "createKeyring": "It will be kept in the system keychain.",
     "createPassphrase": "This device has no system keychain available to Drover. The key will be stored encrypted with a passphrase that you type when the application starts.",
     "passphrase": "Passphrase",
@@ -24,11 +24,28 @@
     "unlockTitle": "Unlock the device key",
     "unlockIntro": "Type the passphrase that protects this device's key.",
     "unlock": "Unlock",
-    "dialogTitle": "This device's public key",
-    "dialogIntro": "Add this line to ~/.ssh/authorized_keys on each machine, for the user Drover connects as.",
+    "dialogTitle": "SSH key",
+    "dialogIntro": "The default key: machines that have none of their own connect with it. If a machine does not accept it yet, add this line to ~/.ssh/authorized_keys for the user Drover connects as.",
     "installCommand": "Or run this on the machine:",
     "storeUnavailable": "Nothing was created or replaced. If the key is kept in the system keychain, unlock the keychain, then retry.",
-    "show": "Device key"
+    "show": "Show Drover’s public key",
+    "importAction": "Use an existing key",
+    "importTitle": "Use an existing SSH key",
+    "importIntro": "Drover copies the key into its own secure storage. Your file is not changed.",
+    "importFound": "Keys found in your .ssh folder",
+    "importEncrypted": "(protected by a passphrase)",
+    "importPath": "Path of the private key file",
+    "importPathHint": "The file without .pub, for instance ~/.ssh/id_rsa.",
+    "importFilePassphrase": "Passphrase of this key file",
+    "importStorePassphrase": "Passphrase to protect the key in Drover",
+    "importSubmit": "Use this key",
+    "replaceConfirm": "Delete Drover's current key and use this one instead. Machines that only accept the current key will refuse Drover.",
+    "importUnprotected": "If your file is protected by a passphrase, the copy is kept without it: the system keychain protects it, and Drover will not ask for it again.",
+    "importConvertHint": "If the passphrase is right, this file uses an encryption Drover cannot read. Convert a copy of it with: ssh-keygen -p -f {'<'}copy{'>'}",
+    "choice": "SSH key of this machine",
+    "choiceDefault": "Drover's default key",
+    "choiceImport": "Another key file…",
+    "dropConfirm": "Delete this machine’s current key from Drover’s keychain. No other machine uses it; your key file is not changed."
   },
   "machines": {
     "title": "Machines",
@@ -45,8 +62,8 @@
     "fingerprintIntro": "The machine presented this host key. Compare it with the output of this command, run on the machine itself:",
     "fingerprintCommand": "for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf \"$f\"; done",
     "trust": "It matches, add the machine",
-    "authorizeIntro": "If it is not done yet, run this on the machine, as the user Drover connects as:",
-    "authorizeTitle": "Authorise this device",
+    "authorizeIntro": "If this key does not open the machine yet, run this on it, as the user Drover connects as:",
+    "authorizeTitle": "Authorise the key",
     "removeConfirm": "Remove {label} from Drover? Sessions running on the machine are not stopped.",
     "connecting": "Connecting…",
     "newSession": "New session",
@@ -56,7 +73,14 @@
     "hostKeyKnown": "Key Drover trusted",
     "hostKeyPresented": "Key presented now",
     "hostKeyReview": "Review the key",
-    "hostKeyTrust": "I checked on the machine, trust the new key"
+    "hostKeyTrust": "I checked on the machine, trust the new key",
+    "hostKeyNewTitle": "Check the host key of {label}",
+    "hostKeyNewIntro": "This machine was added to the configuration file without a host key. Nothing is sent to it until you have checked the key.",
+    "hostKeyNewTrust": "I checked on the machine, trust this key",
+    "keyTitle": "SSH key of {label}",
+    "chooseKey": "Choose the key",
+    "rename": "New name of the machine",
+    "removeKey": "Its SSH key, used by no other machine, is deleted from Drover’s keychain. Your key file is not changed."
   },
   "sessions": {
     "createTitle": "New session on {label}",
@@ -74,16 +98,22 @@
     "closeTab": "Stop this tab",
     "closeTabConfirm": "Stop {name}? What runs in it is terminated on the machine.",
     "stop": "Stop it",
-    "menu": "Machines and sessions"
+    "menu": "Machines and sessions",
+    "rename": "New name of the session"
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
     "connecting": "Attaching…",
     "disconnected": "Connection lost. The session keeps running on the machine.",
     "reconnecting": "Reconnecting…",
-    "reconnect": "Reconnect now"
+    "reconnect": "Reconnect now",
+    "sendingImage": "Sending the image to the machine…"
   },
   "keys": { "esc": "Esc", "tab": "Tab", "ctrl": "Ctrl" },
+  "focus": {
+    "enter": "Focus mode (F11)",
+    "leave": "Leave focus mode (F11)"
+  },
   "errors": {
     "key_missing": "This device has no key yet.",
     "key_locked": "The device key is locked.",
@@ -104,6 +134,16 @@
     "terminal_not_found": "This terminal is closed.",
     "io": "The local storage could not be read or written.",
     "ssh": "The SSH connection failed.",
-    "unknown": "Something went wrong."
+    "unknown": "Something went wrong.",
+    "key_file_unreadable": "This file cannot be read.",
+    "key_file_unsupported": "This is not a private key Drover can use (Ed25519, ECDSA or RSA; OpenSSH, PEM or PuTTY).",
+    "key_file_locked": "This key file is protected: type its passphrase.",
+    "key_too_large": "This key is too large for the system keychain (RSA up to 4096 bits).",
+    "config_invalid": "The configuration file is not valid. It was left untouched.",
+    "host_key_unknown": "The host key of this machine has not been checked yet.",
+    "key_unknown": "The key of this machine is not in Drover. Choose it again.",
+    "image_unsupported": "Only PNG, JPEG, GIF and WebP images can be pasted.",
+    "image_too_large": "This image is larger than 10 MB.",
+    "session_exists": "A session already has this name."
   }
 }

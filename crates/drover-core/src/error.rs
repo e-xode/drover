@@ -13,12 +13,30 @@ pub enum CoreError {
     BadPassphrase,
     #[error("the passphrase must have at least {0} characters")]
     PassphraseTooShort(usize),
+    #[error("the key file cannot be read")]
+    KeyFileUnreadable,
+    #[error("this key format or type is not supported")]
+    KeyFileUnsupported,
+    #[error("the key file is protected by a passphrase")]
+    KeyFileLocked,
+    #[error("the key is too large for the system keychain")]
+    KeyTooLarge,
     #[error("key storage failed: {0}")]
     KeyStore(String),
     #[error("invalid name: {0}")]
     InvalidName(String),
     #[error("invalid input: {0}")]
     InvalidInput(String),
+    #[error("the key of this machine is not in Drover")]
+    KeyUnknown,
+    #[error("invalid configuration file {0}")]
+    ConfigInvalid(String),
+    #[error("the host key of the machine has not been verified yet")]
+    HostKeyUnknown,
+    #[error("this is not a PNG, JPEG, GIF or WebP image")]
+    ImageUnsupported,
+    #[error("the image is larger than 10 MB")]
+    ImageTooLarge,
     #[error("unknown machine")]
     MachineNotFound,
     #[error("machine unreachable: {0}")]
@@ -35,6 +53,8 @@ pub enum CoreError {
     DirectoryMissing(String),
     #[error("remote command failed: {0}")]
     RemoteCommand(String),
+    #[error("a session already has this name")]
+    SessionExists,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -51,9 +71,18 @@ impl CoreError {
             CoreError::KeyExists => "key_exists",
             CoreError::BadPassphrase => "bad_passphrase",
             CoreError::PassphraseTooShort(_) => "passphrase_too_short",
+            CoreError::KeyFileUnreadable => "key_file_unreadable",
+            CoreError::KeyFileUnsupported => "key_file_unsupported",
+            CoreError::KeyFileLocked => "key_file_locked",
+            CoreError::KeyTooLarge => "key_too_large",
             CoreError::KeyStore(_) => "key_store",
             CoreError::InvalidName(_) => "invalid_name",
             CoreError::InvalidInput(_) => "invalid_input",
+            CoreError::KeyUnknown => "key_unknown",
+            CoreError::ConfigInvalid(_) => "config_invalid",
+            CoreError::HostKeyUnknown => "host_key_unknown",
+            CoreError::ImageUnsupported => "image_unsupported",
+            CoreError::ImageTooLarge => "image_too_large",
             CoreError::MachineNotFound => "machine_not_found",
             CoreError::Unreachable(_) => "unreachable",
             CoreError::Timeout => "timeout",
@@ -62,6 +91,7 @@ impl CoreError {
             CoreError::TmuxMissing => "tmux_missing",
             CoreError::DirectoryMissing(_) => "directory_missing",
             CoreError::RemoteCommand(_) => "remote_command",
+            CoreError::SessionExists => "session_exists",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

@@ -6,6 +6,10 @@
   box-sizing: border-box;
 }
 
+:root {
+  color-scheme: dark;
+}
+
 html,
 body,
 #app {
@@ -23,9 +27,15 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
+}
+
+option {
+  background: $color-surface-raised;
+  color: $color-text;
 }
 
 button {

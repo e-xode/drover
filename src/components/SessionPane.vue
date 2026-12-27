@@ -1,18 +1,20 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
 import { TAB_KINDS, tabLabel } from '../shared/names'
 import { actions } from '../stores/fleet'
+import FocusIcon from './FocusIcon.vue'
 import KeyBar from './KeyBar.vue'
 
 const props = defineProps({
   machine: { type: Object, required: true },
   session: { type: Object, required: true },
-  activeTab: { type: String, default: '' }
+  activeTab: { type: String, default: '' },
+  focused: { type: Boolean, default: false }
 })
-const emit = defineEmits(['open-menu'])
+const emit = defineEmits(['open-menu', 'focus-mode'])
 const { t } = useI18n()
 const panes = ref({})
 const stopping = ref(null)
@@ -20,6 +22,14 @@ const busy = ref(false)
 const error = ref('')
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
+
+watch(
+  () => props.focused,
+  async () => {
+    await nextTick()
+    activePane.value?.focus?.()
+  }
+)
 
 function label(tab) {
   return tabLabel(tab, t(`kinds.${tab.kind}`))
@@ -56,7 +66,7 @@ function stop(tab) {
 
 <template>
   <section class="session-pane">
-    <header class="session-pane__bar">
+    <header v-show="!focused" class="session-pane__bar">
       <button class="button button--ghost session-pane__menu" type="button" :aria-label="t('sessions.menu')" @click="emit('open-menu')">☰</button>
       <div class="session-pane__tabs" role="tablist">
         <div v-for="tab in session.tabs" :key="tab.tmuxName" class="tab" :class="{ 'tab--active': tab.tmuxName === activeTab }">
@@ -75,6 +85,9 @@ function stop(tab) {
       <div class="session-pane__add" :aria-label="t('sessions.addTab')">
         <button v-for="kind in TAB_KINDS" :key="kind" class="button button--ghost" type="button" :disabled="busy" @click="add(kind)">
           + {{ t(`kinds.${kind}`) }}
+        </button>
+        <button class="button button--ghost" type="button" :title="t('focus.enter')" :aria-label="t('focus.enter')" @click="emit('focus-mode')">
+          <FocusIcon />
         </button>
       </div>
     </header>

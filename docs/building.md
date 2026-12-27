@@ -13,11 +13,9 @@ CI calls them too.
 A version tag builds Windows and creates a **draft** GitHub Release; `./scripts/release-upload.sh`
 adds the Linux and Android files built on the server.
 
-## Shared server
+## Build options
 
-The disk is shared with production image builds.
-
-- `DROVER_BUILD_LOCK=<path of the server's shared lock file>` makes a build wait for that lock.
+- `DROVER_BUILD_LOCK=<lock file>` makes a build wait for that lock.
 - A build refuses to start under `DROVER_MIN_FREE_GB` (default 8) of free space.
 - Release build directories are deleted at the end unless `DROVER_KEEP_TARGET=1`.
 
@@ -43,6 +41,8 @@ which needs only Docker, without root:
 
 Android has no container route yet: it needs the JDK and the Android SDK below, or the
 `installers` workflow.
+
+`./scripts/in-container.sh fmt` formats the Rust code in place, for a machine without `cargo`.
 
 ## Prerequisites for building without a container
 
@@ -98,8 +98,12 @@ package does not say so.
 
 ## Windows
 
-The installer is not code-signed: Windows SmartScreen shows a warning at the first launch
-("More info", then "Run anyway"). A certificate costs money and is not planned.
+On a tag, `installers` signs the application, its uninstaller and the installer with Azure Artifact
+Signing, through a short-lived GitHub identity: no signing secret is stored. Signing is a job of its
+own: it takes the compiled application, and only it may ask for that identity. It fails unless the
+certificate names E-XODE. By hand, the `sign`
+switch does the same from a branch that Azure trusts; without it the artifact is named
+`drover-windows-unsigned`. SmartScreen may still warn until the signed application is known to it.
 
 ## GitHub Actions
 

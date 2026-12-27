@@ -1,14 +1,23 @@
+use crate::config::ConfigStore;
 use crate::error::CoreError;
-use crate::keys::{DeviceKeyVault, KeyStatus};
-use crate::machines::{validate_host, validate_user, Machine, MachineStore, NewMachine};
+use crate::images;
+use crate::key_file::{self, KeyCandidate};
+use crate::keys::{decode_stored, install_command, DeviceKeyVault, KeyStatus};
+use crate::machines::{
+    new_machine_id, validate_host, validate_user, Machine, NewMachine, LABEL_MAX,
+};
 use crate::names::{tmux_name, validate_session_name, TabKind};
+use crate::settings::Settings;
+use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
     next_output, parse_host_key, probe_host_key, Connection, HostKeyInfo, TerminalOutput,
     TerminalWriter,
 };
 use crate::tmux::{self, Session, Tab};
-use rand::RngExt;
+use russh::keys::{PrivateKey, PublicKey};
+use serde::Serialize;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{Mutex, Notify};
@@ -20,8 +29,6 @@ pub enum TerminalEvent {
 
 pub type TerminalSink = Arc<dyn Fn(u64, TerminalEvent) + Send + Sync>;
 
-const LABEL_MAX: usize = 64;
-
 type MachineLink = Arc<Mutex<Option<Arc<Connection>>>>;
 
 struct OpenTerminal {
@@ -29,23 +36,197 @@ struct OpenTerminal {
     closing: Notify,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredKey {
+    pub name: String,
+    pub public_key: String,
+    pub install_command: String,
+}
+
+impl StoredKey {
+    fn new(name: String, key: &PrivateKey) -> Result<Self, CoreError> {
+        let public_key = key.public_key().to_openssh()?;
+        Ok(Self {
+            name,
+            install_command: install_command(&public_key),
+            public_key,
+        })
+    }
+
+    fn unreadable(name: String) -> Self {
+        Self {
+            name,
+            public_key: String::new(),
+            install_command: String::new(),
+        }
+    }
+
+    fn holds(&self, key: &PrivateKey) -> bool {
+        PublicKey::from_openssh(&self.public_key)
+            .is_ok_and(|stored| stored.key_data() == key.public_key().key_data())
+    }
+}
+
+fn valid_label(label: &str) -> Result<String, CoreError> {
+    let label = label.trim();
+    if label.is_empty() || label.chars().count() > LABEL_MAX || label.chars().any(char::is_control)
+    {
+        return Err(CoreError::InvalidInput("label".to_string()));
+    }
+    Ok(label.to_string())
+}
+
 pub struct Drover {
     vault: DeviceKeyVault,
-    machines: MachineStore,
+    shelf: Option<Box<dyn KeyShelf>>,
+    config: ConfigStore,
     connections: Mutex<HashMap<String, MachineLink>>,
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
 }
 
 impl Drover {
-    pub fn new(vault: DeviceKeyVault, machines: MachineStore) -> Self {
+    pub fn new(vault: DeviceKeyVault, config: ConfigStore) -> Self {
         Self {
             vault,
-            machines,
+            shelf: None,
+            config,
             connections: Mutex::new(HashMap::new()),
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
         }
+    }
+
+    pub fn with_shelf(mut self, shelf: Box<dyn KeyShelf>) -> Self {
+        self.shelf = Some(shelf);
+        self
+    }
+
+    fn shelf(&self) -> Result<&dyn KeyShelf, CoreError> {
+        self.shelf
+            .as_deref()
+            .ok_or_else(|| CoreError::KeyStore("no system keychain".to_string()))
+    }
+
+    fn shelved_key(&self, name: &str) -> Result<Option<PrivateKey>, CoreError> {
+        self.shelf()?
+            .load(name)?
+            .map(|secret| decode_stored(&secret))
+            .transpose()
+    }
+
+    fn machine_key(&self, name: &str) -> Result<Arc<PrivateKey>, CoreError> {
+        if name.is_empty() {
+            return self.vault.private_key();
+        }
+        self.shelved_key(name)?
+            .map(Arc::new)
+            .ok_or(CoreError::KeyUnknown)
+    }
+
+    pub fn key_list(&self) -> Result<Vec<StoredKey>, CoreError> {
+        if self.shelf.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut keys = Vec::new();
+        for name in self.config.keys()? {
+            let Some(secret) = self.shelf()?.load(&name)? else {
+                continue;
+            };
+            keys.push(match decode_stored(&secret) {
+                Ok(key) => StoredKey::new(name, &key)?,
+                Err(_) => StoredKey::unreadable(name),
+            });
+        }
+        Ok(keys)
+    }
+
+    pub fn key_preview(
+        &self,
+        home: &Path,
+        path: &str,
+        file_passphrase: Option<&str>,
+    ) -> Result<StoredKey, CoreError> {
+        let key = key_file::read_key(&key_file::resolve_path(path, home), file_passphrase)?;
+        StoredKey::new(String::new(), &key)
+    }
+
+    pub fn key_add(
+        &self,
+        home: &Path,
+        path: &str,
+        file_passphrase: Option<&str>,
+    ) -> Result<StoredKey, CoreError> {
+        let path = key_file::resolve_path(path, home);
+        let key = key_file::read_key(&path, file_passphrase)?;
+        let known = self.key_list()?;
+        if let Some(same) = known.iter().find(|stored| stored.holds(&key)) {
+            return Ok(same.clone());
+        }
+        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+        let (name, already_shelved) = self.free_key_name(&file_name, &key)?;
+        if !already_shelved {
+            self.shelf()?.save(&name, &key.to_bytes()?)?;
+            if self.shelved_key(&name)?.is_none() {
+                return Err(CoreError::KeyStore(
+                    "the key was not stored as written".to_string(),
+                ));
+            }
+        }
+        self.config.add_key(&name)?;
+        StoredKey::new(name, &key)
+    }
+
+    fn free_key_name(
+        &self,
+        file_name: &str,
+        key: &PrivateKey,
+    ) -> Result<(String, bool), CoreError> {
+        let listed = self.config.keys()?;
+        let mut taken = listed.clone();
+        taken.extend(self.config.list()?.into_iter().map(|machine| machine.key));
+        loop {
+            let name = key_name(file_name, &taken);
+            let Some(secret) = self.shelf()?.load(&name)? else {
+                return Ok((name, false));
+            };
+            let same = decode_stored(&secret).is_ok_and(|shelved| {
+                shelved.public_key().key_data() == key.public_key().key_data()
+            });
+            if same {
+                return Ok((name, true));
+            }
+            taken.push(name);
+        }
+    }
+
+    fn require_known_key(&self, name: &str) -> Result<(), CoreError> {
+        if name.is_empty() || self.config.keys()?.iter().any(|known| known == name) {
+            Ok(())
+        } else {
+            Err(CoreError::KeyUnknown)
+        }
+    }
+
+    pub async fn machine_set_key(&self, id: &str, key: &str) -> Result<Machine, CoreError> {
+        self.require_known_key(key)?;
+        let previous = self.config.get(id)?.key;
+        let machine = self.config.set_machine_key(id, key)?;
+        self.drop_connection(id).await;
+        self.forget_unused_key(&previous)?;
+        Ok(machine)
+    }
+
+    pub fn key_release(&self, name: &str) -> Result<(), CoreError> {
+        self.forget_unused_key(name)
+    }
+
+    fn forget_unused_key(&self, name: &str) -> Result<(), CoreError> {
+        if name.is_empty() || self.shelf.is_none() || !self.config.release_key(name)? {
+            return Ok(());
+        }
+        self.shelf()?.delete(name)
     }
 
     pub fn key_status(&self) -> Result<KeyStatus, CoreError> {
@@ -60,8 +241,46 @@ impl Drover {
         self.vault.unlock(passphrase)
     }
 
+    pub fn key_candidates(&self, home: &Path) -> Vec<KeyCandidate> {
+        key_file::candidates(&home.join(".ssh"))
+    }
+
+    pub fn key_import(
+        &self,
+        home: &Path,
+        path: &str,
+        file_passphrase: Option<&str>,
+        passphrase: Option<&str>,
+        replace: bool,
+    ) -> Result<KeyStatus, CoreError> {
+        let key = key_file::read_key(&key_file::resolve_path(path, home), file_passphrase)?;
+        self.vault.import(key, passphrase, replace)
+    }
+
+    pub async fn reset_connections(&self) {
+        let links: Vec<MachineLink> = self
+            .connections
+            .lock()
+            .await
+            .drain()
+            .map(|(_, link)| link)
+            .collect();
+        tokio::spawn(async move {
+            for link in links {
+                let previous = link.lock().await.take();
+                if let Some(connection) = previous {
+                    connection.close().await;
+                }
+            }
+        });
+    }
+
+    pub fn settings(&self) -> Result<Settings, CoreError> {
+        self.config.settings()
+    }
+
     pub fn machines_list(&self) -> Result<Vec<Machine>, CoreError> {
-        self.machines.list()
+        self.config.list()
     }
 
     pub async fn machine_probe(&self, host: &str, port: u16) -> Result<HostKeyInfo, CoreError> {
@@ -70,31 +289,35 @@ impl Drover {
     }
 
     pub fn machine_add(&self, new: NewMachine) -> Result<Machine, CoreError> {
-        let label = new.label.trim();
-        if label.is_empty() || label.chars().count() > LABEL_MAX {
-            return Err(CoreError::InvalidInput("label".to_string()));
-        }
+        let label = valid_label(&new.label)?;
         validate_host(&new.host)?;
         validate_user(&new.user)?;
+        self.require_known_key(&new.key)?;
         let host_key = HostKeyInfo::from_public_key(&parse_host_key(&new.host_key)?)?;
-        let id: u64 = rand::rng().random();
         let machine = Machine {
-            id: format!("{id:016x}"),
-            label: label.to_string(),
+            id: new_machine_id(),
+            label,
             host: new.host,
             port: new.port,
             user: new.user,
             host_key: host_key.public_key,
             host_key_fingerprint: host_key.fingerprint,
+            key: new.key,
         };
-        self.machines.add(machine.clone())?;
+        self.config.add(machine.clone())?;
         Ok(machine)
     }
 
+    pub fn machine_rename(&self, id: &str, label: &str) -> Result<Machine, CoreError> {
+        self.config.rename_machine(id, &valid_label(label)?)
+    }
+
     pub async fn machine_remove(&self, id: &str) -> Result<(), CoreError> {
-        self.machines.remove(id)?;
+        let key = self.config.get(id)?.key;
+        self.config.remove(id)?;
         self.drop_connection(id).await;
         self.connections.lock().await.remove(id);
+        self.forget_unused_key(&key)?;
         Ok(())
     }
 
@@ -104,9 +327,7 @@ impl Drover {
         host_key: &str,
     ) -> Result<Machine, CoreError> {
         let info = HostKeyInfo::from_public_key(&parse_host_key(host_key)?)?;
-        let machine = self
-            .machines
-            .replace_host_key(id, &info.public_key, &info.fingerprint)?;
+        let machine = self.config.replace_host_key(id, &info.public_key)?;
         self.drop_connection(id).await;
         Ok(machine)
     }
@@ -136,8 +357,11 @@ impl Drover {
                 return Ok(existing.clone());
             }
         }
-        let machine = self.machines.get(machine_id)?;
-        let device_key = self.vault.private_key()?;
+        let machine = self.config.get(machine_id)?;
+        if machine.host_key.is_empty() {
+            return Err(CoreError::HostKeyUnknown);
+        }
+        let device_key = self.machine_key(&machine.key)?;
         let host_key = parse_host_key(&machine.host_key)?;
         let connection = Arc::new(
             Connection::open(
@@ -176,9 +400,48 @@ impl Drover {
         }
     }
 
+    pub async fn image_upload(&self, machine_id: &str, data: Vec<u8>) -> Result<String, CoreError> {
+        let file_name = images::file_name(&data)?;
+        let command = images::upload_command(&file_name);
+        let connection = self.connection(machine_id).await?;
+        let output = connection.upload(&command, data).await?;
+        match output.status {
+            Some(0) => images::uploaded_path(&output.stdout, &file_name),
+            _ => Err(CoreError::RemoteCommand(output.stderr.trim().to_string())),
+        }
+    }
+
     pub async fn sessions_list(&self, machine_id: &str) -> Result<Vec<Session>, CoreError> {
         let output = self.run(machine_id, &tmux::list_command()).await?;
         tmux::parse_list(&output)
+    }
+
+    pub async fn session_rename(
+        &self,
+        machine_id: &str,
+        session: &str,
+        name: &str,
+    ) -> Result<(), CoreError> {
+        validate_session_name(name)?;
+        if session == name {
+            return Ok(());
+        }
+        let sessions = self.sessions_list(machine_id).await?;
+        if sessions.iter().any(|known| known.name == name) {
+            return Err(CoreError::SessionExists);
+        }
+        let Some(current) = sessions.iter().find(|known| known.name == session) else {
+            return Err(CoreError::InvalidInput("session".to_string()));
+        };
+        let command = tmux::rename_command(name, &current.tabs)?;
+        let output = self.run(machine_id, &command).await?;
+        if output
+            .lines()
+            .any(|line| line.trim() == tmux::NAME_TAKEN_MARKER)
+        {
+            return Err(CoreError::SessionExists);
+        }
+        Ok(())
     }
 
     pub async fn tab_create(
@@ -325,7 +588,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let drover = Arc::new(Drover::new(
             DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
-            MachineStore::new(dir.path().join("machines.json")),
+            ConfigStore::new(dir.path().join("config.json")),
         ));
         let any_key = drover
             .key_create(Some("a long passphrase"))
@@ -344,6 +607,7 @@ mod tests {
                     port,
                     user: "dev".to_string(),
                     host_key: any_key.clone(),
+                    key: String::new(),
                 })
                 .unwrap();
             ids.push(machine.id);
@@ -362,5 +626,109 @@ mod tests {
         assert!(matches!(answer, Err(CoreError::Unreachable(_))));
         assert!(started.elapsed() < Duration::from_secs(3));
         waiting.abort();
+    }
+
+    #[derive(Default, Clone)]
+    struct MemoryShelf(Arc<std::sync::Mutex<HashMap<String, Vec<u8>>>>);
+
+    impl KeyShelf for MemoryShelf {
+        fn load(&self, name: &str) -> Result<Option<crate::keys::Secret>, CoreError> {
+            Ok(self.0.lock().unwrap().get(name).cloned().map(Into::into))
+        }
+        fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(name.to_string(), secret.to_vec());
+            Ok(())
+        }
+        fn delete(&self, name: &str) -> Result<(), CoreError> {
+            self.0.lock().unwrap().remove(name);
+            Ok(())
+        }
+    }
+
+    fn key_file_in(dir: &Path, name: &str) -> String {
+        let key = PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
+        let path = dir.join(name);
+        let pem = key
+            .to_openssh(russh::keys::ssh_key::LineEnding::LF)
+            .unwrap();
+        std::fs::write(&path, &*pem).unwrap();
+        path.display().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_machine_key_lives_as_long_as_a_machine_uses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = MemoryShelf::default();
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(dir.path().join("config.json")),
+        )
+        .with_shelf(Box::new(shelf.clone()));
+        let file = key_file_in(dir.path(), "id_work");
+        let added = drover.key_add(dir.path(), &file, None).unwrap();
+        assert_eq!(added.name, "id_work");
+        assert_eq!(
+            drover.key_add(dir.path(), &file, None).unwrap().name,
+            "id_work"
+        );
+        assert_eq!(drover.key_list().unwrap().len(), 1);
+
+        let machine = |key: &str| NewMachine {
+            label: "Dev".to_string(),
+            host: "dev.example.test".to_string(),
+            port: 22,
+            user: "dev".to_string(),
+            host_key: added.public_key.clone(),
+            key: key.to_string(),
+        };
+        assert!(matches!(
+            drover.machine_add(machine("absent")),
+            Err(CoreError::KeyUnknown)
+        ));
+        let first = drover.machine_add(machine("id_work")).unwrap();
+        let second = drover.machine_add(machine("id_work")).unwrap();
+        drover.machine_remove(&first.id).await.unwrap();
+        assert_eq!(drover.key_list().unwrap().len(), 1);
+        drover.machine_set_key(&second.id, "").await.unwrap();
+        assert!(drover.key_list().unwrap().is_empty());
+        assert!(shelf.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_shelved_key_is_never_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = MemoryShelf::default();
+        let config = dir.path().join("config.json");
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(config.clone()),
+        )
+        .with_shelf(Box::new(shelf.clone()));
+        std::fs::create_dir(dir.path().join("other")).unwrap();
+        let first = key_file_in(dir.path(), "id_work");
+        let second = key_file_in(&dir.path().join("other"), "id_work");
+
+        let preview = drover.key_preview(dir.path(), &first, None).unwrap();
+        assert!(preview.name.is_empty() && shelf.0.lock().unwrap().is_empty());
+        let added = drover.key_add(dir.path(), &first, None).unwrap();
+        assert_eq!(preview.public_key, added.public_key);
+        let kept = shelf.0.lock().unwrap().get("id_work").cloned();
+
+        std::fs::write(&config, "{}").unwrap();
+        let other = drover.key_add(dir.path(), &second, None).unwrap();
+        assert_eq!(other.name, "id_work-2");
+        assert_eq!(shelf.0.lock().unwrap().get("id_work").cloned(), kept);
+        assert_eq!(
+            drover.key_add(dir.path(), &first, None).unwrap().name,
+            "id_work"
+        );
+
+        shelf.save("id_work", b"not a key").unwrap();
+        assert_eq!(drover.key_list().unwrap().len(), 2);
+        drover.key_release("id_work").unwrap();
+        assert_eq!(drover.key_list().unwrap().len(), 1);
     }
 }

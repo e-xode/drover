@@ -1,7 +1,9 @@
 import { reactive } from 'vue'
 import { backend } from '../backend'
 import { normalizeError } from '../shared/errors'
+import { IMPORT_KEY } from '../shared/keys'
 import { selectionKey } from '../shared/names'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const POLL_INTERVAL_MS = 5000
 const DEFAULT_COLS = 120
@@ -10,7 +12,8 @@ const DEFAULT_ROWS = 32
 export const fleet = reactive({
   ready: false,
   startupError: null,
-  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '' },
+  settings: DEFAULT_SETTINGS,
+  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false },
   machines: [],
   sessions: {},
   status: {},
@@ -34,8 +37,10 @@ export function createFleetActions(api = backend, state = fleet) {
     reconcileSelection()
   }
 
+  let renaming = false
+
   function reconcileSelection() {
-    if (!state.selection) {
+    if (!state.selection || renaming) {
       return
     }
     const { machineId, session } = state.selection
@@ -62,6 +67,7 @@ export function createFleetActions(api = backend, state = fleet) {
   async function start() {
     state.startupError = null
     try {
+      state.settings = await api.settingsGet()
       state.key = await api.keyStatus()
       if (state.key.state === 'ready') {
         await loadMachines()
@@ -72,14 +78,29 @@ export function createFleetActions(api = backend, state = fleet) {
     state.ready = true
   }
 
+  async function reloadMachines() {
+    try {
+      await loadMachines()
+    } catch (error) {
+      console.error(error)
+      state.startupError = normalizeError(error)
+    }
+  }
+
   async function createKey(passphrase) {
     state.key = await api.keyCreate(passphrase)
-    await loadMachines()
+    await reloadMachines()
   }
 
   async function unlockKey(passphrase) {
     state.key = await api.keyUnlock(passphrase)
-    await loadMachines()
+    await reloadMachines()
+  }
+
+  async function importKey(request) {
+    state.key = await api.keyImport(request)
+    state.status = {}
+    await reloadMachines()
   }
 
   async function addMachine(form, hostKey) {
@@ -100,6 +121,82 @@ export function createFleetActions(api = backend, state = fleet) {
   async function trustHostKey(machineId, hostKey) {
     const updated = await api.machineTrustHostKey(machineId, hostKey)
     state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
+    await refreshSessions(machineId)
+  }
+
+  async function resolveKey({ choice, path, filePassphrase }) {
+    if (choice === IMPORT_KEY) {
+      return api.keyAdd({ path, filePassphrase })
+    }
+    if (!choice) {
+      return { name: '', installCommand: state.key.installCommand || '' }
+    }
+    const found = (await api.keyList()).find((key) => key.name === choice)
+    if (!found) {
+      throw { code: 'key_unknown' }
+    }
+    return found
+  }
+
+  function previewKey(selection) {
+    return selection.choice === IMPORT_KEY ? api.keyPreview(selection) : resolveKey(selection)
+  }
+
+  async function releaseKey(name) {
+    try {
+      await api.keyRelease(name)
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
+  async function addMachineWithKey(form, hostKey, selection) {
+    const { name } = await resolveKey(selection)
+    try {
+      return await addMachine({ ...form, key: name }, hostKey)
+    } catch (error) {
+      if (name) {
+        await releaseKey(name)
+      }
+      throw error
+    }
+  }
+
+  async function setMachineKey(machineId, key) {
+    const updated = await api.machineSetKey(machineId, key)
+    state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
+    await refreshSessions(machineId)
+  }
+
+  async function renameMachine(machineId, label) {
+    const updated = await api.machineRename(machineId, label)
+    state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
+  }
+
+  async function renameSession(machineId, session, name) {
+    if (name === session) {
+      return
+    }
+    renaming = true
+    try {
+      await api.sessionRename(machineId, session, name)
+    } finally {
+      renaming = false
+    }
+    const previousKey = selectionKey(machineId, session)
+    const activeTab = state.activeTab[previousKey]
+    if (activeTab) {
+      state.activeTab[selectionKey(machineId, name)] = activeTab.replace(`drv_${session}_`, `drv_${name}_`)
+      delete state.activeTab[previousKey]
+    }
+    const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
+    if (listed) {
+      listed.name = name
+      listed.tabs = listed.tabs.map((tab) => ({ ...tab, tmuxName: tab.tmuxName.replace(`drv_${session}_`, `drv_${name}_`) }))
+    }
+    if (state.selection?.machineId === machineId && state.selection.session === session) {
+      state.selection = { machineId, session: name }
+    }
     await refreshSessions(machineId)
   }
 
@@ -137,8 +234,18 @@ export function createFleetActions(api = backend, state = fleet) {
     start,
     createKey,
     unlockKey,
+    importKey,
+    listKeyCandidates: () => api.keyCandidates(),
+    listKeys: () => api.keyList(),
+    resolveKey,
+    previewKey,
+    releaseKey,
+    addMachineWithKey,
+    setMachineKey,
     addMachine,
     removeMachine,
+    renameMachine,
+    renameSession,
     trustHostKey,
     refreshSessions,
     select,

@@ -12,17 +12,38 @@ functions one to one and turns terminal output into the events `terminal:data` (
 
 ## Device key
 
-`keys.rs`. One Ed25519 key per installation, created in the application.
+`keys.rs`, `key_file.rs`. One key per installation: an Ed25519 key created in the application, or
+an existing Ed25519, ECDSA or RSA key imported from a file.
 
 | Where | Storage | At start |
 | --- | --- | --- |
-| Linux, Windows with a keychain | system keychain (Secret Service, Windows Credential Manager) | ready |
+| Linux, Windows with a keychain | system keychain (Secret Service, Windows Credential Manager), binary OpenSSH form | ready |
 | Android, or no keychain | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
 
-The choice is made once, when the key is created: the keychain if it answers, the passphrase file
-otherwise. It is recorded next to the application's data (`device_key.storage`) and never
+The choice is made once, when the first key is saved: the keychain if it answers, the passphrase
+file otherwise. It is recorded next to the application's data (`device_key.storage`) and never
 revisited: a keychain that stops answering is an error shown to the user, never a reason to create
 or look for another key. The interface only ever receives the public key.
+
+Import: Rust lists the private keys of `~/.ssh` and reads the chosen file; the interface sends a
+path and passphrases, never key material. The current key is replaced only on explicit request,
+and restored if the new one does not read back. The binary form keeps an RSA 4096 key within the
+2560 bytes Windows Credential Manager accepts. RSA keys sign with SHA-2 only.
+
+Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
+under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).
+Such a key is stored when the machine is saved, and deleted when the last machine using it is
+removed or given another key in the application. A name already in the keychain or cited by a
+machine is never written over. It needs a system keychain: without one,
+and on Android, every machine uses the default key.
+
+## Configuration file
+
+`config.rs`, `settings.rs`: `~/.drover/config.json` (application data on Android) holds the
+settings and the machines with their trusted host keys, and no secret. It is validated on every
+read; an invalid file is an error and is left as it is. A machine without `hostKey` is refused
+(`host_key_unknown`) until the user has checked the key. The `machines.json` of version 0.1.0 is
+taken over at the first start and renamed `machines.json.bak`.
 
 ## Host keys
 
@@ -45,6 +66,14 @@ sees the same sessions.
 - Stop a tab: `tmux kill-session`, after confirmation.
 
 One SSH connection per machine carries all its channels; it is reopened when needed.
+
+## Pasted images
+
+`images.rs`: a terminal pane that receives an image from the clipboard sends its bytes; the core
+checks the format (PNG, JPEG, GIF, WebP) and the size (10 MB), names the file itself, writes it
+through the standard input of a command to `~/.cache/drover/images` (readable by its owner only),
+and the pane types the returned path into the terminal. Ctrl+V is left to the system, so it no
+longer reaches the remote program as a control character.
 
 ## Panes
 

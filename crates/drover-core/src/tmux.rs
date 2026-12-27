@@ -1,9 +1,12 @@
 use crate::error::CoreError;
-use crate::names::{parse_tmux_name, quote_directory, sh_quote, validate_tmux_name, TabKind};
+use crate::names::{
+    parse_tmux_name, quote_directory, sh_quote, tmux_name, validate_tmux_name, TabKind,
+};
 use serde::Serialize;
 
 pub const NO_TMUX_MARKER: &str = "__drover_no_tmux";
 pub const NO_DIRECTORY_MARKER: &str = "__drover_no_directory";
+pub const NAME_TAKEN_MARKER: &str = "__drover_name_taken";
 const NOW_MARKER: &str = "__drover_now";
 const GUARD: &str = "command -v tmux >/dev/null 2>&1 || { echo __drover_no_tmux; exit 0; }";
 
@@ -118,14 +121,35 @@ pub fn create_command(
     Ok(script)
 }
 
+pub fn rename_command(session: &str, tabs: &[Tab]) -> Result<String, CoreError> {
+    let mut checks = Vec::new();
+    let mut renames = Vec::new();
+    for tab in tabs {
+        validate_tmux_name(&tab.tmux_name)?;
+        let renamed = tmux_name(session, tab.kind, tab.index)?;
+        checks.push(format!(
+            "tmux has-session -t '={renamed}' 2>/dev/null && {{ echo {NAME_TAKEN_MARKER}; exit 0; }}"
+        ));
+        let current = &tab.tmux_name;
+        renames.push(format!(
+            "{{ ! tmux has-session -t '={current}' 2>/dev/null || tmux rename-session -t '={current}' {renamed}; }}"
+        ));
+    }
+    Ok(format!(
+        "{GUARD}; {}; {}",
+        checks.join("; "),
+        renames.join(" && ")
+    ))
+}
+
 pub fn kill_command(tmux_name: &str) -> Result<String, CoreError> {
     validate_tmux_name(tmux_name)?;
-    Ok(format!("tmux kill-session -t ={tmux_name}"))
+    Ok(format!("tmux kill-session -t '={tmux_name}'"))
 }
 
 pub fn attach_command(tmux_name: &str) -> Result<String, CoreError> {
     validate_tmux_name(tmux_name)?;
-    Ok(format!("exec tmux -u attach-session -t ={tmux_name}"))
+    Ok(format!("exec tmux -u attach-session -t '={tmux_name}'"))
 }
 
 #[cfg(test)]
@@ -165,6 +189,17 @@ mod tests {
         let bash = create_command("drv_api_bash_2", None, 1, 1).unwrap();
         assert!(bash.contains("-x 20 -y 5"));
         assert!(!bash.contains("send-keys"));
+    }
+
+    #[test]
+    fn renaming_checks_every_new_name_before_touching_any() {
+        let sessions = parse_list("drv_api_bash_1|0|1|/srv\ndrv_api_claude_2|0|1|/srv\n").unwrap();
+        let command = rename_command("web", &sessions[0].tabs).unwrap();
+        let last_check = command.find("has-session -t '=drv_web_claude_2'").unwrap();
+        let first_rename = command.find("rename-session").unwrap();
+        assert!(last_check < first_rename);
+        assert!(command.contains("rename-session -t '=drv_api_bash_1' drv_web_bash_1; } && "));
+        assert!(rename_command("a;id", &sessions[0].tabs).is_err());
     }
 
     #[test]

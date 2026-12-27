@@ -1,8 +1,14 @@
-use drover_core::keys::{DeviceKeyVault, PassphraseFileStore};
-use drover_core::machines::{MachineStore, NewMachine};
+use drover_core::config::ConfigStore;
+use drover_core::keys::{DeviceKeyVault, PassphraseFileStore, Secret};
+use drover_core::machines::NewMachine;
 use drover_core::names::TabKind;
+use drover_core::shelf::KeyShelf;
 use drover_core::ssh::{parse_host_key, Connection};
 use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
+use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
+use russh::keys::ssh_key::LineEnding;
+use russh::keys::{Algorithm, PrivateKey};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,8 +31,28 @@ fn target() -> Option<Target> {
 fn drover_in(dir: &std::path::Path) -> Drover {
     Drover::new(
         DeviceKeyVault::new(Box::new(PassphraseFileStore::new(dir.join("device_key")))),
-        MachineStore::new(dir.join("machines.json")),
+        ConfigStore::new(dir.join("config.json")),
     )
+}
+
+#[derive(Default)]
+struct MemoryShelf(Mutex<HashMap<String, Vec<u8>>>);
+
+impl KeyShelf for MemoryShelf {
+    fn load(&self, name: &str) -> Result<Option<Secret>, CoreError> {
+        Ok(self.0.lock().unwrap().get(name).cloned().map(Into::into))
+    }
+    fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(name.to_string(), secret.to_vec());
+        Ok(())
+    }
+    fn delete(&self, name: &str) -> Result<(), CoreError> {
+        self.0.lock().unwrap().remove(name);
+        Ok(())
+    }
 }
 
 type Captured = Arc<Mutex<Vec<u8>>>;
@@ -84,6 +110,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             port: target.port,
             user: target.user.clone(),
             host_key: host_key.public_key.clone(),
+            key: String::new(),
         })
         .unwrap();
 
@@ -115,6 +142,19 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].directory, "/tmp");
     assert_eq!(sessions[0].tabs.len(), 2);
+
+    drover
+        .session_rename(&machine.id, "demo", "renamed")
+        .await
+        .unwrap();
+    let renamed = drover.sessions_list(&machine.id).await.unwrap();
+    assert_eq!(renamed.len(), 1);
+    assert_eq!(renamed[0].name, "renamed");
+    assert_eq!(renamed[0].tabs.len(), 2);
+    drover
+        .session_rename(&machine.id, "renamed", "demo")
+        .await
+        .unwrap();
 
     let (sink, bytes, exited) = collector();
     let terminal = drover
@@ -174,6 +214,49 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         .unwrap();
     assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
 
+    let rsa = RsaKeypair::random(&mut rand::rng(), 3072).unwrap();
+    let rsa = PrivateKey::new(KeypairData::from(rsa), "rsa test").unwrap();
+    let rsa_file = dir.path().join("id_rsa");
+    std::fs::write(&rsa_file, &*rsa.to_openssh(LineEnding::LF).unwrap()).unwrap();
+    let imported = fresh
+        .key_import(
+            dir.path(),
+            rsa_file.to_str().unwrap(),
+            None,
+            Some("integration passphrase"),
+            true,
+        )
+        .unwrap();
+    fresh.reset_connections().await;
+    assert!(matches!(
+        fresh.sessions_list(&machine.id).await,
+        Err(CoreError::AuthFailed)
+    ));
+    let mut authorized = std::fs::read_to_string(&target.authorized_keys).unwrap();
+    authorized.push_str(&format!("{}\n", imported.public_key.unwrap()));
+    std::fs::write(&target.authorized_keys, authorized).unwrap();
+    assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
+
+    let own = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let own_file = dir.path().join("id_own");
+    std::fs::write(&own_file, &*own.to_openssh(LineEnding::LF).unwrap()).unwrap();
+    let shelved = drover_in(dir.path()).with_shelf(Box::new(MemoryShelf::default()));
+    let added = shelved
+        .key_add(dir.path(), own_file.to_str().unwrap(), None)
+        .unwrap();
+    shelved
+        .machine_set_key(&machine.id, &added.name)
+        .await
+        .unwrap();
+    assert!(matches!(
+        shelved.sessions_list(&machine.id).await,
+        Err(CoreError::AuthFailed)
+    ));
+    let mut authorized = std::fs::read_to_string(&target.authorized_keys).unwrap();
+    authorized.push_str(&format!("{}\n", added.public_key));
+    std::fs::write(&target.authorized_keys, authorized).unwrap();
+    assert!(shelved.sessions_list(&machine.id).await.unwrap().is_empty());
+
     let direct_vault = DeviceKeyVault::new(Box::new(PassphraseFileStore::new(
         dir.path().join("device_key"),
     )));
@@ -188,6 +271,25 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     .await
     .unwrap();
     assert_eq!(direct.exec("printf ok").await.unwrap().stdout, "ok");
+    let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+    image.resize(3 * 1024 * 1024, 7);
+    let refused = direct.upload("exit 3", vec![7; 8 * 1024 * 1024]).await;
+    assert_eq!(refused.unwrap().status, Some(3));
+    let path = shelved.image_upload(&machine.id, image).await.unwrap();
+    assert!(path.ends_with(".png") && path.contains("/.cache/drover/images/paste-"));
+    let check = format!("stat -c '%s %a' '{path}'");
+    assert_eq!(
+        shelved
+            .image_upload(&machine.id, b"echo".to_vec())
+            .await
+            .unwrap_err()
+            .code(),
+        "image_unsupported"
+    );
+    assert_eq!(
+        direct.exec(&check).await.unwrap().stdout.trim(),
+        "3145728 600"
+    );
     assert!(matches!(
         direct.exec("head -c 3000000 /dev/zero").await,
         Err(CoreError::RemoteCommand(_))
@@ -208,6 +310,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             port: target.port,
             user: target.user.clone(),
             host_key: host_key.public_key.clone(),
+            key: String::new(),
         })
         .unwrap();
     assert!(matches!(
@@ -222,6 +325,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             port: target.port,
             user: target.user,
             host_key: stranger_key,
+            key: String::new(),
         })
         .unwrap();
     match stranger.sessions_list(&forged.id).await {
