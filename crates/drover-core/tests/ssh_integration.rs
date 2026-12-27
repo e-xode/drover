@@ -594,7 +594,7 @@ impl Bench {
 
     async fn remove_the_engine(&self) {
         let removal = format!(
-            r#"{ENGINE_FILE} stop; rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)"; echo removed"#
+            r#"{ENGINE_FILE} stop && rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" && echo removed"#
         );
         assert!(self.says(&removal).await.ends_with("removed\n"));
     }

@@ -49,7 +49,9 @@ setup you already have.
 
 On a machine without `tmux`, Drover offers to install its engine. Nothing is installed until you
 click **Install the Drover engine** for that machine: never in the background, never while
-reconnecting or listing sessions.
+reconnecting or listing sessions. The file goes into your home folder: when several machines share
+that folder (a network home), one click installs the engine for all of them, and each of them that
+is an x86_64 Linux server will use it.
 
 - **What is installed**: one file, `~/.local/share/drover/engine/drover-engine`, readable by your
   account only. No root, no service, no change to your shell profile or `PATH`. The file comes from
@@ -71,9 +73,14 @@ reconnecting or listing sessions.
 - **To remove it**, on the machine (this ends the sessions it holds):
 
   ```bash
-  ~/.local/share/drover/engine/drover-engine stop
-  rm -rf ~/.local/share/drover /tmp/drover-$(id -u)
+  ~/.local/share/drover/engine/drover-engine stop &&
+    rm -rf ~/.local/share/drover /tmp/drover-$(id -u)
   ```
+
+  Nothing is removed if the engine could not be stopped. With a shared home folder, stop it on each
+  machine before removing the file. If the file is already gone while an engine still runs, Drover
+  says the engine does not answer and shows no session of that machine, rather than show them as
+  closed: end that `drover-engine` process, then `rm -rf /tmp/drover-$(id -u)`.
 
 The engine needs `sha256sum` and a home directory where a file may be executed. ARM servers, macOS
 and Windows are not supported yet: use `tmux` there.

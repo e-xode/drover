@@ -624,7 +624,7 @@ mod tests {
             engine_cli::locate()
         );
         assert!(guard.starts_with(
-            "e=\"$HOME/.local/share/drover/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") e=; if [ -S \"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}/drover-$(id -u)/engine.sock\" ]; then x=lost; else x=unusable; fi;; *) x=other; e=;; esac; else e=; fi; own() {"
+            "e=\"$HOME/.local/share/drover/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; [ -n \"$e\" ] || [ \"$x\" = other ] || [ ! -S \"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}/drover-$(id -u)/engine.sock\" ] || x=lost; own() {"
         ));
         assert_eq!(format!("{}; ", check_command()), guard);
         let commands = [
@@ -699,7 +699,7 @@ mod tests {
         let output = "__drover_engine|drover-engine 0.9.0 contract 2\n//|drv_api_bash_1|0|1|1|/dev/pts/3||||/srv\n__drover_now|5\n";
         assert!(matches!(parse_list(output), Err(CoreError::EngineVersion)));
         assert!(list_command().contains(
-            "|| echo __drover_engine_failed; }; ! command -v tmux >/dev/null 2>&1 || { tmux -u list-sessions"
+            "*) echo __drover_engine_failed;; esac; fi; ! command -v tmux >/dev/null 2>&1 || { tmux -u list-sessions"
         ));
     }
 
@@ -888,6 +888,33 @@ mod tests {
                 let unsafe_folder = Machine::new(Some(UNSAFE), tmux_session);
                 assert_eq!(unsafe_folder.lists().unwrap_err().code(), "engine_unsafe");
             }
+        }
+
+        #[test]
+        fn sessions_of_a_daemon_whose_file_is_gone_are_never_reported_as_gone() {
+            let attach = attach_command("drv_new_bash_1", 5000).unwrap();
+            let create = create_command("drv_x_bash_1", None, None, 80, 24).unwrap();
+            let (beside, _beside_socket) = Machine::new(None, true).with_a_daemon_socket();
+            let (alone, _alone_socket) = Machine::new(None, false)
+                .without_tmux()
+                .with_a_daemon_socket();
+            for machine in [&beside, &alone] {
+                for script in [list_command(), check_command(), create.clone()] {
+                    let (done, said) = machine.runs(&script);
+                    assert!(
+                        !done && said.contains("drover-engine: unreachable"),
+                        "{said}"
+                    );
+                    assert!(!said.contains("__drover_no_tmux"), "{said}");
+                }
+                assert_eq!(machine.runs(&attach), (false, String::new()));
+            }
+            assert_eq!(beside.tmux_tabs(), ["drv_old_bash_1"]);
+            let in_tmux = attach_command("drv_old_bash_1", 5000).unwrap();
+            assert_eq!(
+                beside.runs(&in_tmux),
+                (true, "attached-to-tmux\n".to_string())
+            );
         }
 
         #[test]

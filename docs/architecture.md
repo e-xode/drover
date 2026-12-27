@@ -142,8 +142,10 @@ the engine may hold sessions, the listing fails instead of leaving them out.
   the script uses tmux only if tmux holds that very tab; otherwise it ends with a non-zero status.
   `attach` then writes nothing: a pane receives no byte that a program did not write, so its
   reconnection delays keep growing and stop after the last one.
-  Renaming a session stops before the first rename. `version` printing nothing while the daemon's
-  socket exists (`/tmp/drover-<uid>/engine.sock`) is this state too.
+  Renaming a session stops before the first rename. A daemon's socket
+  (`/tmp/drover-<uid>/engine.sock`) with no engine to ask is this state too, whether the file is
+  missing, not executable or prints no version: with or without tmux, every guarded script fails
+  and `attach` falls back to tmux only for a tab tmux holds.
 - **The file cannot run there** (`version` prints nothing and there is no socket: a home shared
   with another architecture): no engine session can exist, so the machine is driven with tmux
   exactly as if the file were absent. Without tmux, every guarded script answers `engine_unusable`.
@@ -153,7 +155,9 @@ the engine may hold sessions, the listing fails instead of leaving them out.
 
 Installing is `Drover::engine_install`, called by the command `engine_install(machineId)` and by
 nothing else: no listing, test, reconnection or timer reaches it. It uses the machine's connection,
-so the host key has been compared first.
+so the host key has been compared first. The click is for one machine but the file is written in
+the account's home folder: where machines share that folder, the consent covers each of them, and
+every x86_64 Linux machine among them finds and uses the file from then on.
 
 1. `engine_cli::survey_command`: `uname -sm`, and whether the file exists. A system outside the
    closed list gives `engine_unsupported`. A file already there is never written over: an engine of
@@ -163,7 +167,8 @@ so the host key has been compared first.
 2. `engine_cli::install_command`, with the binary on standard input: `umask 077`; refuse without
    `sha256sum`; create the directory with mode 700; write to a temporary file in it; compare its
    SHA-256 with the digest built with the application (64 hexadecimal characters, or the command is
-   not built); mode 700; `ln` to the final name, which fails if a file appeared meanwhile; compute
+   not built); mode 700; `ln` to the final name, which fails if a file appeared meanwhile (refusal `present`) or if the
+   name cannot be given (`place`); compute
    the SHA-256 again on the file as placed; run `drover-engine version` and check the contract. Any failure removes the temporary file, the
    file if it was placed, and the directory if empty, and gives `engine_install_failed`.
 

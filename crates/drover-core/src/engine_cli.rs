@@ -9,7 +9,7 @@ pub const FAILED_MARKER: &str = "__drover_engine_failed";
 pub const LOST: &str = "echo 'drover-engine: unreachable' >&2; exit 1";
 pub const UNUSABLE_MARKER: &str = "__drover_engine_unusable";
 pub const UNSAFE_MARKER: &str = "__drover_engine_unsafe";
-pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ -z "$e" ] || "$e" list 2>/dev/null || { "$e" list 2>&1 >/dev/null | grep -q unsafe_runtime && echo __drover_engine_unsafe || echo __drover_engine_failed; }"#;
+pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ -z "$e" ] || if l="$("$e" list 2>&1)"; then printf '%s\n' "$l"; else case "$l" in *unsafe_runtime*) echo __drover_engine_unsafe;; *) echo __drover_engine_failed;; esac; fi"#;
 const UNREACHABLE: &str = "drover-engine: unreachable";
 const UNSAFE_RUNTIME: &str = "drover-engine: unsafe_runtime";
 const SUPPORTED_SYSTEMS: [&str; 1] = ["Linux x86_64"];
@@ -22,7 +22,7 @@ const PLACE: &str = r#"d="$HOME/.local/share/drover/engine"; f="$d/drover-engine
 
 pub fn locate() -> String {
     format!(
-        r#"e="$HOME/.local/share/drover/engine/drover-engine"; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") e=; if [ -S "${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}/drover-$(id -u)/engine.sock" ]; then x=lost; else x=unusable; fi;; *) x=other; e=;; esac; else e=; fi; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
+        r#"e="$HOME/.local/share/drover/engine/drover-engine"; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; [ -n "$e" ] || [ "$x" = other ] || [ ! -S "${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}/drover-$(id -u)/engine.sock" ] || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
     )
 }
 
@@ -200,7 +200,12 @@ pub fn install_command(sha256: &str) -> Result<String, CoreError> {
         format!(r#"cat > "$t" || {}"#, refuse("write")),
         r#"s="$(sha256sum < "$t")""#.to_string(),
         format!(r#"[ "${{s%% *}}" = {digest} ] || {}"#, refuse("digest")),
-        format!(r#"chmod 700 "$t" && ln "$t" "$f" || {}"#, refuse("present")),
+        format!(r#"chmod 700 "$t" || {}"#, refuse("write")),
+        format!(
+            r#"ln "$t" "$f" 2>/dev/null || {{ [ ! -e "$f" ] || {}; {}; }}"#,
+            refuse("present"),
+            refuse("place")
+        ),
         format!(
             r#"s="$(sha256sum < "$f")"; [ "${{s%% *}}" = {digest} ] || {{ rm -f "$f"; echo '{REFUSED_MARKER}|digest'; exit 1; }}"#
         ),
@@ -219,6 +224,7 @@ fn refusal(reason: &str) -> &'static str {
         "write" => "the engine could not be written",
         "digest" => "the copy on the machine differs from the engine of this application",
         "present" => "another engine was placed there meanwhile",
+        "place" => "the engine could not be given its name in its directory",
         "run" => "the machine could not run the engine",
         _ => "the machine did not confirm the installation",
     }
@@ -348,7 +354,7 @@ mod tests {
             r#"chmod 700 "$d""#,
             r#"cat > "$t""#,
             r#"sha256sum < "$t""#,
-            r#"ln "$t" "$f""#,
+            r#"ln "$t" "$f" 2>/dev/null || { [ ! -e "$f" ] || { echo '__drover_engine_refused|present'; exit 1; }; { echo '__drover_engine_refused|place'; exit 1; }; }"#,
             r#"sha256sum < "$f""#,
             r#"rm -f "$f"; echo '__drover_engine_refused|digest'"#,
             r#""$f" version"#,
