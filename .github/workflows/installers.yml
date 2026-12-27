@@ -1,0 +1,26 @@
+name: installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Build the Windows installer
+        type: boolean
+        default: true
+      linux:
+        description: Build the Linux packages (normally built on the development server)
+        type: boolean
+        default: false
+      android:
+        description: Build the Android package (normally built on the development server)
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo "The installer jobs arrive with the first version."
