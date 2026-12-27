@@ -16,7 +16,10 @@ adds the Linux and Android files built on the server.
 ## Build options
 
 - `DROVER_BUILD_LOCK=<lock file>` makes a build wait for that lock.
-- A build refuses to start under `DROVER_MIN_FREE_GB` (default 8) of free space.
+- A build refuses to start under `DROVER_MIN_FREE_GB` (default 8) of free space, and stops if it
+  falls below while it runs.
+- A build of a commit that carries a `v*` tag is a release: it first removes the build directories,
+  and in the container route the Cargo volumes and the tool images, which are built again.
 - Release build directories are deleted at the end unless `DROVER_KEEP_TARGET=1`.
 
 - A build that does not get the lock within an hour (`DROVER_LOCK_WAIT`, in seconds) ends with
@@ -38,6 +41,11 @@ which needs only Docker, without root:
 - two volumes keep the Cargo registry and the build directory between runs
   (`drover-cargo-registry`, `drover-cargo-target`). `./scripts/in-container.sh clean` removes
   them and the two images.
+
+`./scripts/in-container.sh notices` writes `THIRD_PARTY_NOTICES.txt` again after a dependency
+change. The installers carry this file, and `check.sh` fails when it is out of date. A package
+that ships no licence text needs one in `scripts/licences/`, named in
+`scripts/third-party-notices.mjs`.
 
 Android has no container route yet: it needs the JDK and the Android SDK below, or the
 `installers` workflow.

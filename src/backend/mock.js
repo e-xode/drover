@@ -1,5 +1,6 @@
 import { textToBytes } from '../shared/bytes'
 import { isValidSessionName } from '../shared/names'
+import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
@@ -17,7 +18,7 @@ function fail(code, message) {
 }
 
 function tab(session, kind, index, idleSeconds, directory = '/home/dev') {
-  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds, directory }
+  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds, title: '', directory }
 }
 
 function banner(tmuxName) {
@@ -182,6 +183,13 @@ export function createMockBackend(search) {
       }
       return (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) }))
     },
+    async machinesOrder(ids) {
+      machines.splice(0, machines.length, ...inOrder(machines, ids, 'id'))
+      return machines.map((machine) => ({ ...machine }))
+    },
+    async sessionsOrder(machineId, names) {
+      sessions[machineId] = inOrder(sessions[machineId] || [], names, 'name')
+    },
     async machineRename(machineId, label) {
       const machine = machines.find((item) => item.id === machineId)
       machine.label = label
@@ -222,6 +230,17 @@ export function createMockBackend(search) {
       const created = tab(session, kind, index, 0, from?.directory)
       target.tabs.push(created)
       return { ...created }
+    },
+    async tabRename(machineId, tmuxName, title) {
+      const value = title.trim()
+      if (value.length > 64 || /[|\p{Cc}]/u.test(value)) {
+        return fail('invalid_input')
+      }
+      const found = (sessions[machineId] || []).flatMap((session) => session.tabs).find((item) => item.tmuxName === tmuxName)
+      if (!found) {
+        return fail('invalid_name')
+      }
+      found.title = value
     },
     async tabKill(machineId, tmuxName) {
       const list = sessions[machineId] || []

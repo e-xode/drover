@@ -9,5 +9,9 @@ src-tauri/gen/
 .DS_Store
 *.jks
 *.keystore
+*.pem
+*.key
+id_*
+*.password
 keystore.properties
 artifacts/

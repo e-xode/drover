@@ -46,6 +46,36 @@ require_free_gb() {
   [ "$available" -ge "$wanted" ] || fail "only ${available} GB free, ${wanted} GB wanted before this build."
 }
 
+with_disk_guard() {
+  local wanted="${DROVER_MIN_FREE_GB:-8}"
+  local pid status=0
+  setsid "$@" &
+  pid=$!
+  trap 'kill -TERM -- "-$pid" 2>/dev/null; exit 143' HUP INT TERM
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$(free_gb)" -lt "$wanted" ]; then
+      kill -KILL -- "-$pid" 2>/dev/null || true
+      wait "$pid" || true
+      fail "stopped: less than ${wanted} GB free during the build."
+    fi
+    sleep 2
+  done
+  wait "$pid" || status=$?
+  trap - HUP INT TERM
+  return "$status"
+}
+
+is_release() {
+  [ -n "$(git -C "$ROOT" tag --points-at HEAD 'v*' 2>/dev/null)" ]
+}
+
+clean_before_release() {
+  if is_release; then
+    say "Release build: removing earlier build directories"
+    rm -rf "${CARGO_TARGET_DIR:-$ROOT/target}" "$ROOT/src-tauri/gen/android"
+  fi
+}
+
 report_disk() {
   say "Disk after the build: $(free_gb) GB free"
 }

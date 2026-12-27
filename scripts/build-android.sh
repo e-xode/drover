@@ -19,6 +19,7 @@ fi
 BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
 [ -x "$BUILD_TOOLS/apksigner" ] || fail "apksigner not found in the Android build-tools."
 require_free_gb "${DROVER_MIN_FREE_GB:-8}"
+clean_before_release
 require_locked
 
 cd "$ROOT"
@@ -44,7 +45,7 @@ fi
 node scripts/android-harden.mjs
 
 say "Building Drover $(app_version) for Android ($ABI_TARGET)"
-CI=true npx tauri android build --apk --target "$ABI_TARGET"
+with_disk_guard env CI=true npx tauri android build --apk --target "$ABI_TARGET"
 
 UNSIGNED="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)"
 [ -n "$UNSIGNED" ] || fail "no APK was produced."

@@ -60,6 +60,11 @@ A session, in the interface, is the group of tabs that share `<session>`. Nothin
 stored on the device: the list is read from `tmux list-sessions` on the machine, so another device
 sees the same sessions.
 
+The order of sessions is a tmux user option, `@drover_order`, written on every tab of each session
+of the machine; sessions without it follow, by name, and a new tab takes its session's. A name
+given to a tab is the option `@drover_title` of that tab (at most 64 characters, no control
+character, no `|`). The order of machines is the order of the `machines` array of `config.json`.
+
 - Create: `tmux new-session -d`, then, for an agent, its command is typed into the shell with
   `send-keys`, as a user would. Leaving the agent returns to the shell.
 - New session: a shell in the home directory, under the reserved name `auto--<n>`. It is shown under
@@ -71,7 +76,7 @@ sees the same sessions.
   it was created with. A program behind `ssh`, `sudo` or a container shows as Bash.
 - Attach: one SSH channel with a pseudo-terminal running `tmux attach-session`.
 - Close the application or lose the network: the channel ends, tmux keeps the session.
-- Stop a tab: `tmux kill-session`, after confirmation.
+- Stop a tab: `tmux kill-session`, as soon as its close button is used.
 
 One SSH connection per machine carries all its channels; it is reopened when needed.
 

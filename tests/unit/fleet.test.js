@@ -156,6 +156,49 @@ describe('fleet store', () => {
     expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
   })
 
+  it('keeps the order given to machines and sessions, and the selection', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    actions.select('m1', 'api')
+    await actions.orderMachines(['m2', 'm1', 'm3'])
+    await actions.orderSessions('m1', ['web-front', 'api'])
+    await actions.refreshSessions('m1')
+    expect(state.machines.map((machine) => machine.id)).toEqual(['m2', 'm1', 'm3'])
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['web-front', 'api'])
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
+  })
+
+  it('shows the new order while it is being written, and restores it on failure', async () => {
+    const api = createMockBackend('')
+    let fail
+    api.sessionsOrder = () => new Promise((resolve, reject) => (fail = reject))
+    api.machinesOrder = () => Promise.reject({ code: 'io' })
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    const names = () => state.sessions.m1.map((session) => session.name)
+    const writing = actions.orderSessions('m1', ['web-front', 'api'])
+    await actions.refreshSessions('m1')
+    expect(names()).toEqual(['web-front', 'api'])
+    fail({ code: 'unreachable' })
+    await expect(writing).rejects.toMatchObject({ code: 'unreachable' })
+    expect(names()).toEqual(['api', 'web-front'])
+    await expect(actions.orderMachines(['m3', 'm2', 'm1'])).rejects.toMatchObject({ code: 'io' })
+    expect(state.machines.map((machine) => machine.id)).toEqual(['m1', 'm2', 'm3'])
+  })
+
+  it('renames a tab, restores its default name when emptied, and refuses a bad one', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const title = () => state.sessions.m1[0].tabs[0].title
+    await actions.renameTab('m1', 'drv_api_claude_1', "l'été")
+    expect(title()).toBe("l'été")
+    await expect(actions.renameTab('m1', 'drv_api_claude_1', 'a|b')).rejects.toMatchObject({ code: 'invalid_input' })
+    expect(title()).toBe("l'été")
+    await actions.renameTab('m1', 'drv_api_claude_1', '')
+    expect(title()).toBe('')
+  })
+
   it('removes a machine and what was selected on it', async () => {
     const { state, actions } = setup()
     await actions.start()

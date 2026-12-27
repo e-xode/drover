@@ -2,6 +2,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 if [ -n "${DROVER_TEST_SSH_HOST:-}" ]; then
+  [ -n "${DROVER_IN_CONTAINER:-}" ] || fail "DROVER_TEST_SSH_HOST is only accepted inside the check container: the test changes an authorized_keys file."
   cd "$ROOT"
   DROVER_TEST_REQUIRED=1 exec cargo test --locked -p drover-core --test ssh_integration -- --nocapture
 fi

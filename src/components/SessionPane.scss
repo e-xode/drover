@@ -17,7 +17,8 @@
 
   &__menu {
     display: none;
-    min-height: $tabbar-height;
+    align-self: center;
+    margin: 0 $space-1;
   }
 
   &__tabs {
@@ -31,6 +32,7 @@
     display: flex;
     flex: none;
     align-items: center;
+    gap: $space-1;
     padding: 0 $space-2;
   }
 
@@ -71,9 +73,12 @@
     color: $color-text;
   }
 
+  &__select {
+    min-height: $tabbar-height;
+  }
+
   &__select,
   &__close {
-    min-height: $tabbar-height;
     border: 0;
     background: transparent;
     color: inherit;
@@ -85,15 +90,33 @@
   }
 
   &__select {
+    max-width: $tab-title-max;
     padding: 0 $space-2 0 $space-4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__rename {
+    flex: none;
+    width: $tab-title-max;
+    margin: 0 $space-1 0 $space-2;
   }
 
   &__close {
-    padding: 0 $space-3 0 $space-1;
-    font-size: $font-size-small;
-    opacity: 0.6;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: $space-6;
+    min-height: $space-6;
+    margin-right: $space-1;
+    padding: 0;
+    border-radius: $radius-small;
+    opacity: 0.7;
 
     &:hover {
+      background: $color-surface-raised;
       color: $color-danger;
       opacity: 1;
     }
@@ -108,11 +131,6 @@
 
     &__menu {
       display: inline-flex;
-    }
-
-    &__add {
-      width: 100%;
-      border-top: 1px solid $color-border;
     }
   }
 }

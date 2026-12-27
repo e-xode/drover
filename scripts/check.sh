@@ -10,6 +10,9 @@ npm run validate
 say "Versions agree"
 node scripts/check-version.mjs
 
+say "Third-party notices are up to date"
+node scripts/third-party-notices.mjs --check
+
 say "Rust: format, lint, unit tests"
 require_locked
 cargo fmt --all -- --check

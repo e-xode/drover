@@ -3,6 +3,7 @@ import { backend } from '../backend'
 import { normalizeError } from '../shared/errors'
 import { IMPORT_KEY } from '../shared/keys'
 import { selectionKey } from '../shared/names'
+import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const POLL_INTERVAL_MS = 5000
@@ -24,12 +25,20 @@ export const fleet = reactive({
 let pollTimer = null
 
 export function createFleetActions(api = backend, state = fleet) {
+  const pendingOrder = {}
+
+  function placed(machineId, sessions) {
+    const names = pendingOrder[machineId]
+    return names ? inOrder(sessions, names, 'name') : sessions
+  }
+
   async function refreshSessions(machineId) {
     if (!state.status[machineId] || state.status[machineId].state === 'idle') {
       state.status[machineId] = { state: 'loading', error: null }
     }
     try {
-      state.sessions[machineId] = await api.sessionsList(machineId)
+      const listed = await api.sessionsList(machineId)
+      state.sessions[machineId] = placed(machineId, listed)
       state.status[machineId] = { state: 'ok', error: null }
     } catch (error) {
       state.status[machineId] = { state: 'error', error: normalizeError(error) }
@@ -173,6 +182,32 @@ export function createFleetActions(api = backend, state = fleet) {
     state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
   }
 
+  async function orderMachines(ids) {
+    const previous = state.machines.map((machine) => machine.id)
+    state.machines = inOrder(state.machines, ids, 'id')
+    try {
+      state.machines = await api.machinesOrder(ids)
+    } catch (error) {
+      state.machines = inOrder(state.machines, previous, 'id')
+      throw error
+    }
+  }
+
+  async function orderSessions(machineId, names) {
+    const previous = (state.sessions[machineId] || []).map((session) => session.name)
+    pendingOrder[machineId] = names
+    state.sessions[machineId] = placed(machineId, state.sessions[machineId] || [])
+    try {
+      await api.sessionsOrder(machineId, names)
+    } catch (error) {
+      delete pendingOrder[machineId]
+      state.sessions[machineId] = inOrder(state.sessions[machineId] || [], previous, 'name')
+      throw error
+    }
+    await refreshSessions(machineId)
+    delete pendingOrder[machineId]
+  }
+
   async function renameSession(machineId, session, name) {
     if (name === session) {
       return
@@ -227,6 +262,15 @@ export function createFleetActions(api = backend, state = fleet) {
     return tab
   }
 
+  async function renameTab(machineId, tmuxName, title) {
+    await api.tabRename(machineId, tmuxName, title)
+    const tab = (state.sessions[machineId] || []).flatMap((session) => session.tabs).find((item) => item.tmuxName === tmuxName)
+    if (tab) {
+      tab.title = title
+    }
+    await refreshSessions(machineId)
+  }
+
   async function killTab(machineId, tmuxName) {
     await api.tabKill(machineId, tmuxName)
     await refreshSessions(machineId)
@@ -256,12 +300,15 @@ export function createFleetActions(api = backend, state = fleet) {
     removeMachine,
     renameMachine,
     renameSession,
+    orderMachines,
+    orderSessions,
     trustHostKey,
     refreshSessions,
     select,
     selectTab,
     addSession,
     addTab,
+    renameTab,
     killTab,
     pollOnce,
     probeMachine: (host, port) => api.machineProbe(host, port)

@@ -48,6 +48,7 @@
     "dropConfirm": "Supprimer du trousseau de Drover la clé actuelle de cette machine. Aucune autre machine ne l’utilise ; votre fichier de clé n’est pas modifié."
   },
   "machines": {
+    "toggle": "Sessions de {label}",
     "title": "Machines",
     "add": "Ajouter une machine",
     "empty": "Aucune machine. Ajoutez-en une pour commencer.",
@@ -83,15 +84,15 @@
     "removeKey": "Sa clé SSH, qu’aucune autre machine n’utilise, est supprimée du trousseau de Drover. Votre fichier de clé n’est pas modifié."
   },
   "sessions": {
+    "count": "{count} session | {count} sessions",
     "tabs": "{count} onglet | {count} onglets",
     "active": "Active dans la dernière minute",
     "empty": "Choisissez une session à gauche, ou créez-en une sur une machine.",
     "addTab": "Ajouter un onglet",
     "closeTab": "Arrêter cet onglet",
-    "closeTabConfirm": "Arrêter {name} ? Ce qui y tourne est terminé sur la machine.",
-    "stop": "Arrêter",
     "menu": "Machines et sessions",
-    "rename": "Nouveau nom de la session"
+    "rename": "Nouveau nom de la session",
+    "renameTab": "Nouveau nom de l'onglet"
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {

@@ -101,6 +101,17 @@ pub fn validate_tmux_name(name: &str) -> Result<TabName, CoreError> {
     parse_tmux_name(name).ok_or_else(|| CoreError::InvalidName(name.to_string()))
 }
 
+pub const TITLE_MAX: usize = 64;
+
+pub fn valid_title(title: &str) -> Result<String, CoreError> {
+    let title = title.trim();
+    let forbidden = |c: char| c.is_control() || c == '|';
+    if title.chars().count() > TITLE_MAX || title.chars().any(forbidden) {
+        return Err(CoreError::InvalidInput("title".to_string()));
+    }
+    Ok(title.to_string())
+}
+
 pub fn sh_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }

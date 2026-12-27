@@ -271,6 +271,61 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     );
     fresh.terminal_close(again).await.unwrap();
 
+    let other = fresh.session_create(&machine.id, 80, 24).await.unwrap();
+    let wanted = ["demo".to_string(), other.name.clone()];
+    fresh.sessions_order(&machine.id, &wanted).await.unwrap();
+    let reader = drover_in(dir.path());
+    reader.key_unlock("integration passphrase").unwrap();
+    let placed = |sessions: Vec<Session>| -> Vec<(String, Option<u32>)> {
+        sessions
+            .into_iter()
+            .map(|session| (session.name, session.order))
+            .collect()
+    };
+    assert_eq!(
+        placed(reader.sessions_list(&machine.id).await.unwrap()),
+        [("demo".to_string(), Some(1)), (other.name.clone(), Some(2))]
+    );
+    fresh
+        .session_rename(&machine.id, &other.name, "alpha")
+        .await
+        .unwrap();
+    let added = fresh
+        .tab_create(&machine.id, "alpha", TabKind::Bash, None, 80, 24)
+        .await
+        .unwrap();
+    fresh
+        .tab_kill(&machine.id, "drv_alpha_bash_1")
+        .await
+        .unwrap();
+    assert_eq!(
+        placed(reader.sessions_list(&machine.id).await.unwrap()),
+        [
+            ("demo".to_string(), Some(1)),
+            ("alpha".to_string(), Some(2))
+        ]
+    );
+    for title in [
+        "l'été \"quoted\" #{pane_tty} $HOME",
+        "-t x",
+        "ends;",
+        "a\\;",
+        "",
+    ] {
+        fresh
+            .tab_rename(&machine.id, &added.tmux_name, title)
+            .await
+            .unwrap();
+        let sessions = reader.sessions_list(&machine.id).await.unwrap();
+        let alpha = sessions
+            .iter()
+            .find(|session| session.name == "alpha")
+            .unwrap();
+        assert_eq!(alpha.tabs[0].title, title);
+        assert_eq!(alpha.order, Some(2));
+    }
+    fresh.tab_kill(&machine.id, &added.tmux_name).await.unwrap();
+
     fresh.tab_kill(&machine.id, &tab_name).await.unwrap();
     fresh.tab_kill(&machine.id, &second_name).await.unwrap();
     assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
