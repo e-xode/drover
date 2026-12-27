@@ -1,17 +1,23 @@
 use crate::error::CoreError;
+use crate::names::sh_quote;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{Algorithm, HashAlg, PrivateKey};
 use serde::Serialize;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use zeroize::Zeroizing;
 
 pub const MIN_PASSPHRASE: usize = 8;
 const KEY_COMMENT: &str = "drover";
+const PEM_START: &[u8] = b"-----BEGIN";
+const UTF16_PEM_START: &[u8] = b"-\0-\0";
+
+pub type Secret = Zeroizing<Vec<u8>>;
 
 pub trait SecretStore: Send + Sync {
-    fn load(&self) -> Result<Option<String>, CoreError>;
-    fn save(&self, secret: &str) -> Result<(), CoreError>;
+    fn load(&self) -> Result<Option<Secret>, CoreError>;
+    fn save(&self, secret: &[u8]) -> Result<(), CoreError>;
     fn protects_at_rest(&self) -> bool;
     fn label(&self) -> &'static str;
 }
@@ -58,16 +64,16 @@ impl PassphraseFileStore {
 }
 
 impl SecretStore for PassphraseFileStore {
-    fn load(&self) -> Result<Option<String>, CoreError> {
-        match std::fs::read_to_string(&self.path) {
-            Ok(text) => Ok(Some(text)),
+    fn load(&self) -> Result<Option<Secret>, CoreError> {
+        match std::fs::read(&self.path) {
+            Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(err) => Err(err.into()),
         }
     }
 
-    fn save(&self, secret: &str) -> Result<(), CoreError> {
-        write_private(&self.path, secret.as_bytes())
+    fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
+        write_private(&self.path, secret)
     }
 
     fn protects_at_rest(&self) -> bool {
@@ -103,23 +109,26 @@ impl KeyringStore {
         std::thread::spawn(move || keyring::Entry::new(&service, &account).and_then(job))
             .join()
             .map_err(|_| CoreError::KeyStore("keyring thread failed".to_string()))?
-            .map_err(|err| CoreError::KeyStore(err.to_string()))
+            .map_err(|err| match err {
+                keyring::Error::TooLong(..) => CoreError::KeyTooLarge,
+                other => CoreError::KeyStore(other.to_string()),
+            })
     }
 }
 
 #[cfg(feature = "keyring-store")]
 impl SecretStore for KeyringStore {
-    fn load(&self) -> Result<Option<String>, CoreError> {
-        self.on_plain_thread(|entry| match entry.get_password() {
-            Ok(secret) => Ok(Some(secret)),
+    fn load(&self) -> Result<Option<Secret>, CoreError> {
+        self.on_plain_thread(|entry| match entry.get_secret() {
+            Ok(secret) => Ok(Some(Zeroizing::new(secret))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(err) => Err(err),
         })
     }
 
-    fn save(&self, secret: &str) -> Result<(), CoreError> {
-        let secret = secret.to_string();
-        self.on_plain_thread(move |entry| entry.set_password(&secret))
+    fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
+        let secret = Zeroizing::new(secret.to_vec());
+        self.on_plain_thread(move |entry| entry.set_secret(&secret))
     }
 
     fn protects_at_rest(&self) -> bool {
@@ -224,14 +233,14 @@ impl SelectedStore {
 }
 
 impl SecretStore for SelectedStore {
-    fn load(&self) -> Result<Option<String>, CoreError> {
+    fn load(&self) -> Result<Option<Secret>, CoreError> {
         match self.storage()? {
             Storage::Keyring => self.keychain()?.load(),
             Storage::Passphrase => self.file.load(),
         }
     }
 
-    fn save(&self, secret: &str) -> Result<(), CoreError> {
+    fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
         let storage = self.storage()?;
         self.record(storage)?;
         match storage {
@@ -264,6 +273,37 @@ pub struct KeyStatus {
     pub public_key: Option<String>,
     pub needs_passphrase: bool,
     pub storage: &'static str,
+    pub install_command: Option<String>,
+    pub can_import: bool,
+}
+
+pub fn install_command(public_key: &str) -> String {
+    format!(
+        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && printf '\\n%s\\n' {} >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys",
+        sh_quote(public_key)
+    )
+}
+
+fn decode_stored(secret: &[u8]) -> Result<PrivateKey, CoreError> {
+    if secret.starts_with(PEM_START) {
+        return Ok(PrivateKey::from_openssh(secret)?);
+    }
+    if secret.starts_with(UTF16_PEM_START) {
+        let units: Zeroizing<Vec<u16>> = Zeroizing::new(
+            secret
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
+                .collect(),
+        );
+        let text = Zeroizing::new(
+            String::from_utf16(&units)
+                .map_err(|_| CoreError::KeyStore("unreadable stored key".to_string()))?,
+        );
+        return Ok(PrivateKey::from_openssh(text.as_bytes())?);
+    }
+    Ok(PrivateKey::from_bytes(secret)?)
 }
 
 pub struct DeviceKeyVault {
@@ -296,9 +336,12 @@ impl DeviceKeyVault {
     }
 
     fn describe(&self, state: KeyState, key: Option<&PrivateKey>) -> Result<KeyStatus, CoreError> {
+        let public_key = key.map(public_line).transpose()?;
         Ok(KeyStatus {
             state,
-            public_key: key.map(public_line).transpose()?,
+            install_command: public_key.as_deref().map(install_command),
+            public_key,
+            can_import: cfg!(not(any(target_os = "android", target_os = "ios"))),
             needs_passphrase: !self.store.protects_at_rest(),
             storage: self.store.label(),
         })
@@ -311,8 +354,8 @@ impl DeviceKeyVault {
         match self.store.load()? {
             None => self.describe(KeyState::Missing, None),
             Some(_) if !self.store.protects_at_rest() => self.describe(KeyState::Locked, None),
-            Some(pem) => {
-                let key = self.remember(PrivateKey::from_openssh(pem.as_bytes())?);
+            Some(secret) => {
+                let key = self.remember(decode_stored(&secret)?);
                 self.describe(KeyState::Ready, Some(&key))
             }
         }
@@ -325,24 +368,62 @@ impl DeviceKeyVault {
         let mut rng = rand::rng();
         let mut key = PrivateKey::random(&mut rng, Algorithm::Ed25519)?;
         key.set_comment(KEY_COMMENT);
-        let stored = if self.store.protects_at_rest() {
-            key.to_openssh(LineEnding::LF)?
-        } else {
-            let passphrase = passphrase.unwrap_or_default();
-            if passphrase.chars().count() < MIN_PASSPHRASE {
-                return Err(CoreError::PassphraseTooShort(MIN_PASSPHRASE));
-            }
-            key.encrypt(&mut rng, passphrase)?
-                .to_openssh(LineEnding::LF)?
-        };
-        self.store.save(&stored)?;
+        self.persist(&key, passphrase)?;
         let key = self.remember(key);
         self.describe(KeyState::Ready, Some(&key))
     }
 
+    pub fn import(
+        &self,
+        key: PrivateKey,
+        passphrase: Option<&str>,
+        replace: bool,
+    ) -> Result<KeyStatus, CoreError> {
+        if !replace && self.store.load()?.is_some() {
+            return Err(CoreError::KeyExists);
+        }
+        self.persist(&key, passphrase)?;
+        let key = self.remember(key);
+        self.describe(KeyState::Ready, Some(&key))
+    }
+
+    fn encode(&self, key: &PrivateKey, passphrase: Option<&str>) -> Result<Secret, CoreError> {
+        if self.store.protects_at_rest() {
+            return Ok(Zeroizing::new(key.to_bytes()?.to_vec()));
+        }
+        let passphrase = passphrase.unwrap_or_default();
+        if passphrase.chars().count() < MIN_PASSPHRASE {
+            return Err(CoreError::PassphraseTooShort(MIN_PASSPHRASE));
+        }
+        let encrypted = key
+            .encrypt(&mut rand::rng(), passphrase)?
+            .to_openssh(LineEnding::LF)?;
+        Ok(Zeroizing::new(encrypted.as_bytes().to_vec()))
+    }
+
+    fn persist(&self, key: &PrivateKey, passphrase: Option<&str>) -> Result<(), CoreError> {
+        let secret = self.encode(key, passphrase)?;
+        let previous = self.store.load()?;
+        self.store.save(&secret)?;
+        let kept = self
+            .store
+            .load()?
+            .and_then(|stored| decode_stored(&stored).ok())
+            .is_some_and(|stored| stored.public_key().key_data() == key.public_key().key_data());
+        if kept {
+            return Ok(());
+        }
+        if let Some(previous) = previous {
+            self.store.save(&previous)?;
+        }
+        Err(CoreError::KeyStore(
+            "the key was not stored as written".to_string(),
+        ))
+    }
+
     pub fn unlock(&self, passphrase: &str) -> Result<KeyStatus, CoreError> {
-        let pem = self.store.load()?.ok_or(CoreError::KeyMissing)?;
-        let stored = PrivateKey::from_openssh(pem.as_bytes())?;
+        let secret = self.store.load()?.ok_or(CoreError::KeyMissing)?;
+        let stored = decode_stored(&secret)?;
         let key = if stored.is_encrypted() {
             stored
                 .decrypt(passphrase)
@@ -375,16 +456,16 @@ mod tests {
     use super::*;
 
     struct MemoryStore {
-        value: Mutex<Option<String>>,
+        value: Mutex<Option<Vec<u8>>>,
         protects: bool,
     }
 
     impl SecretStore for MemoryStore {
-        fn load(&self) -> Result<Option<String>, CoreError> {
-            Ok(self.value.lock().unwrap().clone())
+        fn load(&self) -> Result<Option<Secret>, CoreError> {
+            Ok(self.value.lock().unwrap().clone().map(Zeroizing::new))
         }
-        fn save(&self, secret: &str) -> Result<(), CoreError> {
-            *self.value.lock().unwrap() = Some(secret.to_string());
+        fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
+            *self.value.lock().unwrap() = Some(secret.to_vec());
             Ok(())
         }
         fn protects_at_rest(&self) -> bool {
@@ -435,22 +516,22 @@ mod tests {
     }
 
     struct Keychain {
-        value: Arc<Mutex<Option<String>>>,
+        value: Arc<Mutex<Option<Vec<u8>>>>,
         failing: Arc<std::sync::atomic::AtomicBool>,
     }
 
     impl SecretStore for Keychain {
-        fn load(&self) -> Result<Option<String>, CoreError> {
+        fn load(&self) -> Result<Option<Secret>, CoreError> {
             if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(CoreError::KeyStore("keychain not answering".to_string()));
             }
-            Ok(self.value.lock().unwrap().clone())
+            Ok(self.value.lock().unwrap().clone().map(Zeroizing::new))
         }
-        fn save(&self, secret: &str) -> Result<(), CoreError> {
+        fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
             if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(CoreError::KeyStore("keychain not answering".to_string()));
             }
-            *self.value.lock().unwrap() = Some(secret.to_string());
+            *self.value.lock().unwrap() = Some(secret.to_vec());
             Ok(())
         }
         fn protects_at_rest(&self) -> bool {
@@ -462,7 +543,7 @@ mod tests {
     }
 
     type KeychainState = (
-        Arc<Mutex<Option<String>>>,
+        Arc<Mutex<Option<Vec<u8>>>>,
         Arc<std::sync::atomic::AtomicBool>,
     );
 
@@ -570,5 +651,66 @@ mod tests {
         assert!(!created.needs_passphrase);
         assert_eq!(vault.status().unwrap().state, KeyState::Ready);
         assert!(vault.private_key().is_ok());
+    }
+
+    fn generated() -> PrivateKey {
+        PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()
+    }
+
+    #[test]
+    fn an_imported_key_replaces_the_current_one_only_on_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let state: KeychainState = Default::default();
+        let vault = vault_with_keychain(dir.path(), &state);
+        let created = vault.create(None).unwrap();
+        let imported = generated();
+        assert!(matches!(
+            vault.import(imported.clone(), None, false),
+            Err(CoreError::KeyExists)
+        ));
+        state.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(vault.import(imported.clone(), None, true).is_err());
+        state.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(vault.status().unwrap().public_key, created.public_key);
+
+        let replaced = vault.import(imported, None, true).unwrap();
+        assert_ne!(replaced.public_key, created.public_key);
+        let reopened = vault_with_keychain(dir.path(), &state).status().unwrap();
+        assert_eq!(reopened.public_key, replaced.public_key);
+    }
+
+    #[test]
+    fn keys_stored_as_text_by_the_first_version_still_load() {
+        let pem = generated().to_openssh(LineEnding::LF).unwrap();
+        let utf16: Vec<u8> = pem.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for stored in [pem.as_bytes().to_vec(), utf16] {
+            let vault = DeviceKeyVault::new(Box::new(MemoryStore {
+                value: Mutex::new(Some(stored)),
+                protects: true,
+            }));
+            assert_eq!(vault.status().unwrap().state, KeyState::Ready);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_install_command_never_glues_two_keys_together() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join(".ssh")).unwrap();
+        let file = home.path().join(".ssh/authorized_keys");
+        std::fs::write(&file, "ssh-ed25519 AAAA").unwrap();
+        let status = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(install_command("ssh-ed25519 BBBB it's mine"))
+            .env("HOME", home.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let lines: Vec<String> = std::fs::read_to_string(&file)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(lines, ["ssh-ed25519 AAAA", "ssh-ed25519 BBBB it's mine"]);
     }
 }

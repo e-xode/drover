@@ -14,10 +14,6 @@ const busy = ref(false)
 const error = ref('')
 
 const incomplete = computed(() => !form.label.trim() || !form.host.trim() || !form.user.trim() || !(form.port > 0 && form.port < 65536))
-const installCommand = computed(
-  () => `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${fleet.key.publicKey}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`
-)
-
 async function run(job) {
   busy.value = true
   error.value = ''
@@ -49,6 +45,7 @@ function trust() {
 <template>
   <BaseDialog :title="hostKey ? t('machines.fingerprintTitle') : t('machines.add')" @close="emit('close')">
     <form v-if="!hostKey" id="machine-form" @submit.prevent="check">
+      <p class="muted">{{ t('machines.keyNotice') }}</p>
       <label class="field">
         <span class="field__label">{{ t('machines.label') }}</span>
         <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
@@ -72,7 +69,7 @@ function trust() {
       <code class="code-block machine-dialog__fingerprint">{{ hostKey.algorithm }} {{ hostKey.fingerprint }}</code>
       <h3 class="machine-dialog__subtitle">{{ t('machines.authorizeTitle') }}</h3>
       <p class="muted">{{ t('machines.authorizeIntro') }}</p>
-      <CopyField :value="installCommand" />
+      <CopyField :value="fleet.key.installCommand || ''" />
     </template>
     <p v-if="busy && !hostKey" class="muted">{{ t('machines.checking') }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>

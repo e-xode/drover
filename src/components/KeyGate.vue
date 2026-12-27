@@ -3,12 +3,14 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { actions, fleet } from '../stores/fleet'
+import KeyImport from './KeyImport.vue'
 
 const { t } = useI18n()
 const passphrase = ref('')
 const repeat = ref('')
 const busy = ref(false)
 const error = ref('')
+const importing = ref(false)
 
 const creating = computed(() => fleet.key.state === 'missing')
 const mismatch = computed(() => creating.value && fleet.key.needsPassphrase && repeat.value !== '' && repeat.value !== passphrase.value)
@@ -34,7 +36,11 @@ async function submit() {
 
 <template>
   <main class="key-gate">
-    <form class="key-gate__card" @submit.prevent="submit">
+    <div v-if="importing" class="key-gate__card">
+      <h1 class="key-gate__title">{{ t('key.importTitle') }}</h1>
+      <KeyImport :replacing="!creating" @cancel="importing = false" />
+    </div>
+    <form v-else class="key-gate__card" @submit.prevent="submit">
       <h1 class="key-gate__title">{{ creating ? t('key.createTitle') : t('key.unlockTitle') }}</h1>
       <template v-if="creating">
         <p>{{ t('key.createIntro') }}</p>
@@ -58,6 +64,9 @@ async function submit() {
       <p v-if="error" class="error-text" role="alert">{{ error }}</p>
       <button class="button button--primary" type="submit" :disabled="blocked">
         {{ creating ? t('key.create') : t('key.unlock') }}
+      </button>
+      <button v-if="fleet.key.canImport" class="button key-gate__import" type="button" :disabled="busy" @click="importing = true">
+        {{ t('key.importAction') }}
       </button>
     </form>
   </main>

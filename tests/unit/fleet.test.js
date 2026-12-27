@@ -53,6 +53,20 @@ describe('fleet store', () => {
     expect(state.machines).toHaveLength(3)
   })
 
+  it('imports an existing key only when the replacement is asked for', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const before = state.key.publicKey
+    const [, protectedKey] = await actions.listKeyCandidates()
+    const request = { path: protectedKey.path, filePassphrase: '', passphrase: null, replace: false }
+    await expect(actions.importKey(request)).rejects.toMatchObject({ code: 'key_exists' })
+    await expect(actions.importKey({ ...request, replace: true })).rejects.toMatchObject({ code: 'key_file_locked' })
+    expect(state.key.publicKey).toBe(before)
+    await actions.importKey({ ...request, replace: true, filePassphrase: 'preview-passphrase' })
+    expect(state.key.publicKey).not.toBe(before)
+    expect(state.machines).toHaveLength(3)
+  })
+
   it('creates a session, selects its tab and clears the selection when it ends', async () => {
     const { state, actions } = setup()
     await actions.start()

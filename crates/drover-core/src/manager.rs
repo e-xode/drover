@@ -1,14 +1,19 @@
+use crate::config::ConfigStore;
 use crate::error::CoreError;
+use crate::key_file::{self, KeyCandidate};
 use crate::keys::{DeviceKeyVault, KeyStatus};
-use crate::machines::{validate_host, validate_user, Machine, MachineStore, NewMachine};
+use crate::machines::{
+    new_machine_id, validate_host, validate_user, Machine, NewMachine, LABEL_MAX,
+};
 use crate::names::{tmux_name, validate_session_name, TabKind};
+use crate::settings::Settings;
 use crate::ssh::{
     next_output, parse_host_key, probe_host_key, Connection, HostKeyInfo, TerminalOutput,
     TerminalWriter,
 };
 use crate::tmux::{self, Session, Tab};
-use rand::RngExt;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{Mutex, Notify};
@@ -20,8 +25,6 @@ pub enum TerminalEvent {
 
 pub type TerminalSink = Arc<dyn Fn(u64, TerminalEvent) + Send + Sync>;
 
-const LABEL_MAX: usize = 64;
-
 type MachineLink = Arc<Mutex<Option<Arc<Connection>>>>;
 
 struct OpenTerminal {
@@ -31,17 +34,17 @@ struct OpenTerminal {
 
 pub struct Drover {
     vault: DeviceKeyVault,
-    machines: MachineStore,
+    config: ConfigStore,
     connections: Mutex<HashMap<String, MachineLink>>,
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
 }
 
 impl Drover {
-    pub fn new(vault: DeviceKeyVault, machines: MachineStore) -> Self {
+    pub fn new(vault: DeviceKeyVault, config: ConfigStore) -> Self {
         Self {
             vault,
-            machines,
+            config,
             connections: Mutex::new(HashMap::new()),
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
@@ -60,8 +63,46 @@ impl Drover {
         self.vault.unlock(passphrase)
     }
 
+    pub fn key_candidates(&self, home: &Path) -> Vec<KeyCandidate> {
+        key_file::candidates(&home.join(".ssh"))
+    }
+
+    pub fn key_import(
+        &self,
+        home: &Path,
+        path: &str,
+        file_passphrase: Option<&str>,
+        passphrase: Option<&str>,
+        replace: bool,
+    ) -> Result<KeyStatus, CoreError> {
+        let key = key_file::read_key(&key_file::resolve_path(path, home), file_passphrase)?;
+        self.vault.import(key, passphrase, replace)
+    }
+
+    pub async fn reset_connections(&self) {
+        let links: Vec<MachineLink> = self
+            .connections
+            .lock()
+            .await
+            .drain()
+            .map(|(_, link)| link)
+            .collect();
+        tokio::spawn(async move {
+            for link in links {
+                let previous = link.lock().await.take();
+                if let Some(connection) = previous {
+                    connection.close().await;
+                }
+            }
+        });
+    }
+
+    pub fn settings(&self) -> Result<Settings, CoreError> {
+        self.config.settings()
+    }
+
     pub fn machines_list(&self) -> Result<Vec<Machine>, CoreError> {
-        self.machines.list()
+        self.config.list()
     }
 
     pub async fn machine_probe(&self, host: &str, port: u16) -> Result<HostKeyInfo, CoreError> {
@@ -77,9 +118,8 @@ impl Drover {
         validate_host(&new.host)?;
         validate_user(&new.user)?;
         let host_key = HostKeyInfo::from_public_key(&parse_host_key(&new.host_key)?)?;
-        let id: u64 = rand::rng().random();
         let machine = Machine {
-            id: format!("{id:016x}"),
+            id: new_machine_id(),
             label: label.to_string(),
             host: new.host,
             port: new.port,
@@ -87,12 +127,12 @@ impl Drover {
             host_key: host_key.public_key,
             host_key_fingerprint: host_key.fingerprint,
         };
-        self.machines.add(machine.clone())?;
+        self.config.add(machine.clone())?;
         Ok(machine)
     }
 
     pub async fn machine_remove(&self, id: &str) -> Result<(), CoreError> {
-        self.machines.remove(id)?;
+        self.config.remove(id)?;
         self.drop_connection(id).await;
         self.connections.lock().await.remove(id);
         Ok(())
@@ -104,9 +144,7 @@ impl Drover {
         host_key: &str,
     ) -> Result<Machine, CoreError> {
         let info = HostKeyInfo::from_public_key(&parse_host_key(host_key)?)?;
-        let machine = self
-            .machines
-            .replace_host_key(id, &info.public_key, &info.fingerprint)?;
+        let machine = self.config.replace_host_key(id, &info.public_key)?;
         self.drop_connection(id).await;
         Ok(machine)
     }
@@ -136,7 +174,10 @@ impl Drover {
                 return Ok(existing.clone());
             }
         }
-        let machine = self.machines.get(machine_id)?;
+        let machine = self.config.get(machine_id)?;
+        if machine.host_key.is_empty() {
+            return Err(CoreError::HostKeyUnknown);
+        }
         let device_key = self.vault.private_key()?;
         let host_key = parse_host_key(&machine.host_key)?;
         let connection = Arc::new(
@@ -325,7 +366,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let drover = Arc::new(Drover::new(
             DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
-            MachineStore::new(dir.path().join("machines.json")),
+            ConfigStore::new(dir.path().join("config.json")),
         ));
         let any_key = drover
             .key_create(Some("a long passphrase"))

@@ -8,9 +8,9 @@ Private repository. Targets: Linux, Windows, Android.
 
 ## How it works
 
-- **Machines** are reached over SSH with a key generated on the device. The private key is kept in
-  the system keychain, or encrypted with a passphrase where no keychain is available (Android). It
-  is never written in clear and never leaves the device.
+- **Machines** are reached over SSH with one key, generated on the device or imported from an
+  existing file (Linux, Windows). The private key is kept in the system keychain, or encrypted with
+  a passphrase where no keychain is available (Android). Drover never writes it in clear.
 - **Host keys** are shown for comparison when a machine is added, stored, and checked at every
   connection. A changed host key stops the connection before anything is sent.
 - **Sessions** are groups of tabs. Each tab is a `tmux` session on the machine, named
@@ -19,6 +19,32 @@ Private repository. Targets: Linux, Windows, Android.
   user's login shell.
 
 The machine needs nothing from Drover: an SSH server, `tmux`, and the agents you want to run.
+
+## Configuration
+
+Everything that can be configured is in one JSON file, read when the application starts:
+`~/.drover/config.json` (`C:\Users\<name>\.drover\config.json` on Windows; inside the
+application's own storage on Android). Close Drover, edit, start it again.
+
+```json
+{
+  "settings": {
+    "language": "auto",
+    "terminal": {
+      "fontFamily": "ui-monospace, 'Cascadia Mono', Consolas, monospace",
+      "fontSize": 13,
+      "scrollback": 5000
+    }
+  },
+  "machines": [{ "label": "Dev", "host": "dev.example.test", "port": 22, "user": "dev" }]
+}
+```
+
+- `language`: `auto` (the system's), `en` or `fr`.
+- A machine needs `host` and `user`. Drover adds its `id`, and asks you to check its host key
+  before connecting.
+- An invalid file is reported with its line, and never overwritten.
+- No private key and no passphrase is ever stored in it.
 
 ## Layout
 

@@ -1,13 +1,16 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use drover_core::config::ConfigStore;
+use drover_core::key_file::KeyCandidate;
 use drover_core::keys::{DeviceKeyVault, KeyStatus, SecretStore, SelectedStore};
-use drover_core::machines::{Machine, MachineStore, NewMachine};
+use drover_core::machines::{Machine, NewMachine};
 use drover_core::names::TabKind;
+use drover_core::settings::Settings;
 use drover_core::ssh::HostKeyInfo;
 use drover_core::tmux::{Session, Tab};
 use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -37,6 +40,23 @@ fn build_vault(data_dir: &Path) -> DeviceKeyVault {
     DeviceKeyVault::new(Box::new(SelectedStore::new(data_dir, keychain)))
 }
 
+fn home_dir(app: &AppHandle) -> Result<PathBuf, CoreError> {
+    app.path()
+        .home_dir()
+        .map_err(|err| CoreError::Io(err.to_string()))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn config_store(app: &tauri::App, data_dir: &Path) -> tauri::Result<ConfigStore> {
+    let config = app.path().home_dir()?.join(".drover").join("config.json");
+    Ok(ConfigStore::new(config).with_legacy(data_dir.join("machines.json")))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn config_store(_app: &tauri::App, data_dir: &Path) -> tauri::Result<ConfigStore> {
+    Ok(ConfigStore::new(data_dir.join("config.json")).with_legacy(data_dir.join("machines.json")))
+}
+
 async fn blocking<T: Send + 'static>(
     job: impl FnOnce() -> Result<T, CoreError> + Send + 'static,
 ) -> Result<T, CoreError> {
@@ -64,6 +84,46 @@ async fn key_create(
 async fn key_unlock(drover: Shared<'_>, passphrase: String) -> Result<KeyStatus, CoreError> {
     let drover = drover.inner().clone();
     blocking(move || drover.key_unlock(&passphrase)).await
+}
+
+#[tauri::command]
+async fn key_candidates(
+    app: AppHandle,
+    drover: Shared<'_>,
+) -> Result<Vec<KeyCandidate>, CoreError> {
+    let home = home_dir(&app)?;
+    let drover = drover.inner().clone();
+    blocking(move || Ok(drover.key_candidates(&home))).await
+}
+
+#[tauri::command]
+async fn key_import(
+    app: AppHandle,
+    drover: Shared<'_>,
+    path: String,
+    file_passphrase: Option<String>,
+    passphrase: Option<String>,
+    replace: bool,
+) -> Result<KeyStatus, CoreError> {
+    let home = home_dir(&app)?;
+    let vault = drover.inner().clone();
+    let status = blocking(move || {
+        vault.key_import(
+            &home,
+            &path,
+            file_passphrase.as_deref(),
+            passphrase.as_deref(),
+            replace,
+        )
+    })
+    .await?;
+    drover.reset_connections().await;
+    Ok(status)
+}
+
+#[tauri::command]
+async fn settings_get(drover: Shared<'_>) -> Result<Settings, CoreError> {
+    drover.settings()
 }
 
 #[tauri::command]
@@ -190,10 +250,7 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            let drover = Drover::new(
-                build_vault(&data_dir),
-                MachineStore::new(data_dir.join("machines.json")),
-            );
+            let drover = Drover::new(build_vault(&data_dir), config_store(app, &data_dir)?);
             app.manage(Arc::new(drover));
             Ok(())
         })
@@ -201,6 +258,9 @@ pub fn run() {
             key_status,
             key_create,
             key_unlock,
+            key_candidates,
+            key_import,
+            settings_get,
             machines_list,
             machine_probe,
             machine_add,

@@ -55,7 +55,7 @@ async function remove(machineId) {
         <div v-else-if="fleet.status[machine.id]?.state === 'error'" class="machine__notice" role="alert">
           <p class="error-text">{{ t(errorKey(fleet.status[machine.id].error)) }}</p>
           <button
-            v-if="fleet.status[machine.id].error.code === 'host_key_changed'"
+            v-if="['host_key_changed', 'host_key_unknown'].includes(fleet.status[machine.id].error.code)"
             class="button"
             type="button"
             @click="emit('review-host-key', machine)"

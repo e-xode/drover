@@ -1,11 +1,11 @@
 import theme from './terminalTheme.json'
 
-export function terminalOptions() {
+export function terminalOptions({ fontFamily, fontSize, scrollback }) {
   return {
     cursorBlink: true,
-    fontFamily: theme.fontFamily,
-    fontSize: theme.fontSize,
-    scrollback: 5000,
+    fontFamily,
+    fontSize,
+    scrollback,
     theme: theme.colors
   }
 }

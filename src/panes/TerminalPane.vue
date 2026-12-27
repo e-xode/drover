@@ -5,7 +5,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { controlByte, textToBytes } from '../shared/bytes'
-import { actions } from '../stores/fleet'
+import { actions, fleet } from '../stores/fleet'
 import { terminalOptions } from './terminalOptions'
 
 const RETRY_DELAYS_MS = [1500, 3000, 6000, 12000]
@@ -124,7 +124,7 @@ function focus() {
 }
 
 onMounted(() => {
-  terminal = new Terminal(terminalOptions())
+  terminal = new Terminal(terminalOptions(fleet.settings.terminal))
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)

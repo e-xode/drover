@@ -2,7 +2,7 @@ use crate::error::CoreError;
 use crate::keys::fingerprint_of;
 use russh::client::{self, Handle, Msg};
 use russh::keys::{
-    Algorithm, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
+    Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
 use serde::Serialize;
@@ -110,6 +110,25 @@ pub async fn probe_host_key(host: &str, port: u16) -> Result<HostKeyInfo, CoreEr
     }
 }
 
+async fn authenticate(
+    handle: &mut Handle<Verifier>,
+    user: &str,
+    key: Arc<PrivateKey>,
+) -> Result<client::AuthResult, CoreError> {
+    let hash = if matches!(key.algorithm(), Algorithm::Rsa { .. }) {
+        handle
+            .best_supported_rsa_hash()
+            .await?
+            .flatten()
+            .or(Some(HashAlg::Sha512))
+    } else {
+        None
+    };
+    Ok(handle
+        .authenticate_publickey(user, PrivateKeyWithHashAlg::new(key, hash))
+        .await?)
+}
+
 pub struct ExecOutput {
     pub status: Option<u32>,
     pub stdout: String,
@@ -140,12 +159,10 @@ impl Connection {
                 })
             }
         };
-        let outcome = tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            handle.authenticate_publickey(user, PrivateKeyWithHashAlg::new(device_key, None)),
-        )
-        .await
-        .map_err(|_| CoreError::Timeout)??;
+        let outcome =
+            tokio::time::timeout(CONNECT_TIMEOUT, authenticate(&mut handle, user, device_key))
+                .await
+                .map_err(|_| CoreError::Timeout)??;
         if !outcome.success() {
             return Err(CoreError::AuthFailed);
         }

@@ -33,6 +33,10 @@ export function createTauriBackend() {
     keyStatus: () => invoke('key_status'),
     keyCreate: (passphrase) => invoke('key_create', { passphrase: passphrase || null }),
     keyUnlock: (passphrase) => invoke('key_unlock', { passphrase }),
+    keyCandidates: () => invoke('key_candidates'),
+    keyImport: ({ path, filePassphrase, passphrase, replace }) =>
+      invoke('key_import', { path, filePassphrase: filePassphrase || null, passphrase: passphrase || null, replace }),
+    settingsGet: () => invoke('settings_get'),
     machinesList: () => invoke('machines_list'),
     machineProbe: (host, port) => invoke('machine_probe', { host, port }),
     machineAdd: (machine) => invoke('machine_add', { machine }),

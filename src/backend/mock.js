@@ -1,8 +1,15 @@
 import { textToBytes } from '../shared/bytes'
 import { isValidSessionName } from '../shared/names'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
 const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewHostKeyPreviewHostKeyPreviewHostK'
+const IMPORTED_KEY = 'ssh-rsa AAAAB3NzaC1yc2EAAAAPreviewOnlyNotARealKeyPreviewOnlyNotARealKey dev@laptop'
+const FILE_PASSPHRASE = 'preview-passphrase'
+const CANDIDATES = [
+  { name: 'id_ed25519', path: '/home/dev/.ssh/id_ed25519', encrypted: false },
+  { name: 'id_rsa', path: '/home/dev/.ssh/id_rsa', encrypted: true }
+]
 const FINGERPRINT = 'SHA256:PreviewPreviewPreviewPreviewPreviewPreview0'
 
 function fail(code, message) {
@@ -31,6 +38,7 @@ export function createMockBackend(search) {
     needsPassphrase: params.get('storage') === 'passphrase',
     storage: params.get('storage') || 'keyring'
   }
+  const canImport = params.get('import') !== 'off'
   const machines = params.has('empty')
     ? []
     : [
@@ -49,7 +57,15 @@ export function createMockBackend(search) {
   let nextMachine = 10
 
   function status() {
-    return { state: key.state, publicKey: key.state === 'ready' ? key.publicKey : null, needsPassphrase: key.needsPassphrase, storage: key.storage }
+    const publicKey = key.state === 'ready' ? key.publicKey : null
+    return {
+      state: key.state,
+      publicKey,
+      installCommand: publicKey && `printf '\\n%s\\n' '${publicKey}' >> ~/.ssh/authorized_keys`,
+      canImport,
+      needsPassphrase: key.needsPassphrase,
+      storage: key.storage
+    }
   }
 
   return {
@@ -68,6 +84,32 @@ export function createMockBackend(search) {
       key.state = 'ready'
       return status()
     },
+    keyCandidates: async () => CANDIDATES.map((candidate) => ({ ...candidate })),
+    async keyImport({ path, filePassphrase, passphrase, replace }) {
+      if (key.state !== 'missing' && !replace) {
+        return fail('key_exists')
+      }
+      if (path.includes('missing')) {
+        return fail('key_file_unreadable')
+      }
+      if (path.endsWith('.pub')) {
+        return fail('key_file_unsupported')
+      }
+      const encrypted = CANDIDATES.some((candidate) => candidate.path === path && candidate.encrypted)
+      if (encrypted && !filePassphrase) {
+        return fail('key_file_locked')
+      }
+      if (encrypted && filePassphrase !== FILE_PASSPHRASE) {
+        return fail('bad_passphrase')
+      }
+      if (key.needsPassphrase && (passphrase || '').length < 8) {
+        return fail('passphrase_too_short')
+      }
+      key.state = 'ready'
+      key.publicKey = IMPORTED_KEY
+      return status()
+    },
+    settingsGet: async () => ({ ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }),
     machinesList: async () => machines.map((machine) => ({ ...machine })),
     async machineProbe(host) {
       if (host.startsWith('down')) {

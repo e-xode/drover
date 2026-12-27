@@ -19,5 +19,10 @@ All notable changes to Drover are documented here. The format follows
 - The Android package refuses system backup and device-to-device transfer of its data.
 - Touch key bar (Ctrl, Esc, Tab, arrows) and a single-column layout on narrow screens.
 - Interface in English and French.
+- Use an existing SSH key (Ed25519, ECDSA or RSA; OpenSSH, PEM or PuTTY) instead of the generated
+  one, on Linux and Windows.
+- One editable JSON file, `~/.drover/config.json`, for machines, language and terminal settings.
+  A machine written there by hand is contacted only after its host key has been checked.
+- The command that authorises the key never appends it to the previous line of `authorized_keys`.
 - Build scripts for Linux and Android on the development server, and a Windows installer built by
   GitHub Actions.

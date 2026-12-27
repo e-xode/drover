@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DeviceKeyDialog from './components/DeviceKeyDialog.vue'
 import HostKeyDialog from './components/HostKeyDialog.vue'
@@ -8,10 +8,11 @@ import MachineDialog from './components/MachineDialog.vue'
 import SessionDialog from './components/SessionDialog.vue'
 import SessionPane from './components/SessionPane.vue'
 import SideBar from './components/SideBar.vue'
+import { resolveLocale } from './i18n'
 import { errorKey } from './shared/errors'
 import { actions, fleet, selectedSession, startPolling, stopPolling } from './stores/fleet'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const dialog = ref(null)
 const menuOpen = ref(true)
 const current = computed(selectedSession)
@@ -19,6 +20,13 @@ const current = computed(selectedSession)
 function openDialog(name, machine) {
   dialog.value = { name, machine: machine || null }
 }
+
+watch(
+  () => fleet.settings.language,
+  (language) => {
+    locale.value = resolveLocale(language)
+  }
+)
 
 onMounted(async () => {
   await actions.start()
@@ -31,7 +39,8 @@ onBeforeUnmount(stopPolling)
   <p v-if="!fleet.ready" class="app__loading muted">{{ t('app.loading') }}</p>
   <div v-else-if="fleet.startupError" class="app__loading" role="alert">
     <p class="error-text">{{ t(errorKey(fleet.startupError)) }}</p>
-    <p class="muted">{{ t('key.storeUnavailable') }}</p>
+    <code v-if="fleet.startupError.code === 'config_invalid'" class="code-block">{{ fleet.startupError.message }}</code>
+    <p v-else class="muted">{{ t('key.storeUnavailable') }}</p>
     <button class="button" type="button" @click="actions.start()">{{ t('common.retry') }}</button>
   </div>
   <KeyGate v-else-if="fleet.key.state !== 'ready'" />

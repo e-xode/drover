@@ -1,8 +1,12 @@
+use drover_core::config::ConfigStore;
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore};
-use drover_core::machines::{MachineStore, NewMachine};
+use drover_core::machines::NewMachine;
 use drover_core::names::TabKind;
 use drover_core::ssh::{parse_host_key, Connection};
 use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
+use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
+use russh::keys::ssh_key::LineEnding;
+use russh::keys::PrivateKey;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,7 +29,7 @@ fn target() -> Option<Target> {
 fn drover_in(dir: &std::path::Path) -> Drover {
     Drover::new(
         DeviceKeyVault::new(Box::new(PassphraseFileStore::new(dir.join("device_key")))),
-        MachineStore::new(dir.join("machines.json")),
+        ConfigStore::new(dir.join("config.json")),
     )
 }
 
@@ -172,6 +176,29 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         .tab_kill(&machine.id, &second.tmux_name)
         .await
         .unwrap();
+    assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
+
+    let rsa = RsaKeypair::random(&mut rand::rng(), 3072).unwrap();
+    let rsa = PrivateKey::new(KeypairData::from(rsa), "rsa test").unwrap();
+    let rsa_file = dir.path().join("id_rsa");
+    std::fs::write(&rsa_file, &*rsa.to_openssh(LineEnding::LF).unwrap()).unwrap();
+    let imported = fresh
+        .key_import(
+            dir.path(),
+            rsa_file.to_str().unwrap(),
+            None,
+            Some("integration passphrase"),
+            true,
+        )
+        .unwrap();
+    fresh.reset_connections().await;
+    assert!(matches!(
+        fresh.sessions_list(&machine.id).await,
+        Err(CoreError::AuthFailed)
+    ));
+    let mut authorized = std::fs::read_to_string(&target.authorized_keys).unwrap();
+    authorized.push_str(&format!("{}\n", imported.public_key.unwrap()));
+    std::fs::write(&target.authorized_keys, authorized).unwrap();
     assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
 
     let direct_vault = DeviceKeyVault::new(Box::new(PassphraseFileStore::new(

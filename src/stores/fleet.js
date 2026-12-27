@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { backend } from '../backend'
 import { normalizeError } from '../shared/errors'
 import { selectionKey } from '../shared/names'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const POLL_INTERVAL_MS = 5000
 const DEFAULT_COLS = 120
@@ -10,7 +11,8 @@ const DEFAULT_ROWS = 32
 export const fleet = reactive({
   ready: false,
   startupError: null,
-  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '' },
+  settings: DEFAULT_SETTINGS,
+  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false },
   machines: [],
   sessions: {},
   status: {},
@@ -62,6 +64,7 @@ export function createFleetActions(api = backend, state = fleet) {
   async function start() {
     state.startupError = null
     try {
+      state.settings = await api.settingsGet()
       state.key = await api.keyStatus()
       if (state.key.state === 'ready') {
         await loadMachines()
@@ -72,14 +75,29 @@ export function createFleetActions(api = backend, state = fleet) {
     state.ready = true
   }
 
+  async function reloadMachines() {
+    try {
+      await loadMachines()
+    } catch (error) {
+      console.error(error)
+      state.startupError = normalizeError(error)
+    }
+  }
+
   async function createKey(passphrase) {
     state.key = await api.keyCreate(passphrase)
-    await loadMachines()
+    await reloadMachines()
   }
 
   async function unlockKey(passphrase) {
     state.key = await api.keyUnlock(passphrase)
-    await loadMachines()
+    await reloadMachines()
+  }
+
+  async function importKey(request) {
+    state.key = await api.keyImport(request)
+    state.status = {}
+    await reloadMachines()
   }
 
   async function addMachine(form, hostKey) {
@@ -137,6 +155,8 @@ export function createFleetActions(api = backend, state = fleet) {
     start,
     createKey,
     unlockKey,
+    importKey,
+    listKeyCandidates: () => api.keyCandidates(),
     addMachine,
     removeMachine,
     trustHostKey,

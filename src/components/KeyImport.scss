@@ -1,0 +1,24 @@
+@use '../styles/variables' as *;
+
+.key-import {
+  &__found {
+    margin: 0 0 $space-3;
+    padding: 0;
+    border: 0;
+  }
+
+  &__choice {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    min-height: $touch-target;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $space-2;
+    margin-top: $space-3;
+  }
+}
