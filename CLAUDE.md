@@ -1,0 +1,62 @@
+# CLAUDE.md — Drover
+
+> Tauri 2 client (Linux, Windows, Android) for coding agents running in tmux on remote machines.
+> Vue 3 interface, Rust core. Private repository.
+
+## Stack
+
+Node.js 24, Vue 3.5, Vite 8, vue-i18n, xterm.js; Rust (stable), Tauri 2, russh. `package.json`,
+`Cargo.toml` and the lockfiles are authoritative for versions.
+
+## Commands
+
+| Task | Command |
+| --- | --- |
+| Install | `npm ci` |
+| Interface with preview data | `npm run dev` |
+| Lint, unit tests, front-end build | `npm run validate` |
+| Everything CI checks | `./scripts/check.sh` |
+| Builds | `docs/building.md` |
+
+## Code rules
+
+**English only** — code, markdown, commits, pull requests. Interface texts go through `vue-i18n`
+(`src/i18n/en.json`, `fr.json`, same keys in both); no hardcoded string in a template.
+
+**No confidential information** — no real host name, address, user, key, fingerprint or token in
+code, tests, docs or commits. Examples use `*.example.test`.
+
+**No secret in clear, ever** — the device key exists unencrypted only in memory and in the system
+keychain. Nothing writes it, a passphrase or a password to a file, a log, an event or an error
+message. The interface never receives the private key.
+
+**The host key is checked before anything is sent** — no connection path skips
+`ssh::Connection::open`'s comparison, and no code accepts a new or changed host key without the
+user's explicit action.
+
+**Everything sent to a machine is built in `drover-core`** — commands come from `tmux.rs` with
+names validated by `names.rs` and paths quoted by `quote_directory`. The interface sends names and
+choices, never shell text.
+
+**Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
+`src-tauri` only adapts it to commands and events.
+
+**The interface talks through `src/backend/`** — components never import `@tauri-apps/api`. Every
+backend function exists in `tauri.js` and in `mock.js`.
+
+**Panes are replaceable** — `src/panes/index.js` maps a tab kind to a component with the props
+`machineId`, `tab`, `active`. A new presentation of an agent is a new pane, not a change to
+`SessionPane`.
+
+**No code comments** in `.vue`, `.js`, `.scss`, `.rs`. Use names and small functions. A `catch`
+always reports: `console.error(err)` in the interface, a `CoreError` in Rust.
+
+**SCSS externalized** — each component with styles has its own `.scss`, referenced with
+`<style lang="scss" scoped src="./Name.scss"></style>`; colours, spacings and sizes come from
+`src/styles/variables.scss`.
+
+**Composition API only**, `<script setup>`.
+
+**Regression = audit, not patch** — find the cause before changing anything.
+
+**No over-engineering** — YAGNI.

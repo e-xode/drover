@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest'
+import { reactive } from 'vue'
+import { createMockBackend } from '../../src/backend/mock'
+import { normalizeError } from '../../src/shared/errors'
+import { createFleetActions } from '../../src/stores/fleet'
+
+function setup(search = '') {
+  const state = reactive({
+    ready: false,
+    startupError: null,
+    key: { state: 'missing' },
+    machines: [],
+    sessions: {},
+    status: {},
+    selection: null,
+    activeTab: {}
+  })
+  return { state, actions: createFleetActions(createMockBackend(search), state) }
+}
+
+describe('fleet store', () => {
+  it('loads machines and their sessions once the key is ready', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    expect(state.ready).toBe(true)
+    expect(state.machines).toHaveLength(3)
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
+    expect(state.status.m3.error.code).toBe('host_key_changed')
+  })
+
+  it('shows a key storage failure instead of offering a new key, and recovers on retry', async () => {
+    const api = createMockBackend('')
+    const working = api.keyStatus
+    api.keyStatus = () => Promise.reject({ code: 'key_store', message: 'keychain not answering' })
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    expect(state.startupError.code).toBe('key_store')
+    expect(state.key.state).toBe('missing')
+    expect(state.machines).toHaveLength(0)
+    api.keyStatus = working
+    await actions.start()
+    expect(state.startupError).toBeNull()
+    expect(state.key.state).toBe('ready')
+  })
+
+  it('does not contact machines while the key is locked', async () => {
+    const { state, actions } = setup('?key=locked&storage=passphrase')
+    await actions.start()
+    expect(state.machines).toHaveLength(0)
+    await expect(actions.unlockKey('nope')).rejects.toMatchObject({ code: 'bad_passphrase' })
+    await actions.unlockKey('preview-passphrase')
+    expect(state.machines).toHaveLength(3)
+  })
+
+  it('creates a session, selects its tab and clears the selection when it ends', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const tab = await actions.addTab('m2', 'docs', 'claude', '~/docs')
+    expect(tab.tmuxName).toBe('drv_docs_claude_1')
+    expect(state.selection).toEqual({ machineId: 'm2', session: 'docs' })
+    expect(state.activeTab['m2/docs']).toBe('drv_docs_claude_1')
+    const second = await actions.addTab('m2', 'docs', 'bash', '')
+    expect(state.activeTab['m2/docs']).toBe(second.tmuxName)
+    await actions.killTab('m2', second.tmuxName)
+    expect(state.activeTab['m2/docs']).toBe('drv_docs_claude_1')
+    await actions.killTab('m2', tab.tmuxName)
+    expect(state.selection).toBeNull()
+  })
+
+  it('keeps the selection when a machine only fails to answer', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    actions.select('m1', 'api')
+    state.status.m1 = { state: 'error', error: normalizeError({ code: 'unreachable' }) }
+    actions.select('m1', 'api')
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
+  })
+
+  it('removes a machine and what was selected on it', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    actions.select('m1', 'api')
+    await actions.removeMachine('m1')
+    expect(state.machines.map((machine) => machine.id)).toEqual(['m2', 'm3'])
+    expect(state.selection).toBeNull()
+  })
+})
+
+describe('errors', () => {
+  it('maps unknown failures to a generic code', () => {
+    expect(normalizeError(new Error('boom')).code).toBe('unknown')
+    expect(normalizeError({ code: 'auth_failed', message: 'x' }).code).toBe('auth_failed')
+    expect(normalizeError('text').code).toBe('unknown')
+  })
+})

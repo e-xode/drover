@@ -1,0 +1,13 @@
+@use '../styles/variables' as *;
+
+.machine-dialog {
+  &__fingerprint {
+    border-color: $color-accent;
+    font-size: $font-size-base;
+  }
+
+  &__subtitle {
+    margin: $space-4 0 $space-1;
+    font-size: $font-size-base;
+  }
+}

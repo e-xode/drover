@@ -1,0 +1,160 @@
+use crate::error::CoreError;
+use serde::{Deserialize, Serialize};
+
+pub const TMUX_PREFIX: &str = "drv";
+const SESSION_NAME_MAX: usize = 32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TabKind {
+    Claude,
+    Opencode,
+    Bash,
+}
+
+impl TabKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TabKind::Claude => "claude",
+            TabKind::Opencode => "opencode",
+            TabKind::Bash => "bash",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "claude" => Some(TabKind::Claude),
+            "opencode" => Some(TabKind::Opencode),
+            "bash" => Some(TabKind::Bash),
+            _ => None,
+        }
+    }
+
+    pub fn launch_command(self) -> Option<&'static str> {
+        match self {
+            TabKind::Claude => Some("claude"),
+            TabKind::Opencode => Some("opencode"),
+            TabKind::Bash => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabName {
+    pub session: String,
+    pub kind: TabKind,
+    pub index: u32,
+}
+
+pub fn validate_session_name(name: &str) -> Result<(), CoreError> {
+    let mut chars = name.chars();
+    let first_ok = chars
+        .next()
+        .map(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        .unwrap_or(false);
+    let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if first_ok && rest_ok && name.len() <= SESSION_NAME_MAX {
+        Ok(())
+    } else {
+        Err(CoreError::InvalidName(name.to_string()))
+    }
+}
+
+pub fn tmux_name(session: &str, kind: TabKind, index: u32) -> Result<String, CoreError> {
+    validate_session_name(session)?;
+    Ok(format!("{TMUX_PREFIX}_{session}_{}_{index}", kind.as_str()))
+}
+
+pub fn parse_tmux_name(name: &str) -> Option<TabName> {
+    let parts: Vec<&str> = name.split('_').collect();
+    if parts.len() != 4 || parts[0] != TMUX_PREFIX {
+        return None;
+    }
+    validate_session_name(parts[1]).ok()?;
+    let kind = TabKind::parse(parts[2])?;
+    let index: u32 = parts[3].parse().ok()?;
+    if tmux_name(parts[1], kind, index).ok()?.as_str() != name {
+        return None;
+    }
+    Some(TabName {
+        session: parts[1].to_string(),
+        kind,
+        index,
+    })
+}
+
+pub fn validate_tmux_name(name: &str) -> Result<TabName, CoreError> {
+    parse_tmux_name(name).ok_or_else(|| CoreError::InvalidName(name.to_string()))
+}
+
+pub fn sh_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+pub fn quote_directory(directory: &str) -> Result<String, CoreError> {
+    if directory.chars().any(|c| c.is_control()) {
+        return Err(CoreError::InvalidInput("directory".to_string()));
+    }
+    if directory == "~" {
+        return Ok("\"$HOME\"".to_string());
+    }
+    if let Some(rest) = directory.strip_prefix("~/") {
+        return Ok(format!("\"$HOME\"/{}", sh_quote(rest)));
+    }
+    Ok(sh_quote(directory))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_names_accept_lowercase_digits_and_dashes() {
+        assert!(validate_session_name("api-2").is_ok());
+        assert!(validate_session_name("9lives").is_ok());
+    }
+
+    #[test]
+    fn session_names_reject_shell_and_separator_characters() {
+        for bad in ["", "-api", "Api", "a_b", "a b", "a;b", "a$(id)", "a'b", "é"] {
+            assert!(validate_session_name(bad).is_err(), "{bad}");
+        }
+        assert!(validate_session_name(&"a".repeat(33)).is_err());
+    }
+
+    #[test]
+    fn tmux_names_round_trip() {
+        let name = tmux_name("web-front", TabKind::Claude, 3).unwrap();
+        assert_eq!(name, "drv_web-front_claude_3");
+        let parsed = parse_tmux_name(&name).unwrap();
+        assert_eq!(parsed.session, "web-front");
+        assert_eq!(parsed.kind, TabKind::Claude);
+        assert_eq!(parsed.index, 3);
+    }
+
+    #[test]
+    fn foreign_tmux_sessions_are_ignored() {
+        for other in [
+            "main",
+            "drv_x",
+            "drv_a_zsh_1",
+            "drv_a_bash_x",
+            "drv_a_bash_01",
+            "drv_a_bash_1_2",
+            "drv_A_bash_1",
+        ] {
+            assert!(parse_tmux_name(other).is_none(), "{other}");
+        }
+    }
+
+    #[test]
+    fn quoting_neutralises_single_quotes() {
+        assert_eq!(sh_quote("it's"), "'it'\\''s'");
+        assert_eq!(
+            quote_directory("~/work dir").unwrap(),
+            "\"$HOME\"/'work dir'"
+        );
+        assert_eq!(quote_directory("/srv/$(id)").unwrap(), "'/srv/$(id)'");
+        assert!(quote_directory("/a\nb").is_err());
+    }
+}

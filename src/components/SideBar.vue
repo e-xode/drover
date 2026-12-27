@@ -1,0 +1,93 @@
+<script setup>
+import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { errorKey } from '../shared/errors'
+import { actions, fleet } from '../stores/fleet'
+
+const emit = defineEmits(['add-machine', 'new-session', 'show-key', 'review-host-key', 'navigate'])
+const { t } = useI18n()
+const removing = ref(null)
+
+function isSelected(machineId, session) {
+  return fleet.selection?.machineId === machineId && fleet.selection?.session === session
+}
+
+function isActive(session) {
+  return session.tabs.some((tab) => tab.idleSeconds < 60)
+}
+
+function open(machineId, session) {
+  actions.select(machineId, session)
+  emit('navigate')
+}
+
+async function remove(machineId) {
+  removing.value = null
+  await actions.removeMachine(machineId)
+}
+</script>
+
+<template>
+  <nav class="sidebar" :aria-label="t('sessions.menu')">
+    <header class="sidebar__header">
+      <span class="sidebar__brand">{{ t('app.name') }}</span>
+      <button class="button button--ghost" type="button" @click="emit('show-key')">{{ t('key.show') }}</button>
+    </header>
+
+    <div class="sidebar__list">
+      <p v-if="fleet.machines.length === 0" class="sidebar__empty muted">{{ t('machines.empty') }}</p>
+
+      <section v-for="machine in fleet.machines" :key="machine.id" class="machine">
+        <header class="machine__header">
+          <span class="machine__dot" :class="`machine__dot--${fleet.status[machine.id]?.state || 'idle'}`" aria-hidden="true"></span>
+          <span class="machine__label" :title="`${machine.user}@${machine.host}`">{{ machine.label }}</span>
+          <button class="button button--ghost" type="button" :title="t('machines.newSession')" :aria-label="t('machines.newSession')" @click="emit('new-session', machine)">+</button>
+          <button class="button button--ghost" type="button" :title="t('common.remove')" :aria-label="t('common.remove')" @click="removing = machine.id">✕</button>
+        </header>
+
+        <div v-if="removing === machine.id" class="machine__notice">
+          <p>{{ t('machines.removeConfirm', { label: machine.label }) }}</p>
+          <button class="button" type="button" @click="removing = null">{{ t('common.cancel') }}</button>
+          <button class="button button--danger" type="button" @click="remove(machine.id)">{{ t('common.remove') }}</button>
+        </div>
+
+        <p v-if="fleet.status[machine.id]?.state === 'loading'" class="machine__hint muted">{{ t('machines.connecting') }}</p>
+        <div v-else-if="fleet.status[machine.id]?.state === 'error'" class="machine__notice" role="alert">
+          <p class="error-text">{{ t(errorKey(fleet.status[machine.id].error)) }}</p>
+          <button
+            v-if="fleet.status[machine.id].error.code === 'host_key_changed'"
+            class="button"
+            type="button"
+            @click="emit('review-host-key', machine)"
+          >
+            {{ t('machines.hostKeyReview') }}
+          </button>
+          <button v-else class="button" type="button" @click="actions.refreshSessions(machine.id)">{{ t('common.retry') }}</button>
+        </div>
+        <p v-else-if="(fleet.sessions[machine.id] || []).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
+
+        <ul class="machine__sessions">
+          <li v-for="session in fleet.sessions[machine.id] || []" :key="session.name">
+            <button
+              class="session"
+              :class="{ 'session--selected': isSelected(machine.id, session.name) }"
+              type="button"
+              :aria-current="isSelected(machine.id, session.name) ? 'true' : undefined"
+              @click="open(machine.id, session.name)"
+            >
+              <span class="session__name">{{ session.name }}</span>
+              <span v-if="isActive(session)" class="session__activity" :title="t('sessions.active')"></span>
+              <span class="session__count">{{ t('sessions.tabs', { count: session.tabs.length }, session.tabs.length) }}</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+    </div>
+
+    <footer class="sidebar__footer">
+      <button class="button sidebar__add" type="button" @click="emit('add-machine')">{{ t('machines.add') }}</button>
+    </footer>
+  </nav>
+</template>
+
+<style lang="scss" scoped src="./SideBar.scss"></style>

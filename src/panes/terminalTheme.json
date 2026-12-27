@@ -1,0 +1,10 @@
+{
+  "fontFamily": "ui-monospace, 'Cascadia Mono', 'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace",
+  "fontSize": 13,
+  "colors": {
+    "background": "#0b0d11",
+    "foreground": "#e7e9ee",
+    "cursor": "#6ea8fe",
+    "selectionBackground": "#2b3b57"
+  }
+}
