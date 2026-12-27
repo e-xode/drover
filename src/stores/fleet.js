@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { backend } from '../backend'
 import { normalizeError } from '../shared/errors'
+import { IMPORT_KEY } from '../shared/keys'
 import { selectionKey } from '../shared/names'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 
@@ -121,6 +122,26 @@ export function createFleetActions(api = backend, state = fleet) {
     await refreshSessions(machineId)
   }
 
+  async function resolveKey({ choice, path, filePassphrase }) {
+    if (choice === IMPORT_KEY) {
+      return api.keyAdd({ path, filePassphrase })
+    }
+    if (!choice) {
+      return { name: '', installCommand: state.key.installCommand || '' }
+    }
+    const found = (await api.keyList()).find((key) => key.name === choice)
+    if (!found) {
+      throw { code: 'key_unknown' }
+    }
+    return found
+  }
+
+  async function setMachineKey(machineId, key) {
+    const updated = await api.machineSetKey(machineId, key)
+    state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
+    await refreshSessions(machineId)
+  }
+
   function select(machineId, session) {
     state.selection = { machineId, session }
     reconcileSelection()
@@ -157,6 +178,9 @@ export function createFleetActions(api = backend, state = fleet) {
     unlockKey,
     importKey,
     listKeyCandidates: () => api.keyCandidates(),
+    listKeys: () => api.keyList(),
+    resolveKey,
+    setMachineKey,
     addMachine,
     removeMachine,
     trustHostKey,

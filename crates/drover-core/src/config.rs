@@ -2,6 +2,7 @@ use crate::error::CoreError;
 use crate::keys::write_private;
 use crate::machines::{Entry, Machine};
 use crate::settings::Settings;
+use crate::shelf::is_key_name;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -14,8 +15,22 @@ const BYTE_ORDER_MARK: &[u8] = b"\xef\xbb\xbf";
 struct ConfigFile {
     #[serde(default)]
     settings: Option<Settings>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    keys: Vec<String>,
     #[serde(default)]
     machines: Vec<Entry>,
+}
+
+impl ConfigFile {
+    fn take_over(&mut self, old: Vec<Entry>) -> bool {
+        let before = self.machines.len();
+        for entry in old {
+            if !self.machines.iter().any(|known| known.id == entry.id) {
+                self.machines.push(entry);
+            }
+        }
+        self.machines.len() != before
+    }
 }
 
 pub struct ConfigStore {
@@ -43,6 +58,43 @@ impl ConfigStore {
         Ok(self.read()?.settings.unwrap_or_default())
     }
 
+    pub fn keys(&self) -> Result<Vec<String>, CoreError> {
+        let _guard = self.lock()?;
+        Ok(self.read()?.keys)
+    }
+
+    pub fn add_key(&self, name: &str) -> Result<(), CoreError> {
+        let _guard = self.lock()?;
+        let mut config = self.read()?;
+        config.keys.push(name.to_string());
+        self.write(&config)
+    }
+
+    pub fn release_key(&self, name: &str) -> Result<bool, CoreError> {
+        let _guard = self.lock()?;
+        let mut config = self.read()?;
+        if config.machines.iter().any(|machine| machine.key == name) {
+            return Ok(false);
+        }
+        config.keys.retain(|known| known != name);
+        self.write(&config)?;
+        Ok(true)
+    }
+
+    pub fn set_machine_key(&self, id: &str, key: &str) -> Result<Machine, CoreError> {
+        let _guard = self.lock()?;
+        let mut config = self.read()?;
+        let entry = config
+            .machines
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or(CoreError::MachineNotFound)?;
+        entry.key = key.to_string();
+        let updated = entry.to_machine()?;
+        self.write(&config)?;
+        Ok(updated)
+    }
+
     pub fn list(&self) -> Result<Vec<Machine>, CoreError> {
         let _guard = self.lock()?;
         let config = self.read()?;
@@ -66,6 +118,7 @@ impl ConfigStore {
             port: machine.port,
             user: machine.user,
             host_key: machine.host_key,
+            key: machine.key,
         });
         self.write(&config)
     }
@@ -122,21 +175,36 @@ impl ConfigStore {
         for entry in &mut config.machines {
             completed |= entry.complete();
         }
+        let legacy = self.pending_legacy();
+        if let Some(path) = legacy {
+            completed |= config.take_over(read_legacy(path)?);
+        }
+        if let Some(name) = config.keys.iter().find(|name| !is_key_name(name)) {
+            return Err(self.invalid(format!("keys: invalid name {name}")));
+        }
         self.machines_of(&config)?;
         if completed {
             self.write(&config)?;
         }
+        if let Some(path) = legacy {
+            std::fs::rename(path, backup_of(path))?;
+        }
         Ok(config)
     }
 
+    fn pending_legacy(&self) -> Option<&Path> {
+        self.legacy.as_deref().filter(|path| path.exists())
+    }
+
     fn create(&self) -> Result<ConfigFile, CoreError> {
-        let legacy = self.legacy.as_deref().filter(|path| path.exists());
+        let legacy = self.pending_legacy();
         let machines = match legacy {
             Some(path) => read_legacy(path)?,
             None => Vec::new(),
         };
         let config = ConfigFile {
             settings: Some(Settings::default()),
+            keys: Vec::new(),
             machines,
         };
         self.write(&config)?;
@@ -204,6 +272,7 @@ impl From<LegacyEntry> for Entry {
             port: old.port,
             user: old.user,
             host_key: old.host_key,
+            key: String::new(),
         }
     }
 }
@@ -221,6 +290,7 @@ mod tests {
             user: "dev".to_string(),
             host_key: String::new(),
             host_key_fingerprint: String::new(),
+            key: String::new(),
         }
     }
 
@@ -308,6 +378,27 @@ mod tests {
         assert!(dir.path().join("machines.json.bak").exists());
         std::fs::remove_file(dir.path().join("home/config.json")).unwrap();
         assert!(store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_previous_machines_join_a_file_written_beforehand() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("machines.json");
+        std::fs::write(
+            &legacy,
+            format!("[{{\"id\":\"old\",\"label\":\"Old\",\"host\":\"old.example.test\",\"port\":22,\"user\":\"dev\",\"hostKey\":\"{HOST_KEY}\"}}]"),
+        )
+        .unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(
+            &path,
+            "{\"machines\": [{\"id\": \"new\", \"host\": \"new.example.test\", \"user\": \"dev\"}]}",
+        )
+        .unwrap();
+        let store = ConfigStore::new(path).with_legacy(legacy.clone());
+        let ids: Vec<String> = store.list().unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["new", "old"]);
+        assert!(!legacy.exists());
     }
 
     #[test]

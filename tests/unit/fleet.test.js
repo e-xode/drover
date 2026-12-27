@@ -67,6 +67,20 @@ describe('fleet store', () => {
     expect(state.machines).toHaveLength(3)
   })
 
+  it('gives a machine its own key, imported from a file when asked', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const selection = { choice: '+import', path: '/home/dev/.ssh/id_rsa', filePassphrase: '' }
+    await expect(actions.resolveKey(selection)).rejects.toMatchObject({ code: 'key_file_locked' })
+    const key = await actions.resolveKey({ ...selection, filePassphrase: 'preview-passphrase' })
+    expect(key.name).toBe('id_rsa')
+    await actions.setMachineKey('m2', key.name)
+    expect(state.machines.find((machine) => machine.id === 'm2').key).toBe('id_rsa')
+    expect((await actions.resolveKey({ choice: 'id_rsa' })).installCommand).toBe(key.installCommand)
+    await expect(actions.resolveKey({ choice: 'gone' })).rejects.toMatchObject({ code: 'key_unknown' })
+    expect((await actions.resolveKey({ choice: '' })).name).toBe('')
+  })
+
   it('creates a session, selects its tab and clears the selection when it ends', async () => {
     const { state, actions } = setup()
     await actions.start()

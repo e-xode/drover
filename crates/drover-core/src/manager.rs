@@ -1,17 +1,20 @@
 use crate::config::ConfigStore;
 use crate::error::CoreError;
 use crate::key_file::{self, KeyCandidate};
-use crate::keys::{DeviceKeyVault, KeyStatus};
+use crate::keys::{decode_stored, install_command, DeviceKeyVault, KeyStatus};
 use crate::machines::{
     new_machine_id, validate_host, validate_user, Machine, NewMachine, LABEL_MAX,
 };
 use crate::names::{tmux_name, validate_session_name, TabKind};
 use crate::settings::Settings;
+use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
     next_output, parse_host_key, probe_host_key, Connection, HostKeyInfo, TerminalOutput,
     TerminalWriter,
 };
 use crate::tmux::{self, Session, Tab};
+use russh::keys::PrivateKey;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,8 +35,28 @@ struct OpenTerminal {
     closing: Notify,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredKey {
+    pub name: String,
+    pub public_key: String,
+    pub install_command: String,
+}
+
+impl StoredKey {
+    fn new(name: String, key: &PrivateKey) -> Result<Self, CoreError> {
+        let public_key = key.public_key().to_openssh()?;
+        Ok(Self {
+            name,
+            install_command: install_command(&public_key),
+            public_key,
+        })
+    }
+}
+
 pub struct Drover {
     vault: DeviceKeyVault,
+    shelf: Option<Box<dyn KeyShelf>>,
     config: ConfigStore,
     connections: Mutex<HashMap<String, MachineLink>>,
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
@@ -44,11 +67,105 @@ impl Drover {
     pub fn new(vault: DeviceKeyVault, config: ConfigStore) -> Self {
         Self {
             vault,
+            shelf: None,
             config,
             connections: Mutex::new(HashMap::new()),
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
         }
+    }
+
+    pub fn with_shelf(mut self, shelf: Box<dyn KeyShelf>) -> Self {
+        self.shelf = Some(shelf);
+        self
+    }
+
+    fn shelf(&self) -> Result<&dyn KeyShelf, CoreError> {
+        self.shelf
+            .as_deref()
+            .ok_or_else(|| CoreError::KeyStore("no system keychain".to_string()))
+    }
+
+    fn shelved_key(&self, name: &str) -> Result<Option<PrivateKey>, CoreError> {
+        self.shelf()?
+            .load(name)?
+            .map(|secret| decode_stored(&secret))
+            .transpose()
+    }
+
+    fn machine_key(&self, name: &str) -> Result<Arc<PrivateKey>, CoreError> {
+        if name.is_empty() {
+            return self.vault.private_key();
+        }
+        self.shelved_key(name)?
+            .map(Arc::new)
+            .ok_or(CoreError::KeyUnknown)
+    }
+
+    pub fn key_list(&self) -> Result<Vec<StoredKey>, CoreError> {
+        if self.shelf.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut keys = Vec::new();
+        for name in self.config.keys()? {
+            if let Some(key) = self.shelved_key(&name)? {
+                keys.push(StoredKey::new(name, &key)?);
+            }
+        }
+        Ok(keys)
+    }
+
+    pub fn key_add(
+        &self,
+        home: &Path,
+        path: &str,
+        file_passphrase: Option<&str>,
+    ) -> Result<StoredKey, CoreError> {
+        let path = key_file::resolve_path(path, home);
+        let key = key_file::read_key(&path, file_passphrase)?;
+        let public_key = key.public_key().to_openssh()?;
+        let known = self.key_list()?;
+        let public_data = |line: &str| line.split_whitespace().nth(1).map(str::to_string);
+        if let Some(same) = known
+            .iter()
+            .find(|stored| public_data(&stored.public_key) == public_data(&public_key))
+        {
+            return Ok(same.clone());
+        }
+        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+        let name = key_name(&file_name, &self.config.keys()?);
+        self.shelf()?.save(&name, &key.to_bytes()?)?;
+        if self.shelved_key(&name)?.is_none() {
+            return Err(CoreError::KeyStore(
+                "the key was not stored as written".to_string(),
+            ));
+        }
+        self.config.add_key(&name)?;
+        StoredKey::new(name, &key)
+    }
+
+    fn require_known_key(&self, name: &str) -> Result<(), CoreError> {
+        if name.is_empty() || self.config.keys()?.iter().any(|known| known == name) {
+            Ok(())
+        } else {
+            Err(CoreError::KeyUnknown)
+        }
+    }
+
+    pub async fn machine_set_key(&self, id: &str, key: &str) -> Result<Machine, CoreError> {
+        self.require_known_key(key)?;
+        let previous = self.config.get(id)?.key;
+        let machine = self.config.set_machine_key(id, key)?;
+        self.forget_unused_key(&previous)?;
+        self.drop_connection(id).await;
+        Ok(machine)
+    }
+
+    fn forget_unused_key(&self, name: &str) -> Result<(), CoreError> {
+        if name.is_empty() || self.shelf.is_none() || !self.config.release_key(name)? {
+            return Ok(());
+        }
+        self.shelf()?.delete(name)
     }
 
     pub fn key_status(&self) -> Result<KeyStatus, CoreError> {
@@ -117,6 +234,7 @@ impl Drover {
         }
         validate_host(&new.host)?;
         validate_user(&new.user)?;
+        self.require_known_key(&new.key)?;
         let host_key = HostKeyInfo::from_public_key(&parse_host_key(&new.host_key)?)?;
         let machine = Machine {
             id: new_machine_id(),
@@ -126,15 +244,18 @@ impl Drover {
             user: new.user,
             host_key: host_key.public_key,
             host_key_fingerprint: host_key.fingerprint,
+            key: new.key,
         };
         self.config.add(machine.clone())?;
         Ok(machine)
     }
 
     pub async fn machine_remove(&self, id: &str) -> Result<(), CoreError> {
+        let key = self.config.get(id)?.key;
         self.config.remove(id)?;
         self.drop_connection(id).await;
         self.connections.lock().await.remove(id);
+        self.forget_unused_key(&key)?;
         Ok(())
     }
 
@@ -178,7 +299,7 @@ impl Drover {
         if machine.host_key.is_empty() {
             return Err(CoreError::HostKeyUnknown);
         }
-        let device_key = self.vault.private_key()?;
+        let device_key = self.machine_key(&machine.key)?;
         let host_key = parse_host_key(&machine.host_key)?;
         let connection = Arc::new(
             Connection::open(
@@ -385,6 +506,7 @@ mod tests {
                     port,
                     user: "dev".to_string(),
                     host_key: any_key.clone(),
+                    key: String::new(),
                 })
                 .unwrap();
             ids.push(machine.id);
@@ -403,5 +525,74 @@ mod tests {
         assert!(matches!(answer, Err(CoreError::Unreachable(_))));
         assert!(started.elapsed() < Duration::from_secs(3));
         waiting.abort();
+    }
+
+    #[derive(Default, Clone)]
+    struct MemoryShelf(Arc<std::sync::Mutex<HashMap<String, Vec<u8>>>>);
+
+    impl KeyShelf for MemoryShelf {
+        fn load(&self, name: &str) -> Result<Option<crate::keys::Secret>, CoreError> {
+            Ok(self.0.lock().unwrap().get(name).cloned().map(Into::into))
+        }
+        fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(name.to_string(), secret.to_vec());
+            Ok(())
+        }
+        fn delete(&self, name: &str) -> Result<(), CoreError> {
+            self.0.lock().unwrap().remove(name);
+            Ok(())
+        }
+    }
+
+    fn key_file_in(dir: &Path, name: &str) -> String {
+        let key = PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
+        let path = dir.join(name);
+        let pem = key
+            .to_openssh(russh::keys::ssh_key::LineEnding::LF)
+            .unwrap();
+        std::fs::write(&path, &*pem).unwrap();
+        path.display().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_machine_key_lives_as_long_as_a_machine_uses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = MemoryShelf::default();
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(dir.path().join("config.json")),
+        )
+        .with_shelf(Box::new(shelf.clone()));
+        let file = key_file_in(dir.path(), "id_work");
+        let added = drover.key_add(dir.path(), &file, None).unwrap();
+        assert_eq!(added.name, "id_work");
+        assert_eq!(
+            drover.key_add(dir.path(), &file, None).unwrap().name,
+            "id_work"
+        );
+        assert_eq!(drover.key_list().unwrap().len(), 1);
+
+        let machine = |key: &str| NewMachine {
+            label: "Dev".to_string(),
+            host: "dev.example.test".to_string(),
+            port: 22,
+            user: "dev".to_string(),
+            host_key: added.public_key.clone(),
+            key: key.to_string(),
+        };
+        assert!(matches!(
+            drover.machine_add(machine("absent")),
+            Err(CoreError::KeyUnknown)
+        ));
+        let first = drover.machine_add(machine("id_work")).unwrap();
+        let second = drover.machine_add(machine("id_work")).unwrap();
+        drover.machine_remove(&first.id).await.unwrap();
+        assert_eq!(drover.key_list().unwrap().len(), 1);
+        drover.machine_set_key(&second.id, "").await.unwrap();
+        assert!(drover.key_list().unwrap().is_empty());
+        assert!(shelf.0.lock().unwrap().is_empty());
     }
 }

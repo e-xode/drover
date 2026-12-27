@@ -1,0 +1,16 @@
+@use '../styles/variables' as *;
+
+.key-file-picker {
+  &__found {
+    margin: 0 0 $space-3;
+    padding: 0;
+    border: 0;
+  }
+
+  &__choice {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    min-height: $touch-target;
+  }
+}

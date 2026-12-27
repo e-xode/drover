@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
 ### Added
 
 - Register machines from the interface: host key shown for comparison before the machine is
@@ -21,8 +23,11 @@ All notable changes to Drover are documented here. The format follows
 - Interface in English and French.
 - Use an existing SSH key (Ed25519, ECDSA or RSA; OpenSSH, PEM or PuTTY) instead of the generated
   one, on Linux and Windows.
+- A key of its own for a machine, chosen or imported when the machine is added, on Linux and
+  Windows with a system keychain.
 - One editable JSON file, `~/.drover/config.json`, for machines, language and terminal settings.
-  A machine written there by hand is contacted only after its host key has been checked.
+  A machine written there by hand without a `hostKey` is contacted only after you have checked its
+  host key; a `hostKey` you write yourself is trusted as it is.
 - The command that authorises the key never appends it to the previous line of `authorized_keys`.
 - Build scripts for Linux and Android on the development server, and a Windows installer built by
   GitHub Actions.

@@ -5,6 +5,7 @@ import DeviceKeyDialog from './components/DeviceKeyDialog.vue'
 import HostKeyDialog from './components/HostKeyDialog.vue'
 import KeyGate from './components/KeyGate.vue'
 import MachineDialog from './components/MachineDialog.vue'
+import MachineKeyDialog from './components/MachineKeyDialog.vue'
 import SessionDialog from './components/SessionDialog.vue'
 import SessionPane from './components/SessionPane.vue'
 import SideBar from './components/SideBar.vue'
@@ -51,6 +52,7 @@ onBeforeUnmount(stopPolling)
       @new-session="(machine) => openDialog('session', machine)"
       @show-key="openDialog('key')"
       @review-host-key="(machine) => openDialog('host-key', machine)"
+      @choose-key="(machine) => openDialog('machine-key', machine)"
       @navigate="menuOpen = false"
     />
     <main class="app__main">
@@ -68,6 +70,7 @@ onBeforeUnmount(stopPolling)
     <MachineDialog v-if="dialog?.name === 'machine'" @close="dialog = null" />
     <SessionDialog v-if="dialog?.name === 'session'" :machine="dialog.machine" @close="dialog = null" />
     <DeviceKeyDialog v-if="dialog?.name === 'key'" @close="dialog = null" />
+    <MachineKeyDialog v-if="dialog?.name === 'machine-key'" :machine="dialog.machine" @close="dialog = null" />
     <HostKeyDialog v-if="dialog?.name === 'host-key'" :machine="dialog.machine" @close="dialog = null" />
   </div>
 </template>

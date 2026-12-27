@@ -117,6 +117,16 @@ impl KeyringStore {
 }
 
 #[cfg(feature = "keyring-store")]
+impl KeyringStore {
+    pub fn delete(&self) -> Result<(), CoreError> {
+        self.on_plain_thread(|entry| match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(err),
+        })
+    }
+}
+
+#[cfg(feature = "keyring-store")]
 impl SecretStore for KeyringStore {
     fn load(&self) -> Result<Option<Secret>, CoreError> {
         self.on_plain_thread(|entry| match entry.get_secret() {
@@ -284,7 +294,7 @@ pub fn install_command(public_key: &str) -> String {
     )
 }
 
-fn decode_stored(secret: &[u8]) -> Result<PrivateKey, CoreError> {
+pub(crate) fn decode_stored(secret: &[u8]) -> Result<PrivateKey, CoreError> {
     if secret.starts_with(PEM_START) {
         return Ok(PrivateKey::from_openssh(secret)?);
     }
@@ -407,7 +417,9 @@ impl DeviceKeyVault {
         self.store.save(&secret)?;
         let kept = self
             .store
-            .load()?
+            .load()
+            .ok()
+            .flatten()
             .and_then(|stored| decode_stored(&stored).ok())
             .is_some_and(|stored| stored.public_key().key_data() == key.public_key().key_data());
         if kept {
@@ -677,6 +689,44 @@ mod tests {
         assert_ne!(replaced.public_key, created.public_key);
         let reopened = vault_with_keychain(dir.path(), &state).status().unwrap();
         assert_eq!(reopened.public_key, replaced.public_key);
+    }
+
+    struct Unreadable {
+        value: Arc<Mutex<Option<Vec<u8>>>>,
+        reads_before_failure: Mutex<u32>,
+    }
+
+    impl SecretStore for Unreadable {
+        fn load(&self) -> Result<Option<Secret>, CoreError> {
+            let mut left = self.reads_before_failure.lock().unwrap();
+            if *left == 0 {
+                return Err(CoreError::KeyStore("read back failed".to_string()));
+            }
+            *left -= 1;
+            Ok(self.value.lock().unwrap().clone().map(Zeroizing::new))
+        }
+        fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
+            *self.value.lock().unwrap() = Some(secret.to_vec());
+            Ok(())
+        }
+        fn protects_at_rest(&self) -> bool {
+            true
+        }
+        fn label(&self) -> &'static str {
+            "memory"
+        }
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_read_back_leaves_the_previous_one() {
+        let previous = generated().to_bytes().unwrap().to_vec();
+        let value = Arc::new(Mutex::new(Some(previous.clone())));
+        let vault = DeviceKeyVault::new(Box::new(Unreadable {
+            value: value.clone(),
+            reads_before_failure: Mutex::new(1),
+        }));
+        assert!(vault.import(generated(), None, true).is_err());
+        assert_eq!(value.lock().unwrap().as_deref(), Some(previous.as_slice()));
     }
 
     #[test]

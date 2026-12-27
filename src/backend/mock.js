@@ -56,12 +56,32 @@ export function createMockBackend(search) {
   }
   let nextMachine = 10
 
+  const storedKeys = []
+
+  function installLine(publicKey) {
+    return `printf '\\n%s\\n' '${publicKey}' >> ~/.ssh/authorized_keys`
+  }
+
+  function readKeyFile(path, filePassphrase) {
+    if (path.includes('missing')) {
+      return 'key_file_unreadable'
+    }
+    if (path.endsWith('.pub')) {
+      return 'key_file_unsupported'
+    }
+    const encrypted = CANDIDATES.some((candidate) => candidate.path === path && candidate.encrypted)
+    if (encrypted && !filePassphrase) {
+      return 'key_file_locked'
+    }
+    return encrypted && filePassphrase !== FILE_PASSPHRASE ? 'bad_passphrase' : null
+  }
+
   function status() {
     const publicKey = key.state === 'ready' ? key.publicKey : null
     return {
       state: key.state,
       publicKey,
-      installCommand: publicKey && `printf '\\n%s\\n' '${publicKey}' >> ~/.ssh/authorized_keys`,
+      installCommand: publicKey && installLine(publicKey),
       canImport,
       needsPassphrase: key.needsPassphrase,
       storage: key.storage
@@ -89,18 +109,9 @@ export function createMockBackend(search) {
       if (key.state !== 'missing' && !replace) {
         return fail('key_exists')
       }
-      if (path.includes('missing')) {
-        return fail('key_file_unreadable')
-      }
-      if (path.endsWith('.pub')) {
-        return fail('key_file_unsupported')
-      }
-      const encrypted = CANDIDATES.some((candidate) => candidate.path === path && candidate.encrypted)
-      if (encrypted && !filePassphrase) {
-        return fail('key_file_locked')
-      }
-      if (encrypted && filePassphrase !== FILE_PASSPHRASE) {
-        return fail('bad_passphrase')
+      const refusal = readKeyFile(path, filePassphrase)
+      if (refusal) {
+        return fail(refusal)
       }
       if (key.needsPassphrase && (passphrase || '').length < 8) {
         return fail('passphrase_too_short')
@@ -108,6 +119,25 @@ export function createMockBackend(search) {
       key.state = 'ready'
       key.publicKey = IMPORTED_KEY
       return status()
+    },
+    keyList: async () => storedKeys.map((stored) => ({ ...stored })),
+    async keyAdd({ path, filePassphrase }) {
+      const refusal = readKeyFile(path, filePassphrase)
+      if (refusal) {
+        return fail(refusal)
+      }
+      const name = path.split(/[\\/]/).pop()
+      let stored = storedKeys.find((item) => item.name === name)
+      if (!stored) {
+        stored = { name, publicKey: IMPORTED_KEY, installCommand: installLine(IMPORTED_KEY) }
+        storedKeys.push(stored)
+      }
+      return { ...stored }
+    },
+    async machineSetKey(machineId, chosen) {
+      const machine = machines.find((item) => item.id === machineId)
+      machine.key = chosen
+      return { ...machine }
     },
     settingsGet: async () => ({ ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }),
     machinesList: async () => machines.map((machine) => ({ ...machine })),

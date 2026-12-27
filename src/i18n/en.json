@@ -25,7 +25,7 @@
     "unlockIntro": "Type the passphrase that protects this device's key.",
     "unlock": "Unlock",
     "dialogTitle": "SSH key",
-    "dialogIntro": "The public key Drover connects with. If a machine does not accept it yet, add this line to ~/.ssh/authorized_keys for the user Drover connects as.",
+    "dialogIntro": "The default key: machines that have none of their own connect with it. If a machine does not accept it yet, add this line to ~/.ssh/authorized_keys for the user Drover connects as.",
     "installCommand": "Or run this on the machine:",
     "storeUnavailable": "Nothing was created or replaced. If the key is kept in the system keychain, unlock the keychain, then retry.",
     "show": "SSH key",
@@ -39,7 +39,12 @@
     "importFilePassphrase": "Passphrase of this key file",
     "importStorePassphrase": "Passphrase to protect the key in Drover",
     "importSubmit": "Use this key",
-    "replaceConfirm": "Delete Drover's current key and use this one instead"
+    "replaceConfirm": "Delete Drover's current key and use this one instead. Machines that only accept the current key will refuse Drover.",
+    "importUnprotected": "If your file is protected by a passphrase, the copy is kept without it: the system keychain protects it, and Drover will not ask for it again.",
+    "importConvertHint": "If the passphrase is right, this file uses an encryption Drover cannot read. Convert a copy of it with: ssh-keygen -p -f {'<'}copy{'>'}",
+    "choice": "SSH key of this machine",
+    "choiceDefault": "Drover's default key",
+    "choiceImport": "Another key file…"
   },
   "machines": {
     "title": "Machines",
@@ -68,10 +73,11 @@
     "hostKeyPresented": "Key presented now",
     "hostKeyReview": "Review the key",
     "hostKeyTrust": "I checked on the machine, trust the new key",
-    "keyNotice": "Drover connects with the key shown under “SSH key” in the sidebar. You can use your own there.",
     "hostKeyNewTitle": "Check the host key of {label}",
     "hostKeyNewIntro": "This machine was added to the configuration file without a host key. Nothing is sent to it until you have checked the key.",
-    "hostKeyNewTrust": "I checked on the machine, trust this key"
+    "hostKeyNewTrust": "I checked on the machine, trust this key",
+    "keyTitle": "SSH key of {label}",
+    "chooseKey": "Choose the key"
   },
   "sessions": {
     "createTitle": "New session on {label}",
@@ -125,6 +131,7 @@
     "key_file_locked": "This key file is protected: type its passphrase.",
     "key_too_large": "This key is too large for the system keychain (RSA up to 4096 bits).",
     "config_invalid": "The configuration file is not valid. It was left untouched.",
-    "host_key_unknown": "The host key of this machine has not been checked yet."
+    "host_key_unknown": "The host key of this machine has not been checked yet.",
+    "key_unknown": "The key of this machine is not in Drover. Choose it again."
   }
 }

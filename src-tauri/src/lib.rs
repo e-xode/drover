@@ -8,7 +8,7 @@ use drover_core::names::TabKind;
 use drover_core::settings::Settings;
 use drover_core::ssh::HostKeyInfo;
 use drover_core::tmux::{Session, Tab};
-use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
+use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -55,6 +55,18 @@ fn config_store(app: &tauri::App, data_dir: &Path) -> tauri::Result<ConfigStore>
 #[cfg(any(target_os = "android", target_os = "ios"))]
 fn config_store(_app: &tauri::App, data_dir: &Path) -> tauri::Result<ConfigStore> {
     Ok(ConfigStore::new(data_dir.join("config.json")).with_legacy(data_dir.join("machines.json")))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn with_machine_keys(drover: Drover) -> Drover {
+    drover.with_shelf(Box::new(drover_core::shelf::KeychainShelf::new(
+        "dev.exode.drover",
+    )))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn with_machine_keys(drover: Drover) -> Drover {
+    drover
 }
 
 async fn blocking<T: Send + 'static>(
@@ -119,6 +131,33 @@ async fn key_import(
     .await?;
     drover.reset_connections().await;
     Ok(status)
+}
+
+#[tauri::command]
+async fn key_list(drover: Shared<'_>) -> Result<Vec<StoredKey>, CoreError> {
+    let drover = drover.inner().clone();
+    blocking(move || drover.key_list()).await
+}
+
+#[tauri::command]
+async fn key_add(
+    app: AppHandle,
+    drover: Shared<'_>,
+    path: String,
+    file_passphrase: Option<String>,
+) -> Result<StoredKey, CoreError> {
+    let home = home_dir(&app)?;
+    let drover = drover.inner().clone();
+    blocking(move || drover.key_add(&home, &path, file_passphrase.as_deref())).await
+}
+
+#[tauri::command]
+async fn machine_set_key(
+    drover: Shared<'_>,
+    machine_id: String,
+    key: String,
+) -> Result<Machine, CoreError> {
+    drover.machine_set_key(&machine_id, &key).await
 }
 
 #[tauri::command]
@@ -251,7 +290,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let drover = Drover::new(build_vault(&data_dir), config_store(app, &data_dir)?);
-            app.manage(Arc::new(drover));
+            app.manage(Arc::new(with_machine_keys(drover)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -260,6 +299,9 @@ pub fn run() {
             key_unlock,
             key_candidates,
             key_import,
+            key_list,
+            key_add,
+            machine_set_key,
             settings_get,
             machines_list,
             machine_probe,

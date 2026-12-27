@@ -1,25 +1,33 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { errorKey } from '../shared/errors'
-import { actions, fleet } from '../stores/fleet'
+import { errorKey, normalizeError } from '../shared/errors'
+import { isKeySelectionComplete, newKeySelection } from '../shared/keys'
+import { actions } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
+import KeyChoice from './KeyChoice.vue'
 
 const emit = defineEmits(['close'])
 const { t } = useI18n()
 const form = reactive({ label: '', host: '', port: 22, user: '' })
 const hostKey = ref(null)
+const selection = ref(newKeySelection())
+const machineKey = ref(null)
+const refusal = ref('')
 const busy = ref(false)
 const error = ref('')
 
-const incomplete = computed(() => !form.label.trim() || !form.host.trim() || !form.user.trim() || !(form.port > 0 && form.port < 65536))
+const incomplete = computed(() => !isKeySelectionComplete(selection.value) || !form.label.trim() || !form.host.trim() || !form.user.trim() || !(form.port > 0 && form.port < 65536))
 async function run(job) {
   busy.value = true
   error.value = ''
+  refusal.value = ''
   try {
     await job()
   } catch (err) {
+    console.error(err)
+    refusal.value = normalizeError(err).code
     error.value = t(errorKey(err))
   }
   busy.value = false
@@ -27,6 +35,8 @@ async function run(job) {
 
 function check() {
   return run(async () => {
+    machineKey.value = await actions.resolveKey(selection.value)
+    selection.value = newKeySelection(machineKey.value.name)
     hostKey.value = await actions.probeMachine(form.host.trim(), Number(form.port))
   })
 }
@@ -34,7 +44,7 @@ function check() {
 function trust() {
   return run(async () => {
     await actions.addMachine(
-      { label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim() },
+      { label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim(), key: machineKey.value.name },
       hostKey.value.publicKey
     )
     emit('close')
@@ -45,7 +55,6 @@ function trust() {
 <template>
   <BaseDialog :title="hostKey ? t('machines.fingerprintTitle') : t('machines.add')" @close="emit('close')">
     <form v-if="!hostKey" id="machine-form" @submit.prevent="check">
-      <p class="muted">{{ t('machines.keyNotice') }}</p>
       <label class="field">
         <span class="field__label">{{ t('machines.label') }}</span>
         <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
@@ -62,6 +71,7 @@ function trust() {
         <span class="field__label">{{ t('machines.port') }}</span>
         <input v-model.number="form.port" class="field__input" type="number" min="1" max="65535" />
       </label>
+      <KeyChoice v-model="selection" :refusal="refusal" @change="refusal = ''" />
     </form>
     <template v-else>
       <p>{{ t('machines.fingerprintIntro') }}</p>
@@ -69,7 +79,7 @@ function trust() {
       <code class="code-block machine-dialog__fingerprint">{{ hostKey.algorithm }} {{ hostKey.fingerprint }}</code>
       <h3 class="machine-dialog__subtitle">{{ t('machines.authorizeTitle') }}</h3>
       <p class="muted">{{ t('machines.authorizeIntro') }}</p>
-      <CopyField :value="fleet.key.installCommand || ''" />
+      <CopyField :value="machineKey.installCommand" />
     </template>
     <p v-if="busy && !hostKey" class="muted">{{ t('machines.checking') }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>

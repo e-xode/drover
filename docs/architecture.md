@@ -30,6 +30,11 @@ path and passphrases, never key material. The current key is replaced only on ex
 and restored if the new one does not read back. The binary form keeps an RSA 4096 key within the
 2560 bytes Windows Credential Manager accepts. RSA keys sign with SHA-2 only.
 
+Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
+under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).
+Such a key is deleted when no machine uses it any more. It needs a system keychain: without one,
+and on Android, every machine uses the default key.
+
 ## Configuration file
 
 `config.rs`, `settings.rs`: `~/.drover/config.json` (application data on Android) holds the

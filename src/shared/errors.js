@@ -10,6 +10,7 @@ export const KNOWN = new Set([
   'key_file_locked',
   'key_too_large',
   'config_invalid',
+  'key_unknown',
   'host_key_unknown',
   'invalid_name',
   'invalid_input',

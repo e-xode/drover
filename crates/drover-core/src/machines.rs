@@ -1,4 +1,5 @@
 use crate::error::CoreError;
+use crate::shelf::is_key_name;
 use crate::ssh::{parse_host_key, HostKeyInfo};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ pub struct Machine {
     pub user: String,
     pub host_key: String,
     pub host_key_fingerprint: String,
+    pub key: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -31,6 +33,8 @@ pub(crate) struct Entry {
     pub(crate) user: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) host_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) key: String,
 }
 
 fn default_port() -> u16 {
@@ -63,6 +67,9 @@ impl Entry {
         if self.label.chars().count() > LABEL_MAX {
             return Err(CoreError::InvalidInput("label".to_string()));
         }
+        if !self.key.is_empty() && !is_key_name(&self.key) {
+            return Err(CoreError::InvalidInput("key".to_string()));
+        }
         let fingerprint = match self.host_key.as_str() {
             "" => String::new(),
             line => HostKeyInfo::from_public_key(&parse_host_key(line)?)?.fingerprint,
@@ -75,6 +82,7 @@ impl Entry {
             user: self.user.clone(),
             host_key: self.host_key.clone(),
             host_key_fingerprint: fingerprint,
+            key: self.key.clone(),
         })
     }
 }
@@ -87,6 +95,8 @@ pub struct NewMachine {
     pub port: u16,
     pub user: String,
     pub host_key: String,
+    #[serde(default)]
+    pub key: String,
 }
 
 pub fn validate_host(host: &str) -> Result<(), CoreError> {

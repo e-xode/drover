@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { actions, fleet } from '../stores/fleet'
 
-const emit = defineEmits(['add-machine', 'new-session', 'show-key', 'review-host-key', 'navigate'])
+const emit = defineEmits(['add-machine', 'new-session', 'show-key', 'review-host-key', 'choose-key', 'navigate'])
 const { t } = useI18n()
 const removing = ref(null)
 
@@ -62,7 +62,17 @@ async function remove(machineId) {
           >
             {{ t('machines.hostKeyReview') }}
           </button>
-          <button v-else class="button" type="button" @click="actions.refreshSessions(machine.id)">{{ t('common.retry') }}</button>
+          <template v-else>
+            <button class="button" type="button" @click="actions.refreshSessions(machine.id)">{{ t('common.retry') }}</button>
+            <button
+              v-if="['auth_failed', 'key_unknown'].includes(fleet.status[machine.id].error.code)"
+              class="button"
+              type="button"
+              @click="emit('choose-key', machine)"
+            >
+              {{ t('machines.chooseKey') }}
+            </button>
+          </template>
         </div>
         <p v-else-if="(fleet.sessions[machine.id] || []).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
 

@@ -25,7 +25,7 @@
     "unlockIntro": "Saisissez la phrase de passe qui protège la clé de cet appareil.",
     "unlock": "Déverrouiller",
     "dialogTitle": "Clé SSH",
-    "dialogIntro": "La clé publique avec laquelle Drover se connecte. Si une machine ne l’accepte pas encore, ajoutez cette ligne à ~/.ssh/authorized_keys pour l’utilisateur avec lequel Drover se connecte.",
+    "dialogIntro": "La clé par défaut : les machines qui n’ont pas la leur se connectent avec elle. Si une machine ne l’accepte pas encore, ajoutez cette ligne à ~/.ssh/authorized_keys pour l’utilisateur avec lequel Drover se connecte.",
     "installCommand": "Ou lancez ceci sur la machine :",
     "storeUnavailable": "Rien n'a été créé ni remplacé. Si la clé est dans le trousseau du système, déverrouillez le trousseau, puis réessayez.",
     "show": "Clé SSH",
@@ -39,7 +39,12 @@
     "importFilePassphrase": "Phrase de passe de ce fichier de clé",
     "importStorePassphrase": "Phrase de passe pour protéger la clé dans Drover",
     "importSubmit": "Utiliser cette clé",
-    "replaceConfirm": "Supprimer la clé actuelle de Drover et utiliser celle-ci à la place"
+    "replaceConfirm": "Supprimer la clé actuelle de Drover et utiliser celle-ci à la place. Les machines qui n’acceptent que la clé actuelle refuseront Drover.",
+    "importUnprotected": "Si votre fichier est protégé par une phrase de passe, la copie est conservée sans elle : c’est le trousseau du système qui la protège, et Drover ne la redemandera pas.",
+    "importConvertHint": "Si la phrase de passe est bonne, ce fichier utilise un chiffrement que Drover ne sait pas lire. Convertissez-en une copie avec : ssh-keygen -p -f {'<'}copie{'>'}",
+    "choice": "Clé SSH de cette machine",
+    "choiceDefault": "Clé par défaut de Drover",
+    "choiceImport": "Un autre fichier de clé…"
   },
   "machines": {
     "title": "Machines",
@@ -68,10 +73,11 @@
     "hostKeyPresented": "Clé présentée maintenant",
     "hostKeyReview": "Examiner la clé",
     "hostKeyTrust": "J'ai vérifié sur la machine, faire confiance à la nouvelle clé",
-    "keyNotice": "Drover se connecte avec la clé affichée sous « Clé SSH » dans la barre latérale. Vous pouvez y mettre la vôtre.",
     "hostKeyNewTitle": "Vérifier la clé d’hôte de {label}",
     "hostKeyNewIntro": "Cette machine a été ajoutée dans le fichier de configuration sans clé d’hôte. Rien ne lui est envoyé tant que vous n’avez pas vérifié la clé.",
-    "hostKeyNewTrust": "J’ai vérifié sur la machine, faire confiance à cette clé"
+    "hostKeyNewTrust": "J’ai vérifié sur la machine, faire confiance à cette clé",
+    "keyTitle": "Clé SSH de {label}",
+    "chooseKey": "Choisir la clé"
   },
   "sessions": {
     "createTitle": "Nouvelle session sur {label}",
@@ -125,6 +131,7 @@
     "key_file_locked": "Ce fichier de clé est protégé : saisissez sa phrase de passe.",
     "key_too_large": "Cette clé est trop grande pour le trousseau du système (RSA jusqu’à 4096 bits).",
     "config_invalid": "Le fichier de configuration n’est pas valide. Il n’a pas été modifié.",
-    "host_key_unknown": "La clé d’hôte de cette machine n’a pas encore été vérifiée."
+    "host_key_unknown": "La clé d’hôte de cette machine n’a pas encore été vérifiée.",
+    "key_unknown": "La clé de cette machine n’est pas dans Drover. Choisissez-la à nouveau."
   }
 }

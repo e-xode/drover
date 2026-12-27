@@ -8,8 +8,8 @@ Private repository. Targets: Linux, Windows, Android.
 
 ## How it works
 
-- **Machines** are reached over SSH with one key, generated on the device or imported from an
-  existing file (Linux, Windows). The private key is kept in the system keychain, or encrypted with
+- **Machines** are reached over SSH with a key generated on the device or imported from an
+  existing file (Linux, Windows): one default key, or a key of its own. A private key is kept in the system keychain, or encrypted with
   a passphrase where no keychain is available (Android). Drover never writes it in clear.
 - **Host keys** are shown for comparison when a machine is added, stored, and checked at every
   connection. A changed host key stops the connection before anything is sent.
@@ -41,8 +41,9 @@ application's own storage on Android). Close Drover, edit, start it again.
 ```
 
 - `language`: `auto` (the system's), `en` or `fr`.
-- A machine needs `host` and `user`. Drover adds its `id`, and asks you to check its host key
-  before connecting.
+- A machine may name an imported key with `"key": "<name>"`; without it, the default key is used.
+- A machine needs `host` and `user`. Drover adds its `id`. Without a `hostKey` it asks you to check
+  the machine's host key before connecting; a `hostKey` you write yourself is trusted as it is.
 - An invalid file is reported with its line, and never overwritten.
 - No private key and no passphrase is ever stored in it.
 

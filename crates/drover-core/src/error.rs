@@ -27,6 +27,8 @@ pub enum CoreError {
     InvalidName(String),
     #[error("invalid input: {0}")]
     InvalidInput(String),
+    #[error("the key of this machine is not in Drover")]
+    KeyUnknown,
     #[error("invalid configuration file {0}")]
     ConfigInvalid(String),
     #[error("the host key of the machine has not been verified yet")]
@@ -70,6 +72,7 @@ impl CoreError {
             CoreError::KeyStore(_) => "key_store",
             CoreError::InvalidName(_) => "invalid_name",
             CoreError::InvalidInput(_) => "invalid_input",
+            CoreError::KeyUnknown => "key_unknown",
             CoreError::ConfigInvalid(_) => "config_invalid",
             CoreError::HostKeyUnknown => "host_key_unknown",
             CoreError::MachineNotFound => "machine_not_found",

@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { actions, fleet } from '../stores/fleet'
+import KeyFilePicker from './KeyFilePicker.vue'
 
 const MIN_PASSPHRASE = 8
 
@@ -11,19 +12,15 @@ const props = defineProps({
 })
 const emit = defineEmits(['done', 'cancel'])
 const { t } = useI18n()
-const candidates = ref([])
 const path = ref('')
 const filePassphrase = ref('')
 const passphrase = ref('')
 const repeat = ref('')
 const confirmed = ref(false)
-const askFilePassphrase = ref(false)
+const refusal = ref('')
 const busy = ref(false)
 const error = ref('')
 
-const needsFilePassphrase = computed(
-  () => askFilePassphrase.value || candidates.value.some((candidate) => candidate.path === path.value && candidate.encrypted)
-)
 const mismatch = computed(() => repeat.value !== '' && repeat.value !== passphrase.value)
 const blocked = computed(
   () =>
@@ -33,23 +30,14 @@ const blocked = computed(
     (fleet.key.needsPassphrase && (passphrase.value.length < MIN_PASSPHRASE || repeat.value !== passphrase.value))
 )
 
-function forgetFileSecret() {
-  askFilePassphrase.value = false
-  filePassphrase.value = ''
+function forgetRefusal() {
+  refusal.value = ''
   error.value = ''
 }
 
-onMounted(async () => {
-  try {
-    candidates.value = await actions.listKeyCandidates()
-  } catch (err) {
-    console.error(err)
-    error.value = t(errorKey(err))
-  }
-})
-
 async function submit() {
   busy.value = true
+  refusal.value = ''
   error.value = ''
   try {
     await actions.importKey({
@@ -61,7 +49,7 @@ async function submit() {
     emit('done')
   } catch (err) {
     console.error(err)
-    askFilePassphrase.value ||= ['key_file_locked', 'bad_passphrase'].includes(normalizeError(err).code)
+    refusal.value = normalizeError(err).code
     error.value = t(errorKey(err))
   }
   busy.value = false
@@ -71,26 +59,9 @@ async function submit() {
 <template>
   <form class="key-import" @submit.prevent="submit">
     <p>{{ t('key.importIntro') }}</p>
+    <p v-if="!fleet.key.needsPassphrase" class="muted">{{ t('key.importUnprotected') }}</p>
 
-    <fieldset v-if="candidates.length" class="key-import__found">
-      <legend class="field__label">{{ t('key.importFound') }}</legend>
-      <label v-for="candidate in candidates" :key="candidate.path" class="key-import__choice">
-        <input v-model="path" type="radio" name="key-candidate" :value="candidate.path" @change="forgetFileSecret" />
-        <span>{{ candidate.name }}</span>
-        <span v-if="candidate.encrypted" class="muted">{{ t('key.importEncrypted') }}</span>
-      </label>
-    </fieldset>
-
-    <label class="field">
-      <span class="field__label">{{ t('key.importPath') }}</span>
-      <input v-model="path" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" @input="forgetFileSecret" />
-      <span class="field__hint">{{ t('key.importPathHint') }}</span>
-    </label>
-
-    <label v-if="needsFilePassphrase" class="field">
-      <span class="field__label">{{ t('key.importFilePassphrase') }}</span>
-      <input v-model="filePassphrase" class="field__input" type="password" autocomplete="off" />
-    </label>
+    <KeyFilePicker v-model:path="path" v-model:file-passphrase="filePassphrase" :refusal="refusal" @change="forgetRefusal" />
 
     <template v-if="fleet.key.needsPassphrase">
       <label class="field">
