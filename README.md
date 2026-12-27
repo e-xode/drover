@@ -118,3 +118,8 @@ Then open <http://localhost:1420>.
 
 More in [architecture](docs/architecture.md), [building](docs/building.md) and the
 [changelog](CHANGELOG.md).
+
+## Contributing and licence
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Drover is released under the
+[MIT licence](LICENSE).

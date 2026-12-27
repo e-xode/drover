@@ -1,7 +1,7 @@
 # CLAUDE.md — Drover
 
 > Tauri 2 client (Linux, Windows, Android) for coding agents running in tmux on remote machines.
-> Vue 3 interface, Rust core. Private repository.
+> Vue 3 interface, Rust core. Public repository, MIT licence.
 
 ## Stack
 

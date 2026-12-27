@@ -17,6 +17,7 @@ All notable changes to Drover are documented here. The format follows
 - Double-click a machine, or a session on a wide screen, to rename it.
 - Ctrl+Backspace erases a whole word in a terminal, and Ctrl+Shift+C copies the selection.
 - The Windows installer, the application and its uninstaller are code-signed.
+- Drover is open source, under the MIT licence.
 
 ### Changed
 
