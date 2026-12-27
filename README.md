@@ -43,8 +43,20 @@ English and French.
 An SSH server, `tmux`, and the agents you want to run. There is no Drover service to install or keep
 up to date on them. Agents start from your login shell, with the setup you already have.
 
-To add a machine, give its address and user, compare its host key, and authorise Drover's SSH key
-with the command it shows you.
+To add a machine, give its address and user. Drover shows one command to run on the machine: paste
+the line it prints and Drover compares it for you. It then tries the key, and only if the machine
+refuses it, shows the command that authorises it. Nothing is saved until the connection works. The
+pencil next to a machine edits or removes it.
+
+A machine that refuses the key is left alone until you act, and after three refusals Drover pauses
+for ten minutes, so that the machine does not block your device.
+
+### A Windows PC
+
+Windows has no `tmux`: Drover cannot open sessions on the SSH server of Windows, and says so before
+sending it a key. A Linux installed in that PC with WSL can be added instead: give it an SSH server
+and `tmux`, on a port of its own such as 2222, then add it in Drover with that port. This path has
+not been tried yet.
 
 ## Security
 

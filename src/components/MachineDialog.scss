@@ -1,13 +1,61 @@
 @use '../styles/variables' as *;
 
 .machine-dialog {
-  &__fingerprint {
-    border-color: $color-accent;
-    font-size: $font-size-base;
+  &__fields {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
-  &__subtitle {
-    margin: $space-4 0 $space-1;
-    font-size: $font-size-base;
+  &__needs {
+    margin-top: 0;
+  }
+
+  &__row {
+    display: flex;
+    gap: $space-3;
+  }
+
+  &__user {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__port {
+    flex: none;
+
+    .field__input {
+      width: $port-width;
+    }
+  }
+
+  &__link {
+    margin-bottom: $space-3;
+    padding-left: 0;
+    font-size: $font-size-small;
+  }
+
+  &__confirm {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    min-height: $touch-target;
+  }
+
+  &__notice {
+    margin: $space-3 0 0;
+    padding: $space-3;
+    border: 1px solid $color-warning;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+  }
+
+  &__step {
+    margin: $space-4 0 0;
+  }
+
+  &__remove {
+    margin-right: auto;
   }
 }

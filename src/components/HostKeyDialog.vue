@@ -2,8 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
+import { compareFingerprint } from '../shared/fingerprint'
 import { actions } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
+import HostKeyCheck from './HostKeyCheck.vue'
 
 const props = defineProps({
   machine: { type: Object, required: true }
@@ -13,6 +15,8 @@ const { t } = useI18n()
 const presented = ref(null)
 const busy = ref(true)
 const error = ref('')
+const pasted = ref('')
+const different = computed(() => Boolean(presented.value) && compareFingerprint(pasted.value, presented.value.fingerprint) === 'different')
 const unverified = computed(() => !props.machine.hostKeyFingerprint)
 
 onMounted(async () => {
@@ -47,15 +51,12 @@ async function trust() {
       <p class="muted">{{ t('machines.hostKeyKnown') }}</p>
       <code class="code-block">{{ machine.hostKeyFingerprint }}</code>
     </template>
-    <p class="muted">{{ t('machines.hostKeyPresented') }}</p>
-    <code v-if="presented" class="code-block">{{ presented.algorithm }} {{ presented.fingerprint }}</code>
+    <HostKeyCheck v-if="presented" v-model:pasted="pasted" :presented="presented" />
     <p v-else-if="busy" class="muted">{{ t('machines.checking') }}</p>
-    <p class="muted">{{ t('machines.fingerprintIntro') }}</p>
-    <code class="code-block">{{ t('machines.fingerprintCommand') }}</code>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <template #actions>
       <button class="button" type="button" @click="emit('close')">{{ t('common.cancel') }}</button>
-      <button class="button" :class="unverified ? 'button--primary' : 'button--danger'" type="button" :disabled="busy || !presented" @click="trust">
+      <button class="button" :class="unverified ? 'button--primary' : 'button--danger'" type="button" :disabled="busy || !presented || different" @click="trust">
         {{ t(unverified ? 'machines.hostKeyNewTrust' : 'machines.hostKeyTrust') }}
       </button>
     </template>

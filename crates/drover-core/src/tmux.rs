@@ -16,6 +16,10 @@ const STARTING_SECONDS: u64 = 10;
 const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p }"#;
 const GUARD: &str = "command -v tmux >/dev/null 2>&1 || { echo __drover_no_tmux; exit 0; }";
 
+pub fn check_command() -> String {
+    GUARD.to_string()
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Tab {

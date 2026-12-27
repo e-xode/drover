@@ -22,6 +22,8 @@ export const KNOWN = new Set([
   'host_key_changed',
   'auth_failed',
   'tmux_missing',
+  'windows_machine',
+  'attempts_paused',
   'directory_missing',
   'remote_command',
   'terminal_not_found',
@@ -29,6 +31,12 @@ export const KNOWN = new Set([
   'io',
   'ssh'
 ])
+
+const STOPPING = new Set(['auth_failed', 'attempts_paused', 'windows_machine'])
+
+export function stopsRetrying(error) {
+  return Boolean(error) && STOPPING.has(normalizeError(error).code)
+}
 
 export function normalizeError(error) {
   const code = error && typeof error === 'object' && KNOWN.has(error.code) ? error.code : 'unknown'

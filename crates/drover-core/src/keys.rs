@@ -289,7 +289,7 @@ pub struct KeyStatus {
 
 pub fn install_command(public_key: &str) -> String {
     format!(
-        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && printf '\\n%s\\n' {} >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys",
+        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && printf '\\n%s\\n' {} >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && echo \"Drover: key added for $(id -un)\"",
         sh_quote(public_key)
     )
 }
@@ -762,5 +762,24 @@ mod tests {
             .map(str::to_string)
             .collect();
         assert_eq!(lines, ["ssh-ed25519 AAAA", "ssh-ed25519 BBBB it's mine"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_install_command_adds_the_key_and_names_the_account() {
+        let home = tempfile::tempdir().unwrap();
+        let line = "ssh-ed25519 AAAA it's a comment $(id)";
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(install_command(line))
+            .env("HOME", home.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let answer = String::from_utf8(output.stdout).unwrap();
+        assert!(answer.starts_with("Drover: key added for "));
+        assert!(answer.trim().len() > "Drover: key added for".len());
+        let written = std::fs::read_to_string(home.path().join(".ssh/authorized_keys")).unwrap();
+        assert!(written.lines().any(|written| written == line));
     }
 }

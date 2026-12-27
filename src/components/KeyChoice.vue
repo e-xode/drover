@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { IMPORT_KEY } from '../shared/keys'
@@ -12,12 +12,39 @@ defineProps({
 const selection = defineModel({ type: Object, required: true })
 const emit = defineEmits(['change'])
 const { t } = useI18n()
+const FOUND = 'found:'
 const keys = ref([])
+const found = ref([])
 const error = ref('')
+
+const missing = computed(() => (selection.value.missing ? selection.value.choice : ''))
+const canPick = computed(() => fleet.key.canImport && !fleet.key.needsPassphrase)
+const shown = computed(() => canPick.value || keys.value.length > 0 || Boolean(missing.value))
+
+const value = computed({
+  get: () => (selection.value.listed ? `${FOUND}${selection.value.path}` : selection.value.choice),
+  set: (next) => {
+    const listed = next.startsWith(FOUND)
+    selection.value = {
+      choice: listed ? IMPORT_KEY : next,
+      path: listed ? next.slice(FOUND.length) : '',
+      filePassphrase: '',
+      listed
+    }
+    emit('change')
+  }
+})
 
 onMounted(async () => {
   try {
     keys.value = await actions.listKeys()
+    const { choice } = selection.value
+    if (choice && choice !== IMPORT_KEY && !keys.value.some((key) => key.name === choice)) {
+      selection.value = { ...selection.value, missing: true }
+    }
+    if (canPick.value) {
+      found.value = await actions.listKeyCandidates()
+    }
   } catch (err) {
     console.error(err)
     error.value = t(errorKey(err))
@@ -26,21 +53,31 @@ onMounted(async () => {
 </script>
 
 <template>
-  <label class="field">
+  <label v-if="shown" class="field">
     <span class="field__label">{{ t('key.choice') }}</span>
-    <select v-model="selection.choice" class="field__input" @change="emit('change')">
+    <select v-model="value" class="field__input">
+      <option v-if="missing" :value="missing" disabled>{{ t('key.missing', { name: missing }) }}</option>
       <option value="">{{ t('key.choiceDefault') }}</option>
-      <option v-for="key in keys" :key="key.name" :value="key.name">{{ key.name }}</option>
-      <option v-if="fleet.key.canImport && !fleet.key.needsPassphrase" :value="IMPORT_KEY">{{ t('key.choiceImport') }}</option>
+      <optgroup v-if="keys.length" :label="t('key.groupStored')">
+        <option v-for="key in keys" :key="key.name" :value="key.name">{{ key.name }}</option>
+      </optgroup>
+      <optgroup v-if="found.length" :label="t('key.groupFound')">
+        <option v-for="candidate in found" :key="candidate.path" :value="`${FOUND}${candidate.path}`">{{ candidate.name }}</option>
+      </optgroup>
+      <option v-if="canPick" :value="IMPORT_KEY">{{ t('key.choiceImport') }}</option>
     </select>
   </label>
-  <p v-if="selection.choice === IMPORT_KEY" class="muted">{{ t('key.importUnprotected') }}</p>
-  <KeyFilePicker
-    v-if="selection.choice === IMPORT_KEY"
-    v-model:path="selection.path"
-    v-model:file-passphrase="selection.filePassphrase"
-    :refusal="refusal"
-    @change="emit('change')"
-  />
+  <template v-if="selection.choice === IMPORT_KEY">
+    <p class="muted">{{ t('key.importUnprotected') }}</p>
+    <KeyFilePicker
+      :key="selection.listed ? selection.path : IMPORT_KEY"
+      v-model:path="selection.path"
+      v-model:file-passphrase="selection.filePassphrase"
+      :refusal="refusal"
+      :choices="false"
+      :path-field="!selection.listed"
+      @change="emit('change')"
+    />
+  </template>
   <p v-if="error" class="error-text" role="alert">{{ error }}</p>
 </template>

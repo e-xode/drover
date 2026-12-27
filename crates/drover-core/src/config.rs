@@ -1,6 +1,6 @@
 use crate::error::CoreError;
 use crate::keys::write_private;
-use crate::machines::{Entry, Machine};
+use crate::machines::{Entry, Machine, MachineChange};
 use crate::settings::Settings;
 use crate::shelf::is_key_name;
 use serde::{Deserialize, Serialize};
@@ -108,7 +108,7 @@ impl ConfigStore {
         Ok(ordered)
     }
 
-    pub fn set_machine_key(&self, id: &str, key: &str) -> Result<Machine, CoreError> {
+    pub fn update_machine(&self, id: &str, change: &MachineChange) -> Result<Machine, CoreError> {
         let _guard = self.lock()?;
         let mut config = self.read()?;
         let entry = config
@@ -116,7 +116,14 @@ impl ConfigStore {
             .iter_mut()
             .find(|m| m.id == id)
             .ok_or(CoreError::MachineNotFound)?;
-        entry.key = key.to_string();
+        entry.label.clone_from(&change.label);
+        entry.host.clone_from(&change.host);
+        entry.port = change.port;
+        entry.user.clone_from(&change.user);
+        entry.key.clone_from(&change.key);
+        if let Some(host_key) = &change.host_key {
+            entry.host_key.clone_from(host_key);
+        }
         let updated = entry.to_machine()?;
         self.write(&config)?;
         Ok(updated)
@@ -344,7 +351,20 @@ mod tests {
             store.add(sample(id)).unwrap();
         }
         store.add_key("id_own").unwrap();
-        store.set_machine_key("c", "id_own").unwrap();
+        let c = store.get("c").unwrap();
+        store
+            .update_machine(
+                "c",
+                &MachineChange {
+                    label: c.label,
+                    host: c.host,
+                    port: c.port,
+                    user: c.user,
+                    key: "id_own".to_string(),
+                    host_key: None,
+                },
+            )
+            .unwrap();
         store.replace_host_key("c", HOST_KEY).unwrap();
         let wanted = ["c", "gone", "a"].map(String::from);
         let ids = |machines: Vec<Machine>| -> Vec<String> {

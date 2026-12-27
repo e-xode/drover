@@ -9,11 +9,16 @@ use serde::Serialize;
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::net::TcpStream;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(20);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(90);
 const KEEPALIVE: Duration = Duration::from_secs(20);
+const ANNOUNCE_TIMEOUT: Duration = Duration::from_secs(2);
+const ANNOUNCE_POLL: Duration = Duration::from_millis(20);
+const ANNOUNCE_LIMIT: usize = 512;
+const WINDOWS_SERVER: &[u8] = b"OpenSSH_for_Windows";
 const TERMINAL_TYPE: &str = "xterm-256color";
 const MAX_EXEC_OUTPUT: usize = 1024 * 1024;
 
@@ -37,6 +42,45 @@ impl HostKeyInfo {
 
 pub fn parse_host_key(line: &str) -> Result<PublicKey, CoreError> {
     PublicKey::from_openssh(line.trim()).map_err(|_| CoreError::InvalidInput("hostKey".to_string()))
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Probe {
+    #[serde(flatten)]
+    pub host_key: HostKeyInfo,
+    pub check_command: &'static str,
+    pub windows: bool,
+}
+
+fn check_command(algorithm: &Algorithm) -> &'static str {
+    match algorithm {
+        Algorithm::Ecdsa { .. } => "ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub",
+        Algorithm::Rsa { .. } => "ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub",
+        _ => "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+    }
+}
+
+async fn announces_windows(stream: &TcpStream) -> bool {
+    let mut announced = [0u8; ANNOUNCE_LIMIT];
+    let mut length = 0;
+    let waiting = async {
+        loop {
+            match stream.peek(&mut announced).await {
+                Ok(0) => break,
+                Ok(read) => length = read,
+                Err(_) => break,
+            }
+            if length == ANNOUNCE_LIMIT || announced[..length].contains(&b'\n') {
+                break;
+            }
+            tokio::time::sleep(ANNOUNCE_POLL).await;
+        }
+    };
+    let _ = tokio::time::timeout(ANNOUNCE_TIMEOUT, waiting).await;
+    announced[..length]
+        .windows(WINDOWS_SERVER.len())
+        .any(|part| part == WINDOWS_SERVER)
 }
 
 struct Verifier {
@@ -77,34 +121,51 @@ fn client_config(expected: Option<&PublicKey>) -> Arc<client::Config> {
     Arc::new(config)
 }
 
-async fn handshake(
-    host: &str,
-    port: u16,
-    expected: Option<PublicKey>,
-) -> (Result<Handle<Verifier>, CoreError>, Option<PublicKey>) {
+struct Handshake {
+    result: Result<Handle<Verifier>, CoreError>,
+    presented: Option<PublicKey>,
+    windows: bool,
+}
+
+async fn handshake(host: &str, port: u16, expected: Option<PublicKey>) -> Handshake {
     let seen = Arc::new(Mutex::new(None));
     let verifier = Verifier {
         expected: expected.clone(),
         seen: seen.clone(),
     };
-    let attempt = tokio::time::timeout(
-        CONNECT_TIMEOUT,
-        client::connect(client_config(expected.as_ref()), (host, port), verifier),
-    )
+    let mut windows = false;
+    let attempt = tokio::time::timeout(CONNECT_TIMEOUT, async {
+        let stream = TcpStream::connect((host, port))
+            .await
+            .map_err(|err| CoreError::Unreachable(err.to_string()))?;
+        stream.set_nodelay(true)?;
+        windows = announces_windows(&stream).await;
+        client::connect_stream(client_config(expected.as_ref()), stream, verifier)
+            .await
+            .map_err(|err| CoreError::Unreachable(err.to_string()))
+    })
     .await;
     let presented = seen.lock().ok().and_then(|guard| guard.clone());
-    let result = match attempt {
-        Err(_) => Err(CoreError::Timeout),
-        Ok(Ok(handle)) => Ok(handle),
-        Ok(Err(err)) => Err(CoreError::Unreachable(err.to_string())),
-    };
-    (result, presented)
+    let result = attempt.unwrap_or(Err(CoreError::Timeout));
+    Handshake {
+        result,
+        presented,
+        windows,
+    }
 }
 
-pub async fn probe_host_key(host: &str, port: u16) -> Result<HostKeyInfo, CoreError> {
-    let (result, presented) = handshake(host, port, None).await;
+pub async fn probe_host_key(host: &str, port: u16) -> Result<Probe, CoreError> {
+    let Handshake {
+        result,
+        presented,
+        windows,
+    } = handshake(host, port, None).await;
     match presented {
-        Some(key) => HostKeyInfo::from_public_key(&key),
+        Some(key) => Ok(Probe {
+            check_command: check_command(&key.algorithm()),
+            host_key: HostKeyInfo::from_public_key(&key)?,
+            windows,
+        }),
         None => Err(result
             .err()
             .unwrap_or(CoreError::Unreachable("no host key".to_string()))),
@@ -138,6 +199,7 @@ pub struct ExecOutput {
 
 pub struct Connection {
     handle: Handle<Verifier>,
+    windows: bool,
 }
 
 impl Connection {
@@ -148,7 +210,11 @@ impl Connection {
         expected_host_key: &PublicKey,
         device_key: Arc<PrivateKey>,
     ) -> Result<Self, CoreError> {
-        let (result, presented) = handshake(host, port, Some(expected_host_key.clone())).await;
+        let Handshake {
+            result,
+            presented,
+            windows,
+        } = handshake(host, port, Some(expected_host_key.clone())).await;
         let mut handle = match result {
             Ok(handle) => handle,
             Err(err) => {
@@ -165,9 +231,17 @@ impl Connection {
                 .await
                 .map_err(|_| CoreError::Timeout)??;
         if !outcome.success() {
-            return Err(CoreError::AuthFailed);
+            return Err(if windows {
+                CoreError::WindowsMachine
+            } else {
+                CoreError::AuthFailed
+            });
         }
-        Ok(Self { handle })
+        Ok(Self { handle, windows })
+    }
+
+    pub fn is_windows(&self) -> bool {
+        self.windows
     }
 
     pub fn is_closed(&self) -> bool {
@@ -299,5 +373,39 @@ pub async fn next_output(reader: &mut ChannelReadHalf) -> TerminalOutput {
             Some(ChannelMsg::Close) | None => return TerminalOutput::Closed,
             Some(_) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    async fn announced(banner: &'static [u8]) -> bool {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            socket.write_all(banner).await.unwrap();
+            socket
+        });
+        let stream = TcpStream::connect(address).await.unwrap();
+        let windows = announces_windows(&stream).await;
+        server.abort();
+        windows
+    }
+
+    #[tokio::test]
+    async fn a_windows_server_is_known_by_what_it_announces() {
+        assert!(announced(b"SSH-2.0-OpenSSH_for_Windows_9.5\r\n").await);
+        assert!(!announced(b"SSH-2.0-OpenSSH_9.9\r\n").await);
+        assert!(!announced(b"").await);
+    }
+
+    #[test]
+    fn the_command_to_run_reads_the_presented_type_of_key() {
+        assert!(check_command(&Algorithm::Ed25519).ends_with("ssh_host_ed25519_key.pub"));
+        assert!(check_command(&Algorithm::Rsa { hash: None }).ends_with("ssh_host_rsa_key.pub"));
     }
 }

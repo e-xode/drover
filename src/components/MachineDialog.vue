@@ -1,100 +1,271 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
-import { isKeySelectionComplete, newKeySelection } from '../shared/keys'
-import { actions } from '../stores/fleet'
+import { compareFingerprint } from '../shared/fingerprint'
+import { isKeySelectionComplete, isLastUseOfKey, newKeySelection } from '../shared/keys'
+import { actions, fleet } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
+import HostKeyCheck from './HostKeyCheck.vue'
 import KeyChoice from './KeyChoice.vue'
 
-const emit = defineEmits(['close'])
-const { t } = useI18n()
-const form = reactive({ label: '', host: '', port: 22, user: '' })
-const hostKey = ref(null)
-const selection = ref(newKeySelection())
+const TMUX_INSTALL = 'sudo apt install tmux'
+
+const props = defineProps({
+  machine: { type: Object, default: null }
+})
+const emit = defineEmits(['close', 'changed', 'review-host-key'])
+const { t, locale } = useI18n()
+
+const editing = Boolean(props.machine)
+const form = reactive({
+  label: props.machine?.label || '',
+  host: props.machine?.host || '',
+  port: props.machine?.port || 22,
+  user: props.machine?.user || ''
+})
+const selection = ref(newKeySelection(props.machine?.key))
+const step = ref('form')
+const probe = ref(null)
+const pasted = ref('')
 const machineKey = ref(null)
 const refusal = ref('')
-const busy = ref(false)
-const showingKey = ref(false)
 const error = ref('')
+const refusedAt = ref('')
+const windows = ref(false)
+const busy = ref(false)
+const confirmed = ref(false)
+const removing = ref(false)
+const showingKey = ref(false)
+let refused = false
+let closed = false
 
-const incomplete = computed(() => !isKeySelectionComplete(selection.value) || !form.label.trim() || !form.host.trim() || !form.user.trim() || !(form.port > 0 && form.port < 65536))
+onBeforeUnmount(() => {
+  closed = true
+})
+
+const current = computed(() => (editing ? fleet.machines.find((machine) => machine.id === props.machine.id) || props.machine : null))
+const status = computed(() => (editing ? fleet.status[props.machine.id] : null))
+const values = computed(() => ({ label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim() }))
+const moved = computed(() => editing && (values.value.host !== current.value.host || values.value.port !== current.value.port))
+const onlyName = computed(
+  () =>
+    editing &&
+    !moved.value &&
+    values.value.user === current.value.user &&
+    selection.value.choice === current.value.key &&
+    status.value?.state !== 'error'
+)
+const dropping = computed(
+  () => editing && selection.value.choice !== current.value.key && status.value?.error?.code !== 'key_unknown' && isLastUseOfKey(fleet.machines, current.value)
+)
+const incomplete = computed(
+  () =>
+    !isKeySelectionComplete(selection.value) ||
+    !values.value.label ||
+    !values.value.host ||
+    !values.value.user ||
+    !(values.value.port > 0 && values.value.port < 65536) ||
+    (dropping.value && !confirmed.value)
+)
+const different = computed(() => Boolean(probe.value) && compareFingerprint(pasted.value, probe.value.fingerprint) === 'different')
+const title = computed(() => {
+  if (step.value === 'identity') {
+    return t('machines.identityTitle')
+  }
+  if (step.value === 'authorize') {
+    return t('machines.authorizeTitle')
+  }
+  return editing ? t('machines.edit', { label: current.value.label }) : t('machines.add')
+})
+
+function forget() {
+  refusal.value = ''
+  error.value = ''
+  refusedAt.value = ''
+  windows.value = false
+}
+
+function back() {
+  forget()
+  step.value = 'form'
+}
+
+function chooseKey() {
+  forget()
+  confirmed.value = false
+}
+
 async function run(job) {
   busy.value = true
-  error.value = ''
-  refusal.value = ''
+  forget()
   try {
     await job()
   } catch (err) {
     console.error(err)
-    refusal.value = normalizeError(err).code
-    error.value = t(errorKey(err))
+    fail(err)
   }
   busy.value = false
 }
 
-function check() {
+function fail(err) {
+  const { code } = normalizeError(err)
+  refusal.value = code
+  if (code === 'auth_failed') {
+    refusedAt.value = step.value === 'authorize' ? new Date().toLocaleTimeString(locale.value) : ''
+    refused = true
+    step.value = 'authorize'
+  } else if (code === 'tmux_missing') {
+    step.value = 'tmux'
+  } else if (code === 'windows_machine') {
+    step.value = 'form'
+    windows.value = true
+  } else if (code === 'host_key_changed' && editing && !moved.value) {
+    emit('review-host-key', current.value)
+  } else {
+    const silent = step.value === 'authorize' && refused && ['unreachable', 'timeout'].includes(code)
+    error.value = t(silent ? 'machines.maybeBlocked' : errorKey(err))
+  }
+}
+
+function finish(id) {
+  emit('changed', id)
+  emit('close')
+}
+
+async function save() {
+  const saved = await actions.saveMachine({
+    machine: current.value,
+    form: values.value,
+    hostKey: probe.value?.publicKey,
+    selection: selection.value,
+    cancelled: () => closed
+  })
+  if (saved) {
+    finish(saved.id)
+  }
+}
+
+function submit() {
   return run(async () => {
+    probe.value = null
+    pasted.value = ''
+    refused = false
+    if (onlyName.value) {
+      await actions.renameMachine(current.value.id, values.value.label)
+      finish(current.value.id)
+      return
+    }
     machineKey.value = await actions.previewKey(selection.value)
-    hostKey.value = await actions.probeMachine(form.host.trim(), Number(form.port))
+    if (editing && !moved.value && current.value.hostKey) {
+      await save()
+      return
+    }
+    const presented = await actions.probeMachine(values.value.host, values.value.port)
+    if (presented.windows) {
+      windows.value = true
+      return
+    }
+    probe.value = presented
+    step.value = 'identity'
   })
 }
 
-function trust() {
+function test() {
+  return run(save)
+}
+
+function remove() {
   return run(async () => {
-    await actions.addMachineWithKey(
-      { label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim() },
-      hostKey.value.publicKey,
-      selection.value
-    )
-    emit('close')
+    const { id } = current.value
+    await actions.removeMachine(id)
+    finish(id)
   })
 }
 </script>
 
 <template>
   <DeviceKeyDialog v-if="showingKey" @close="showingKey = false" />
-  <BaseDialog v-else :title="hostKey ? t('machines.fingerprintTitle') : t('machines.add')" @close="emit('close')">
-    <form v-if="!hostKey" id="machine-form" @submit.prevent="check">
-      <label class="field">
-        <span class="field__label">{{ t('machines.label') }}</span>
-        <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
-      </label>
-      <label class="field">
-        <span class="field__label">{{ t('machines.host') }}</span>
-        <input v-model="form.host" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" />
-      </label>
-      <label class="field">
-        <span class="field__label">{{ t('machines.user') }}</span>
-        <input v-model="form.user" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" />
-      </label>
-      <label class="field">
-        <span class="field__label">{{ t('machines.port') }}</span>
-        <input v-model.number="form.port" class="field__input" type="number" min="1" max="65535" />
-      </label>
-      <KeyChoice v-model="selection" :refusal="refusal" @change="refusal = ''" />
-      <button v-if="!selection.choice" class="button button--ghost" type="button" @click="showingKey = true">{{ t('key.show') }}</button>
-    </form>
-    <template v-else>
-      <p>{{ t('machines.fingerprintIntro') }}</p>
-      <code class="code-block">{{ t('machines.fingerprintCommand') }}</code>
-      <code class="code-block machine-dialog__fingerprint">{{ hostKey.algorithm }} {{ hostKey.fingerprint }}</code>
-      <h3 class="machine-dialog__subtitle">{{ t('machines.authorizeTitle') }}</h3>
-      <p class="muted">{{ t('machines.authorizeIntro') }}</p>
-      <CopyField :value="machineKey.installCommand" />
+  <BaseDialog v-else :title="title" @close="emit('close')">
+    <template v-if="removing">
+      <p>{{ t('machines.removeConfirm', { label: current.label }) }}</p>
+      <p v-if="isLastUseOfKey(fleet.machines, current)">{{ t('machines.removeKey') }}</p>
     </template>
-    <p v-if="busy && !hostKey" class="muted">{{ t('machines.checking') }}</p>
+    <form v-else-if="step === 'form'" id="machine-form" @submit.prevent="submit">
+      <p class="muted machine-dialog__needs">{{ t('machines.needs') }}</p>
+      <fieldset class="machine-dialog__fields" :disabled="busy">
+        <label class="field">
+          <span class="field__label">{{ t('machines.label') }}</span>
+          <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
+        </label>
+        <label class="field">
+          <span class="field__label">{{ t('machines.host') }}</span>
+          <input v-model="form.host" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" @input="forget" />
+        </label>
+        <div class="machine-dialog__row">
+          <label class="field machine-dialog__user">
+            <span class="field__label">{{ t('machines.user') }}</span>
+            <input v-model="form.user" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          </label>
+          <label class="field machine-dialog__port">
+            <span class="field__label">{{ t('machines.port') }}</span>
+            <input v-model.number="form.port" class="field__input" type="number" min="1" max="65535" @input="forget" />
+          </label>
+        </div>
+        <KeyChoice v-model="selection" :refusal="refusal" @change="chooseKey" />
+        <button v-if="editing && !selection.choice" class="button button--ghost machine-dialog__link" type="button" @click="showingKey = true">
+          {{ t('key.show') }}
+        </button>
+        <label v-if="dropping" class="machine-dialog__confirm">
+          <input v-model="confirmed" type="checkbox" />
+          <span>{{ t('key.dropConfirm') }}</span>
+        </label>
+      </fieldset>
+      <p v-if="windows" class="machine-dialog__notice" role="alert">{{ t('errors.windows_machine') }}</p>
+    </form>
+    <template v-else-if="step === 'identity'">
+      <p>{{ t('machines.identityIntro', { host: values.host }) }}</p>
+      <HostKeyCheck v-model:pasted="pasted" :presented="probe" />
+    </template>
+    <template v-else-if="step === 'authorize'">
+      <p>{{ t('machines.authorizeIntro') }}</p>
+      <p class="machine-dialog__step">{{ t('machines.authorizeRun', { user: values.user }) }}</p>
+      <CopyField :value="machineKey.installCommand" />
+      <p class="muted">{{ t('machines.authorizeExpect', { user: values.user }) }}</p>
+      <p class="machine-dialog__step">{{ t('machines.authorizeTest') }}</p>
+      <p v-if="refusedAt" class="error-text" role="alert">{{ t('machines.stillRefused', { time: refusedAt, user: values.user }) }}</p>
+    </template>
+    <template v-else>
+      <p>{{ t('machines.tmuxIntro') }}</p>
+      <CopyField :value="TMUX_INSTALL" />
+    </template>
+    <p v-if="busy && step === 'form' && !removing && !onlyName" class="muted" role="status">{{ t('machines.checking') }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+
     <template #actions>
-      <template v-if="!hostKey">
+      <template v-if="removing">
+        <button class="button" type="button" :disabled="busy" @click="removing = false">{{ t('common.cancel') }}</button>
+        <button class="button button--danger" type="button" :disabled="busy" @click="remove">{{ t('common.remove') }}</button>
+      </template>
+      <template v-else-if="step === 'form'">
+        <button v-if="editing" class="button button--danger machine-dialog__remove" type="button" :disabled="busy" @click="removing = true">
+          {{ t('common.remove') }}
+        </button>
         <button class="button" type="button" @click="emit('close')">{{ t('common.cancel') }}</button>
-        <button class="button button--primary" type="submit" form="machine-form" :disabled="busy || incomplete">{{ t('machines.check') }}</button>
+        <button class="button button--primary" type="submit" form="machine-form" :disabled="busy || incomplete">
+          {{ editing ? t('common.save') : t('common.continue') }}
+        </button>
       </template>
       <template v-else>
-        <button class="button" type="button" :disabled="busy" @click="hostKey = null">{{ t('common.back') }}</button>
-        <button class="button button--primary" type="button" :disabled="busy" @click="trust">{{ t('machines.trust') }}</button>
+        <button class="button" type="button" :disabled="busy" @click="back">{{ t('common.back') }}</button>
+        <button v-if="step === 'identity'" class="button button--primary" type="button" :disabled="busy || different" @click="test">
+          {{ busy ? t('machines.testing') : t('machines.trust') }}
+        </button>
+        <button v-else class="button button--primary" type="button" :disabled="busy" @click="test">
+          {{ busy ? t('machines.testing') : t(step === 'tmux' ? 'machines.testAgain' : 'machines.test') }}
+        </button>
       </template>
     </template>
   </BaseDialog>

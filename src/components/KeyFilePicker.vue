@@ -5,7 +5,9 @@ import { errorKey } from '../shared/errors'
 import { actions } from '../stores/fleet'
 
 const props = defineProps({
-  refusal: { type: String, default: '' }
+  refusal: { type: String, default: '' },
+  choices: { type: Boolean, default: true },
+  pathField: { type: Boolean, default: true }
 })
 const path = defineModel('path', { type: String, required: true })
 const filePassphrase = defineModel('filePassphrase', { type: String, required: true })
@@ -16,7 +18,7 @@ const asked = ref(false)
 const error = ref('')
 
 const needsPassphrase = computed(
-  () => asked.value || candidates.value.some((candidate) => candidate.path === path.value && candidate.encrypted)
+  () => asked.value || filePassphrase.value !== '' || candidates.value.some((candidate) => candidate.path === path.value && candidate.encrypted)
 )
 
 watch(
@@ -43,7 +45,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <fieldset v-if="candidates.length" class="key-file-picker__found">
+  <fieldset v-if="choices && candidates.length" class="key-file-picker__found">
     <legend class="field__label">{{ t('key.importFound') }}</legend>
     <label v-for="candidate in candidates" :key="candidate.path" class="key-file-picker__choice">
       <input v-model="path" type="radio" name="key-candidate" :value="candidate.path" @change="forgetSecret" />
@@ -52,7 +54,7 @@ onMounted(async () => {
     </label>
   </fieldset>
 
-  <label class="field">
+  <label v-if="pathField" class="field">
     <span class="field__label">{{ t('key.importPath') }}</span>
     <input v-model="path" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" @input="forgetSecret" />
     <span class="field__hint">{{ t('key.importPathHint') }}</span>

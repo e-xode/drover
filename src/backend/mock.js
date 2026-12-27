@@ -12,6 +12,7 @@ const CANDIDATES = [
   { name: 'id_rsa', path: '/home/dev/.ssh/id_rsa', encrypted: true }
 ]
 const FINGERPRINT = 'SHA256:PreviewPreviewPreviewPreviewPreviewPreview0'
+const CHECK_COMMAND = 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
 
 function fail(code, message) {
   return Promise.reject({ code, message: message || code })
@@ -56,11 +57,26 @@ export function createMockBackend(search) {
     m3: null
   }
   let nextMachine = 10
+  const latency = Number(params.get('latency') || 0)
+  const tested = new Map()
+
+  if (params.has('refused')) {
+    machines.push({ id: 'm4', label: 'Storage', host: 'refused.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
+    sessions.m4 = []
+  }
+
+  function wait() {
+    return latency ? new Promise((resolve) => setTimeout(resolve, latency)) : Promise.resolve()
+  }
+
+  function refusesKey(host) {
+    return host.startsWith('refused') && (tested.get(host) || 0) < 2
+  }
 
   const storedKeys = []
 
   function installLine(publicKey) {
-    return `printf '\\n%s\\n' '${publicKey}' >> ~/.ssh/authorized_keys`
+    return `printf '\\n%s\\n' '${publicKey}' >> ~/.ssh/authorized_keys && echo "Drover: key added for $(id -un)"`
   }
 
   function readKeyFile(path, filePassphrase) {
@@ -145,18 +161,42 @@ export function createMockBackend(search) {
         storedKeys.splice(index, 1)
       }
     },
-    async machineSetKey(machineId, chosen) {
-      const machine = machines.find((item) => item.id === machineId)
-      machine.key = chosen
-      return { ...machine }
-    },
-    settingsGet: async () => ({ ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }),
-    machinesList: async () => machines.map((machine) => ({ ...machine })),
-    async machineProbe(host) {
+    async machineTest({ host, file }) {
+      await wait()
+      const refusal = file && readKeyFile(file.path, file.filePassphrase)
+      if (refusal) {
+        return fail(refusal)
+      }
+      tested.set(host, (tested.get(host) || 0) + 1)
       if (host.startsWith('down')) {
         return fail('unreachable')
       }
-      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY }
+      if (host.startsWith('windows')) {
+        return fail('windows_machine')
+      }
+      if (host.startsWith('notmux')) {
+        return fail('tmux_missing')
+      }
+      return refusesKey(host) ? fail('auth_failed') : undefined
+    },
+    async machineUpdate(machineId, { hostKey, ...change }) {
+      const machine = machines.find((item) => item.id === machineId)
+      const moved = change.host !== machine.host || change.port !== machine.port
+      if (moved && !hostKey) {
+        return fail('host_key_unknown')
+      }
+      Object.assign(machine, change, hostKey ? { hostKey, hostKeyFingerprint: FINGERPRINT } : {})
+      return { ...machine }
+    },
+    machineReconnect: () => wait(),
+    settingsGet: async () => ({ ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }),
+    machinesList: async () => machines.map((machine) => ({ ...machine })),
+    async machineProbe(host) {
+      await wait()
+      if (host.startsWith('down')) {
+        return fail('unreachable')
+      }
+      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: CHECK_COMMAND, windows: host.startsWith('windows') }
     },
     async machineAdd(machine) {
       const added = { ...machine, id: `m${nextMachine}`, hostKeyFingerprint: FINGERPRINT }
@@ -178,6 +218,9 @@ export function createMockBackend(search) {
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
     windowFullscreen: async () => {},
     async sessionsList(machineId) {
+      if (refusesKey(machines.find((item) => item.id === machineId)?.host || '')) {
+        return fail('auth_failed')
+      }
       if (sessions[machineId] === null) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
       }

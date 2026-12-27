@@ -6,7 +6,6 @@ import AppIcon from './components/AppIcon.vue'
 import HostKeyDialog from './components/HostKeyDialog.vue'
 import KeyGate from './components/KeyGate.vue'
 import MachineDialog from './components/MachineDialog.vue'
-import MachineKeyDialog from './components/MachineKeyDialog.vue'
 import SessionPane from './components/SessionPane.vue'
 import SideBar from './components/SideBar.vue'
 import { resolveLocale } from './i18n'
@@ -17,6 +16,7 @@ import { actions, fleet, selectedSession, startPolling, stopPolling } from './st
 const { t, locale } = useI18n()
 const dialog = ref(null)
 const menuOpen = ref(true)
+const sidebar = ref(null)
 const current = computed(selectedSession)
 const focused = ref(false)
 
@@ -76,10 +76,11 @@ onBeforeUnmount(() => {
   <KeyGate v-else-if="fleet.key.state !== 'ready'" />
   <div v-else class="app" :class="{ 'app--menu-open': menuOpen || !current, 'app--focus': focused }">
     <SideBar
+      ref="sidebar"
       class="app__sidebar"
       @add-machine="openDialog('machine')"
       @review-host-key="(machine) => openDialog('host-key', machine)"
-      @choose-key="(machine) => openDialog('machine-key', machine)"
+      @edit-machine="(machine) => openDialog('machine', machine)"
       @navigate="menuOpen = false"
     />
     <main class="app__main">
@@ -99,8 +100,13 @@ onBeforeUnmount(() => {
       <AppIcon name="collapse" />
     </button>
 
-    <MachineDialog v-if="dialog?.name === 'machine'" @close="dialog = null" />
-    <MachineKeyDialog v-if="dialog?.name === 'machine-key'" :machine="dialog.machine" @close="dialog = null" />
+    <MachineDialog
+      v-if="dialog?.name === 'machine'"
+      :machine="dialog.machine"
+      @close="dialog = null"
+      @changed="(id) => sidebar?.unfold(id)"
+      @review-host-key="(machine) => openDialog('host-key', machine)"
+    />
     <HostKeyDialog v-if="dialog?.name === 'host-key'" :machine="dialog.machine" @close="dialog = null" />
   </div>
 </template>
