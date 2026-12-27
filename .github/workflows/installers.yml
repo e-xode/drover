@@ -30,8 +30,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  engine:
+    if: github.event_name == 'push' || inputs.windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build the session engine as a static Linux binary
+        id: build
+        run: |
+          ./scripts/build-engine.sh
+          echo "sha256=$(cut -d' ' -f1 target/engine/drover-engine-linux-x86_64.sha256)" >> "$GITHUB_OUTPUT"
+        env:
+          DROVER_MIN_FREE_GB: '4'
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: drover-engine
+          path: target/engine/*
+          if-no-files-found: error
+          retention-days: 1
+
   windows:
     if: github.event_name == 'push' || inputs.windows
+    needs: engine
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -59,7 +84,21 @@ jobs:
       - name: The lockfile matches the manifests
         shell: bash
         run: cargo metadata --locked --format-version 1 > /dev/null
-      - run: npx tauri build --no-bundle
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: drover-engine
+          path: engine
+      - name: The session engine is the one this run built
+        shell: bash
+        run: |
+          cd engine
+          sha256sum --check --strict drover-engine-linux-x86_64.sha256
+          [ "$(cut -d' ' -f1 drover-engine-linux-x86_64.sha256)" = "$ENGINE_SHA256" ] || { echo "not the engine built by this run"; exit 1; }
+        env:
+          ENGINE_SHA256: ${{ needs.engine.outputs.sha256 }}
+      - run: npx tauri build --no-bundle --features bundled-engine
+        env:
+          DROVER_ENGINE_DIR: ${{ github.workspace }}/engine
       - name: Bundle an unsigned installer
         if: env.SIGN != 'true'
         run: npx tauri bundle --bundles nsis

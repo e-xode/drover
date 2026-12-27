@@ -16,14 +16,18 @@ node scripts/third-party-notices.mjs --check
 say "Rust: format, lint, unit tests"
 require_locked
 cargo fmt --all -- --check
+build_engine
 if pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
   cargo clippy --locked --workspace --all-targets -- -D warnings
+  cargo clippy --locked -p drover --all-targets --features bundled-engine -- -D warnings
 else
   echo "webkit2gtk-4.1 not installed: the Tauri shell is not compiled here, only the core crate."
   cargo clippy --locked -p drover-core --all-targets --features keyring-store -- -D warnings
+  cargo clippy --locked -p drover-core --all-targets --features keyring-store,bundled-engine -- -D warnings
   cargo clippy --locked -p drover-engine --all-targets -- -D warnings
 fi
 cargo test --locked -p drover-core --features keyring-store --lib
+cargo test --locked -p drover-core --features keyring-store,bundled-engine --lib engine_bundle
 cargo test --locked -p drover-engine -- --nocapture --test-threads=1
 
 say "SSH integration test"

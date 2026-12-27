@@ -3,8 +3,11 @@ RUN apk add --no-cache openssh-server tmux bash procps \
     && ssh-keygen -A \
     && adduser -D -s /bin/bash dev \
     && adduser -D -s /bin/bash strict \
-    && sed -i 's/^dev:!/dev:*/; s/^strict:!/strict:*/' /etc/shadow \
-    && mkdir /keys \
-    && printf 'PasswordAuthentication no\nStrictModes no\nAuthorizedKeysFile /keys/authorized_keys\nPerSourcePenalties no\nMatch User strict\n    MaxAuthTries 1\n' > /etc/ssh/sshd_config
+    && adduser -D -s /bin/bash bare \
+    && sed -i 's/^dev:!/dev:*/; s/^strict:!/strict:*/; s/^bare:!/bare:*/' /etc/shadow \
+    && mkdir /keys /bare-bin \
+    && /bin/busybox --install -s /bare-bin \
+    && ln -s /bin/bash /bare-bin/bash \
+    && printf 'PasswordAuthentication no\nStrictModes no\nAuthorizedKeysFile /keys/authorized_keys\nPerSourcePenalties no\nMatch User strict\n    MaxAuthTries 1\nMatch User bare\n    SetEnv PATH=/bare-bin\n' > /etc/ssh/sshd_config
 EXPOSE 22
 CMD ["/usr/sbin/sshd", "-D", "-e"]

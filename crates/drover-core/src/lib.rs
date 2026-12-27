@@ -1,4 +1,5 @@
 pub mod config;
+pub mod engine_bundle;
 pub mod error;
 pub mod images;
 pub mod key_file;

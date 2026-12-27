@@ -25,14 +25,37 @@ adds the Linux and Android files built on the server.
 - A build that does not get the lock within an hour (`DROVER_LOCK_WAIT`, in seconds) ends with
   exit code 75. The scripts take the lock themselves: do not wrap them in `flock` as well.
 
+## The session engine inside the installers
+
+Every installer carries Drover's session engine for Linux servers (`crates/drover-engine`), built
+from the same commit as a static binary (`x86_64-unknown-linux-musl`):
+
+- `build-linux.sh`, `build-android.sh` and `check.sh` build it first (`build_engine` in
+  `scripts/lib.sh`), refuse a binary that is not static, write its SHA-256 beside it and point
+  `DROVER_ENGINE_DIR` at the two files;
+- the application is then compiled with the Cargo feature `bundled-engine`, which reads the binary
+  and its checksum at compile time and fails when either is missing or malformed. No file is
+  added to the packages: the engine is meant to live inside the executable. Nothing in the
+  application calls it yet, so the linker is free to leave these bytes out of today's packages;
+  they are in once the installation of the engine, which reads them, is merged;
+- `check.sh` compiles the core with the feature and tests that the bundled bytes have the SHA-256
+  written beside them;
+- for Windows, the `engine` job of the `installers` workflow runs `./scripts/build-engine.sh` and
+  the `windows` job takes that binary from the same run and compares it with the checksum the
+  `engine` job announced;
+- without the feature (`npm run tauri dev`, a plain `cargo build`), nothing is bundled and the
+  application answers `engine_not_bundled` when asked for its engine.
+
+The Rust target is added with `rustup target add x86_64-unknown-linux-musl` when it is missing.
+
 ## Without a toolchain: the container route
 
 `./scripts/check.sh` and `./scripts/build-linux.sh` need Rust, a C compiler and the WebKit
 development files. Where `cargo` is not installed, they hand over to `scripts/in-container.sh`,
 which needs only Docker, without root:
 
-- it builds the tool image described by `scripts/container/Dockerfile` (Rust stable with clippy
-  and rustfmt, Node 24, Tauri's system packages) on the first run;
+- it builds the tool image described by `scripts/container/Dockerfile` (Rust stable with clippy,
+  rustfmt and the musl target, Node 24, Tauri's system packages) on the first run;
 - it copies the tracked and untracked files of the working tree into a container (nothing is
   mounted, so the tree is never written by the container), runs the same script there, and for a
   Linux build copies the installers back to `artifacts/linux/` and checks their checksums;
