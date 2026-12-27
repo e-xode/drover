@@ -6,6 +6,29 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The visible terminal is drawn by the graphics card when there is one, which makes scrolling and
+  redraws lighter on a large window. Without one, or if it fails, the terminal is drawn as before.
+  `"renderer": "dom"` under `terminal` in `config.json` turns it off.
+
+### Changed
+
+- The cursor no longer blinks: a blinking cursor kept the processor busy while nothing happened.
+  `"cursorBlink": true` under `terminal` in `config.json` brings it back.
+- Drover shows the machines as soon as it starts, without waiting for the slowest one to answer.
+- A tab opened in the background has the size of the visible one from the start, so the program in
+  it is no longer redrawn twice, and showing it no longer makes the screen jump.
+- Stretching the window sends the new size once, when the stretching pauses.
+
+### Fixed
+
+- Keys typed very quickly always reach the machine in the order they were typed.
+- A machine that hangs up at the first refused key (`MaxAuthTries 1`) is reported as refusing the
+  key, not as unreachable, and counts towards the pause after three refusals.
+- Editing a Windows machine without changing its address shows the Windows way to authorise the
+  key, not the Linux command.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

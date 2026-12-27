@@ -8,10 +8,15 @@ import { isPasteShortcut, pastedImage } from '../shared/clipboard'
 import { errorKey, stopsRetrying } from '../shared/errors'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
+import { createWriteQueue } from '../shared/writeQueue'
 import { actions, fleet } from '../stores/fleet'
+import { frameSize, rememberFrameSize } from './frameSize'
+import { createGpuRenderer } from './gpuRenderer'
+import { createPaneGrid } from './paneGrid'
 import { terminalOptions } from './terminalOptions'
 
 const RETRY_DELAYS_MS = [1500, 3000, 6000, 12000]
+const RESIZE_PAUSE_MS = 100
 
 const props = defineProps({
   machineId: { type: String, required: true },
@@ -33,10 +38,15 @@ let retryTimer = null
 let attempts = 0
 let disposed = false
 let opening = false
+let started = false
+let outgoing = null
+let grid = null
+let resizeTimer = null
+let gpu = null
 
 function send(text) {
   if (connection) {
-    connection.write(textToBytes(text)).catch((err) => console.error(err))
+    outgoing.push(textToBytes(text))
   }
 }
 
@@ -106,17 +116,41 @@ function onKey(event) {
 }
 
 function resize() {
-  if (!props.active || !host.value || host.value.clientWidth === 0) {
+  if (!props.active || !host.value || host.value.clientWidth === 0 || gpu.isPending()) {
     return
   }
-  fit.fit()
-  if (connection) {
-    connection.resize(terminal.cols, terminal.rows).catch((err) => console.error(err))
+  grid.fitVisible()
+}
+
+function followFrame() {
+  return !props.active && grid.followFrame()
+}
+
+async function show() {
+  await gpu.attach()
+  if (disposed || !props.active) {
+    return
+  }
+  resize()
+  focus()
+  start()
+}
+
+function resizeAfterPause() {
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(resize, RESIZE_PAUSE_MS)
+}
+
+function start() {
+  if (!started) {
+    started = true
+    connect()
   }
 }
 
 async function onExit(failure) {
   connection = null
+  grid.detached()
   if (disposed) {
     return
   }
@@ -141,8 +175,9 @@ async function connect() {
   let ended = false
   let opened = null
   let failure = null
+  const asked = grid.current()
   try {
-    opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, terminal.cols, terminal.rows, {
+    opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, asked.cols, asked.rows, {
       onData(bytes) {
         attempts = 0
         terminal.write(bytes)
@@ -170,8 +205,11 @@ async function connect() {
     return
   }
   connection = opened
+  outgoing = createWriteQueue((bytes) => opened.write(bytes))
+  grid.attached(asked, (cols, rows) => opened.resize(cols, rows))
   state.value = 'attached'
   resize()
+  followFrame()
 }
 
 async function reconnectNow() {
@@ -192,22 +230,36 @@ onMounted(() => {
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
   host.value.addEventListener('paste', onPaste, true)
-  observer = new ResizeObserver(resize)
+  grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize })
+  gpu = createGpuRenderer(terminal, fleet.settings.terminal.renderer, { onLost: resize })
+  observer = new ResizeObserver(resizeAfterPause)
   observer.observe(host.value)
   if (props.active) {
-    fit.fit()
-    focus()
+    show()
+  } else if (followFrame()) {
+    start()
   }
-  connect()
 })
 
 watch(
   () => props.active,
   async (active) => {
-    if (active) {
-      await nextTick()
-      resize()
-      focus()
+    if (!active) {
+      gpu.release()
+      return
+    }
+    await nextTick()
+    if (!disposed) {
+      show()
+    }
+  }
+)
+
+watch(
+  () => [frameSize.cols, frameSize.rows],
+  () => {
+    if (terminal && followFrame()) {
+      start()
     }
   }
 )
@@ -215,11 +267,17 @@ watch(
 onBeforeUnmount(() => {
   disposed = true
   clearTimeout(retryTimer)
+  clearTimeout(resizeTimer)
   observer?.disconnect()
   host.value?.removeEventListener('paste', onPaste, true)
   if (connection) {
-    connection.close().catch((err) => console.error(err))
+    const closing = connection
+    outgoing
+      .whenEmpty()
+      .then(() => closing.close())
+      .catch((err) => console.error(err))
   }
+  gpu?.release()
   terminal?.dispose()
 })
 

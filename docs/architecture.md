@@ -57,7 +57,11 @@ key before authentication (`host_key_changed`). Trusting a new key is a separate
 One dialog does both. The probe also returns the command that prints the fingerprint of the
 presented key type, and whether the server announced itself as Windows (`OpenSSH_for_Windows`, read
 from its first line before the handshake; a warning the user may pass, never a trust decision). A
-connection that closes during authentication is `unreachable`, not a refused key. The user
+connection that closes during authentication is `unreachable`, not a refused key, unless the
+server said so: a server that ends the attempts by a disconnect message has refused it (OpenSSH with
+`MaxAuthTries 1` sends reason 2, "Too many authentication failures"; others send reason 14, no more
+authentication methods), while a network cut sends none and any other reason, such as too many
+connections, stays `unreachable`. The user
 may paste the output of the command: the interface compares it, and trusting stays a click.
 
 `machine_test` then connects with the trusted host key and the chosen key, or a key file not yet
@@ -119,11 +123,33 @@ longer reaches the remote program as a control character.
 `ctrlArmed`, used by the touch key bar. `TerminalPane` shows the real program through xterm.js. A
 future conversation view replaces the entry for a kind without touching the rest.
 
+What `TerminalPane` does for fluidity and for the processor:
+
+- Size. `src/panes/paneGrid.js`: the visible pane fits its frame and records the grid in
+  `src/panes/frameSize.js`. A hidden pane cannot measure itself, so it takes that grid, attaches
+  with it and follows it; a tab is never attached at 80×24 and resized when it is shown. A size
+  goes to the machine only when it differs from the last one sent, and a change of the frame is
+  applied after a pause of 100 ms. The WebGL renderer rounds a cell to whole device pixels, so the
+  grid is fitted after it attaches and again if its context is lost, never before.
+- Typing. Input goes through `src/shared/writeQueue.js`, one queue per terminal: the first key
+  leaves at once; what is typed while a send is under way leaves together, in order, when it
+  returns. Each `terminal_write` is a separate task on the Rust side, so two sent at once could
+  otherwise swap. A pane that goes away closes its terminal after the queue is empty.
+- Output. `terminal:data` is decoded with the engine's own base64 function when it has one.
+- Drawing. `src/panes/gpuRenderer.js` loads the xterm.js WebGL renderer for the visible pane only
+  and releases it when the pane is hidden. It is not used when the browser reports a slow context
+  (`failIfMajorPerformanceCaveat`) or a software one by name; a lost context goes back to the
+  DOM renderer, and a renderer that fails to start is not tried again. `terminal.renderer` (`auto`, `dom`) and `terminal.cursorBlink` in
+  `config.json` are the manual switches.
+
+At start, the interface is shown as soon as the machine list is read; each machine then reports its
+sessions on its own, and the five-second poll starts at that moment.
+
 ## Preview data
 
 In a browser (`npm run dev`), `src/backend/mock.js` stands in for the machine. Query parameters:
 `?key=missing`, `?key=locked`, `?storage=passphrase`, `?empty`, `?refused` (adds a machine that
-refuses the key), `?latency=<ms>`. A new machine whose host starts with `windows`, `notmux`,
+refuses the key), `?windows` (adds a Windows machine), `?latency=<ms>`. A new machine whose host starts with `windows`, `notmux`,
 `refused` or `down` behaves accordingly. Visual checks use it.
 
 ## Tests
@@ -135,4 +161,5 @@ refuses the key), `?latency=<ms>`. A new machine whose host starts with `windows
 - `crates/drover-core/tests/ssh_integration.rs`, run by `scripts/test-ssh.sh` against a throw-away
   SSH server in a container: key authorisation, host key check, session creation, output, detach,
   reattach from a fresh process, refusal of an unknown device key and of a wrong host key, a key
-  tried without saving anything, missing `tmux`, and a single authentication for a refused machine.
+  tried without saving anything, missing `tmux`, a single authentication for a refused machine, and
+  a server that hangs up at the first refused key.

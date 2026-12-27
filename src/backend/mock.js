@@ -65,6 +65,11 @@ export function createMockBackend(search) {
     sessions.m4 = []
   }
 
+  if (params.has('windows')) {
+    machines.push({ id: 'm5', label: 'Desk', host: 'windows.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
+    sessions.m5 = []
+  }
+
   function wait() {
     return latency ? new Promise((resolve) => setTimeout(resolve, latency)) : Promise.resolve()
   }

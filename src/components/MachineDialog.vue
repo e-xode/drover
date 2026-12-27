@@ -36,6 +36,7 @@ const refusal = ref('')
 const error = ref('')
 const refusedAt = ref('')
 const windows = ref('')
+const windowsServer = ref(null)
 const busy = ref(false)
 const confirmed = ref(false)
 const removing = ref(false)
@@ -113,15 +114,24 @@ async function run(job) {
     await job()
   } catch (err) {
     console.error(err)
-    fail(err)
+    await fail(err)
   }
   busy.value = false
 }
 
-function fail(err) {
+async function learnServerKind() {
+  if (probe.value) {
+    windowsServer.value = probe.value.windows
+  } else if (windowsServer.value === null) {
+    windowsServer.value = await actions.announcesWindows(values.value.host, values.value.port)
+  }
+}
+
+async function fail(err) {
   const { code } = normalizeError(err)
   refusal.value = code
   if (code === 'auth_failed') {
+    await learnServerKind()
     refusedAt.value = step.value === 'authorize' ? new Date().toLocaleTimeString(locale.value) : ''
     refused = true
     step.value = 'authorize'
@@ -160,6 +170,7 @@ function submit() {
   const warned = windows.value === 'announced'
   return run(async () => {
     probe.value = null
+    windowsServer.value = null
     pasted.value = ''
     refused = false
     if (onlyName.value) {
@@ -242,7 +253,7 @@ function remove() {
     </template>
     <template v-else-if="step === 'authorize'">
       <p>{{ t('machines.authorizeIntro') }}</p>
-      <template v-if="probe?.windows">
+      <template v-if="windowsServer">
         <p class="machine-dialog__step">{{ t('machines.authorizeWindows', { path: WINDOWS_ADMIN_KEYS }) }}</p>
         <CopyField :value="machineKey.publicKey" />
       </template>

@@ -484,6 +484,36 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         &target.authorized_keys,
     )
     .await;
+    a_server_that_hangs_up_at_the_first_refusal_is_counted(&target.host, target.port).await;
+}
+
+const ONE_ATTEMPT_USER: &str = "strict";
+
+async fn a_server_that_hangs_up_at_the_first_refusal_is_counted(host: &str, port: u16) {
+    let dir = tempfile::tempdir().unwrap();
+    let stranger = drover_in(dir.path());
+    stranger
+        .key_create(Some("a passphrase nobody authorised"))
+        .unwrap();
+    let probe = stranger.machine_probe(host, port).await.unwrap();
+    let test = || MachineTest {
+        host: host.to_string(),
+        port,
+        user: ONE_ATTEMPT_USER.to_string(),
+        host_key: probe.host_key.public_key.clone(),
+        key: String::new(),
+        file: None,
+    };
+    for _ in 0..3 {
+        assert!(matches!(
+            stranger.machine_test(dir.path(), test()).await,
+            Err(CoreError::AuthFailed)
+        ));
+    }
+    assert!(matches!(
+        stranger.machine_test(dir.path(), test()).await,
+        Err(CoreError::AttemptsPaused)
+    ));
 }
 
 async fn counting_proxy(host: String, port: u16) -> (u16, Arc<AtomicUsize>) {

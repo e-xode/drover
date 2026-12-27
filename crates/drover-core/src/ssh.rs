@@ -1,12 +1,13 @@
 use crate::error::CoreError;
 use crate::keys::fingerprint_of;
-use russh::client::{self, Handle, Msg};
+use russh::client::{self, DisconnectReason, Handle, Msg, RemoteDisconnectInfo};
 use russh::keys::{
     Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
 use serde::Serialize;
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::TcpStream;
@@ -21,6 +22,7 @@ const ANNOUNCE_LIMIT: usize = 512;
 const WINDOWS_SERVER: &[u8] = b"OpenSSH_for_Windows";
 const TERMINAL_TYPE: &str = "xterm-256color";
 const MAX_EXEC_OUTPUT: usize = 1024 * 1024;
+const OPENSSH_TOO_MANY_FAILURES: &str = "Too many authentication failures";
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -83,9 +85,18 @@ async fn announces_windows(stream: &TcpStream) -> bool {
         .any(|part| part == WINDOWS_SERVER)
 }
 
+fn ends_the_attempts(farewell: &RemoteDisconnectInfo) -> bool {
+    match farewell.reason_code {
+        Disconnect::NoMoreAuthMethodsAvailable => true,
+        Disconnect::ProtocolError => farewell.message == OPENSSH_TOO_MANY_FAILURES,
+        _ => false,
+    }
+}
+
 struct Verifier {
     expected: Option<PublicKey>,
     seen: Arc<Mutex<Option<PublicKey>>>,
+    dismissed: Arc<AtomicBool>,
 }
 
 impl client::Handler for Verifier {
@@ -106,6 +117,20 @@ impl client::Handler for Verifier {
         }
         Ok(trusted)
     }
+
+    async fn disconnected(
+        &mut self,
+        reason: DisconnectReason<Self::Error>,
+    ) -> Result<(), Self::Error> {
+        match reason {
+            DisconnectReason::ReceivedDisconnect(farewell) => {
+                self.dismissed
+                    .store(ends_the_attempts(&farewell), Ordering::SeqCst);
+                Ok(())
+            }
+            DisconnectReason::Error(err) => Err(err),
+        }
+    }
 }
 
 fn client_config(expected: Option<&PublicKey>) -> Arc<client::Config> {
@@ -125,13 +150,16 @@ struct Handshake {
     result: Result<Handle<Verifier>, CoreError>,
     presented: Option<PublicKey>,
     windows: bool,
+    dismissed: Arc<AtomicBool>,
 }
 
 async fn handshake(host: &str, port: u16, expected: Option<PublicKey>) -> Handshake {
     let seen = Arc::new(Mutex::new(None));
+    let dismissed = Arc::new(AtomicBool::new(false));
     let verifier = Verifier {
         expected: expected.clone(),
         seen: seen.clone(),
+        dismissed: dismissed.clone(),
     };
     let mut windows = false;
     let attempt = tokio::time::timeout(CONNECT_TIMEOUT, async {
@@ -151,6 +179,7 @@ async fn handshake(host: &str, port: u16, expected: Option<PublicKey>) -> Handsh
         result,
         presented,
         windows,
+        dismissed,
     }
 }
 
@@ -159,6 +188,7 @@ pub async fn probe_host_key(host: &str, port: u16) -> Result<Probe, CoreError> {
         result,
         presented,
         windows,
+        ..
     } = handshake(host, port, None).await;
     match presented {
         Some(key) => Ok(Probe {
@@ -214,6 +244,7 @@ impl Connection {
             result,
             presented,
             windows,
+            dismissed,
         } = handshake(host, port, Some(expected_host_key.clone())).await;
         let mut handle = match result {
             Ok(handle) => handle,
@@ -234,7 +265,7 @@ impl Connection {
             client::AuthResult::Success => {}
             client::AuthResult::Failure {
                 remaining_methods, ..
-            } if remaining_methods.is_empty() => {
+            } if remaining_methods.is_empty() && !dismissed.load(Ordering::SeqCst) => {
                 return Err(CoreError::Unreachable(
                     "the connection closed during authentication".to_string(),
                 ));
@@ -446,6 +477,38 @@ mod tests {
             Connection::open("127.0.0.1", port, "dev", &expected, Arc::new(random_key())).await;
 
         assert!(matches!(outcome, Err(CoreError::Unreachable(_))));
+    }
+
+    fn farewell(reason_code: Disconnect, message: &str) -> RemoteDisconnectInfo {
+        RemoteDisconnectInfo {
+            reason_code,
+            message: message.to_string(),
+            lang_tag: String::new(),
+        }
+    }
+
+    #[test]
+    fn only_a_farewell_about_authentication_is_a_refusal() {
+        assert!(ends_the_attempts(&farewell(
+            Disconnect::ProtocolError,
+            "Too many authentication failures"
+        )));
+        assert!(ends_the_attempts(&farewell(
+            Disconnect::NoMoreAuthMethodsAvailable,
+            ""
+        )));
+        for (reason_code, message) in [
+            (Disconnect::TooManyConnections, "Too many connections"),
+            (
+                Disconnect::ServiceNotAvailable,
+                "Too many authentication failures",
+            ),
+            (Disconnect::ByApplication, "the server is shutting down"),
+            (Disconnect::ProtocolError, "Packet corrupt"),
+            (Disconnect::HostNotAllowedToConnect, ""),
+        ] {
+            assert!(!ends_the_attempts(&farewell(reason_code, message)));
+        }
     }
 
     #[test]

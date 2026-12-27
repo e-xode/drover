@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest'
+import { createPaneGrid } from '../../src/panes/paneGrid'
+
+function setup({ fitted = { cols: 121, rows: 49 }, frame = { cols: 0, rows: 0 } } = {}) {
+  const terminal = {
+    cols: 80,
+    rows: 24,
+    resize(cols, rows) {
+      terminal.cols = cols
+      terminal.rows = rows
+    }
+  }
+  const fit = { size: fitted, fit: () => terminal.resize(fit.size.cols, fit.size.rows) }
+  const orders = []
+  const send = async (cols, rows) => {
+    orders.push(`${cols}x${rows}`)
+  }
+  const grid = createPaneGrid({
+    terminal,
+    fit,
+    frame,
+    remember(cols, rows) {
+      frame.cols = cols
+      frame.rows = rows
+    }
+  })
+  return { terminal, fit, frame, orders, send, grid }
+}
+
+describe('pane grid', () => {
+  it('gives a hidden pane the grid of the visible one before it attaches', () => {
+    const frame = { cols: 0, rows: 0 }
+    const visible = setup({ frame })
+    const hidden = setup({ frame })
+    expect(hidden.grid.followFrame()).toBe(false)
+    expect(hidden.grid.current()).toEqual({ cols: 80, rows: 24 })
+    visible.grid.fitVisible()
+    expect(hidden.grid.followFrame()).toBe(true)
+    expect(hidden.grid.current()).toEqual({ cols: 121, rows: 49 })
+  })
+
+  it('sends a size only when it differs from the last one the machine was given', () => {
+    const { grid, fit, orders, send } = setup()
+    grid.fitVisible()
+    grid.attached(grid.current(), send)
+    grid.fitVisible()
+    grid.fitVisible()
+    expect(orders).toEqual([])
+    fit.size = { cols: 118, rows: 49 }
+    grid.fitVisible()
+    grid.fitVisible()
+    expect(orders).toEqual(['118x49'])
+  })
+
+  it('tells the machine when the grid changed while the terminal was being opened', () => {
+    const { grid, fit, orders, send } = setup()
+    grid.fitVisible()
+    const asked = grid.current()
+    fit.size = { cols: 100, rows: 40 }
+    grid.fitVisible()
+    grid.attached(asked, send)
+    grid.fitVisible()
+    expect(orders).toEqual(['100x40'])
+  })
+
+  it('makes a hidden pane follow the frame, once per size, and nothing after it is closed', () => {
+    const frame = { cols: 121, rows: 49 }
+    const { grid, orders, send } = setup({ frame })
+    grid.followFrame()
+    grid.attached(grid.current(), send)
+    grid.followFrame()
+    expect(orders).toEqual([])
+    frame.cols = 110
+    grid.followFrame()
+    grid.followFrame()
+    expect(orders).toEqual(['110x49'])
+    grid.detached()
+    frame.cols = 90
+    grid.followFrame()
+    expect(orders).toEqual(['110x49'])
+  })
+})

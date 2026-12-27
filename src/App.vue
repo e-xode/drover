@@ -54,10 +54,18 @@ watch(
   }
 )
 
-onMounted(async () => {
+watch(
+  () => fleet.ready,
+  (ready) => {
+    if (ready) {
+      startPolling()
+    }
+  }
+)
+
+onMounted(() => {
   window.addEventListener('keydown', onKeyDown, true)
-  await actions.start()
-  startPolling()
+  actions.start()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown, true)
