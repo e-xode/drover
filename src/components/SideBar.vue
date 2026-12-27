@@ -7,14 +7,15 @@ import { suggestSessionName } from '../shared/names'
 import { actions, fleet } from '../stores/fleet'
 import InlineRename from './InlineRename.vue'
 
-const emit = defineEmits(['add-machine', 'new-session', 'review-host-key', 'choose-key', 'navigate'])
+const emit = defineEmits(['add-machine', 'review-host-key', 'choose-key', 'navigate'])
 const { t } = useI18n()
 const removing = ref(null)
 const renaming = ref(null)
-const renameFailure = ref(null)
+const failure = ref(null)
+const creating = ref(null)
 
 function startRename(machineId, session = '') {
-  renameFailure.value = null
+  failure.value = null
   renaming.value = { machineId, session }
 }
 
@@ -22,13 +23,29 @@ function isRenaming(machineId, session = '') {
   return renaming.value?.machineId === machineId && renaming.value?.session === session
 }
 
-async function rename(machineId, job) {
-  renaming.value = null
+async function attempt(machineId, job) {
+  failure.value = null
   try {
     await job()
+    return true
   } catch (err) {
     console.error(err)
-    renameFailure.value = { machineId, key: errorKey(err) }
+    failure.value = { machineId, key: errorKey(err) }
+    return false
+  }
+}
+
+function rename(machineId, job) {
+  renaming.value = null
+  return attempt(machineId, job)
+}
+
+async function newSession(machineId) {
+  creating.value = machineId
+  const created = await attempt(machineId, () => actions.addSession(machineId))
+  creating.value = null
+  if (created) {
+    emit('navigate')
   }
 }
 
@@ -85,7 +102,7 @@ async function remove(machineId) {
             @cancel="renaming = null"
           />
           <span v-else class="machine__label" :title="`${machine.user}@${machine.host}`" @dblclick="startRename(machine.id)">{{ machine.label }}</span>
-          <button class="button button--ghost" type="button" :title="t('machines.newSession')" :aria-label="t('machines.newSession')" @click="emit('new-session', machine)">+</button>
+          <button class="button button--ghost" type="button" :title="t('machines.newSession')" :aria-label="t('machines.newSession')" :disabled="creating !== null" @click="newSession(machine.id)">+</button>
           <button class="button button--ghost" type="button" :title="t('common.remove')" :aria-label="t('common.remove')" @click="removing = machine.id">✕</button>
         </header>
 
@@ -121,16 +138,16 @@ async function remove(machineId) {
         </div>
         <p v-else-if="(fleet.sessions[machine.id] || []).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
 
-        <div v-if="renameFailure?.machineId === machine.id" class="machine__notice" role="alert">
-          <p class="error-text">{{ t(renameFailure.key) }}</p>
-          <button class="button" type="button" @click="renameFailure = null">{{ t('common.close') }}</button>
+        <div v-if="failure?.machineId === machine.id" class="machine__notice" role="alert">
+          <p class="error-text">{{ t(failure.key) }}</p>
+          <button class="button" type="button" @click="failure = null">{{ t('common.close') }}</button>
         </div>
 
         <ul class="machine__sessions">
           <li v-for="session in fleet.sessions[machine.id] || []" :key="session.name">
             <div v-if="isRenaming(machine.id, session.name)" class="session session--renaming">
               <InlineRename
-                :value="session.name"
+                :value="session.label"
                 :label="t('sessions.rename')"
                 :maxlength="32"
                 @submit="(name) => renameSession(machine.id, session.name, name)"
@@ -146,7 +163,7 @@ async function remove(machineId) {
               @click="open(machine.id, session.name)"
               @dblclick="startRename(machine.id, session.name)"
             >
-              <span class="session__name">{{ session.name }}</span>
+              <span class="session__name">{{ session.label }}</span>
               <span v-if="isActive(session)" class="session__activity" :title="t('sessions.active')"></span>
               <span class="session__count">{{ t('sessions.tabs', { count: session.tabs.length }, session.tabs.length) }}</span>
             </button>

@@ -1,5 +1,5 @@
 FROM alpine:3.24
-RUN apk add --no-cache openssh-server tmux bash \
+RUN apk add --no-cache openssh-server tmux bash procps \
     && ssh-keygen -A \
     && adduser -D -s /bin/bash dev \
     && sed -i 's/^dev:!/dev:*/' /etc/shadow \

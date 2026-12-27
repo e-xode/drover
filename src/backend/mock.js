@@ -16,8 +16,8 @@ function fail(code, message) {
   return Promise.reject({ code, message: message || code })
 }
 
-function tab(session, kind, index, idleSeconds) {
-  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds }
+function tab(session, kind, index, idleSeconds, directory = '/home/dev') {
+  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds, directory }
 }
 
 function banner(tmuxName) {
@@ -48,8 +48,8 @@ export function createMockBackend(search) {
       ]
   const sessions = {
     m1: [
-      { name: 'api', directory: '/home/dev/workspace/api', tabs: [tab('api', 'claude', 1, 4), tab('api', 'bash', 2, 300)] },
-      { name: 'web-front', directory: '/home/dev/workspace/web', tabs: [tab('web-front', 'opencode', 1, 900)] }
+      { name: 'api', label: 'api', tabs: [tab('api', 'claude', 1, 4), tab('api', 'bash', 2, 300)] },
+      { name: 'web-front', label: 'web-front', tabs: [tab('web-front', 'opencode', 1, 900)] }
     ],
     m2: [],
     m3: null
@@ -195,24 +195,31 @@ export function createMockBackend(search) {
         return fail('session_exists')
       }
       const target = sessions[machineId].find((item) => item.name === session)
+      target.tabs = target.tabs.map((item) => ({ ...item, tmuxName: item.tmuxName.replace(`drv_${session}_`, `drv_${name}_`) }))
       target.name = name
-      target.tabs = target.tabs.map((item) => ({ ...item, tmuxName: `drv_${name}_${item.kind}_${item.index}` }))
+      target.label = name
     },
-    async tabCreate(machineId, session, kind, directory) {
-      if (!isValidSessionName(session)) {
+    async sessionCreate(machineId) {
+      const list = sessions[machineId]
+      const numbers = list.map((item) => Number(/^auto--(\d+)$/.exec(item.name)?.[1] || 0))
+      const name = `auto--${Math.max(0, ...numbers) + 1}`
+      const taken = new Set(list.map((item) => item.label))
+      let label = 'dev'
+      for (let suffix = 2; taken.has(label); suffix += 1) {
+        label = `dev-${suffix}`
+      }
+      const created = { name, label, tabs: [tab(name, 'bash', 1, 0)] }
+      list.push(created)
+      return { ...created, tabs: created.tabs.map((item) => ({ ...item })) }
+    },
+    async tabCreate(machineId, session, kind, fromTab) {
+      const target = sessions[machineId].find((item) => item.name === session)
+      if (!target) {
         return fail('invalid_name')
       }
-      if ((directory || '').includes('missing')) {
-        return fail('directory_missing')
-      }
-      const list = sessions[machineId]
-      let target = list.find((item) => item.name === session)
-      if (!target) {
-        target = { name: session, directory: directory || '/home/dev', tabs: [] }
-        list.push(target)
-      }
+      const from = target.tabs.find((item) => item.tmuxName === fromTab) || target.tabs[0]
       const index = Math.max(0, ...target.tabs.map((item) => item.index)) + 1
-      const created = tab(session, kind, index, 0)
+      const created = tab(session, kind, index, 0, from?.directory)
       target.tabs.push(created)
       return { ...created }
     },

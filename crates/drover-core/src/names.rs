@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 pub const TMUX_PREFIX: &str = "drv";
 const SESSION_NAME_MAX: usize = 32;
+const AUTOMATIC_PREFIX: &str = "auto--";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -58,6 +59,19 @@ pub fn validate_session_name(name: &str) -> Result<(), CoreError> {
     } else {
         Err(CoreError::InvalidName(name.to_string()))
     }
+}
+
+pub fn automatic_name(number: u32) -> String {
+    format!("{AUTOMATIC_PREFIX}{number}")
+}
+
+pub fn automatic_number(name: &str) -> Option<u32> {
+    let digits = name.strip_prefix(AUTOMATIC_PREFIX)?;
+    digits
+        .chars()
+        .all(|c| c.is_ascii_digit())
+        .then(|| digits.parse().ok())
+        .flatten()
 }
 
 pub fn tmux_name(session: &str, kind: TabKind, index: u32) -> Result<String, CoreError> {
@@ -120,6 +134,16 @@ mod tests {
             assert!(validate_session_name(bad).is_err(), "{bad}");
         }
         assert!(validate_session_name(&"a".repeat(33)).is_err());
+    }
+
+    #[test]
+    fn automatic_names_are_valid_and_recognised() {
+        assert_eq!(automatic_name(3), "auto--3");
+        assert!(validate_session_name(&automatic_name(3)).is_ok());
+        assert_eq!(automatic_number("auto--12"), Some(12));
+        for other in ["auto-1", "auto--", "auto--x", "auto--+1", "api"] {
+            assert_eq!(automatic_number(other), None, "{other}");
+        }
     }
 
     #[test]

@@ -83,14 +83,6 @@
     "removeKey": "Its SSH key, used by no other machine, is deleted from Drover’s keychain. Your key file is not changed."
   },
   "sessions": {
-    "createTitle": "New session on {label}",
-    "name": "Session name",
-    "namePlaceholder": "my-project",
-    "nameHint": "Lowercase letters, digits and dashes.",
-    "directory": "Working directory on the machine",
-    "directoryPlaceholder": "~/workspace/my-project",
-    "firstTab": "Start with",
-    "create": "Create the session",
     "tabs": "{count} tab | {count} tabs",
     "active": "Active in the last minute",
     "empty": "Select a session on the left, or create one on a machine.",

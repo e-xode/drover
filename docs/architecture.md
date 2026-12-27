@@ -54,13 +54,21 @@ key before authentication (`host_key_changed`). Trusting a new key is a separate
 
 ## Sessions and tabs
 
-A tab is a tmux session named `drv_<session>_<kind>_<n>` (`kind`: `claude`, `opencode`, `bash`).
+A tab is a tmux session named `drv_<session>_<kind>_<n>` (`kind`: `claude`, `opencode`, `bash`,
+what the tab was created with).
 A session, in the interface, is the group of tabs that share `<session>`. Nothing about sessions is
 stored on the device: the list is read from `tmux list-sessions` on the machine, so another device
 sees the same sessions.
 
-- Create: `tmux new-session -d`, in the chosen directory, then the agent's command is typed into
-  the shell with `send-keys`, as a user would. Leaving the agent returns to the shell.
+- Create: `tmux new-session -d`, then, for an agent, its command is typed into the shell with
+  `send-keys`, as a user would. Leaving the agent returns to the shell.
+- New session: a shell in the home directory, under the reserved name `auto--<n>`. It is shown under
+  the name of the folder of its first tab, read at every listing; the tmux session is not renamed
+  until the user renames it.
+- New tab: in the current directory of the tab being looked at.
+- Shown kind: read at every listing from the program in the foreground of the tab, from tmux and
+  from `ps` for a program whose process has another name. A tab under ten seconds old keeps the kind
+  it was created with. A program behind `ssh`, `sudo` or a container shows as Bash.
 - Attach: one SSH channel with a pseudo-terminal running `tmux attach-session`.
 - Close the application or lose the network: the channel ends, tmux keeps the session.
 - Stop a tab: `tmux kill-session`, after confirmation.

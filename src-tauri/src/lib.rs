@@ -241,24 +241,27 @@ async fn session_rename(
 }
 
 #[tauri::command]
+async fn session_create(
+    drover: Shared<'_>,
+    machine_id: String,
+    cols: u32,
+    rows: u32,
+) -> Result<Session, CoreError> {
+    drover.session_create(&machine_id, cols, rows).await
+}
+
+#[tauri::command]
 async fn tab_create(
     drover: Shared<'_>,
     machine_id: String,
     session: String,
     kind: TabKind,
-    directory: Option<String>,
+    from_tab: Option<String>,
     cols: u32,
     rows: u32,
 ) -> Result<Tab, CoreError> {
     drover
-        .tab_create(
-            &machine_id,
-            &session,
-            kind,
-            directory.as_deref(),
-            cols,
-            rows,
-        )
+        .tab_create(&machine_id, &session, kind, from_tab.as_deref(), cols, rows)
         .await
 }
 
@@ -372,6 +375,7 @@ pub fn run() {
             sessions_list,
             machine_rename,
             session_rename,
+            session_create,
             tab_create,
             tab_kill,
             terminal_open,

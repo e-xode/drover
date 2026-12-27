@@ -6,7 +6,9 @@ use crate::keys::{decode_stored, install_command, DeviceKeyVault, KeyStatus};
 use crate::machines::{
     new_machine_id, validate_host, validate_user, Machine, NewMachine, LABEL_MAX,
 };
-use crate::names::{tmux_name, validate_session_name, TabKind};
+use crate::names::{
+    automatic_number, tmux_name, validate_session_name, validate_tmux_name, TabKind,
+};
 use crate::settings::Settings;
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
@@ -426,6 +428,9 @@ impl Drover {
         if session == name {
             return Ok(());
         }
+        if automatic_number(name).is_some() {
+            return Err(CoreError::InvalidName(name.to_string()));
+        }
         let sessions = self.sessions_list(machine_id).await?;
         if sessions.iter().any(|known| known.name == name) {
             return Err(CoreError::SessionExists);
@@ -444,42 +449,78 @@ impl Drover {
         Ok(())
     }
 
+    pub async fn session_create(
+        &self,
+        machine_id: &str,
+        cols: u32,
+        rows: u32,
+    ) -> Result<Session, CoreError> {
+        let existing = self.sessions_list(machine_id).await?;
+        let name = tmux::next_automatic_name(&existing);
+        let tab_name = tmux_name(&name, TabKind::Bash, 1)?;
+        let tab = self
+            .start_tab(machine_id, tab_name, None, cols, rows)
+            .await?;
+        Ok(Session {
+            label: name.clone(),
+            name,
+            tabs: vec![tab],
+        })
+    }
+
     pub async fn tab_create(
         &self,
         machine_id: &str,
         session: &str,
         kind: TabKind,
-        directory: Option<&str>,
+        from_tab: Option<&str>,
         cols: u32,
         rows: u32,
     ) -> Result<Tab, CoreError> {
         validate_session_name(session)?;
         let existing = self.sessions_list(machine_id).await?;
-        let inherited = existing
+        let directory = existing
             .iter()
             .find(|s| s.name == session)
-            .map(|s| s.directory.clone());
-        let directory = directory
-            .map(str::trim)
-            .filter(|d| !d.is_empty())
-            .map(str::to_string)
-            .or(inherited);
+            .and_then(|s| {
+                s.tabs
+                    .iter()
+                    .find(|tab| Some(tab.tmux_name.as_str()) == from_tab)
+                    .or_else(|| s.tabs.first())
+            })
+            .map(|tab| tab.directory.clone());
         let index = tmux::next_index(&existing, session);
         let name = tmux_name(session, kind, index)?;
-        let command = tmux::create_command(&name, directory.as_deref(), cols, rows)?;
+        self.start_tab(machine_id, name, directory.as_deref(), cols, rows)
+            .await
+    }
+
+    async fn start_tab(
+        &self,
+        machine_id: &str,
+        name: String,
+        directory: Option<&str>,
+        cols: u32,
+        rows: u32,
+    ) -> Result<Tab, CoreError> {
+        let created = validate_tmux_name(&name)?;
+        let command = tmux::create_command(&name, directory, cols, rows)?;
         let output = self.run(machine_id, &command).await?;
         if output
             .lines()
             .any(|line| line.trim() == tmux::NO_DIRECTORY_MARKER)
         {
-            return Err(CoreError::DirectoryMissing(directory.unwrap_or_default()));
+            return Err(CoreError::DirectoryMissing(
+                directory.unwrap_or_default().to_string(),
+            ));
         }
         Ok(Tab {
             tmux_name: name,
-            kind,
-            index,
+            kind: created.kind,
+            index: created.index,
             attached: false,
             idle_seconds: 0,
+            directory: directory.unwrap_or_default().to_string(),
         })
     }
 
