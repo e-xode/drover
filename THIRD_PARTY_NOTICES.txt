@@ -1914,44 +1914,48 @@ npm packages
   MIT [266]
   https://www.npmjs.com/package/@xterm/addon-fit/v/0.11.0
 
-@xterm/xterm 6.0.0
+@xterm/addon-webgl 0.19.0
   MIT [267]
+  https://www.npmjs.com/package/@xterm/addon-webgl/v/0.19.0
+
+@xterm/xterm 6.0.0
+  MIT [268]
   https://www.npmjs.com/package/@xterm/xterm/v/6.0.0
 
 csstype 3.2.4
-  MIT [268]
+  MIT [269]
   https://www.npmjs.com/package/csstype/v/3.2.4
 
 entities 7.0.1
-  BSD-2-Clause [269]
+  BSD-2-Clause [270]
   https://www.npmjs.com/package/entities/v/7.0.1
 
 estree-walker 2.0.2
-  MIT [270]
+  MIT [271]
   https://www.npmjs.com/package/estree-walker/v/2.0.2
 
 estree-walker 2.0.2
-  MIT [270]
+  MIT [271]
   https://www.npmjs.com/package/estree-walker/v/2.0.2
 
 magic-string 0.30.21
-  MIT [271]
+  MIT [272]
   https://www.npmjs.com/package/magic-string/v/0.30.21
 
 nanoid 3.3.20
-  MIT [272]
+  MIT [273]
   https://www.npmjs.com/package/nanoid/v/3.3.20
 
 picocolors 1.1.1
-  ISC [273]
+  ISC [274]
   https://www.npmjs.com/package/picocolors/v/1.1.1
 
 postcss 8.5.35
-  MIT [274]
+  MIT [275]
   https://www.npmjs.com/package/postcss/v/8.5.35
 
 source-map-js 1.3.0
-  BSD-3-Clause [275]
+  BSD-3-Clause [276]
   https://www.npmjs.com/package/source-map-js/v/1.3.0
 
 vue 3.5.48
@@ -17750,9 +17754,7 @@ THE SOFTWARE.
 Licence text 267
 ================================================================================
 
-Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
-Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com)
-Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
+Copyright (c) 2018, The xterm.js authors (https://github.com/xtermjs/xterm.js)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -17776,6 +17778,32 @@ THE SOFTWARE.
 Licence text 268
 ================================================================================
 
+Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com)
+Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+================================================================================
+Licence text 269
+================================================================================
+
 Copyright (c) 2017-2018 Fredrik Nicol
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -17797,7 +17825,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 269
+Licence text 270
 ================================================================================
 
 Copyright (c) Felix Böhm
@@ -17813,7 +17841,7 @@ THIS IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRE
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Licence text 270
+Licence text 271
 ================================================================================
 
 Copyright (c) 2015-20 [these people](https://github.com/Rich-Harris/estree-walker/graphs/contributors)
@@ -17825,7 +17853,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 271
+Licence text 272
 ================================================================================
 
 Copyright 2018 Rich Harris
@@ -17837,7 +17865,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 272
+Licence text 273
 ================================================================================
 
 The MIT License (MIT)
@@ -17862,7 +17890,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 273
+Licence text 274
 ================================================================================
 
 ISC License
@@ -17882,7 +17910,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
-Licence text 274
+Licence text 275
 ================================================================================
 
 The MIT License (MIT)
@@ -17907,7 +17935,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 275
+Licence text 276
 ================================================================================
 
 Copyright (c) 2009-2011, Mozilla Foundation and contributors

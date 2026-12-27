@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { normalizeError } from '../../src/shared/errors'
@@ -40,6 +40,32 @@ describe('fleet store', () => {
     expect(state.machines).toHaveLength(3)
     expect(state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
     expect(state.status.m3.error.code).toBe('host_key_changed')
+  })
+
+  it('shows the machines without waiting for the slowest one to answer', async () => {
+    const api = createMockBackend('')
+    const answering = api.sessionsList
+    let release
+    api.sessionsList = (machineId) => (machineId === 'm2' ? new Promise((resolve) => (release = () => resolve([]))) : answering(machineId))
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    const starting = actions.start()
+    await vi.waitFor(() => expect(state.sessions.m1).toHaveLength(2))
+    expect(state.ready).toBe(true)
+    expect(state.machines).toHaveLength(3)
+    expect(state.status.m2.state).toBe('loading')
+    release()
+    await starting
+    expect(state.status.m2.state).toBe('ok')
+  })
+
+  it('tells a Windows server from what it announces, and assumes nothing when it does not answer', async () => {
+    const { actions } = setup()
+    expect(await actions.announcesWindows('windows.example.test', 22)).toBe(true)
+    expect(await actions.announcesWindows('dev.example.test', 22)).toBe(false)
+    const silenced = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await actions.announcesWindows('down.example.test', 22)).toBe(false)
+    silenced.mockRestore()
   })
 
   it('shows a key storage failure instead of offering a new key, and recovers on retry', async () => {

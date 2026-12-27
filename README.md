@@ -103,6 +103,10 @@ Close Drover, edit, start it again.
 ```
 
 - `language` is `auto`, `en` or `fr`.
+- Two optional keys under `terminal`, absent until you add them: `"cursorBlink": true` makes the
+  cursor blink (it keeps the processor awake while nothing happens), and `"renderer": "dom"` stops
+  the graphics card from drawing the visible terminal, if it shows wrong on your machine. A version
+  before 0.7.0 refuses a file that has them: remove them before going back.
 - A machine needs `host` and `user`; Drover fills in its `id`. Without a `hostKey`, it asks you to
   check the machine first. A `hostKey` you write yourself is trusted as it is.
 - Drover maintains `keys`, the names of imported keys. A machine uses one of them with

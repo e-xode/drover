@@ -85,9 +85,17 @@ export function createFleetActions(api = backend, state = fleet) {
     }
   }
 
-  async function loadMachines() {
+  async function listMachines() {
     state.machines = await api.machinesList()
-    await Promise.all(state.machines.map((machine) => refreshSessions(machine.id)))
+  }
+
+  function refreshEveryMachine() {
+    return Promise.all(state.machines.map((machine) => refreshSessions(machine.id)))
+  }
+
+  async function loadMachines() {
+    await listMachines()
+    await refreshEveryMachine()
   }
 
   async function start() {
@@ -96,7 +104,9 @@ export function createFleetActions(api = backend, state = fleet) {
       state.settings = await api.settingsGet()
       state.key = await api.keyStatus()
       if (state.key.state === 'ready') {
-        await loadMachines()
+        await listMachines()
+        state.ready = true
+        await refreshEveryMachine()
       }
     } catch (error) {
       state.startupError = normalizeError(error)
@@ -242,6 +252,15 @@ export function createFleetActions(api = backend, state = fleet) {
     return machine ? updateMachine(machine, form, hostKey, selection) : addMachineWithKey(form, hostKey, selection)
   }
 
+  async function announcesWindows(host, port) {
+    try {
+      return (await api.machineProbe(host, port)).windows
+    } catch (error) {
+      console.error(error)
+      return false
+    }
+  }
+
   async function renameMachine(machineId, label) {
     replaceMachine(await api.machineRename(machineId, label))
   }
@@ -360,6 +379,7 @@ export function createFleetActions(api = backend, state = fleet) {
     releaseKey,
     addMachineWithKey,
     saveMachine,
+    announcesWindows,
     reconnect,
     addMachine,
     removeMachine,
