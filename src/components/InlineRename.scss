@@ -1,0 +1,11 @@
+@use '../styles/variables' as *;
+
+.inline-rename {
+  flex: 1;
+  min-width: 0;
+  min-height: $space-6;
+  padding: 0 $space-2;
+  border: 1px solid $color-accent;
+  border-radius: $radius-small;
+  background: $color-bg;
+}

@@ -6,6 +6,7 @@ import { isKeySelectionComplete, newKeySelection } from '../shared/keys'
 import { actions } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
+import DeviceKeyDialog from './DeviceKeyDialog.vue'
 import KeyChoice from './KeyChoice.vue'
 
 const emit = defineEmits(['close'])
@@ -16,6 +17,7 @@ const selection = ref(newKeySelection())
 const machineKey = ref(null)
 const refusal = ref('')
 const busy = ref(false)
+const showingKey = ref(false)
 const error = ref('')
 
 const incomplete = computed(() => !isKeySelectionComplete(selection.value) || !form.label.trim() || !form.host.trim() || !form.user.trim() || !(form.port > 0 && form.port < 65536))
@@ -35,17 +37,17 @@ async function run(job) {
 
 function check() {
   return run(async () => {
-    machineKey.value = await actions.resolveKey(selection.value)
-    selection.value = newKeySelection(machineKey.value.name)
+    machineKey.value = await actions.previewKey(selection.value)
     hostKey.value = await actions.probeMachine(form.host.trim(), Number(form.port))
   })
 }
 
 function trust() {
   return run(async () => {
-    await actions.addMachine(
-      { label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim(), key: machineKey.value.name },
-      hostKey.value.publicKey
+    await actions.addMachineWithKey(
+      { label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim() },
+      hostKey.value.publicKey,
+      selection.value
     )
     emit('close')
   })
@@ -53,7 +55,8 @@ function trust() {
 </script>
 
 <template>
-  <BaseDialog :title="hostKey ? t('machines.fingerprintTitle') : t('machines.add')" @close="emit('close')">
+  <DeviceKeyDialog v-if="showingKey" @close="showingKey = false" />
+  <BaseDialog v-else :title="hostKey ? t('machines.fingerprintTitle') : t('machines.add')" @close="emit('close')">
     <form v-if="!hostKey" id="machine-form" @submit.prevent="check">
       <label class="field">
         <span class="field__label">{{ t('machines.label') }}</span>
@@ -72,6 +75,7 @@ function trust() {
         <input v-model.number="form.port" class="field__input" type="number" min="1" max="65535" />
       </label>
       <KeyChoice v-model="selection" :refusal="refusal" @change="refusal = ''" />
+      <button v-if="!selection.choice" class="button button--ghost" type="button" @click="showingKey = true">{{ t('key.show') }}</button>
     </form>
     <template v-else>
       <p>{{ t('machines.fingerprintIntro') }}</p>

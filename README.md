@@ -1,75 +1,119 @@
 # Drover
 
-A desktop and mobile client to run coding agents on your own machines. Register a machine, open a
-session on it, and start Claude Code, OpenCode or a shell in tabs. Sessions live in `tmux` on the
-machine: closing the application, losing the network or switching device does not stop them.
+**Many machines, many agents, one quiet window.**
 
-Private repository. Targets: Linux, Windows, Android.
+Drover is for people who run coding agents on several machines, with several sessions on each. It
+keeps them all in one list: every machine, every session, one click from the terminal where the
+agent is working.
 
-## How it works
+![Drover: machines and their sessions on the left, the tabs and terminal of the selected session on the right](docs/images/overview.png)
 
-- **Machines** are reached over SSH with a key generated on the device or imported from an
-  existing file (Linux, Windows): one default key, or a key of its own. A private key is kept in the system keychain, or encrypted with
-  a passphrase where no keychain is available (Android). Drover never writes it in clear.
-- **Host keys** are shown for comparison when a machine is added, stored, and checked at every
-  connection. A changed host key stops the connection before anything is sent.
-- **Sessions** are groups of tabs. Each tab is a `tmux` session on the machine, named
-  `drv_<session>_<kind>_<n>`; the application lists them, attaches a terminal and detaches on
-  close. `tmux` must be installed on the machine; `claude` and `opencode` are started from the
-  user's login shell.
+## Finding your way
 
-The machine needs nothing from Drover: an SSH server, `tmux`, and the agents you want to run.
+- **On the left, everything.** Your machines, and under each one its sessions, with the number of
+  tabs they hold. A coloured dot tells you whether the machine answers; a green dot on a session
+  means something moved in it during the last minute.
+- **On the right, one session.** Its tabs are real terminals running Claude Code, OpenCode or a
+  shell. Add as many as the work needs; each is one click.
+- **Names that suit you.** Double-click a machine or a session to rename it.
+
+Nothing stops when you leave. Sessions live in `tmux` on the machine, so you can close Drover, lose
+the network or change device: the agents keep working, and you find the same sessions when you come
+back. Each device keeps its own list of machines.
+
+## Restful by design
+
+You may look at this window all day, so there is little in it: one list, one row of tabs, one
+terminal, in a dark and muted palette. Colour is kept for what has a meaning.
+
+Press **F11** and even that goes away: focus mode shows the terminal alone, in full screen. On a
+narrow screen, the list and the terminal take turns; on a touch screen, a small bar adds Ctrl, Esc,
+Tab and the arrows.
+
+Small things are taken care of too. Paste an image and it is copied to the machine, with its path
+typed for you. Ctrl+Backspace erases a word and Ctrl+Shift+C copies the selection. The interface speaks
+English and French.
+
+## What your machines need
+
+An SSH server, `tmux`, and the agents you want to run. There is no Drover service to install or keep
+up to date on them. Agents start from your login shell, with the setup you already have.
+
+To add a machine, give its address and user, compare its host key, and authorise Drover's SSH key
+with the command it shows you.
+
+## Security
+
+- **Your private key stays on your device**, in the system keychain, or encrypted with a passphrase
+  where there is none. Drover never writes it in clear.
+- **Create a key or use one you have.** On Linux and Windows, Drover imports Ed25519, ECDSA and RSA
+  keys; with a system keychain, a machine can also have a key of its own.
+- **Host keys are checked at every connection.** If one changes, Drover stops before signing
+  in and lets you decide.
+
+## Platforms
+
+| | Package | State |
+| --- | --- | --- |
+| Windows | installer | Tried. Released installers are code-signed. |
+| Linux | `.deb`, `.AppImage` | Built; little tried so far. |
+| Android | `.apk` (arm64) | An early version was built; not yet tried on a phone. Uses a single key, created in the application. |
+
+There is no macOS version. The repository is private and installers are not published: people with
+access can [build them](docs/building.md).
 
 ## Configuration
 
-Everything that can be configured is in one JSON file, read when the application starts:
-`~/.drover/config.json` (`C:\Users\<name>\.drover\config.json` on Windows; inside the
-application's own storage on Android). Close Drover, edit, start it again.
+Everything is in one file you can edit by hand, `~/.drover/config.json`
+(`C:\Users\<name>\.drover\config.json` on Windows; the application's own storage on Android).
+Close Drover, edit, start it again.
 
 ```json
 {
   "settings": {
     "language": "auto",
     "terminal": {
-      "fontFamily": "ui-monospace, 'Cascadia Mono', Consolas, monospace",
+      "fontFamily": "'Cascadia Mono', Consolas, monospace",
       "fontSize": 13,
       "scrollback": 5000
     }
   },
-  "machines": [{ "label": "Dev", "host": "dev.example.test", "port": 22, "user": "dev" }]
+  "machines": [
+    { "label": "Dev", "host": "dev.example.test", "port": 22, "user": "dev" },
+    { "label": "Build", "host": "build.example.test", "port": 22, "user": "dev" }
+  ]
 }
 ```
 
-- `language`: `auto` (the system's), `en` or `fr`.
-- A machine may name an imported key with `"key": "<name>"`; without it, the default key is used.
-- A machine needs `host` and `user`. Drover adds its `id`. Without a `hostKey` it asks you to check
-  the machine's host key before connecting; a `hostKey` you write yourself is trusted as it is.
-- An invalid file is reported with its line, and never overwritten.
-- No private key and no passphrase is ever stored in it.
+- `language` is `auto`, `en` or `fr`.
+- A machine needs `host` and `user`; Drover fills in its `id`. Without a `hostKey`, it asks you to
+  check the machine first. A `hostKey` you write yourself is trusted as it is.
+- Drover maintains `keys`, the names of imported keys. A machine uses one of them with
+  `"key": "<name>"`, and the default key otherwise.
+- An invalid file is reported and never overwritten. No private key or passphrase is stored in it.
 
-## Layout
+## Under the hood
 
-| Path | Content |
-| --- | --- |
-| `src/` | Vue 3 interface (no terminal logic beyond xterm.js) |
-| `src/backend/` | the interface's only door to the outside: Tauri commands, or preview data in a browser |
-| `src/panes/` | what a tab displays; today a terminal for every kind |
-| `crates/drover-core/` | SSH, device key, host keys, tmux commands; no dependency on Tauri |
-| `src-tauri/` | the Tauri 2 shell: commands and events around `drover-core` |
-| `scripts/` | checks and builds, the same on a workstation, the development server and CI |
-| `docs/` | [architecture](docs/architecture.md), [building](docs/building.md) |
+A Vue 3 interface with xterm.js, in a Tauri 2 shell, around a Rust core that handles SSH, keys and
+`tmux`. Each tab is a `tmux` session named `drv_<session>_<kind>_<n>`, which you can also attach to
+from any terminal; Drover leaves your other `tmux` sessions out of its list.
 
-## Commands
+To look around without a machine, run the interface with preview data (Node.js 24):
+
+```bash
+npm ci
+npm run dev
+```
+
+Then open <http://localhost:1420>.
 
 | Task | Command |
 | --- | --- |
-| Install | `npm ci` |
-| Interface with preview data (port 1420) | `npm run dev` |
 | Application in development | `npm run tauri dev` |
 | Lint, unit tests, front-end build | `npm run validate` |
 | Everything CI checks | `./scripts/check.sh` |
-| Linux packages | `./scripts/build-linux.sh` |
-| Android package | `./scripts/build-android.sh` |
+| Linux, Android packages | `./scripts/build-linux.sh`, `./scripts/build-android.sh` |
 | Windows installer | GitHub Actions, workflow `installers` |
 
-See [docs/building.md](docs/building.md) for prerequisites and disk usage.
+More in [architecture](docs/architecture.md), [building](docs/building.md) and the
+[changelog](CHANGELOG.md).

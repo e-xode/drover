@@ -12,6 +12,7 @@ use std::time::Duration;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(20);
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(90);
 const KEEPALIVE: Duration = Duration::from_secs(20);
 const TERMINAL_TYPE: &str = "xterm-256color";
 const MAX_EXEC_OUTPUT: usize = 1024 * 1024;
@@ -174,30 +175,63 @@ impl Connection {
     }
 
     pub async fn exec(&self, command: &str) -> Result<ExecOutput, CoreError> {
-        tokio::time::timeout(EXEC_TIMEOUT, self.exec_unbounded(command))
+        tokio::time::timeout(EXEC_TIMEOUT, self.exec_unbounded(command, None))
             .await
             .map_err(|_| CoreError::Timeout)?
     }
 
-    async fn exec_unbounded(&self, command: &str) -> Result<ExecOutput, CoreError> {
-        let mut channel = self.handle.channel_open_session().await?;
+    pub async fn upload(&self, command: &str, data: Vec<u8>) -> Result<ExecOutput, CoreError> {
+        tokio::time::timeout(UPLOAD_TIMEOUT, self.exec_unbounded(command, Some(data)))
+            .await
+            .map_err(|_| CoreError::Timeout)?
+    }
+
+    async fn exec_unbounded(
+        &self,
+        command: &str,
+        input: Option<Vec<u8>>,
+    ) -> Result<ExecOutput, CoreError> {
+        let channel = self.handle.channel_open_session().await?;
         channel.exec(true, command).await?;
+        let (mut reader, writer) = channel.split();
+        let send = async {
+            if let Some(input) = input {
+                writer.data_bytes(input).await?;
+                writer.eof().await?;
+            }
+            Ok::<(), russh::Error>(())
+        };
+        tokio::pin!(send);
+        let mut sent = false;
+        let mut send_failure = None;
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut status = None;
-        while let Some(message) = channel.wait().await {
-            match message {
-                ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
-                ChannelMsg::ExtendedData { data, .. } => stderr.extend_from_slice(&data),
-                ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
-                _ => {}
+        loop {
+            tokio::select! {
+                result = &mut send, if !sent => {
+                    sent = true;
+                    send_failure = result.err();
+                }
+                message = reader.wait() => {
+                    match message {
+                        Some(ChannelMsg::Data { data }) => stdout.extend_from_slice(&data),
+                        Some(ChannelMsg::ExtendedData { data, .. }) => stderr.extend_from_slice(&data),
+                        Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
+                        Some(_) => {}
+                        None => break,
+                    }
+                    if stdout.len() + stderr.len() > MAX_EXEC_OUTPUT {
+                        let _ = writer.close().await;
+                        return Err(CoreError::RemoteCommand(
+                            "the machine sent more output than expected".to_string(),
+                        ));
+                    }
+                }
             }
-            if stdout.len() + stderr.len() > MAX_EXEC_OUTPUT {
-                let _ = channel.close().await;
-                return Err(CoreError::RemoteCommand(
-                    "the machine sent more output than expected".to_string(),
-                ));
-            }
+        }
+        if let (Some(failure), Some(0)) = (send_failure, status) {
+            return Err(failure.into());
         }
         Ok(ExecOutput {
             status,

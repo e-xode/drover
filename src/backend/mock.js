@@ -134,6 +134,16 @@ export function createMockBackend(search) {
       }
       return { ...stored }
     },
+    async keyPreview({ path, filePassphrase }) {
+      const refusal = readKeyFile(path, filePassphrase)
+      return refusal ? fail(refusal) : { name: '', publicKey: IMPORTED_KEY, installCommand: installLine(IMPORTED_KEY) }
+    },
+    async keyRelease(name) {
+      const index = storedKeys.findIndex((stored) => stored.name === name)
+      if (index >= 0 && !machines.some((machine) => machine.key === name)) {
+        storedKeys.splice(index, 1)
+      }
+    },
     async machineSetKey(machineId, chosen) {
       const machine = machines.find((item) => item.id === machineId)
       machine.key = chosen
@@ -164,11 +174,29 @@ export function createMockBackend(search) {
       sessions[machineId] = sessions[machineId] || []
       return { ...machines.find((machine) => machine.id === machineId) }
     },
+    imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
+    windowFullscreen: async () => {},
     async sessionsList(machineId) {
       if (sessions[machineId] === null) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
       }
       return (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) }))
+    },
+    async machineRename(machineId, label) {
+      const machine = machines.find((item) => item.id === machineId)
+      machine.label = label
+      return { ...machine }
+    },
+    async sessionRename(machineId, session, name) {
+      if (!isValidSessionName(name)) {
+        return fail('invalid_name')
+      }
+      if (sessions[machineId].some((item) => item.name === name)) {
+        return fail('session_exists')
+      }
+      const target = sessions[machineId].find((item) => item.name === session)
+      target.name = name
+      target.tabs = target.tabs.map((item) => ({ ...item, tmuxName: `drv_${name}_${item.kind}_${item.index}` }))
     },
     async tabCreate(machineId, session, kind, directory) {
       if (!isValidSessionName(session)) {

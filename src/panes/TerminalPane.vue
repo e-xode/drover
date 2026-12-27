@@ -4,6 +4,9 @@ import { useI18n } from 'vue-i18n'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
+import { isPasteShortcut, pastedImage } from '../shared/clipboard'
+import { errorKey } from '../shared/errors'
+import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
 import { actions, fleet } from '../stores/fleet'
 import { terminalOptions } from './terminalOptions'
@@ -19,6 +22,8 @@ const { t } = useI18n()
 const host = ref(null)
 const state = ref('connecting')
 const ctrlArmed = ref(false)
+const sendingImage = ref(false)
+const imageError = ref('')
 
 let terminal = null
 let fit = null
@@ -45,6 +50,59 @@ function onInput(text) {
     }
   }
   send(text)
+}
+
+async function sendImage(file) {
+  sendingImage.value = true
+  imageError.value = ''
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const path = await backend.imageUpload(props.machineId, bytes)
+    if (!disposed) {
+      terminal.paste(`${path} `)
+      focus()
+    }
+  } catch (err) {
+    console.error(err)
+    imageError.value = errorKey(err)
+  }
+  sendingImage.value = false
+}
+
+function onPaste(event) {
+  const file = pastedImage(event.clipboardData)
+  if (file) {
+    event.preventDefault()
+    event.stopPropagation()
+    sendImage(file)
+  }
+}
+
+async function copySelection() {
+  try {
+    await navigator.clipboard.writeText(terminal.getSelection())
+  } catch (err) {
+    console.error(err)
+  }
+}
+
+function onKey(event) {
+  if (isCopyShortcut(event)) {
+    event.preventDefault()
+    if (event.type === 'keydown' && terminal.hasSelection()) {
+      copySelection()
+    }
+    return false
+  }
+  const sequence = wordEditSequence(event)
+  if (sequence) {
+    event.preventDefault()
+    if (event.type === 'keydown') {
+      send(sequence)
+    }
+    return false
+  }
+  return !isPasteShortcut(event)
 }
 
 function resize() {
@@ -129,6 +187,8 @@ onMounted(() => {
   terminal.loadAddon(fit)
   terminal.open(host.value)
   terminal.onData(onInput)
+  terminal.attachCustomKeyEventHandler(onKey)
+  host.value.addEventListener('paste', onPaste, true)
   observer = new ResizeObserver(resize)
   observer.observe(host.value)
   if (props.active) {
@@ -153,6 +213,7 @@ onBeforeUnmount(() => {
   disposed = true
   clearTimeout(retryTimer)
   observer?.disconnect()
+  host.value?.removeEventListener('paste', onPaste, true)
   if (connection) {
     connection.close().catch((err) => console.error(err))
   }
@@ -173,6 +234,13 @@ defineExpose({
 <template>
   <div class="terminal-pane">
     <div ref="host" class="terminal-pane__screen" @click="focus"></div>
+    <div v-if="state === 'attached' && (sendingImage || imageError)" class="terminal-pane__status" role="status">
+      <span v-if="sendingImage">{{ t('terminal.sendingImage') }}</span>
+      <template v-else>
+        <span class="error-text">{{ t(imageError) }}</span>
+        <button class="button" type="button" @click="imageError = ''">{{ t('common.close') }}</button>
+      </template>
+    </div>
     <div v-if="state !== 'attached'" class="terminal-pane__status" role="status">
       <span>{{ t(`terminal.${state}`) }}</span>
       <button v-if="state === 'disconnected'" class="button" type="button" @click="reconnectNow">{{ t('terminal.reconnect') }}</button>

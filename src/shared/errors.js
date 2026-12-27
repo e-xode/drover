@@ -11,6 +11,8 @@ export const KNOWN = new Set([
   'key_too_large',
   'config_invalid',
   'key_unknown',
+  'image_unsupported',
+  'image_too_large',
   'host_key_unknown',
   'invalid_name',
   'invalid_input',
@@ -23,6 +25,7 @@ export const KNOWN = new Set([
   'directory_missing',
   'remote_command',
   'terminal_not_found',
+  'session_exists',
   'io',
   'ssh'
 ])

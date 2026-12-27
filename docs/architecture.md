@@ -32,7 +32,9 @@ and restored if the new one does not read back. The binary form keeps an RSA 409
 
 Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
 under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).
-Such a key is deleted when no machine uses it any more. It needs a system keychain: without one,
+Such a key is stored when the machine is saved, and deleted when the last machine using it is
+removed or given another key in the application. A name already in the keychain or cited by a
+machine is never written over. It needs a system keychain: without one,
 and on Android, every machine uses the default key.
 
 ## Configuration file
@@ -64,6 +66,14 @@ sees the same sessions.
 - Stop a tab: `tmux kill-session`, after confirmation.
 
 One SSH connection per machine carries all its channels; it is reopened when needed.
+
+## Pasted images
+
+`images.rs`: a terminal pane that receives an image from the clipboard sends its bytes; the core
+checks the format (PNG, JPEG, GIF, WebP) and the size (10 MB), names the file itself, writes it
+through the standard input of a command to `~/.cache/drover/images` (readable by its owner only),
+and the pane types the returned path into the terminal. Ctrl+V is left to the system, so it no
+longer reaches the remote program as a control character.
 
 ## Panes
 

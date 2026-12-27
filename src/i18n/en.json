@@ -28,7 +28,7 @@
     "dialogIntro": "The default key: machines that have none of their own connect with it. If a machine does not accept it yet, add this line to ~/.ssh/authorized_keys for the user Drover connects as.",
     "installCommand": "Or run this on the machine:",
     "storeUnavailable": "Nothing was created or replaced. If the key is kept in the system keychain, unlock the keychain, then retry.",
-    "show": "SSH key",
+    "show": "Show Drover’s public key",
     "importAction": "Use an existing key",
     "importTitle": "Use an existing SSH key",
     "importIntro": "Drover copies the key into its own secure storage. Your file is not changed.",
@@ -77,7 +77,8 @@
     "hostKeyNewIntro": "This machine was added to the configuration file without a host key. Nothing is sent to it until you have checked the key.",
     "hostKeyNewTrust": "I checked on the machine, trust this key",
     "keyTitle": "SSH key of {label}",
-    "chooseKey": "Choose the key"
+    "chooseKey": "Choose the key",
+    "rename": "New name of the machine"
   },
   "sessions": {
     "createTitle": "New session on {label}",
@@ -95,16 +96,22 @@
     "closeTab": "Stop this tab",
     "closeTabConfirm": "Stop {name}? What runs in it is terminated on the machine.",
     "stop": "Stop it",
-    "menu": "Machines and sessions"
+    "menu": "Machines and sessions",
+    "rename": "New name of the session"
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
     "connecting": "Attaching…",
     "disconnected": "Connection lost. The session keeps running on the machine.",
     "reconnecting": "Reconnecting…",
-    "reconnect": "Reconnect now"
+    "reconnect": "Reconnect now",
+    "sendingImage": "Sending the image to the machine…"
   },
   "keys": { "esc": "Esc", "tab": "Tab", "ctrl": "Ctrl" },
+  "focus": {
+    "enter": "Focus mode (F11)",
+    "leave": "Leave focus mode (F11)"
+  },
   "errors": {
     "key_missing": "This device has no key yet.",
     "key_locked": "The device key is locked.",
@@ -132,6 +139,9 @@
     "key_too_large": "This key is too large for the system keychain (RSA up to 4096 bits).",
     "config_invalid": "The configuration file is not valid. It was left untouched.",
     "host_key_unknown": "The host key of this machine has not been checked yet.",
-    "key_unknown": "The key of this machine is not in Drover. Choose it again."
+    "key_unknown": "The key of this machine is not in Drover. Choose it again.",
+    "image_unsupported": "Only PNG, JPEG, GIF and WebP images can be pasted.",
+    "image_too_large": "This image is larger than 10 MB.",
+    "session_exists": "A session already has this name."
   }
 }

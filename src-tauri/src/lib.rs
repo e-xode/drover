@@ -152,6 +152,24 @@ async fn key_add(
 }
 
 #[tauri::command]
+async fn key_preview(
+    app: AppHandle,
+    drover: Shared<'_>,
+    path: String,
+    file_passphrase: Option<String>,
+) -> Result<StoredKey, CoreError> {
+    let home = home_dir(&app)?;
+    let drover = drover.inner().clone();
+    blocking(move || drover.key_preview(&home, &path, file_passphrase.as_deref())).await
+}
+
+#[tauri::command]
+async fn key_release(drover: Shared<'_>, name: String) -> Result<(), CoreError> {
+    let drover = drover.inner().clone();
+    blocking(move || drover.key_release(&name)).await
+}
+
+#[tauri::command]
 async fn machine_set_key(
     drover: Shared<'_>,
     machine_id: String,
@@ -201,6 +219,25 @@ async fn machine_trust_host_key(
 #[tauri::command]
 async fn sessions_list(drover: Shared<'_>, machine_id: String) -> Result<Vec<Session>, CoreError> {
     drover.sessions_list(&machine_id).await
+}
+
+#[tauri::command]
+async fn machine_rename(
+    drover: Shared<'_>,
+    machine_id: String,
+    label: String,
+) -> Result<Machine, CoreError> {
+    drover.machine_rename(&machine_id, &label)
+}
+
+#[tauri::command]
+async fn session_rename(
+    drover: Shared<'_>,
+    machine_id: String,
+    session: String,
+    name: String,
+) -> Result<(), CoreError> {
+    drover.session_rename(&machine_id, &session, &name).await
 }
 
 #[tauri::command]
@@ -269,6 +306,28 @@ async fn terminal_write(drover: Shared<'_>, id: u64, data: String) -> Result<(),
 }
 
 #[tauri::command]
+async fn image_upload(
+    drover: Shared<'_>,
+    machine_id: String,
+    data: String,
+) -> Result<String, CoreError> {
+    let bytes = STANDARD
+        .decode(data)
+        .map_err(|_| CoreError::InvalidInput("data".to_string()))?;
+    drover.image_upload(&machine_id, bytes).await
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn window_fullscreen(window: tauri::WebviewWindow, on: bool) -> tauri::Result<()> {
+    window.set_fullscreen(on)
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn window_fullscreen(_on: bool) {}
+
+#[tauri::command]
 async fn terminal_resize(
     drover: Shared<'_>,
     id: u64,
@@ -301,6 +360,8 @@ pub fn run() {
             key_import,
             key_list,
             key_add,
+            key_preview,
+            key_release,
             machine_set_key,
             settings_get,
             machines_list,
@@ -309,10 +370,14 @@ pub fn run() {
             machine_remove,
             machine_trust_host_key,
             sessions_list,
+            machine_rename,
+            session_rename,
             tab_create,
             tab_kill,
             terminal_open,
             terminal_write,
+            image_upload,
+            window_fullscreen,
             terminal_resize,
             terminal_close
         ])

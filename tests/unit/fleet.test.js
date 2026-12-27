@@ -81,6 +81,29 @@ describe('fleet store', () => {
     expect((await actions.resolveKey({ choice: '' })).name).toBe('')
   })
 
+  it('keeps no key when a machine is only checked', async () => {
+    const { actions } = setup()
+    await actions.start()
+    const selection = { choice: '+import', path: '/home/dev/.ssh/id_ed25519', filePassphrase: '' }
+    expect((await actions.previewKey(selection)).installCommand).toContain('authorized_keys')
+    expect(await actions.listKeys()).toHaveLength(0)
+    await actions.addMachineWithKey({ label: 'New', host: 'new.example.test', port: 22, user: 'dev' }, 'key', selection)
+    expect((await actions.listKeys()).map((key) => key.name)).toEqual(['id_ed25519'])
+  })
+
+  it('renames a machine, and a session that stays selected', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    await actions.renameMachine('m1', 'Forge')
+    expect(state.machines[0].label).toBe('Forge')
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    await expect(actions.renameSession('m1', 'api', 'web-front')).rejects.toMatchObject({ code: 'session_exists' })
+    await actions.renameSession('m1', 'api', 'backend')
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'backend' })
+    expect(state.activeTab['m1/backend']).toBe('drv_backend_bash_2')
+  })
+
   it('creates a session, selects its tab and clears the selection when it ends', async () => {
     const { state, actions } = setup()
     await actions.start()

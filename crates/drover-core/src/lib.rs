@@ -1,5 +1,6 @@
 pub mod config;
 pub mod error;
+pub mod images;
 pub mod key_file;
 pub mod keys;
 pub mod machines;

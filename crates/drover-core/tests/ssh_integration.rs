@@ -143,6 +143,19 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     assert_eq!(sessions[0].directory, "/tmp");
     assert_eq!(sessions[0].tabs.len(), 2);
 
+    drover
+        .session_rename(&machine.id, "demo", "renamed")
+        .await
+        .unwrap();
+    let renamed = drover.sessions_list(&machine.id).await.unwrap();
+    assert_eq!(renamed.len(), 1);
+    assert_eq!(renamed[0].name, "renamed");
+    assert_eq!(renamed[0].tabs.len(), 2);
+    drover
+        .session_rename(&machine.id, "renamed", "demo")
+        .await
+        .unwrap();
+
     let (sink, bytes, exited) = collector();
     let terminal = drover
         .terminal_open(&machine.id, &tab.tmux_name, 80, 24, sink)
@@ -258,6 +271,25 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     .await
     .unwrap();
     assert_eq!(direct.exec("printf ok").await.unwrap().stdout, "ok");
+    let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+    image.resize(3 * 1024 * 1024, 7);
+    let refused = direct.upload("exit 3", vec![7; 8 * 1024 * 1024]).await;
+    assert_eq!(refused.unwrap().status, Some(3));
+    let path = shelved.image_upload(&machine.id, image).await.unwrap();
+    assert!(path.ends_with(".png") && path.contains("/.cache/drover/images/paste-"));
+    let check = format!("stat -c '%s %a' '{path}'");
+    assert_eq!(
+        shelved
+            .image_upload(&machine.id, b"echo".to_vec())
+            .await
+            .unwrap_err()
+            .code(),
+        "image_unsupported"
+    );
+    assert_eq!(
+        direct.exec(&check).await.unwrap().stdout.trim(),
+        "3145728 600"
+    );
     assert!(matches!(
         direct.exec("head -c 3000000 /dev/zero").await,
         Err(CoreError::RemoteCommand(_))

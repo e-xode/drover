@@ -33,6 +33,10 @@ pub enum CoreError {
     ConfigInvalid(String),
     #[error("the host key of the machine has not been verified yet")]
     HostKeyUnknown,
+    #[error("this is not a PNG, JPEG, GIF or WebP image")]
+    ImageUnsupported,
+    #[error("the image is larger than 10 MB")]
+    ImageTooLarge,
     #[error("unknown machine")]
     MachineNotFound,
     #[error("machine unreachable: {0}")]
@@ -49,6 +53,8 @@ pub enum CoreError {
     DirectoryMissing(String),
     #[error("remote command failed: {0}")]
     RemoteCommand(String),
+    #[error("a session already has this name")]
+    SessionExists,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -75,6 +81,8 @@ impl CoreError {
             CoreError::KeyUnknown => "key_unknown",
             CoreError::ConfigInvalid(_) => "config_invalid",
             CoreError::HostKeyUnknown => "host_key_unknown",
+            CoreError::ImageUnsupported => "image_unsupported",
+            CoreError::ImageTooLarge => "image_too_large",
             CoreError::MachineNotFound => "machine_not_found",
             CoreError::Unreachable(_) => "unreachable",
             CoreError::Timeout => "timeout",
@@ -83,6 +91,7 @@ impl CoreError {
             CoreError::TmuxMissing => "tmux_missing",
             CoreError::DirectoryMissing(_) => "directory_missing",
             CoreError::RemoteCommand(_) => "remote_command",
+            CoreError::SessionExists => "session_exists",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

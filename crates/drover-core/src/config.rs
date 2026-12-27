@@ -81,6 +81,20 @@ impl ConfigStore {
         Ok(true)
     }
 
+    pub fn rename_machine(&self, id: &str, label: &str) -> Result<Machine, CoreError> {
+        let _guard = self.lock()?;
+        let mut config = self.read()?;
+        let entry = config
+            .machines
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or(CoreError::MachineNotFound)?;
+        entry.label = label.to_string();
+        let updated = entry.to_machine()?;
+        self.write(&config)?;
+        Ok(updated)
+    }
+
     pub fn set_machine_key(&self, id: &str, key: &str) -> Result<Machine, CoreError> {
         let _guard = self.lock()?;
         let mut config = self.read()?;

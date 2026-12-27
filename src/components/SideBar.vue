@@ -2,11 +2,47 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
+import { suggestSessionName } from '../shared/names'
 import { actions, fleet } from '../stores/fleet'
+import InlineRename from './InlineRename.vue'
 
-const emit = defineEmits(['add-machine', 'new-session', 'show-key', 'review-host-key', 'choose-key', 'navigate'])
+const emit = defineEmits(['add-machine', 'new-session', 'review-host-key', 'choose-key', 'navigate'])
 const { t } = useI18n()
 const removing = ref(null)
+const renaming = ref(null)
+const renameFailure = ref(null)
+
+function startRename(machineId, session = '') {
+  renameFailure.value = null
+  renaming.value = { machineId, session }
+}
+
+function isRenaming(machineId, session = '') {
+  return renaming.value?.machineId === machineId && renaming.value?.session === session
+}
+
+async function rename(machineId, job) {
+  renaming.value = null
+  try {
+    await job()
+  } catch (err) {
+    console.error(err)
+    renameFailure.value = { machineId, key: errorKey(err) }
+  }
+}
+
+function renameMachine(machineId, label) {
+  return rename(machineId, () => actions.renameMachine(machineId, label))
+}
+
+function renameSession(machineId, session, text) {
+  const name = suggestSessionName(text)
+  if (!name) {
+    renaming.value = null
+    return null
+  }
+  return rename(machineId, () => actions.renameSession(machineId, session, name))
+}
 
 function isSelected(machineId, session) {
   return fleet.selection?.machineId === machineId && fleet.selection?.session === session
@@ -31,7 +67,6 @@ async function remove(machineId) {
   <nav class="sidebar" :aria-label="t('sessions.menu')">
     <header class="sidebar__header">
       <span class="sidebar__brand">{{ t('app.name') }}</span>
-      <button class="button button--ghost" type="button" @click="emit('show-key')">{{ t('key.show') }}</button>
     </header>
 
     <div class="sidebar__list">
@@ -40,7 +75,15 @@ async function remove(machineId) {
       <section v-for="machine in fleet.machines" :key="machine.id" class="machine">
         <header class="machine__header">
           <span class="machine__dot" :class="`machine__dot--${fleet.status[machine.id]?.state || 'idle'}`" aria-hidden="true"></span>
-          <span class="machine__label" :title="`${machine.user}@${machine.host}`">{{ machine.label }}</span>
+          <InlineRename
+            v-if="isRenaming(machine.id)"
+            :value="machine.label"
+            :label="t('machines.rename')"
+            :maxlength="64"
+            @submit="(label) => renameMachine(machine.id, label)"
+            @cancel="renaming = null"
+          />
+          <span v-else class="machine__label" :title="`${machine.user}@${machine.host}`" @dblclick="startRename(machine.id)">{{ machine.label }}</span>
           <button class="button button--ghost" type="button" :title="t('machines.newSession')" :aria-label="t('machines.newSession')" @click="emit('new-session', machine)">+</button>
           <button class="button button--ghost" type="button" :title="t('common.remove')" :aria-label="t('common.remove')" @click="removing = machine.id">✕</button>
         </header>
@@ -76,14 +119,30 @@ async function remove(machineId) {
         </div>
         <p v-else-if="(fleet.sessions[machine.id] || []).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
 
+        <div v-if="renameFailure?.machineId === machine.id" class="machine__notice" role="alert">
+          <p class="error-text">{{ t(renameFailure.key) }}</p>
+          <button class="button" type="button" @click="renameFailure = null">{{ t('common.close') }}</button>
+        </div>
+
         <ul class="machine__sessions">
           <li v-for="session in fleet.sessions[machine.id] || []" :key="session.name">
+            <div v-if="isRenaming(machine.id, session.name)" class="session session--renaming">
+              <InlineRename
+                :value="session.name"
+                :label="t('sessions.rename')"
+                :maxlength="32"
+                @submit="(name) => renameSession(machine.id, session.name, name)"
+                @cancel="renaming = null"
+              />
+            </div>
             <button
+              v-else
               class="session"
               :class="{ 'session--selected': isSelected(machine.id, session.name) }"
               type="button"
               :aria-current="isSelected(machine.id, session.name) ? 'true' : undefined"
               @click="open(machine.id, session.name)"
+              @dblclick="startRename(machine.id, session.name)"
             >
               <span class="session__name">{{ session.name }}</span>
               <span v-if="isActive(session)" class="session__activity" :title="t('sessions.active')"></span>

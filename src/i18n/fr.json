@@ -28,7 +28,7 @@
     "dialogIntro": "La clé par défaut : les machines qui n’ont pas la leur se connectent avec elle. Si une machine ne l’accepte pas encore, ajoutez cette ligne à ~/.ssh/authorized_keys pour l’utilisateur avec lequel Drover se connecte.",
     "installCommand": "Ou lancez ceci sur la machine :",
     "storeUnavailable": "Rien n'a été créé ni remplacé. Si la clé est dans le trousseau du système, déverrouillez le trousseau, puis réessayez.",
-    "show": "Clé SSH",
+    "show": "Voir la clé publique de Drover",
     "importAction": "Utiliser une clé existante",
     "importTitle": "Utiliser une clé SSH existante",
     "importIntro": "Drover copie la clé dans son propre stockage sécurisé. Votre fichier n’est pas modifié.",
@@ -77,7 +77,8 @@
     "hostKeyNewIntro": "Cette machine a été ajoutée dans le fichier de configuration sans clé d’hôte. Rien ne lui est envoyé tant que vous n’avez pas vérifié la clé.",
     "hostKeyNewTrust": "J’ai vérifié sur la machine, faire confiance à cette clé",
     "keyTitle": "Clé SSH de {label}",
-    "chooseKey": "Choisir la clé"
+    "chooseKey": "Choisir la clé",
+    "rename": "Nouveau nom de la machine"
   },
   "sessions": {
     "createTitle": "Nouvelle session sur {label}",
@@ -95,16 +96,22 @@
     "closeTab": "Arrêter cet onglet",
     "closeTabConfirm": "Arrêter {name} ? Ce qui y tourne est terminé sur la machine.",
     "stop": "Arrêter",
-    "menu": "Machines et sessions"
+    "menu": "Machines et sessions",
+    "rename": "Nouveau nom de la session"
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
     "connecting": "Rattachement…",
     "disconnected": "Connexion perdue. La session continue sur la machine.",
     "reconnecting": "Reconnexion…",
-    "reconnect": "Reconnecter maintenant"
+    "reconnect": "Reconnecter maintenant",
+    "sendingImage": "Envoi de l’image à la machine…"
   },
   "keys": { "esc": "Échap", "tab": "Tab", "ctrl": "Ctrl" },
+  "focus": {
+    "enter": "Mode concentration (F11)",
+    "leave": "Quitter le mode concentration (F11)"
+  },
   "errors": {
     "key_missing": "Cet appareil n'a pas encore de clé.",
     "key_locked": "La clé de l'appareil est verrouillée.",
@@ -132,6 +139,9 @@
     "key_too_large": "Cette clé est trop grande pour le trousseau du système (RSA jusqu’à 4096 bits).",
     "config_invalid": "Le fichier de configuration n’est pas valide. Il n’a pas été modifié.",
     "host_key_unknown": "La clé d’hôte de cette machine n’a pas encore été vérifiée.",
-    "key_unknown": "La clé de cette machine n’est pas dans Drover. Choisissez-la à nouveau."
+    "key_unknown": "La clé de cette machine n’est pas dans Drover. Choisissez-la à nouveau.",
+    "image_unsupported": "Seules les images PNG, JPEG, GIF et WebP peuvent être collées.",
+    "image_too_large": "Cette image dépasse 10 Mo.",
+    "session_exists": "Une session porte déjà ce nom."
   }
 }

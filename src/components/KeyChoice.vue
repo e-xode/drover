@@ -34,6 +34,7 @@ onMounted(async () => {
       <option v-if="fleet.key.canImport && !fleet.key.needsPassphrase" :value="IMPORT_KEY">{{ t('key.choiceImport') }}</option>
     </select>
   </label>
+  <p v-if="selection.choice === IMPORT_KEY" class="muted">{{ t('key.importUnprotected') }}</p>
   <KeyFilePicker
     v-if="selection.choice === IMPORT_KEY"
     v-model:path="selection.path"

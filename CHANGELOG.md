@@ -6,6 +6,28 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+### Added
+
+- Paste an image into a terminal: it is copied to the machine, under `~/.cache/drover/images`, and
+  its path is typed for you. Images older than a day are removed at the next paste.
+- Focus mode: F11, or the button at the right of the tabs, puts the window in full screen and shows
+  the terminal alone.
+- Double-click a machine, or a session on a wide screen, to rename it.
+- Ctrl+Backspace erases a whole word in a terminal, and Ctrl+Shift+C copies the selection.
+- The Windows installer, the application and its uninstaller are code-signed.
+
+### Changed
+
+- The browser menu of the right click is gone.
+- The SSH key button at the top of the list moved to Add a machine, where the key is chosen.
+
+### Fixed
+
+- Pasting text with Ctrl+V, as dictation tools do, works in a terminal.
+- Drop-down lists are readable.
+
 ## [0.2.1] - 2026-12-27
 
 ### Added

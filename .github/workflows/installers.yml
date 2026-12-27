@@ -7,6 +7,10 @@ on:
         description: Build the Windows installer
         type: boolean
         default: true
+      sign:
+        description: Sign the Windows installer (needs a branch that Azure trusts)
+        type: boolean
+        default: false
       linux:
         description: Build the Linux packages (normally built on the development server)
         type: boolean
@@ -30,6 +34,8 @@ jobs:
     if: github.event_name == 'push' || inputs.windows
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      SIGN: ${{ github.event_name == 'push' || inputs.sign }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -39,6 +45,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: env.SIGN != 'true'
         with:
           shared-key: windows
       - name: The tag is the version of the tree
@@ -52,10 +59,107 @@ jobs:
       - name: The lockfile matches the manifests
         shell: bash
         run: cargo metadata --locked --format-version 1 > /dev/null
-      - run: npx tauri build --bundles nsis
+      - run: npx tauri build --no-bundle
+      - name: Bundle an unsigned installer
+        if: env.SIGN != 'true'
+        run: npx tauri bundle --bundles nsis
       - name: The build left the lockfile untouched
         shell: bash
         run: git diff --exit-code -- Cargo.lock
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: env.SIGN != 'true'
+        with:
+          name: drover-windows-unsigned
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: env.SIGN == 'true'
+        with:
+          name: drover-windows-application
+          path: target/release/drover.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-sign:
+    if: github.event_name == 'push' || (inputs.windows && inputs.sign)
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: drover-windows-application
+          path: target/release
+      - name: Prepare the signing command
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\signing"
+          New-Item -ItemType Directory $dir | Out-Null
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$env:CLIENT_VERSION/microsoft.artifactsigning.client.$env:CLIENT_VERSION.nupkg" -OutFile "$dir\client.zip"
+          if ((Get-FileHash "$dir\client.zip" -Algorithm SHA256).Hash -ne $env:CLIENT_SHA256) { throw 'unexpected signing client package' }
+          Expand-Archive "$dir\client.zip" "$dir\client"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          @{
+            Endpoint = 'https://neu.codesigning.azure.net/'
+            CodeSigningAccountName = 'exode-signing'
+            CertificateProfileName = 'exode-public'
+            ExcludeCredentials = @(
+              'EnvironmentCredential', 'WorkloadIdentityCredential', 'ManagedIdentityCredential',
+              'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential',
+              'AzurePowerShellCredential', 'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
+          } | ConvertTo-Json | Set-Content "$dir\metadata.json"
+          $arguments = @('sign', '/v', '/fd', 'SHA256', '/tr', 'http://timestamp.acs.microsoft.com', '/td', 'SHA256',
+            '/dlib', "$dir\client\bin\x64\Azure.CodeSigning.Dlib.dll", '/dmdf', "$dir\metadata.json", '%1')
+          @{ bundle = @{ windows = @{ signCommand = @{ cmd = $signtool.FullName; args = $arguments } } } } |
+            ConvertTo-Json -Depth 5 | Set-Content "$dir\tauri.json"
+        env:
+          CLIENT_VERSION: 1.0.151
+          CLIENT_SHA256: 35375a4bc4e1102da729fc3d8d9925f774c3baae6b8b7ff6398d948ca9ab0d8a
+      - name: Log in to Azure just before signing, the GitHub token lives a few minutes
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Get the signing token while the GitHub token is valid
+        shell: pwsh
+        run: az account get-access-token --scope https://codesigning.azure.net/.default --query expiresOn --output tsv
+      - name: Bundle and sign
+        run: npx tauri bundle --bundles nsis --config "$env:RUNNER_TEMP\signing\tauri.json"
+        shell: pwsh
+      - name: The installer, the application and the uninstaller are signed by E-XODE and timestamped
+        shell: pwsh
+        run: |
+          az logout
+          az account clear
+          if ($LASTEXITCODE -ne 0) { throw 'Azure session not cleared' }
+          Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_TOKEN, Env:ACTIONS_ID_TOKEN_REQUEST_URL
+          $installer = Get-ChildItem target\release\bundle\nsis\*.exe
+          if (@($installer).Count -ne 1) { throw 'expected one installer' }
+          $setup = Start-Process $installer.FullName '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "installation failed: $($setup.ExitCode)" }
+          $files = @($installer.FullName, "$env:LOCALAPPDATA\Drover\drover.exe", "$env:LOCALAPPDATA\Drover\uninstall.exe")
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            $subject = $signature.SignerCertificate.Subject
+            "$file | $($signature.Status) | $subject"
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw "not signed as expected: $file" }
+            if ($subject -notmatch '(^|, )CN=E-XODE(,|$)') { throw "signed by someone else: $file" }
+          }
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: drover-windows
@@ -125,7 +229,7 @@ jobs:
 
   draft-release:
     if: github.event_name == 'push'
-    needs: windows
+    needs: windows-sign
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

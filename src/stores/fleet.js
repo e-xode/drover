@@ -37,8 +37,10 @@ export function createFleetActions(api = backend, state = fleet) {
     reconcileSelection()
   }
 
+  let renaming = false
+
   function reconcileSelection() {
-    if (!state.selection) {
+    if (!state.selection || renaming) {
       return
     }
     const { machineId, session } = state.selection
@@ -136,9 +138,65 @@ export function createFleetActions(api = backend, state = fleet) {
     return found
   }
 
+  function previewKey(selection) {
+    return selection.choice === IMPORT_KEY ? api.keyPreview(selection) : resolveKey(selection)
+  }
+
+  async function releaseKey(name) {
+    try {
+      await api.keyRelease(name)
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
+  async function addMachineWithKey(form, hostKey, selection) {
+    const { name } = await resolveKey(selection)
+    try {
+      return await addMachine({ ...form, key: name }, hostKey)
+    } catch (error) {
+      if (name) {
+        await releaseKey(name)
+      }
+      throw error
+    }
+  }
+
   async function setMachineKey(machineId, key) {
     const updated = await api.machineSetKey(machineId, key)
     state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
+    await refreshSessions(machineId)
+  }
+
+  async function renameMachine(machineId, label) {
+    const updated = await api.machineRename(machineId, label)
+    state.machines = state.machines.map((machine) => (machine.id === machineId ? updated : machine))
+  }
+
+  async function renameSession(machineId, session, name) {
+    if (name === session) {
+      return
+    }
+    renaming = true
+    try {
+      await api.sessionRename(machineId, session, name)
+    } finally {
+      renaming = false
+    }
+    const previousKey = selectionKey(machineId, session)
+    const activeTab = state.activeTab[previousKey]
+    if (activeTab) {
+      state.activeTab[selectionKey(machineId, name)] = activeTab.replace(`drv_${session}_`, `drv_${name}_`)
+      delete state.activeTab[previousKey]
+    }
+    const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
+    if (listed) {
+      listed.name = name
+      listed.tabs = listed.tabs.map((tab) => ({ ...tab, tmuxName: tab.tmuxName.replace(`drv_${session}_`, `drv_${name}_`) }))
+    }
+    if (state.selection?.machineId === machineId && state.selection.session === session) {
+      state.selection = { machineId, session: name }
+    }
     await refreshSessions(machineId)
   }
 
@@ -180,9 +238,14 @@ export function createFleetActions(api = backend, state = fleet) {
     listKeyCandidates: () => api.keyCandidates(),
     listKeys: () => api.keyList(),
     resolveKey,
+    previewKey,
+    releaseKey,
+    addMachineWithKey,
     setMachineKey,
     addMachine,
     removeMachine,
+    renameMachine,
+    renameSession,
     trustHostKey,
     refreshSessions,
     select,
