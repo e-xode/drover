@@ -81,7 +81,7 @@ is an x86_64 Linux server will use it.
   machine before removing the file. If the file is already gone while an engine still runs, Drover
   says the engine does not answer and shows no session of that machine, rather than show them as
   closed. This ends it and its sessions:
-  `pkill -u "$(id -u)" -f '^/proc/self/exe serve'; rm -rf /tmp/drover-$(id -u)`.
+  `pkill -u "$(id -u)" -f '^/proc/self/exe serve$'; rm -rf /tmp/drover-$(id -u)`.
 
 The engine needs `sha256sum` and a home directory where a file may be executed. ARM servers, macOS
 and Windows are not supported yet: use `tmux` there.

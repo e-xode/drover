@@ -1047,7 +1047,7 @@ async fn an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothin
     );
     drover.terminal_close(terminal).await.unwrap();
 
-    let killed = r#"pkill -9 -u "$(id -u)" -f '^/proc/self/exe serve'; sleep 1; [ -S "/tmp/drover-$(id -u)/engine.sock" ] && echo stale; grep -c " /tmp/drover-$(id -u)/engine.sock$" /proc/net/unix"#;
+    let killed = r#"pkill -9 -u "$(id -u)" -f '^/proc/self/exe serve$'; sleep 1; [ -S "/tmp/drover-$(id -u)/engine.sock" ] && echo stale; grep -c " /tmp/drover-$(id -u)/engine.sock$" /proc/net/unix"#;
     assert_eq!(dev.says(killed).await, "stale\n0\n");
     assert_eq!(dev.tabs().await, ["drv_mixed_bash_1"]);
     drover
