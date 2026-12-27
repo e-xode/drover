@@ -13,13 +13,14 @@ require_free_gb "${DROVER_MIN_FREE_GB:-8}"
 clean_before_release
 require_locked
 LOCK_BEFORE="$(lock_checksum)"
+build_engine
 
 cd "$ROOT"
 say "Installing front-end dependencies"
 npm ci --no-audit --no-fund
 
 say "Building Drover $(app_version) for Linux ($BUNDLES)"
-with_disk_guard env APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true npx tauri build --bundles "$BUNDLES"
+with_disk_guard env APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true npx tauri build --bundles "$BUNDLES" --features bundled-engine
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 fresh_artifacts linux
@@ -30,5 +31,6 @@ write_checksums linux
 if [ "${DROVER_KEEP_TARGET:-0}" != "1" ]; then
   say "Removing the build directory"
   rm -rf "$TARGET_DIR/release"
+  remove_engine_build
 fi
 report_disk

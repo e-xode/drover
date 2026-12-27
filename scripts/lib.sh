@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ARTIFACTS="$ROOT/artifacts"
+ENGINE_TARGET=x86_64-unknown-linux-musl
+ENGINE_FILE=drover-engine-linux-x86_64
 
 say() {
   printf '\n== %s\n' "$*"
@@ -87,6 +89,29 @@ app_version() {
 require_locked() {
   (cd "$ROOT" && cargo metadata --locked --format-version 1 >/dev/null) \
     || fail "Cargo.lock does not match the manifests. Update it in a commit of its own."
+}
+
+build_engine() {
+  local target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
+  local built="$target_dir/$ENGINE_TARGET/release/drover-engine"
+  need file "It tells whether the session engine is a static binary."
+  if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed | grep -qx "$ENGINE_TARGET"; then
+    rustup target add "$ENGINE_TARGET"
+  fi
+  say "Building the session engine ($ENGINE_TARGET)"
+  (cd "$ROOT" && with_disk_guard cargo build --locked --release -p drover-engine --target "$ENGINE_TARGET")
+  file -b "$built" | grep -Eq 'statically linked|static-pie linked' || fail "the session engine is not a static binary."
+  export DROVER_ENGINE_DIR="$target_dir/engine"
+  rm -rf "${DROVER_ENGINE_DIR:?}"
+  mkdir -p "$DROVER_ENGINE_DIR"
+  cp "$built" "$DROVER_ENGINE_DIR/$ENGINE_FILE"
+  (cd "$DROVER_ENGINE_DIR" && sha256sum -- "$ENGINE_FILE" > "$ENGINE_FILE.sha256" && cat "$ENGINE_FILE.sha256")
+  echo "$(stat -c %s "$DROVER_ENGINE_DIR/$ENGINE_FILE") bytes"
+}
+
+remove_engine_build() {
+  local target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
+  rm -rf "$target_dir/$ENGINE_TARGET/release" "$target_dir/engine"
 }
 
 fresh_artifacts() {

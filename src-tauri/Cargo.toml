@@ -10,6 +10,9 @@ license.workspace = true
 name = "drover_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+bundled-engine = ["drover-core/bundled-engine"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

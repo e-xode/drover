@@ -31,6 +31,7 @@ case "$ABI_TARGET" in
   *) fail "unknown Android target $ABI_TARGET" ;;
 esac
 rustup target add "$RUST_TARGET"
+build_engine
 
 say "Installing front-end dependencies"
 npm ci --no-audit --no-fund
@@ -45,7 +46,7 @@ fi
 node scripts/android-harden.mjs
 
 say "Building Drover $(app_version) for Android ($ABI_TARGET)"
-with_disk_guard env CI=true npx tauri android build --apk --target "$ABI_TARGET"
+with_disk_guard env CI=true npx tauri android build --apk --target "$ABI_TARGET" --features bundled-engine
 
 UNSIGNED="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)"
 [ -n "$UNSIGNED" ] || fail "no APK was produced."
@@ -84,5 +85,6 @@ git -C "$ROOT" diff --quiet -- Cargo.lock || fail "the build changed Cargo.lock.
 if [ "${DROVER_KEEP_TARGET:-0}" != "1" ]; then
   say "Removing the build directories"
   rm -rf "${CARGO_TARGET_DIR:-$ROOT/target}/$RUST_TARGET" src-tauri/gen/android/app/build src-tauri/gen/android/.gradle
+  remove_engine_build
 fi
 report_disk

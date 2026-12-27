@@ -59,6 +59,8 @@ pub enum CoreError {
     RemoteCommand(String),
     #[error("a session already has this name")]
     SessionExists,
+    #[error("this build of Drover does not carry its session engine")]
+    EngineNotBundled,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -98,6 +100,7 @@ impl CoreError {
             CoreError::DirectoryMissing(_) => "directory_missing",
             CoreError::RemoteCommand(_) => "remote_command",
             CoreError::SessionExists => "session_exists",
+            CoreError::EngineNotBundled => "engine_not_bundled",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",
