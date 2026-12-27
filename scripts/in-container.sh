@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+MODE="${1:-}"
+case "$MODE" in
+  check|build-linux|clean) ;;
+  *) fail "usage: scripts/in-container.sh check|build-linux|clean" ;;
+esac
+
+need docker "The container route needs Docker, without sudo."
+
+TOOLS_IMAGE="drover-toolchain:$(sha256sum "$ROOT/scripts/container/Dockerfile" | cut -c1-12)"
+SSHD_IMAGE=drover-test-sshd
+REGISTRY_VOLUME=drover-cargo-registry
+TARGET_VOLUME=drover-cargo-target
+RUN_ID="drover-$MODE-$$"
+SSHD="$RUN_ID-sshd"
+KEYS_VOLUME="$RUN_ID-keys"
+
+if [ "$MODE" = "clean" ]; then
+  docker volume rm -f "$REGISTRY_VOLUME" "$TARGET_VOLUME" >/dev/null
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(drover-toolchain|drover-test-sshd):' | xargs -r docker rmi >/dev/null
+  report_disk
+  exit 0
+fi
+
+take_build_lock "$@"
+require_free_gb "${DROVER_MIN_FREE_GB:-8}"
+
+cleanup() {
+  docker rm -f "$RUN_ID" "$SSHD" >/dev/null 2>&1 || true
+  docker volume rm -f "$KEYS_VOLUME" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+if ! docker image inspect "$TOOLS_IMAGE" >/dev/null 2>&1; then
+  say "Building the tool image $TOOLS_IMAGE (first run only)"
+  docker build -q -t "$TOOLS_IMAGE" "$ROOT/scripts/container" >/dev/null
+fi
+
+NETWORK=()
+if [ "$MODE" = "check" ]; then
+  docker build -q -t "$SSHD_IMAGE" "$ROOT/tests/sshd" >/dev/null
+  docker volume create "$KEYS_VOLUME" >/dev/null
+  docker run -d --name "$SSHD" -v "$KEYS_VOLUME:/keys" "$SSHD_IMAGE" >/dev/null
+  docker exec "$SSHD" sh -c ': > /keys/authorized_keys && chmod 644 /keys/authorized_keys'
+  NETWORK=(--network "container:$SSHD" -v "$KEYS_VOLUME:/keys"
+    -e DROVER_TEST_SSH_HOST=127.0.0.1 -e DROVER_TEST_SSH_PORT=22 -e DROVER_TEST_SSH_USER=dev
+    -e DROVER_TEST_AUTHORIZED_KEYS=/keys/authorized_keys)
+  COMMAND="npm ci --no-audit --no-fund && ./scripts/check.sh"
+else
+  COMMAND="./scripts/build-linux.sh"
+fi
+
+say "Running '$MODE' in a container: this server has no Rust toolchain"
+docker create --name "$RUN_ID" "${NETWORK[@]}" \
+  -v "$REGISTRY_VOLUME:/usr/local/cargo/registry" -v "$TARGET_VOLUME:/target" \
+  -e DROVER_KEEP_TARGET="${DROVER_KEEP_TARGET:-0}" -e DROVER_LINUX_BUNDLES="${DROVER_LINUX_BUNDLES:-deb,appimage}" \
+  "$TOOLS_IMAGE" bash -c "$COMMAND" >/dev/null
+(cd "$ROOT" && git ls-files -z --cached --others --exclude-standard | tar --null --ignore-failed-read -T - -cf -) \
+  | docker cp - "$RUN_ID:/build"
+
+STATUS=0
+docker start -a "$RUN_ID" || STATUS=$?
+
+if [ "$STATUS" -eq 0 ] && [ "$MODE" = "build-linux" ]; then
+  fresh_artifacts linux
+  docker cp "$RUN_ID:/build/artifacts/linux/." "$ARTIFACTS/linux/"
+  (cd "$ARTIFACTS/linux" && sha256sum --check --quiet SHA256SUMS)
+  say "Installers copied to $ARTIFACTS/linux"
+fi
+report_disk
+exit "$STATUS"

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+run_in_container_without_cargo check
+take_build_lock "$@"
 
 cd "$ROOT"
 say "Front end: lint, unit tests, build"
