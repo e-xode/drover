@@ -751,7 +751,7 @@ mod tests {
                 for folder in ["/usr/bin", "/bin"] {
                     for entry in fs::read_dir(folder).unwrap() {
                         let name = entry.unwrap().file_name();
-                        if name != "tmux" && !tools.join(&name).exists() {
+                        if name != "tmux" && fs::symlink_metadata(tools.join(&name)).is_err() {
                             let source = Path::new(folder).join(&name);
                             std::os::unix::fs::symlink(source, tools.join(&name)).unwrap();
                         }
