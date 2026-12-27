@@ -29,6 +29,7 @@ const LOCK_ATTEMPTS: u32 = 100;
 const LOCK_PAUSE: Duration = Duration::from_millis(20);
 const REPAIR_ATTEMPTS: u32 = 20;
 const EVENTS_SIZE: usize = 4096;
+const RECHECK: Duration = Duration::from_secs(10);
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 const STARTUP_GRACE: Duration = Duration::from_secs(10);
 const REQUEST_PATIENCE: Duration = Duration::from_secs(5);
@@ -368,25 +369,26 @@ impl Engine {
         Ok(())
     }
 
-    fn watch(&self) {
+    fn watch(&self) -> bool {
         let watched = self
             .watcher
             .as_ref()
             .map(|watcher| self.runtime.watch(watcher));
-        if let Some(Err(failure)) = watched {
+        if let Some(Err(failure)) = &watched {
             report(failure);
         }
+        matches!(watched, Some(Ok(())))
     }
 
-    fn repair(self: &Arc<Self>) -> Result<(), Failure> {
+    fn repair(self: &Arc<Self>) -> Result<bool, Failure> {
         self.regain()?;
         let mut listening = locked(&self.listening);
         if !self.runtime.holds(&listening.lock)? {
             return Err(Failure::Unreachable);
         }
-        self.watch();
+        let watched = self.watch();
         if self.runtime.socket_is(listening.identity)? {
-            return Ok(());
+            return Ok(watched);
         }
         let (listener, identity) = self.runtime.listen()?;
         let listener = Arc::new(listener);
@@ -397,12 +399,13 @@ impl Engine {
         let retired = mem::replace(&mut listening.listener, listener);
         listening.identity = identity;
         drop(listening);
-        Ok(shutdown(&*retired, rustix::net::Shutdown::Both)?)
+        shutdown(&*retired, rustix::net::Shutdown::Both)?;
+        Ok(watched)
     }
 
-    fn wait_for_a_change(&self) {
-        let Some(watcher) = &self.watcher else {
-            return thread::park();
+    fn wait_for_a_change(&self, watched: bool) {
+        let Some(watcher) = self.watcher.as_ref().filter(|_| watched) else {
+            return thread::sleep(RECHECK);
         };
         if let Err(error) = read(watcher, &mut [0u8; EVENTS_SIZE]) {
             report(error);
@@ -413,17 +416,21 @@ impl Engine {
     fn keep_reachable(self: &Arc<Self>) -> ! {
         let mut failures = 0;
         loop {
-            match self.repair() {
-                Ok(()) => failures = 0,
+            let watched = match self.repair() {
+                Ok(watched) => {
+                    failures = 0;
+                    watched
+                }
                 Err(failure) => {
                     report(failure);
                     failures += 1;
                     thread::sleep(ACCEPT_PAUSE);
+                    false
                 }
-            }
+            };
             if failures == 0 || failures > REPAIR_ATTEMPTS {
                 failures = 0;
-                self.wait_for_a_change();
+                self.wait_for_a_change(watched);
             }
         }
     }

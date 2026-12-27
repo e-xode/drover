@@ -1,3 +1,4 @@
+use crate::client::SERVE_COMMAND;
 use crate::failure::{report, Failure};
 use rustix::fs::inotify::{self, WatchFlags};
 use rustix::fs::{fchmod, flock, open, FlockOperation, Mode, OFlags};
@@ -8,9 +9,11 @@ use rustix::net::{
 };
 use rustix::process::getuid;
 use std::env;
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -56,6 +59,21 @@ fn private_socket(metadata: &Metadata) -> bool {
         && metadata.mode() & RIGHTS == SOCKET_MODE
 }
 
+fn directory_under(base: &Path) -> PathBuf {
+    base.join(format!("drover-{}", own_uid()))
+}
+
+fn base_of(environment: &[u8]) -> PathBuf {
+    let variable = format!("{BASE_VARIABLE}=");
+    environment
+        .split(|byte| *byte == 0)
+        .find_map(|entry| entry.strip_prefix(variable.as_bytes()))
+        .map_or_else(
+            || PathBuf::from(DEFAULT_BASE),
+            |base| PathBuf::from(OsStr::from_bytes(base)),
+        )
+}
+
 fn identity(metadata: &Metadata) -> Identity {
     (metadata.dev(), metadata.ino())
 }
@@ -76,7 +94,7 @@ impl Runtime {
             return Err(Failure::UnsafeRuntime);
         }
         Ok(Self {
-            directory: base.join(format!("drover-{}", own_uid())),
+            directory: directory_under(&base),
         })
     }
 
@@ -160,8 +178,31 @@ impl Runtime {
         }
     }
 
+    fn is_served_by(&self, process: &Path) -> bool {
+        let serving = format!("\0{SERVE_COMMAND}\0");
+        fs::metadata(process).is_ok_and(|owner| owner.uid() == own_uid())
+            && fs::read(process.join("cmdline"))
+                .is_ok_and(|line| line.ends_with(serving.as_bytes()))
+            && fs::read(process.join("environ"))
+                .is_ok_and(|environment| directory_under(&base_of(&environment)) == self.directory)
+    }
+
+    pub fn daemon_process(&self) -> bool {
+        let processes = match fs::read_dir("/proc") {
+            Ok(processes) => processes,
+            Err(error) => {
+                report(error);
+                return false;
+            }
+        };
+        processes
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().as_bytes().iter().all(u8::is_ascii_digit))
+            .any(|entry| self.is_served_by(&entry.path()))
+    }
+
     pub fn daemon_lives(&self) -> Result<bool, Failure> {
-        Ok(self.verified()? && self.try_lock()?.is_none())
+        Ok((self.verified()? && self.try_lock()?.is_none()) || self.daemon_process())
     }
 
     pub fn holds(&self, lock: &File) -> Result<bool, Failure> {
@@ -218,5 +259,53 @@ impl Runtime {
             Ok(false) => {}
             Err(failure) => report(failure),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn the_folder_of_a_daemon_is_read_from_its_environment() {
+        let uid = own_uid();
+        let elsewhere = b"HOME=/home/dev\0DROVER_ENGINE_RUNTIME_DIR=/run/else where\0TERM=dumb\0";
+        assert_eq!(
+            directory_under(&base_of(elsewhere)),
+            PathBuf::from(format!("/run/else where/drover-{uid}"))
+        );
+        assert_eq!(
+            directory_under(&base_of(b"HOME=/home/dev\0")),
+            PathBuf::from(format!("/tmp/drover-{uid}"))
+        );
+    }
+
+    #[test]
+    fn measures_a_recheck_of_the_folder_and_a_search_for_a_daemon() {
+        let base = tempfile::tempdir().unwrap();
+        let runtime = Runtime {
+            directory: directory_under(base.path()),
+        };
+        runtime.create().unwrap();
+        let lock = runtime.try_lock().unwrap().unwrap();
+        let (_listener, socket) = runtime.listen().unwrap();
+        let rounds = 1000;
+        let started = Instant::now();
+        for _ in 0..rounds {
+            runtime.create().unwrap();
+            assert!(runtime.holds(&lock).unwrap());
+            assert!(runtime.socket_is(socket).unwrap());
+        }
+        let recheck = started.elapsed() / rounds;
+        let started = Instant::now();
+        for _ in 0..100 {
+            assert!(!runtime.daemon_process());
+        }
+        eprintln!(
+            "measure recheck of folder, lock and socket: {recheck:?} each; search for a daemon among the processes: {:?} each",
+            started.elapsed() / 100
+        );
+        assert!(runtime.try_lock().unwrap().is_none());
     }
 }
