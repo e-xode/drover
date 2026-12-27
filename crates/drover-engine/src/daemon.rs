@@ -27,9 +27,8 @@ pub const READY: &str = "ready";
 pub const TABS_MAX: usize = 200;
 const LOCK_ATTEMPTS: u32 = 100;
 const LOCK_PAUSE: Duration = Duration::from_millis(20);
-const REPAIR_ATTEMPTS: u32 = 20;
 const EVENTS_SIZE: usize = 4096;
-const RECHECK: Duration = Duration::from_secs(10);
+const RECHECK: Duration = Duration::from_secs(2);
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 const STARTUP_GRACE: Duration = Duration::from_secs(10);
 const REQUEST_PATIENCE: Duration = Duration::from_secs(5);
@@ -133,7 +132,8 @@ impl Engine {
     fn leave_if_idle(&self) {
         let state = locked(&self.state);
         if state.tabs.is_empty() && state.connections == 0 && state.watches == 0 {
-            self.runtime.remove_socket(locked(&self.listening).identity);
+            let listening = locked(&self.listening);
+            self.runtime.remove_socket(listening.identity);
             process::exit(0)
         }
     }
@@ -414,24 +414,15 @@ impl Engine {
     }
 
     fn keep_reachable(self: &Arc<Self>) -> ! {
-        let mut failures = 0;
         loop {
             let watched = match self.repair() {
-                Ok(watched) => {
-                    failures = 0;
-                    watched
-                }
+                Ok(watched) => watched,
                 Err(failure) => {
                     report(failure);
-                    failures += 1;
-                    thread::sleep(ACCEPT_PAUSE);
                     false
                 }
             };
-            if failures == 0 || failures > REPAIR_ATTEMPTS {
-                failures = 0;
-                self.wait_for_a_change(watched);
-            }
+            self.wait_for_a_change(watched);
         }
     }
 }

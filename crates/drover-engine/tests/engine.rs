@@ -74,14 +74,20 @@ fn disposable_account() -> bool {
 
 impl Engine {
     fn new() -> Self {
-        Self {
+        let engine = Self {
             base: tempfile::tempdir().unwrap(),
             home: tempfile::tempdir().unwrap(),
-        }
+        };
+        fs::copy(env!("CARGO_BIN_EXE_drover-engine"), engine.program()).unwrap();
+        engine
+    }
+
+    fn program(&self) -> PathBuf {
+        self.home.path().join("drover-engine")
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_drover-engine"));
+        let mut command = Command::new(self.program());
         command
             .args(arguments)
             .env(BASE_VARIABLE, self.base.path())

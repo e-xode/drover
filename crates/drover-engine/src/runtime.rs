@@ -25,6 +25,9 @@ const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
 const RIGHTS: u32 = 0o7777;
 const BACKLOG: i32 = 128;
+const ENGINE_NAME: &str = "drover-engine";
+const REPLACED: &str = " (deleted)";
+const PROCESS_NAMESPACE: &str = "ns/pid";
 
 pub type Identity = (u64, u64);
 
@@ -58,6 +61,18 @@ fn private_socket(metadata: &Metadata) -> bool {
     metadata.file_type().is_socket()
         && metadata.uid() == own_uid()
         && metadata.mode() & RIGHTS == SOCKET_MODE
+}
+
+fn is_the_engine(program: &Path) -> bool {
+    program.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy();
+        let name = name.strip_suffix(REPLACED).unwrap_or(&name);
+        name.starts_with(ENGINE_NAME)
+    })
+}
+
+fn own_namespace() -> Option<PathBuf> {
+    fs::read_link(Path::new("/proc/self").join(PROCESS_NAMESPACE)).ok()
 }
 
 fn directory_under(base: &Path) -> PathBuf {
@@ -183,6 +198,9 @@ impl Runtime {
         let serving = format!("{OWN_EXECUTABLE}\0{SERVE_COMMAND}\0");
         fs::metadata(process).is_ok_and(|owner| owner.uid() == own_uid())
             && fs::read(process.join("cmdline")).is_ok_and(|line| line == serving.as_bytes())
+            && fs::read_link(process.join("exe")).is_ok_and(|program| is_the_engine(&program))
+            && fs::read_link(process.join(PROCESS_NAMESPACE))
+                .is_ok_and(|theirs| own_namespace().is_some_and(|ours| ours == theirs))
             && fs::read(process.join("environ"))
                 .is_ok_and(|environment| directory_under(&base_of(&environment)) == self.directory)
     }
@@ -310,38 +328,61 @@ mod tests {
         assert!(!taken);
     }
 
-    #[test]
-    fn the_engine_is_known_by_the_exact_command_that_starts_it() {
-        let mut engine = Command::new("sh")
-            .args(["-c", "sleep 30; :", SERVE_COMMAND])
-            .arg0(OWN_EXECUTABLE)
-            .env_remove(BASE_VARIABLE)
-            .spawn()
-            .unwrap();
-        let process = PathBuf::from(format!("/proc/{}", engine.id()));
-        let padded = default_runtime().is_served_by(&process);
-        engine.kill().unwrap();
-        engine.wait().unwrap();
-        assert!(!padded);
-
-        let place = tempfile::tempdir().unwrap();
-        fs::write(place.path().join(SERVE_COMMAND), "sleep 30; :\n").unwrap();
-        let mut engine = Command::new("sh")
+    fn stand_in(program: &Path, place: &Path) -> std::process::Child {
+        fs::write(place.join(SERVE_COMMAND), "sleep 30; :\n").unwrap();
+        let child = Command::new(program)
             .arg0(OWN_EXECUTABLE)
             .arg(SERVE_COMMAND)
-            .current_dir(place.path())
+            .current_dir(place)
             .env_remove(BASE_VARIABLE)
             .spawn()
             .unwrap();
-        let process = PathBuf::from(format!("/proc/{}", engine.id()));
+        let line = PathBuf::from(format!("/proc/{}/cmdline", child.id()));
+        let expected = format!("{OWN_EXECUTABLE}\0{SERVE_COMMAND}\0");
         let started = Instant::now();
-        while !default_runtime().is_served_by(&process) && started.elapsed().as_secs() < 20 {
+        while fs::read(&line).unwrap() != expected.as_bytes() && started.elapsed().as_secs() < 20 {
             std::thread::yield_now();
         }
-        let seen = default_runtime().is_served_by(&process);
-        engine.kill().unwrap();
-        engine.wait().unwrap();
-        assert!(seen);
+        child
+    }
+
+    fn taken_for_the_engine(mut child: std::process::Child, after: impl FnOnce()) -> bool {
+        after();
+        let process = PathBuf::from(format!("/proc/{}", child.id()));
+        let taken = default_runtime().is_served_by(&process);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        taken
+    }
+
+    #[test]
+    fn the_engine_is_known_by_its_command_and_its_program() {
+        let place = tempfile::tempdir().unwrap();
+        let imitation = stand_in(Path::new("/bin/sh"), place.path());
+        assert!(!taken_for_the_engine(imitation, || ()));
+
+        let program = place.path().join("drover-engine-linux-x86_64");
+        fs::copy("/bin/sh", &program).unwrap();
+        assert!(taken_for_the_engine(
+            stand_in(&program, place.path()),
+            || ()
+        ));
+        let replaced = stand_in(&program, place.path());
+        assert!(taken_for_the_engine(replaced, || fs::remove_file(&program).unwrap()));
+
+        assert!(is_the_engine(Path::new(
+            "/home/dev/.local/bin/drover-engine"
+        )));
+        assert!(is_the_engine(Path::new(
+            "/home/dev/drover-engine (deleted)"
+        )));
+        assert!(!is_the_engine(Path::new("/usr/bin/ollama")));
+        assert!(!is_the_engine(Path::new("/drover-engine/sh")));
+        assert_eq!(
+            fs::read_link(format!("/proc/{}/ns/pid", std::process::id())).ok(),
+            own_namespace()
+        );
+        assert!(own_namespace().is_some());
     }
 
     #[test]
