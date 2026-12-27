@@ -17,6 +17,7 @@ import { terminalOptions } from './terminalOptions'
 
 const RETRY_DELAYS_MS = [1500, 3000, 6000, 12000]
 const RESIZE_PAUSE_MS = 100
+const CLOSE_WAIT_MS = 2000
 
 const props = defineProps({
   machineId: { type: String, required: true },
@@ -273,7 +274,7 @@ onBeforeUnmount(() => {
   if (connection) {
     const closing = connection
     outgoing
-      .whenEmpty()
+      .whenEmpty(CLOSE_WAIT_MS)
       .then(() => closing.close())
       .catch((err) => console.error(err))
   }

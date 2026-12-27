@@ -257,7 +257,7 @@ export function createFleetActions(api = backend, state = fleet) {
       return (await api.machineProbe(host, port)).windows
     } catch (error) {
       console.error(error)
-      return false
+      return null
     }
   }
 

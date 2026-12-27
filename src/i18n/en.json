@@ -66,6 +66,8 @@
     "windowsAnnounced": "This is a Windows machine. Sessions need tmux: they can work only if its SSH server opens a WSL (Linux) shell. Otherwise, add the Linux installed in it with WSL, on its own port.",
     "continueAnyway": "Continue anyway",
     "authorizeWindows": "1. Add this public key where its SSH server reads it. For an administrator account: {path}",
+    "authorizeUnknown": "Drover could not tell whether this machine runs Linux or Windows. Follow the step 1 that fits it.",
+    "authorizeIfWindows": "1. Or, on Windows, add this public key where its SSH server reads it. For an administrator account: {path}",
     "authorizeIntro": "This machine does not know this key yet.",
     "authorizeTitle": "Allow Drover to connect",
     "removeConfirm": "Remove {label} from Drover? Sessions running on the machine are not stopped.",

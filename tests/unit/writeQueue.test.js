@@ -45,11 +45,11 @@ describe('write queue', () => {
   it('says when everything typed has left, so that the terminal is closed after it', async () => {
     const { sent, send, next } = slowSender()
     const queue = createWriteQueue(send)
-    await queue.whenEmpty()
+    await queue.whenEmpty(1000)
     queue.push(bytes('a'))
     queue.push(bytes('b'))
     let empty = false
-    queue.whenEmpty().then(() => (empty = true))
+    queue.whenEmpty(1000).then(() => (empty = true))
     next().resolve()
     await settled()
     expect(empty).toBe(false)
@@ -57,6 +57,20 @@ describe('write queue', () => {
     next().resolve()
     await settled()
     expect(empty).toBe(true)
+  })
+
+  it('stops waiting for a send that never returns', async () => {
+    vi.useFakeTimers()
+    const { send } = slowSender()
+    const queue = createWriteQueue(send)
+    queue.push(bytes('a'))
+    let released = false
+    queue.whenEmpty(2000).then(() => (released = true))
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(released).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(released).toBe(true)
+    vi.useRealTimers()
   })
 
   it('reports a failed send and goes on with the next one', async () => {
