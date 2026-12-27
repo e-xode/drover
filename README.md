@@ -65,6 +65,9 @@ reconnecting or listing sessions.
   once it is installed.
 - **Updates**: Drover never replaces or stops an engine by itself, so that an update of the
   application cannot end your sessions.
+- **If Drover says the engine refuses its folder in `/tmp`**: `ls -ld /tmp/drover-$(id -u)` shows
+  its owner and rights. If it is yours, `chmod 700 /tmp/drover-$(id -u)` corrects it; if it belongs
+  to another account, ask the machine's administrator to remove it.
 - **To remove it**, on the machine (this ends the sessions it holds):
 
   ```bash

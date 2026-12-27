@@ -113,8 +113,8 @@ One SSH connection per machine carries all its channels; it is reopened when nee
 `crates/drover-engine` is a static Linux binary (x86_64, musl) carried inside the application
 (`engine_bundle.rs`, feature `bundled-engine`). On a machine it lives in one file,
 `~/.local/share/drover/engine/drover-engine`, and holds tabs in a daemon reached through a socket
-in `/tmp/drover-<uid>/`. It relays bytes and never adds any to a program's output; history and
-scrolling belong to xterm.js.
+in `/tmp/drover-<uid>/`. It relays the bytes of a program as they come and adds none to that live stream;
+on attach it first sends a reset, the history it holds and a redraw. Scrolling belongs to xterm.js.
 
 The core keeps no memory of which machine has it. Every script sent starts by looking for that
 file and asking its version (`engine_cli::locate`), and `tmux.rs` composes "the engine if it is
@@ -134,17 +134,21 @@ same words: the login shell only starts `sh`.
 So tabs already in tmux stay listed and usable, new tabs go to the engine, and names never collide
 because they are chosen from the one list. An engine that answers another contract number than the
 core's (`engine_cli::CONTRACT`) makes the listing fail with `engine_version`: it is neither driven
-nor replaced. Three states of an engine that cannot be driven are kept apart:
+nor replaced. The states of an engine that cannot be driven are kept apart, on one rule: whenever
+the engine may hold sessions, the listing fails instead of leaving them out.
 
 - **It does not answer** (its code `unreachable`, or a failure of `list`): the listing fails with
   `engine_unreachable`, never an empty list. For one tab (`has` failing other than "unknown tab"),
   the script uses tmux only if tmux holds that very tab; otherwise it ends with a non-zero status.
   `attach` then writes nothing: a pane receives no byte that a program did not write, so its
   reconnection delays keep growing and stop after the last one.
-- **The file cannot run there** (`version` prints nothing: a home shared with another
-  architecture; or `list` answers `unsafe_runtime`): the engine is left out, tmux sessions are
-  listed and driven as before, and new tabs go to tmux when the file cannot start. A listing with
-  no session at all fails with `engine_unusable` instead of reading as empty.
+  Renaming a session stops before the first rename. `version` printing nothing while the daemon's
+  socket exists (`/tmp/drover-<uid>/engine.sock`) is this state too.
+- **The file cannot run there** (`version` prints nothing and there is no socket: a home shared
+  with another architecture): no engine session can exist, so the machine is driven with tmux
+  exactly as if the file were absent. Without tmux, every guarded script answers `engine_unusable`.
+- **Its runtime directory is refused** (`unsafe_runtime`): the listing and every engine command
+  fail with `engine_unsafe`, with or without tmux, since a daemon may still hold sessions there.
 - **Another contract**: `engine_version`, as above; only `version` is ever asked of it.
 
 Installing is `Drover::engine_install`, called by the command `engine_install(machineId)` and by

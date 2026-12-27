@@ -168,7 +168,8 @@
     "engine_install_failed": "Le moteur n’a pas pu être installé. Il lui faut la commande sha256sum et un dossier personnel où un fichier peut être écrit et exécuté.",
     "engine_version": "Le moteur de sessions présent sur cette machine n’est pas de ceux que cette version de Drover sait piloter. Drover ne le remplace jamais de lui-même : le README indique comment le retirer.",
     "engine_unreachable": "Le moteur de sessions de Drover ne répond pas sur cette machine. Ses sessions ne sont pas perdues : réessayez dans un instant.",
-    "engine_unusable": "Le fichier du moteur de sessions de Drover ne peut pas s’exécuter sur cette machine : il a été construit pour un autre type de machine, ou son dossier dans /tmp n’est pas sûr. Les sessions de tmux ne sont pas touchées. Le README indique comment retirer le moteur.",
+    "engine_unusable": "Le fichier du moteur de sessions de Drover ne peut pas s’exécuter sur cette machine, comme lorsqu’il a été construit pour un autre type de machine, et tmux n’est pas installé. Installez tmux, ou retirez le fichier comme l’indique le README.",
+    "engine_unsafe": "Le moteur de sessions de Drover refuse son dossier dans /tmp sur cette machine, car il n’est pas réservé à votre compte. Les sessions ne peuvent pas être affichées tant que ce n’est pas corrigé : le README indique comment.",
     "windows_machine": "C’est une machine Windows. Drover peut fonctionner sur Windows, mais pas y ouvrir de sessions : il leur faut tmux, que Windows n’a pas. Pour utiliser ce PC, installez-y Linux (WSL) avec un serveur SSH et tmux, puis ajoutez ce Linux avec son propre port.",
     "attempts_paused": "Trois refus de suite. Drover fait une pause pour que la machine ne vous bloque pas : réessayez dans 10 minutes."
   }

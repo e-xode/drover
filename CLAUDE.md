@@ -39,9 +39,10 @@ user's explicit action.
 interface sends names and choices, never shell text.
 
 **The session engine runs on the user's machine** — `crates/drover-engine` is installed only after
-the user's click for that machine and an installed engine is never overwritten. A tab starts only
-a program from a closed list, chosen by its kind. The engine writes no terminal content to disk or
-logs and adds nothing to a program's output.
+the user's click for that machine and an installed engine is never overwritten. A tab starts the
+user's login shell and, for an agent, types into it one word from a closed list, chosen by the
+tab's kind. The engine writes no terminal content to disk or logs. It adds nothing to the live
+stream of a program; on attach it sends a reset, the history it holds and a redraw.
 
 **Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
 `src-tauri` only adapts it to commands and events.

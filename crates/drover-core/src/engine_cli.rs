@@ -8,7 +8,8 @@ pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
 pub const LOST: &str = "echo 'drover-engine: unreachable' >&2; exit 1";
 pub const UNUSABLE_MARKER: &str = "__drover_engine_unusable";
-pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ "$x" != unusable ] || echo __drover_engine_unusable; [ -z "$e" ] || "$e" list 2>/dev/null || { "$e" list 2>&1 >/dev/null | grep -q unsafe_runtime && echo __drover_engine_unusable || echo __drover_engine_failed; }"#;
+pub const UNSAFE_MARKER: &str = "__drover_engine_unsafe";
+pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ -z "$e" ] || "$e" list 2>/dev/null || { "$e" list 2>&1 >/dev/null | grep -q unsafe_runtime && echo __drover_engine_unsafe || echo __drover_engine_failed; }"#;
 const UNREACHABLE: &str = "drover-engine: unreachable";
 const UNSAFE_RUNTIME: &str = "drover-engine: unsafe_runtime";
 const SUPPORTED_SYSTEMS: [&str; 1] = ["Linux x86_64"];
@@ -21,7 +22,7 @@ const PLACE: &str = r#"d="$HOME/.local/share/drover/engine"; f="$d/drover-engine
 
 pub fn locate() -> String {
     format!(
-        r#"e="$HOME/.local/share/drover/engine/drover-engine"; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; own() {{ [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
+        r#"e="$HOME/.local/share/drover/engine/drover-engine"; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") e=; if [ -S "${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}/drover-$(id -u)/engine.sock" ]; then x=lost; else x=unusable; fi;; *) x=other; e=;; esac; else e=; fi; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
     )
 }
 
@@ -107,12 +108,19 @@ pub fn check_version(line: &str) -> Result<(), CoreError> {
 
 pub fn refused(output: &ExecOutput) -> Result<(), CoreError> {
     if output.stderr.contains(UNSAFE_RUNTIME) {
-        return Err(CoreError::EngineUnusable);
+        return Err(CoreError::EngineUnsafe);
     }
     if output.stderr.contains(UNREACHABLE) {
         return Err(CoreError::EngineUnreachable);
     }
+    if marks(&output.stdout, UNUSABLE_MARKER) {
+        return Err(CoreError::EngineUnusable);
+    }
     Ok(())
+}
+
+fn marks(output: &str, marker: &str) -> bool {
+    output.lines().any(|line| line.trim() == marker)
 }
 
 pub fn check_listed(output: &str) -> Result<(), CoreError> {
@@ -121,14 +129,13 @@ pub fn check_listed(output: &str) -> Result<(), CoreError> {
         .filter_map(|line| line.strip_prefix(VERSION_MARKER))
         .filter_map(|rest| rest.strip_prefix('|'))
         .try_for_each(check_version)?;
-    if output.lines().any(|line| line.trim() == FAILED_MARKER) {
+    if marks(output, UNSAFE_MARKER) {
+        return Err(CoreError::EngineUnsafe);
+    }
+    if marks(output, FAILED_MARKER) {
         return Err(CoreError::EngineUnreachable);
     }
     Ok(())
-}
-
-pub fn unusable(output: &str) -> bool {
-    output.lines().any(|line| line.trim() == UNUSABLE_MARKER)
 }
 
 fn marked<'a>(output: &'a str, marker: &str) -> Option<&'a str> {
@@ -436,11 +443,21 @@ mod tests {
             check_listed(listed).unwrap_err().code(),
             "engine_unreachable"
         );
-        assert!(unusable("__drover_engine_unusable\n__drover_now|5\n"));
-        assert!(!unusable(listed));
+        let unsafe_folder =
+            "__drover_engine_unsafe\n//|drv_old_bash_1|0|1|1|/dev/pts/1|bash|||/srv\n";
+        assert_eq!(
+            check_listed(unsafe_folder).unwrap_err().code(),
+            "engine_unsafe"
+        );
+        assert_eq!(
+            refused(&answer(0, "__drover_engine_unusable\n"))
+                .unwrap_err()
+                .code(),
+            "engine_unusable"
+        );
         for (said, code) in [
             ("drover-engine: unreachable\n", "engine_unreachable"),
-            ("drover-engine: unsafe_runtime\n", "engine_unusable"),
+            ("drover-engine: unsafe_runtime\n", "engine_unsafe"),
         ] {
             let answer = ExecOutput {
                 status: Some(1),

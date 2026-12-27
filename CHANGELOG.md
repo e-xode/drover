@@ -16,7 +16,7 @@ All notable changes to Drover are documented here. The format follows
 - In a tab kept by the engine, scrolling is the terminal's own: the wheel no longer makes a round
   trip to the machine. Sessions already in `tmux` stay listed and usable; new tabs go to the engine
   once it is installed. An engine file that cannot run on a machine (another architecture on a
-  shared home directory) leaves its `tmux` sessions listed and usable.
+  shared home directory) leaves that machine working with `tmux` as before.
 - The visible terminal is drawn by the graphics card when there is one, which makes scrolling and
   redraws lighter on a large window. Without one, or if it fails, the terminal is drawn as before.
   `"renderer": "dom"` under `terminal` in `config.json` turns it off.
@@ -36,7 +36,7 @@ All notable changes to Drover are documented here. The format follows
 - A large paste is no longer cut when its tab is closed while it is still leaving: the terminal is
   closed once nothing has left for two seconds, not two seconds after the request.
 - Closing a terminal whose connection is stuck no longer holds up the other terminals.
-- A machine whose login shell is not a POSIX shell (fish) lists, opens and closes its sessions:
+- A machine whose login shell is fish lists, opens and closes its sessions:
   what Drover sends is run by `sh`.
 - A machine that hangs up at the first refused key (`MaxAuthTries 1`) is reported as refusing the
   key, not as unreachable, and counts towards the pause after three refusals.

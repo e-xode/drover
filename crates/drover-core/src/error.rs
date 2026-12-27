@@ -69,6 +69,8 @@ pub enum CoreError {
     EngineVersion,
     #[error("the session engine on the machine cannot run there")]
     EngineUnusable,
+    #[error("the session engine refuses its runtime directory on the machine")]
+    EngineUnsafe,
     #[error("the session engine on the machine does not answer")]
     EngineUnreachable,
     #[error("unknown terminal")]
@@ -115,6 +117,7 @@ impl CoreError {
             CoreError::EngineInstallFailed(_) => "engine_install_failed",
             CoreError::EngineVersion => "engine_version",
             CoreError::EngineUnusable => "engine_unusable",
+            CoreError::EngineUnsafe => "engine_unsafe",
             CoreError::EngineUnreachable => "engine_unreachable",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
