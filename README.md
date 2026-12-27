@@ -60,8 +60,8 @@ with the command it shows you.
 | Linux | `.deb`, `.AppImage` | Built; little tried so far. |
 | Android | `.apk` (arm64) | An early version was built; not yet tried on a phone. Uses a single key, created in the application. |
 
-There is no macOS version. The repository is private and installers are not published: people with
-access can [build them](docs/building.md).
+There is no macOS version. No release is published yet: you can
+[build the installers](docs/building.md) yourself.
 
 ## Configuration
 
