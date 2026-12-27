@@ -6,6 +6,34 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+### Added
+
+- Drag machines and sessions in the left column to order them; on a touch screen, by their grip.
+  The order of machines is kept on the device, the order of sessions on the machine.
+- A chevron folds a machine to hide its sessions; the number of them stays, with a dot when one
+  is active.
+- Double-click a tab to give it a name of your own; an empty name brings back the default one.
+- The installers carry `THIRD_PARTY_NOTICES.txt`: the libraries Drover contains, and the text of
+  their licences. The AppImage also carries the notices of the system libraries it bundles.
+
+### Changed
+
+- Closing a tab stops it at once, without asking. Removing a machine still asks.
+- One set of drawn icons, all the same size, replaces the text symbols; removing a machine shows a
+  bin, so it no longer looks like closing a tab.
+- A single **+** adds a tab: a shell, in which you start Claude Code or OpenCode yourself.
+- A build stops when free disk space runs low while it runs, and a release is built from clean
+  caches.
+
+### Fixed
+
+- Leaving a session name unchanged no longer renames it when its folder changed meanwhile.
+- A folder whose name holds a line break no longer shows a session that does not exist.
+- To recognise Claude and OpenCode, only their names are sent back by the machine, never the
+  arguments of the running commands.
+
 ## [0.4.0] - 2026-12-27
 
 ### Changed

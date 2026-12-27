@@ -314,6 +314,10 @@ impl Drover {
         self.config.rename_machine(id, &valid_label(label)?)
     }
 
+    pub fn machines_order(&self, ids: &[String]) -> Result<Vec<Machine>, CoreError> {
+        self.config.order_machines(ids)
+    }
+
     pub async fn machine_remove(&self, id: &str) -> Result<(), CoreError> {
         let key = self.config.get(id)?.key;
         self.config.remove(id)?;
@@ -449,6 +453,26 @@ impl Drover {
         Ok(())
     }
 
+    pub async fn sessions_order(
+        &self,
+        machine_id: &str,
+        names: &[String],
+    ) -> Result<(), CoreError> {
+        let mut sessions = self.sessions_list(machine_id).await?;
+        if sessions.is_empty() {
+            return Ok(());
+        }
+        sessions.sort_by_key(|session| {
+            names
+                .iter()
+                .position(|name| *name == session.name)
+                .unwrap_or(names.len())
+        });
+        self.run(machine_id, &tmux::order_command(&sessions)?)
+            .await?;
+        Ok(())
+    }
+
     pub async fn session_create(
         &self,
         machine_id: &str,
@@ -459,11 +483,12 @@ impl Drover {
         let name = tmux::next_automatic_name(&existing);
         let tab_name = tmux_name(&name, TabKind::Bash, 1)?;
         let tab = self
-            .start_tab(machine_id, tab_name, None, cols, rows)
+            .start_tab(machine_id, tab_name, None, None, cols, rows)
             .await?;
         Ok(Session {
             label: name.clone(),
             name,
+            order: None,
             tabs: vec![tab],
         })
     }
@@ -479,9 +504,8 @@ impl Drover {
     ) -> Result<Tab, CoreError> {
         validate_session_name(session)?;
         let existing = self.sessions_list(machine_id).await?;
-        let directory = existing
-            .iter()
-            .find(|s| s.name == session)
+        let current = existing.iter().find(|s| s.name == session);
+        let directory = current
             .and_then(|s| {
                 s.tabs
                     .iter()
@@ -491,7 +515,8 @@ impl Drover {
             .map(|tab| tab.directory.clone());
         let index = tmux::next_index(&existing, session);
         let name = tmux_name(session, kind, index)?;
-        self.start_tab(machine_id, name, directory.as_deref(), cols, rows)
+        let order = current.and_then(|s| s.order);
+        self.start_tab(machine_id, name, directory.as_deref(), order, cols, rows)
             .await
     }
 
@@ -500,11 +525,12 @@ impl Drover {
         machine_id: &str,
         name: String,
         directory: Option<&str>,
+        order: Option<u32>,
         cols: u32,
         rows: u32,
     ) -> Result<Tab, CoreError> {
         let created = validate_tmux_name(&name)?;
-        let command = tmux::create_command(&name, directory, cols, rows)?;
+        let command = tmux::create_command(&name, directory, order, cols, rows)?;
         let output = self.run(machine_id, &command).await?;
         if output
             .lines()
@@ -520,8 +546,20 @@ impl Drover {
             index: created.index,
             attached: false,
             idle_seconds: 0,
+            title: String::new(),
             directory: directory.unwrap_or_default().to_string(),
         })
+    }
+
+    pub async fn tab_rename(
+        &self,
+        machine_id: &str,
+        tmux_name: &str,
+        title: &str,
+    ) -> Result<(), CoreError> {
+        self.run(machine_id, &tmux::title_command(tmux_name, title)?)
+            .await?;
+        Ok(())
     }
 
     pub async fn tab_kill(&self, machine_id: &str, tmux_name: &str) -> Result<(), CoreError> {

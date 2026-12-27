@@ -231,6 +231,20 @@ async fn machine_rename(
 }
 
 #[tauri::command]
+async fn machines_order(drover: Shared<'_>, ids: Vec<String>) -> Result<Vec<Machine>, CoreError> {
+    drover.machines_order(&ids)
+}
+
+#[tauri::command]
+async fn sessions_order(
+    drover: Shared<'_>,
+    machine_id: String,
+    names: Vec<String>,
+) -> Result<(), CoreError> {
+    drover.sessions_order(&machine_id, &names).await
+}
+
+#[tauri::command]
 async fn session_rename(
     drover: Shared<'_>,
     machine_id: String,
@@ -263,6 +277,16 @@ async fn tab_create(
     drover
         .tab_create(&machine_id, &session, kind, from_tab.as_deref(), cols, rows)
         .await
+}
+
+#[tauri::command]
+async fn tab_rename(
+    drover: Shared<'_>,
+    machine_id: String,
+    tmux_name: String,
+    title: String,
+) -> Result<(), CoreError> {
+    drover.tab_rename(&machine_id, &tmux_name, &title).await
 }
 
 #[tauri::command]
@@ -374,9 +398,12 @@ pub fn run() {
             machine_trust_host_key,
             sessions_list,
             machine_rename,
+            machines_order,
+            sessions_order,
             session_rename,
             session_create,
             tab_create,
+            tab_rename,
             tab_kill,
             terminal_open,
             terminal_write,

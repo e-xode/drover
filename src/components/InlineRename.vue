@@ -4,10 +4,12 @@ import { onMounted, ref } from 'vue'
 const props = defineProps({
   value: { type: String, required: true },
   label: { type: String, required: true },
-  maxlength: { type: Number, required: true }
+  maxlength: { type: Number, required: true },
+  allowEmpty: { type: Boolean, default: false }
 })
 const emit = defineEmits(['submit', 'cancel'])
-const text = ref(props.value)
+const initial = props.value
+const text = ref(initial)
 const input = ref(null)
 let finished = false
 
@@ -17,7 +19,7 @@ function finish(keep) {
   }
   finished = true
   const next = text.value.trim()
-  if (keep && next && next !== props.value) {
+  if (keep && (next || props.allowEmpty) && next !== initial) {
     emit('submit', next)
   } else {
     emit('cancel')

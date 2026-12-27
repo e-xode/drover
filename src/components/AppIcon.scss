@@ -1,0 +1,16 @@
+@use '../styles/variables' as *;
+
+.app-icon {
+  flex: none;
+  width: $icon-size;
+  height: $icon-size;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: $icon-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  &--grip {
+    stroke-width: $icon-stroke-bold;
+  }
+}

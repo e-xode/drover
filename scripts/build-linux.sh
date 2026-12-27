@@ -10,6 +10,7 @@ need cargo "Install Rust with rustup (user level)."
 need pkg-config "See docs/building.md for the system packages."
 pkg-config --exists webkit2gtk-4.1 || fail "webkit2gtk-4.1 development files are missing. See docs/building.md."
 require_free_gb "${DROVER_MIN_FREE_GB:-8}"
+clean_before_release
 require_locked
 LOCK_BEFORE="$(lock_checksum)"
 
@@ -18,7 +19,7 @@ say "Installing front-end dependencies"
 npm ci --no-audit --no-fund
 
 say "Building Drover $(app_version) for Linux ($BUNDLES)"
-APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true npx tauri build --bundles "$BUNDLES"
+with_disk_guard env APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true npx tauri build --bundles "$BUNDLES"
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 fresh_artifacts linux

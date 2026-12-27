@@ -3,9 +3,10 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
-import { TAB_KINDS, tabLabel } from '../shared/names'
+import { tabLabel } from '../shared/names'
 import { actions } from '../stores/fleet'
-import FocusIcon from './FocusIcon.vue'
+import AppIcon from './AppIcon.vue'
+import InlineRename from './InlineRename.vue'
 import KeyBar from './KeyBar.vue'
 
 const props = defineProps({
@@ -17,7 +18,7 @@ const props = defineProps({
 const emit = defineEmits(['open-menu', 'focus-mode'])
 const { t } = useI18n()
 const panes = ref({})
-const stopping = ref(null)
+const renaming = ref('')
 const busy = ref(false)
 const error = ref('')
 
@@ -49,6 +50,7 @@ async function run(job) {
   try {
     await job()
   } catch (err) {
+    console.error(err)
     error.value = t(errorKey(err))
   }
   busy.value = false
@@ -58,8 +60,22 @@ function add(kind) {
   return run(() => actions.addTab(props.machine.id, props.session.name, kind))
 }
 
+async function endRename(job) {
+  renaming.value = ''
+  if (job) {
+    await run(job)
+  }
+  await nextTick()
+  if (document.activeElement === document.body) {
+    activePane.value?.focus?.()
+  }
+}
+
+function rename(tab, title) {
+  return endRename(() => actions.renameTab(props.machine.id, tab.tmuxName, title))
+}
+
 function stop(tab) {
-  stopping.value = null
   return run(() => actions.killTab(props.machine.id, tab.tmuxName))
 }
 </script>
@@ -67,36 +83,42 @@ function stop(tab) {
 <template>
   <section class="session-pane">
     <header v-show="!focused" class="session-pane__bar">
-      <button class="button button--ghost session-pane__menu" type="button" :aria-label="t('sessions.menu')" @click="emit('open-menu')">☰</button>
+      <button class="button button--ghost button--icon session-pane__menu" type="button" :aria-label="t('sessions.menu')" @click="emit('open-menu')"><AppIcon name="menu" /></button>
       <div class="session-pane__tabs" role="tablist">
         <div v-for="tab in session.tabs" :key="tab.tmuxName" class="tab" :class="{ 'tab--active': tab.tmuxName === activeTab }">
+          <InlineRename
+            v-if="renaming === tab.tmuxName"
+            class="tab__rename"
+            :value="label(tab)"
+            :label="t('sessions.renameTab')"
+            :maxlength="64"
+            allow-empty
+            @submit="(title) => rename(tab, title)"
+            @cancel="endRename()"
+          />
           <button
+            v-else
             class="tab__select"
             type="button"
             role="tab"
+            :title="label(tab)"
             :aria-selected="tab.tmuxName === activeTab"
             @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
+            @dblclick="renaming = tab.tmuxName"
           >
             {{ label(tab) }}
           </button>
-          <button class="tab__close" type="button" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stopping = tab">✕</button>
+          <button class="tab__close" type="button" :disabled="busy" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
         </div>
       </div>
-      <div class="session-pane__add" :aria-label="t('sessions.addTab')">
-        <button v-for="kind in TAB_KINDS" :key="kind" class="button button--ghost" type="button" :disabled="busy" @click="add(kind)">
-          + {{ t(`kinds.${kind}`) }}
-        </button>
-        <button class="button button--ghost" type="button" :title="t('focus.enter')" :aria-label="t('focus.enter')" @click="emit('focus-mode')">
-          <FocusIcon />
+      <div class="session-pane__add">
+        <button class="button button--ghost button--icon" type="button" :disabled="busy" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
+        <button class="button button--ghost button--icon" type="button" :title="t('focus.enter')" :aria-label="t('focus.enter')" @click="emit('focus-mode')">
+          <AppIcon name="expand" />
         </button>
       </div>
     </header>
 
-    <div v-if="stopping" class="session-pane__notice" role="alertdialog">
-      <span>{{ t('sessions.closeTabConfirm', { name: label(stopping) }) }}</span>
-      <button class="button" type="button" @click="stopping = null">{{ t('common.cancel') }}</button>
-      <button class="button button--danger" type="button" @click="stop(stopping)">{{ t('sessions.stop') }}</button>
-    </div>
     <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
 
     <div class="session-pane__body">

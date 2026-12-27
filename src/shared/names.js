@@ -1,5 +1,3 @@
-export const TAB_KINDS = ['claude', 'opencode', 'bash']
-
 const SESSION_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
 
 export function isValidSessionName(name) {
@@ -17,7 +15,7 @@ export function suggestSessionName(text) {
 }
 
 export function tabLabel(tab, kindLabel) {
-  return `${kindLabel} ${tab.index}`
+  return tab.title || `${kindLabel} ${tab.index}`
 }
 
 export function selectionKey(machineId, session) {

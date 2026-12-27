@@ -91,6 +91,18 @@ button {
       color: $color-text;
     }
   }
+
+  &--icon {
+    flex: none;
+    width: $space-6;
+    height: $space-6;
+    min-height: $space-6;
+    padding: 0;
+
+    &:hover:not(:disabled) {
+      background: $color-surface-raised;
+    }
+  }
 }
 
 .field {

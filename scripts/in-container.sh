@@ -3,8 +3,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 MODE="${1:-}"
 case "$MODE" in
-  check|build-linux|fmt|clean) ;;
-  *) fail "usage: scripts/in-container.sh check|build-linux|fmt|clean" ;;
+  check|build-linux|fmt|notices|clean) ;;
+  *) fail "usage: scripts/in-container.sh check|build-linux|fmt|notices|clean" ;;
 esac
 
 need docker "The container route needs Docker, without sudo."
@@ -17,9 +17,13 @@ RUN_ID="drover-$MODE-$$"
 SSHD="$RUN_ID-sshd"
 KEYS_VOLUME="$RUN_ID-keys"
 
-if [ "$MODE" = "clean" ]; then
+clean_caches() {
   docker volume rm -f "$REGISTRY_VOLUME" "$TARGET_VOLUME" >/dev/null
-  docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(drover-toolchain|drover-test-sshd):' | xargs -r docker rmi >/dev/null
+  docker images --format '{{.Repository}}:{{.Tag}}' | { grep -E '^(drover-toolchain|drover-test-sshd):' || true; } | xargs -r docker rmi >/dev/null
+}
+
+if [ "$MODE" = "clean" ]; then
+  clean_caches
   report_disk
   exit 0
 fi
@@ -33,9 +37,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+BUILD_OPTIONS=()
+if [ "$MODE" = "build-linux" ] && is_release; then
+  say "Release build: starting from clean caches"
+  clean_caches
+  BUILD_OPTIONS=(--pull --no-cache)
+fi
+
 if ! docker image inspect "$TOOLS_IMAGE" >/dev/null 2>&1; then
   say "Building the tool image $TOOLS_IMAGE (first run only)"
-  docker build -q -t "$TOOLS_IMAGE" "$ROOT/scripts/container" >/dev/null
+  with_disk_guard docker build -q "${BUILD_OPTIONS[@]}" -t "$TOOLS_IMAGE" "$ROOT/scripts/container" >/dev/null
 fi
 
 NETWORK=()
@@ -56,6 +67,8 @@ if [ "$MODE" = "check" ]; then
   COMMAND="npm ci --no-audit --no-fund && ./scripts/check.sh"
 elif [ "$MODE" = "fmt" ]; then
   COMMAND="cargo fmt --all"
+elif [ "$MODE" = "notices" ]; then
+  COMMAND="npm ci --no-audit --no-fund && node scripts/third-party-notices.mjs"
 else
   COMMAND="./scripts/build-linux.sh"
 fi
@@ -63,13 +76,13 @@ fi
 say "Running '$MODE' in a container: this server has no Rust toolchain"
 docker create --name "$RUN_ID" "${NETWORK[@]}" \
   -v "$REGISTRY_VOLUME:/usr/local/cargo/registry" -v "$TARGET_VOLUME:/target" \
-  -e DROVER_KEEP_TARGET="${DROVER_KEEP_TARGET:-0}" -e DROVER_LINUX_BUNDLES="${DROVER_LINUX_BUNDLES:-deb,appimage}" \
+  -e DROVER_MIN_FREE_GB="${DROVER_MIN_FREE_GB:-8}" -e DROVER_KEEP_TARGET="${DROVER_KEEP_TARGET:-0}" -e DROVER_LINUX_BUNDLES="${DROVER_LINUX_BUNDLES:-deb,appimage}" \
   "$TOOLS_IMAGE" bash -c "$COMMAND" >/dev/null
 (cd "$ROOT" && git ls-files -z --cached --others --exclude-standard | tar --null --ignore-failed-read -T - -cf -) \
   | docker cp - "$RUN_ID:/build"
 
 STATUS=0
-docker start -a "$RUN_ID" || STATUS=$?
+with_disk_guard docker start -a "$RUN_ID" || STATUS=$?
 
 if [ "$STATUS" -eq 0 ] && [ "$MODE" = "fmt" ]; then
   FORMATTED="$(mktemp)"
@@ -82,6 +95,10 @@ if [ "$STATUS" -eq 0 ] && [ "$MODE" = "fmt" ]; then
     say "Formatted $file"
   done
   rm -f "$FORMATTED"
+fi
+
+if [ "$STATUS" -eq 0 ] && [ "$MODE" = "notices" ]; then
+  docker cp "$RUN_ID:/build/THIRD_PARTY_NOTICES.txt" "$ROOT/THIRD_PARTY_NOTICES.txt"
 fi
 
 if [ "$STATUS" -eq 0 ] && [ "$MODE" = "build-linux" ]; then

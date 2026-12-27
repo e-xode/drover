@@ -95,6 +95,19 @@ impl ConfigStore {
         Ok(updated)
     }
 
+    pub fn order_machines(&self, ids: &[String]) -> Result<Vec<Machine>, CoreError> {
+        let _guard = self.lock()?;
+        let mut config = self.read()?;
+        config.machines.sort_by_key(|entry| {
+            ids.iter()
+                .position(|id| *id == entry.id)
+                .unwrap_or(ids.len())
+        });
+        let ordered = self.machines_of(&config)?;
+        self.write(&config)?;
+        Ok(ordered)
+    }
+
     pub fn set_machine_key(&self, id: &str, key: &str) -> Result<Machine, CoreError> {
         let _guard = self.lock()?;
         let mut config = self.read()?;
@@ -320,6 +333,35 @@ mod tests {
         store.remove("a").unwrap();
         assert!(matches!(store.get("a"), Err(CoreError::MachineNotFound)));
         assert!(matches!(store.remove("a"), Err(CoreError::MachineNotFound)));
+    }
+
+    #[test]
+    fn machines_keep_the_order_they_were_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let store = ConfigStore::new(path.clone());
+        for id in ["a", "b", "c", "d"] {
+            store.add(sample(id)).unwrap();
+        }
+        store.add_key("id_own").unwrap();
+        store.set_machine_key("c", "id_own").unwrap();
+        store.replace_host_key("c", HOST_KEY).unwrap();
+        let wanted = ["c", "gone", "a"].map(String::from);
+        let ids = |machines: Vec<Machine>| -> Vec<String> {
+            machines.into_iter().map(|machine| machine.id).collect()
+        };
+        assert_eq!(
+            ids(store.order_machines(&wanted).unwrap()),
+            ["c", "a", "b", "d"]
+        );
+        let reopened = ConfigStore::new(path);
+        assert_eq!(ids(reopened.list().unwrap()), ["c", "a", "b", "d"]);
+        assert_eq!(reopened.keys().unwrap(), ["id_own"]);
+        let kept = reopened.get("c").unwrap();
+        assert_eq!(
+            (kept.key.as_str(), kept.host_key.as_str()),
+            ("id_own", HOST_KEY)
+        );
     }
 
     #[cfg(unix)]

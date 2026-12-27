@@ -1,4 +1,5 @@
 <script setup>
+import AppIcon from './AppIcon.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -28,7 +29,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <div class="dialog__panel">
       <header class="dialog__header">
         <h2 class="dialog__title">{{ title }}</h2>
-        <button v-if="dismissible" class="button button--ghost" type="button" :aria-label="t('common.close')" @click="emit('close')">✕</button>
+        <button v-if="dismissible" class="button button--ghost button--icon" type="button" :aria-label="t('common.close')" @click="emit('close')"><AppIcon name="close" /></button>
       </header>
       <div ref="body" class="dialog__body">
         <slot />

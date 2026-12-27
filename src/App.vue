@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from './backend'
-import FocusIcon from './components/FocusIcon.vue'
+import AppIcon from './components/AppIcon.vue'
 import HostKeyDialog from './components/HostKeyDialog.vue'
 import KeyGate from './components/KeyGate.vue'
 import MachineDialog from './components/MachineDialog.vue'
@@ -96,7 +96,7 @@ onBeforeUnmount(() => {
       <p v-else class="app__empty muted">{{ t('sessions.empty') }}</p>
     </main>
     <button v-if="focused" class="button app__leave-focus" type="button" :title="t('focus.leave')" :aria-label="t('focus.leave')" @click="setFocused(false)">
-      <FocusIcon leaving />
+      <AppIcon name="collapse" />
     </button>
 
     <MachineDialog v-if="dialog?.name === 'machine'" @close="dialog = null" />

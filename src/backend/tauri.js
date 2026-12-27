@@ -52,9 +52,12 @@ export function createTauriBackend() {
     sessionsList: (machineId) => invoke('sessions_list', { machineId }),
     machineRename: (machineId, label) => invoke('machine_rename', { machineId, label }),
     sessionRename: (machineId, session, name) => invoke('session_rename', { machineId, session, name }),
+    machinesOrder: (ids) => invoke('machines_order', { ids }),
+    sessionsOrder: (machineId, names) => invoke('sessions_order', { machineId, names }),
     sessionCreate: (machineId, cols, rows) => invoke('session_create', { machineId, cols, rows }),
     tabCreate: (machineId, session, kind, fromTab, cols, rows) =>
       invoke('tab_create', { machineId, session, kind, fromTab: fromTab || null, cols, rows }),
+    tabRename: (machineId, tmuxName, title) => invoke('tab_rename', { machineId, tmuxName, title }),
     tabKill: (machineId, tmuxName) => invoke('tab_kill', { machineId, tmuxName }),
     async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
       await subscribe()
