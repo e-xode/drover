@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/drover-core", "src-tauri"]
+members = ["crates/drover-core", "crates/drover-engine", "src-tauri"]
 
 [workspace.package]
 version = "0.6.0"
@@ -11,3 +11,15 @@ license = "MIT"
 strip = true
 lto = "thin"
 opt-level = "s"
+
+[profile.dev.package.drover-engine]
+opt-level = 3
+
+[profile.dev.package.vt100]
+opt-level = 3
+
+[profile.dev.package.vte]
+opt-level = 3
+
+[profile.dev.package.unicode-width]
+opt-level = 3
