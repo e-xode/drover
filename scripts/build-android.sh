@@ -47,12 +47,13 @@ UNSIGNED="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.ap
 [ -n "$UNSIGNED" ] || fail "no APK was produced."
 mkdir -p "$ARTIFACTS/android"
 OUTPUT="$ARTIFACTS/android/drover-$(app_version)-$ABI_TARGET.apk"
-"$BUILD_TOOLS/zipalign" -f 4 "$UNSIGNED" "$OUTPUT.aligned"
+ALIGNED="$ARTIFACTS/android/aligned.apk"
+"$BUILD_TOOLS/zipalign" -f 4 "$UNSIGNED" "$ALIGNED"
 
 if [ -f "$KEYSTORE" ] && [ -f "$KEYSTORE_PASSWORD_FILE" ]; then
   say "Signing with the release key"
   "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
-    --ks-pass "file:$KEYSTORE_PASSWORD_FILE" --out "$OUTPUT" "$OUTPUT.aligned"
+    --ks-pass "file:$KEYSTORE_PASSWORD_FILE" --out "$OUTPUT" "$ALIGNED"
 else
   say "No release key at $KEYSTORE: signing with a throw-away test key (not for distribution)"
   OUTPUT="${OUTPUT%.apk}-testkey.apk"
@@ -60,10 +61,10 @@ else
   "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$TEST_KEY" -storepass drover-test -keypass drover-test \
     -alias drover -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Drover test build" >/dev/null 2>&1
   "$BUILD_TOOLS/apksigner" sign --ks "$TEST_KEY" --ks-key-alias drover --ks-pass pass:drover-test \
-    --out "$OUTPUT" "$OUTPUT.aligned"
+    --out "$OUTPUT" "$ALIGNED"
   rm -rf "$(dirname "$TEST_KEY")"
 fi
-rm -f "$OUTPUT.aligned" "$OUTPUT.idsig"
+rm -f "$ALIGNED" "$OUTPUT.idsig"
 "$BUILD_TOOLS/apksigner" verify --print-certs "$OUTPUT" | head -3
 (cd "$ARTIFACTS/android" && sha256sum -- *.apk > SHA256SUMS && cat SHA256SUMS)
 
