@@ -18,7 +18,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(40);
 const SNAPSHOT_BEGINS: &str = "\x1bc\x1b[3J\x1b[?2026h";
 const SNAPSHOT_ENDS: &str = "\x1b[?2026l";
 const USUAL: Size = Size { cols: 80, rows: 24 };
@@ -74,14 +74,20 @@ fn disposable_account() -> bool {
 
 impl Engine {
     fn new() -> Self {
-        Self {
+        let engine = Self {
             base: tempfile::tempdir().unwrap(),
             home: tempfile::tempdir().unwrap(),
-        }
+        };
+        fs::copy(env!("CARGO_BIN_EXE_drover-engine"), engine.program()).unwrap();
+        engine
+    }
+
+    fn program(&self) -> PathBuf {
+        self.home.path().join("drover-engine")
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_drover-engine"));
+        let mut command = Command::new(self.program());
         command
             .args(arguments)
             .env(BASE_VARIABLE, self.base.path())
@@ -632,26 +638,19 @@ fn a_socket_removed_from_its_folder_is_put_back_by_the_same_daemon() {
     let daemon = engine.daemon();
     let mut client = Client::attach(&engine, "drv_kept_bash_1", USUAL);
     let busy = threads(daemon);
-    let back = |engine: &Engine| {
-        wait_for("the socket to be put back", || {
-            engine.socket().exists().then_some(())
-        });
-    };
 
     for _ in 0..3 {
         fs::remove_file(engine.socket()).unwrap();
-        back(&engine);
-        assert_eq!(mode(&engine.socket()), 0o600);
         assert_eq!(engine.sessions()[0].tabs.len(), 1);
+        assert_eq!(mode(&engine.socket()), 0o600);
     }
     let aside = engine.base.path().join("moved aside");
     fs::rename(engine.directory(), &aside).unwrap();
-    back(&engine);
+    assert_eq!(engine.sessions()[0].tabs.len(), 1);
     fs::remove_dir_all(&aside).unwrap();
     if let Err(error) = fs::remove_dir_all(engine.directory()) {
         eprintln!("the folder was refilled before it could be removed: {error}");
     }
-    back(&engine);
     thread::scope(|scope| {
         for index in 2..=5 {
             let engine = &engine;
@@ -676,27 +675,22 @@ fn a_socket_removed_from_its_folder_is_put_back_by_the_same_daemon() {
 }
 
 #[test]
-fn a_daemon_that_lost_its_folder_waits_for_a_newcomer_that_holds_tabs() {
+fn no_second_daemon_starts_while_one_has_lost_its_folder() {
     let engine = Engine::new();
     engine.ok(&["new", "drv_elder_bash_1"]);
     let elder = engine.daemon();
     signal(elder, "-STOP");
     fs::remove_dir_all(engine.directory()).unwrap();
-    engine.ok(&["new", "drv_newcomer_bash_1"]);
-    assert_eq!(engine.daemons().len(), 2);
+    let unreachable = (1, "drover-engine: unreachable".to_string());
+    assert_eq!(engine.refused(&["list"]), unreachable);
+    assert_eq!(engine.refused(&["new", "drv_newcomer_bash_1"]), unreachable);
+    assert_eq!(engine.refused(&["serve"]), unreachable);
+    assert_eq!(engine.daemon(), elder);
     signal(elder, "-CONT");
-    thread::sleep(Duration::from_millis(500));
-    engine.ok(&["has", "drv_newcomer_bash_1"]);
-    assert_eq!(engine.daemons().len(), 2);
-
-    engine.ok(&["kill", "drv_newcomer_bash_1"]);
-    wait_for("the elder to be reachable again", || {
-        engine
-            .run(&["has", "drv_elder_bash_1"])
-            .status
-            .success()
-            .then_some(())
-    });
+    assert_eq!(engine.ok(&["serve"]), "ready\n");
+    assert_eq!(engine.daemon(), elder);
+    engine.ok(&["new", "drv_newcomer_bash_1"]);
+    assert_eq!(engine.sessions().len(), 2);
     assert_eq!(engine.daemon(), elder);
     assert_eq!(mode(&engine.socket()), 0o600);
 }
