@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+if [ -n "${DROVER_TEST_SSH_HOST:-}" ]; then
+  cd "$ROOT"
+  DROVER_TEST_REQUIRED=1 exec cargo test --locked -p drover-core --test ssh_integration -- --nocapture
+fi
+
 need docker "The integration test starts a throw-away SSH server in a container."
 need cargo "Install Rust with rustup (user level)."
 

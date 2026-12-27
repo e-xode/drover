@@ -21,7 +21,30 @@ The disk is shared with production image builds.
 - A build refuses to start under `DROVER_MIN_FREE_GB` (default 8) of free space.
 - Release build directories are deleted at the end unless `DROVER_KEEP_TARGET=1`.
 
-## Prerequisites on the development server
+- A build that does not get the lock within an hour (`DROVER_LOCK_WAIT`, in seconds) ends with
+  exit code 75. The scripts take the lock themselves: do not wrap them in `flock` as well.
+
+## Without a toolchain: the container route
+
+`./scripts/check.sh` and `./scripts/build-linux.sh` need Rust, a C compiler and the WebKit
+development files. Where `cargo` is not installed, they hand over to `scripts/in-container.sh`,
+which needs only Docker, without root:
+
+- it builds the tool image described by `scripts/container/Dockerfile` (Rust stable with clippy
+  and rustfmt, Node 24, Tauri's system packages) on the first run;
+- it copies the tracked and untracked files of the working tree into a container (nothing is
+  mounted, so the tree is never written by the container), runs the same script there, and for a
+  Linux build copies the installers back to `artifacts/linux/` and checks their checksums;
+- for the check, the throw-away SSH server of `tests/sshd` runs as a second container that shares
+  its network with the first; the key the test authorises lives in a volume deleted at the end;
+- two volumes keep the Cargo registry and the build directory between runs
+  (`drover-cargo-registry`, `drover-cargo-target`). `./scripts/in-container.sh clean` removes
+  them and the two images.
+
+Android has no container route yet: it needs the JDK and the Android SDK below, or the
+`installers` workflow.
+
+## Prerequisites for building without a container
 
 Needs root, once (Tauri's list for Debian and Ubuntu, <https://v2.tauri.app/start/prerequisites/>):
 

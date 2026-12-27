@@ -21,8 +21,18 @@ take_build_lock() {
   if [ -n "${DROVER_BUILD_LOCK:-}" ] && [ -z "${DROVER_LOCK_HELD:-}" ]; then
     need flock "Install util-linux."
     export DROVER_LOCK_HELD=1
-    exec flock "$DROVER_BUILD_LOCK" "$0" "$@"
+    exec flock -w "${DROVER_LOCK_WAIT:-3600}" -E 75 "$DROVER_BUILD_LOCK" "$0" "$@"
   fi
+}
+
+run_in_container_without_cargo() {
+  if [ -z "${DROVER_IN_CONTAINER:-}" ] && ! command -v cargo >/dev/null 2>&1; then
+    exec "$ROOT/scripts/in-container.sh" "$1"
+  fi
+}
+
+lock_checksum() {
+  sha256sum "$ROOT/Cargo.lock" | cut -d' ' -f1
 }
 
 free_gb() {
