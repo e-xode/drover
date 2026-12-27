@@ -20,6 +20,8 @@ const { t } = useI18n()
 const panes = ref({})
 const renaming = ref('')
 const busy = ref(false)
+const CLOSE_GUARD_MS = 500
+const closing = ref(false)
 const error = ref('')
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
@@ -75,8 +77,12 @@ function rename(tab, title) {
   return endRename(() => actions.renameTab(props.machine.id, tab.tmuxName, title))
 }
 
-function stop(tab) {
-  return run(() => actions.killTab(props.machine.id, tab.tmuxName))
+async function stop(tab) {
+  closing.value = true
+  await run(() => actions.killTab(props.machine.id, tab.tmuxName))
+  setTimeout(() => {
+    closing.value = false
+  }, CLOSE_GUARD_MS)
 }
 </script>
 
@@ -108,7 +114,7 @@ function stop(tab) {
           >
             {{ label(tab) }}
           </button>
-          <button class="tab__close" type="button" :disabled="busy" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
+          <button class="tab__close" type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
         </div>
       </div>
       <div class="session-pane__add">
