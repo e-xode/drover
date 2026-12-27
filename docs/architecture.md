@@ -142,10 +142,14 @@ the engine may hold sessions, the listing fails instead of leaving them out.
   the script uses tmux only if tmux holds that very tab; otherwise it ends with a non-zero status.
   `attach` then writes nothing: a pane receives no byte that a program did not write, so its
   reconnection delays keep growing and stop after the last one.
-  Renaming a session stops before the first rename. A daemon's socket
-  (`/tmp/drover-<uid>/engine.sock`) with no engine to ask is this state too, whether the file is
-  missing, not executable or prints no version: with or without tmux, every guarded script fails
-  and `attach` falls back to tmux only for a tab tmux holds.
+  Renaming a session stops before the first rename. A live daemon with no engine to ask is this state
+  too, whether the file is missing, not executable or prints no version: with or without tmux,
+  every guarded script fails and `attach` falls back to tmux only for a tab tmux holds. A daemon
+  counts as live only when `/tmp/drover-<uid>` and its `engine.sock` belong to the account
+  (`[ -O ]`) and `/proc/net/unix` lists that path as listening now (`engine_cli::locate`, function
+  `held`). A socket left by a killed daemon, one in a folder of another account, or a machine
+  without `/proc` changes nothing: a machine with tmux that never had the engine is driven as if
+  `/tmp` were empty.
 - **The file cannot run there** (`version` prints nothing and there is no socket: a home shared
   with another architecture): no engine session can exist, so the machine is driven with tmux
   exactly as if the file were absent. Without tmux, every guarded script answers `engine_unusable`.

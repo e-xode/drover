@@ -22,7 +22,7 @@ const PLACE: &str = r#"d="$HOME/.local/share/drover/engine"; f="$d/drover-engine
 
 pub fn locate() -> String {
     format!(
-        r#"e="$HOME/.local/share/drover/engine/drover-engine"; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; [ -n "$e" ] || [ "$x" = other ] || [ ! -S "${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}/drover-$(id -u)/engine.sock" ] || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
+        r#"e="$HOME/.local/share/drover/engine/drover-engine"; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; held() {{ _s="${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}/drover-$(id -u)"; [ -d "$_s" ] && [ -O "$_s" ] && [ -S "$_s/engine.sock" ] && [ -O "$_s/engine.sock" ] && [ -r /proc/net/unix ] || return 1; while read -r _a _b _c _f _t _g _i _p; do [ "$_f" != 00010000 ] || [ "$_p" != "$_s/engine.sock" ] || return 0; done < /proc/net/unix; return 1; }}; [ -n "$e" ] || [ "$x" = other ] || ! held || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
     )
 }
 

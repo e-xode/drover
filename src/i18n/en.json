@@ -167,7 +167,7 @@
     "engine_unsupported": "The Drover session engine only runs on a Linux x86_64 server for now. Install tmux on this machine instead.",
     "engine_install_failed": "The engine could not be installed. It needs the sha256sum command and a home directory where a file can be written and run.",
     "engine_version": "The session engine on this machine is not one this version of Drover can drive. Drover never replaces it by itself: the README says how to remove it.",
-    "engine_unreachable": "The Drover session engine on this machine does not answer. Its sessions are not lost: retry in a moment.",
+    "engine_unreachable": "The Drover session engine on this machine does not answer, or its file was removed while it still runs. Its sessions are not shown as closed. If the file is still there, retry in a moment; if not, the README says how to end the engine.",
     "engine_unusable": "The Drover session engine file on this machine cannot run there, as when it was built for another kind of machine, and tmux is not installed. Install tmux, or remove the file as the README says.",
     "engine_unsafe": "The Drover session engine refuses its folder in /tmp on this machine, because it is not reserved to your account. Sessions cannot be shown until that is corrected: the README says how.",
     "windows_machine": "This is a Windows machine. Drover can run on Windows, but cannot open sessions there: they need tmux, which Windows does not have. To use this PC, install Linux in it (WSL) with an SSH server and tmux, then add that Linux with its own port.",

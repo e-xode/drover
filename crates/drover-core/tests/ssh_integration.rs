@@ -1013,11 +1013,65 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
         .collect();
     assert_eq!(titles, ["l'été; $(id)", "l'été; $(id)"]);
 
+    an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothing(&dev).await;
+
     dev.close_every_tab().await;
     assert_eq!(dev.says(&in_tmux("drv_mixed_bash_1")).await, "");
-    dev.remove_the_engine().await;
+    let removal = r#"rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" && echo removed"#;
+    assert_eq!(dev.says(removal).await, "removed\n");
     assert_eq!(dev.says(engine_folder).await, "end\n");
     assert!(drover.sessions_list(machine).await.unwrap().is_empty());
+}
+
+async fn an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothing(dev: &Bench) {
+    let drover = &dev.drover;
+    let machine = dev.machine.as_str();
+    let listening = r#"grep -c " 00010000 .* /tmp/drover-$(id -u)/engine.sock$" /proc/net/unix"#;
+    assert_eq!(dev.says(listening).await, "1\n");
+    let away = format!("mv {ENGINE_FILE} {ENGINE_FILE}.away && echo moved");
+    assert_eq!(dev.says(&away).await, "moved\n");
+
+    let hidden = drover.sessions_list(machine).await.unwrap_err();
+    assert_eq!(hidden.code(), "engine_unreachable");
+    let refused = drover.session_create(machine, 80, 24).await.unwrap_err();
+    assert_eq!(refused.code(), "engine_unreachable");
+    let (sink, bytes, _) = collector();
+    let terminal = drover
+        .terminal_open(machine, "drv_mixed_bash_1", 80, 24, sink)
+        .await
+        .unwrap();
+    type_in(drover, terminal, "echo beside-$((30+4))\n").await;
+    assert!(
+        wait_for(&bytes, "beside-34").await,
+        "the tmux tab stopped answering while the engine could not be asked"
+    );
+    drover.terminal_close(terminal).await.unwrap();
+
+    let killed = r#"pkill -9 -u "$(id -u)" -f '^/proc/self/exe serve'; sleep 1; [ -S "/tmp/drover-$(id -u)/engine.sock" ] && echo stale; grep -c " /tmp/drover-$(id -u)/engine.sock$" /proc/net/unix"#;
+    assert_eq!(dev.says(killed).await, "stale\n0\n");
+    assert_eq!(dev.tabs().await, ["drv_mixed_bash_1"]);
+    drover
+        .machine_test(dev.dir.path(), dev.test())
+        .await
+        .unwrap();
+    let fresh = drover.session_create(machine, 80, 24).await.unwrap();
+    let in_tmux = format!(
+        "tmux has-session -t '={}' 2>/dev/null && echo tmux",
+        fresh.tabs[0].tmux_name
+    );
+    assert_eq!(dev.says(&in_tmux).await, "tmux\n");
+    drover
+        .session_rename(machine, &fresh.name, "after")
+        .await
+        .unwrap();
+    let names: Vec<String> = drover
+        .sessions_list(machine)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|session| session.name)
+        .collect();
+    assert!(names.contains(&"after".to_string()) && names.contains(&"mixed".to_string()));
 }
 
 const ONE_ATTEMPT_USER: &str = "strict";

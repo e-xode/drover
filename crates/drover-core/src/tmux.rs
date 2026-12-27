@@ -624,7 +624,7 @@ mod tests {
             engine_cli::locate()
         );
         assert!(guard.starts_with(
-            "e=\"$HOME/.local/share/drover/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; [ -n \"$e\" ] || [ \"$x\" = other ] || [ ! -S \"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}/drover-$(id -u)/engine.sock\" ] || x=lost; own() {"
+            "e=\"$HOME/.local/share/drover/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; held() { _s=\"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}/drover-$(id -u)\"; [ -d \"$_s\" ] && [ -O \"$_s\" ] && [ -S \"$_s/engine.sock\" ] && [ -O \"$_s/engine.sock\" ] && [ -r /proc/net/unix ] || return 1; while read -r _a _b _c _f _t _g _i _p; do [ \"$_f\" != 00010000 ] || [ \"$_p\" != \"$_s/engine.sock\" ] || return 0; done < /proc/net/unix; return 1; }; [ -n \"$e\" ] || [ \"$x\" = other ] || ! held || x=lost; own() {"
         ));
         assert_eq!(format!("{}; ", check_command()), guard);
         let commands = [
@@ -709,11 +709,13 @@ mod tests {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
-        use std::path::Path;
+        use std::path::{Path, PathBuf};
         use std::process::Command;
 
         const WORKING: &str = "case \"$1\" in version) echo 'drover-engine 0.7.0 contract 1';; list) echo '//|drv_new_bash_1|0|1|1|/dev/pts/2||||/srv';; has) exit 3;; esac";
         const DEAF: &str = "case \"$1\" in version) echo 'drover-engine 0.7.0 contract 1';; *) echo 'drover-engine: unreachable' >&2; exit 1;; esac";
+        const SOMEONE_ELSE: u32 = 65534;
+        const SHARED_FOLDER: &str = "/dev/shm";
         const FOREIGN: &str = "exit 126";
         const UNSAFE: &str = "case \"$1\" in version) echo 'drover-engine 0.7.0 contract 1';; *) echo 'drover-engine: unsafe_runtime' >&2; exit 1;; esac";
         const NEWER: &str = "echo \"$1\" >> \"$HOME/asked\"; echo 'drover-engine 0.9.0 contract 2'";
@@ -760,14 +762,41 @@ mod tests {
                 self
             }
 
-            fn with_a_daemon_socket(self) -> (Self, UnixListener) {
-                let folder = self
-                    .0
+            fn runtime_folder(&self) -> PathBuf {
+                self.0
                     .path()
-                    .join(format!("drover-{}", self.runs("id -u").1.trim()));
+                    .join(format!("drover-{}", self.runs("id -u").1.trim()))
+            }
+
+            fn with_a_daemon_socket(self) -> (Self, UnixListener) {
+                let folder = self.runtime_folder();
                 fs::create_dir(&folder).unwrap();
                 let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
                 (self, socket)
+            }
+
+            fn with_the_socket_of_a_dead_daemon(self) -> Self {
+                let (machine, socket) = self.with_a_daemon_socket();
+                drop(socket);
+                assert!(machine.runtime_folder().join("engine.sock").exists());
+                machine
+            }
+
+            fn with_a_listening_socket_in_a_folder_of_another_account(
+                self,
+            ) -> (Self, UnixListener, Option<PathBuf>) {
+                let folder = self.runtime_folder();
+                if self.runs("id -u").1.trim() == "0" {
+                    fs::create_dir(&folder).unwrap();
+                    let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
+                    std::os::unix::fs::chown(&folder, Some(SOMEONE_ELSE), None).unwrap();
+                    return (self, socket, None);
+                }
+                let left = Path::new(SHARED_FOLDER).join("engine.sock");
+                std::os::unix::fs::symlink(SHARED_FOLDER, &folder).unwrap();
+                let _ = fs::remove_file(&left);
+                let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
+                (self, socket, Some(left))
             }
 
             fn tmux_tabs(&self) -> Vec<String> {
@@ -915,6 +944,52 @@ mod tests {
                 beside.runs(&in_tmux),
                 (true, "attached-to-tmux\n".to_string())
             );
+        }
+
+        fn works_with_tmux_alone(machine: &Machine) {
+            assert_eq!(machine.lists().unwrap(), ["old"]);
+            let check = machine.runs(&check_command());
+            assert_eq!(check, (true, String::new()));
+            let create = create_command("drv_x_bash_1", None, None, 80, 24).unwrap();
+            assert_eq!(machine.runs(&create), (true, String::new()));
+            let tabs = listing(&row("drv_x_bash_1", 1, 1, "bash", "/srv"));
+            let rename = rename_command("y", &tabs[0].tabs).unwrap();
+            assert_eq!(machine.runs(&rename), (true, String::new()));
+            assert_eq!(machine.tmux_tabs(), ["drv_old_bash_1", "drv_y_bash_1"]);
+            let attach = attach_command("drv_y_bash_1", 5000).unwrap();
+            assert_eq!(
+                machine.runs(&attach),
+                (true, "attached-to-tmux\n".to_string())
+            );
+            let kill = kill_command("drv_y_bash_1").unwrap();
+            assert_eq!(machine.runs(&kill), (true, "killed-in-tmux\n".to_string()));
+        }
+
+        #[test]
+        fn the_socket_of_a_dead_daemon_changes_nothing_on_a_machine_with_tmux() {
+            let machine = Machine::new(None, true).with_the_socket_of_a_dead_daemon();
+            works_with_tmux_alone(&machine);
+            let bare = Machine::new(None, false)
+                .without_tmux()
+                .with_the_socket_of_a_dead_daemon();
+            assert_eq!(bare.lists().unwrap_err().code(), "tmux_missing");
+        }
+
+        #[test]
+        fn a_listening_socket_in_a_folder_of_another_account_changes_nothing() {
+            let (machine, _socket, left) =
+                Machine::new(None, true).with_a_listening_socket_in_a_folder_of_another_account();
+            let listening = fs::read_to_string("/proc/net/unix").unwrap();
+            let bound = machine.runtime_folder().join("engine.sock");
+            let seen = listening.contains(bound.to_str().unwrap());
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                assert!(seen, "the socket of the test is not listed as listening");
+                works_with_tmux_alone(&machine);
+            }));
+            if let Some(left) = left {
+                fs::remove_file(left).unwrap();
+            }
+            outcome.unwrap();
         }
 
         #[test]
