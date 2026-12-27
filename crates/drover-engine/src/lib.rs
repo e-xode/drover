@@ -13,6 +13,7 @@ pub mod procfs;
 pub mod protocol;
 pub mod pty;
 pub mod runtime;
+pub mod scanner;
 pub mod tab;
 
 pub const CONTRACT: u32 = 1;

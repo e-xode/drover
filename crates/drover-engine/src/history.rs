@@ -29,6 +29,10 @@ impl History {
         }
     }
 
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
     pub fn len(&self) -> usize {
         self.lines.len()
     }
@@ -86,6 +90,16 @@ impl Capture {
             .into_iter()
             .zip(self.replayed)
             .filter_map(|(mode, set)| set.then_some(mode))
+    }
+
+    pub fn forget_history(&mut self) {
+        self.history.clear();
+        self.pending.clear();
+        self.state = BasicFormattedCaptureState::new();
+    }
+
+    pub fn forget_everything(&mut self) {
+        *self = Self::default();
     }
 
     fn row_ends_its_line(&self, row: &RowContents<'_>) -> bool {

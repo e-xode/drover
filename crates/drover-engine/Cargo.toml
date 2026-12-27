@@ -7,7 +7,7 @@ license.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 vt100 = "0.18"
-rustix = { version = "1", features = ["fs", "net", "process", "pty", "stdio", "termios"] }
+rustix = { version = "1", features = ["event", "fs", "net", "process", "pty", "stdio", "termios"] }
 
 [dev-dependencies]
 drover-core = { path = "../drover-core" }

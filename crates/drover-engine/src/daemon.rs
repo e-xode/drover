@@ -2,26 +2,28 @@ use crate::failure::{report, report_unless_closed, Failure};
 use crate::names::tab_kind;
 use crate::outbox::{locked, Batch, Outbox, Pace};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
-use crate::runtime::{same_user, Runtime};
+use crate::runtime::{same_user, Identity, Runtime};
 use crate::tab::Tab;
+use rustix::net::shutdown;
 use rustix::process::setsid;
 use rustix::stdio::dup2_stdout;
 use std::collections::BTreeMap;
 use std::env;
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{self, BufReader, Write};
+use std::mem;
 use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::process::{self, Child};
-use std::sync::{Arc, Mutex};
+use std::process;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 pub const READY: &str = "ready";
 pub const TABS_MAX: usize = 200;
-const LOCK_ATTEMPTS: u32 = 100;
-const LOCK_PAUSE: Duration = Duration::from_millis(20);
+const GUARD_ATTEMPTS: u32 = 100;
+const GUARD_PAUSE: Duration = Duration::from_millis(20);
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 const STARTUP_GRACE: Duration = Duration::from_secs(10);
 const REQUEST_PATIENCE: Duration = Duration::from_secs(5);
@@ -31,11 +33,18 @@ const WRITE_SIZE: usize = 64 * 1024;
 struct State {
     tabs: BTreeMap<String, Arc<Tab>>,
     connections: usize,
+    watches: usize,
+}
+
+struct Listening {
+    listener: Arc<UnixListener>,
+    identity: Identity,
 }
 
 pub struct Engine {
     runtime: Runtime,
     state: Mutex<State>,
+    listening: Mutex<Listening>,
 }
 
 struct Connection<'a>(&'a Engine);
@@ -50,15 +59,23 @@ impl Drop for Connection<'_> {
 struct Watch {
     engine: Arc<Engine>,
     tab: Arc<Tab>,
-    shell: Child,
+}
+
+impl Watch {
+    fn new(engine: &Arc<Engine>, tab: &Arc<Tab>) -> Self {
+        locked(&engine.state).watches += 1;
+        Self {
+            engine: engine.clone(),
+            tab: tab.clone(),
+        }
+    }
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
         self.engine.forget(&self.tab);
-        if let Err(error) = self.shell.wait() {
-            report(error);
-        }
+        locked(&self.engine.state).watches -= 1;
+        self.engine.leave_if_idle();
     }
 }
 
@@ -107,14 +124,10 @@ fn receive(tab: &Tab, reader: &mut BufReader<UnixStream>) -> Result<(), Failure>
 impl Engine {
     fn leave_if_idle(&self) {
         let state = locked(&self.state);
-        if state.tabs.is_empty() && state.connections == 0 {
-            self.leave();
+        if state.tabs.is_empty() && state.connections == 0 && state.watches == 0 {
+            self.runtime.remove_socket(locked(&self.listening).identity);
+            process::exit(0)
         }
-    }
-
-    fn leave(&self) -> ! {
-        self.runtime.remove_socket();
-        process::exit(0)
     }
 
     fn forget(&self, tab: &Arc<Tab>) {
@@ -122,7 +135,6 @@ impl Engine {
             .tabs
             .retain(|_, kept| !Arc::ptr_eq(kept, tab));
         tab.close();
-        self.leave_if_idle();
     }
 
     fn find(&self, name: &str) -> Result<Arc<Tab>, Failure> {
@@ -134,8 +146,39 @@ impl Engine {
     }
 
     fn list(&self) -> String {
+        let tabs = locked(&self.state).tabs.clone();
+        tabs.iter().map(|(name, tab)| tab.row(name)).collect()
+    }
+
+    fn admit(&self, name: &str) -> Result<MutexGuard<'_, State>, Failure> {
         let state = locked(&self.state);
-        state.tabs.iter().map(|(name, tab)| tab.row(name)).collect()
+        if state.tabs.contains_key(name) {
+            Err(Failure::NameTaken)
+        } else if state.tabs.len() >= TABS_MAX {
+            Err(Failure::TooManyTabs)
+        } else {
+            Ok(state)
+        }
+    }
+
+    fn launch(self: &Arc<Self>, tab: &Arc<Tab>, word: Option<&str>) -> Result<(), Failure> {
+        let watch = Watch::new(self, tab);
+        let (exited, exit) = UnixStream::pair()?;
+        if let Some(word) = word {
+            tab.write(format!("{word}\r").as_bytes())?;
+        }
+        let awaited = tab.clone();
+        thread::Builder::new().spawn(move || {
+            awaited.await_shell();
+            drop(exit);
+        })?;
+        thread::Builder::new().spawn(move || {
+            let watch = watch;
+            watch.tab.relay(&exited);
+            watch.engine.forget(&watch.tab);
+            watch.tab.end_shell(&exited);
+        })?;
+        Ok(())
     }
 
     fn create(
@@ -150,28 +193,17 @@ impl Engine {
         if !directory.is_dir() {
             return Err(Failure::NoDirectory);
         }
-        let mut state = locked(&self.state);
-        if state.tabs.contains_key(&name) {
-            return Err(Failure::NameTaken);
+        drop(self.admit(&name)?);
+        let tab = Tab::start(&directory, size, order)?;
+        let admitted = self
+            .admit(&name)
+            .map(|mut state| drop(state.tabs.insert(name, tab.clone())));
+        let launched = admitted.and_then(|()| self.launch(&tab, kind.launch_word()));
+        if launched.is_err() {
+            tab.abandon();
+            tab.await_shell();
         }
-        if state.tabs.len() >= TABS_MAX {
-            return Err(Failure::TooManyTabs);
-        }
-        let (tab, shell) = Tab::start(&directory, size, order)?;
-        if let Some(word) = kind.launch_word() {
-            tab.write(format!("{word}\r").as_bytes())?;
-        }
-        state.tabs.insert(name, tab.clone());
-        let watch = Watch {
-            engine: self.clone(),
-            tab,
-            shell,
-        };
-        thread::spawn(move || {
-            let watch = watch;
-            watch.tab.relay();
-        });
-        Ok(())
+        launched
     }
 
     fn kill(&self, name: &str) -> Result<(), Failure> {
@@ -208,12 +240,11 @@ impl Engine {
         Ok(())
     }
 
-    fn stop(&self) -> ! {
-        let tabs = std::mem::take(&mut locked(&self.state).tabs);
+    fn stop(&self) {
+        let tabs = mem::take(&mut locked(&self.state).tabs);
         for tab in tabs.values() {
             tab.close();
         }
-        self.leave()
     }
 
     fn handle(self: &Arc<Self>, request: Request) -> Result<String, Failure> {
@@ -230,7 +261,8 @@ impl Engine {
             Request::Title { name, title } => self.find(&name)?.set_title(title),
             Request::Order { position, names } => self.order(position, &names),
             Request::Rename(pairs) => self.rename(&pairs)?,
-            Request::Attach { .. } | Request::Stop => return Err(Failure::Protocol),
+            Request::Stop => self.stop(),
+            Request::Attach { .. } => return Err(Failure::Protocol),
         }
         Ok(String::new())
     }
@@ -246,17 +278,16 @@ impl Engine {
         let tab = self.find(name)?;
         tab.resize(size)?;
         let outbox = tab.subscribe(history as usize).ok_or(Failure::UnknownTab)?;
-        stream.set_read_timeout(None)?;
-        write_reply(&mut &*stream, &Ok(String::new()))?;
-        thread::scope(|scope| {
-            scope.spawn(|| deliver(&tab, &outbox, stream));
-            let received = receive(&tab, &mut reader);
-            tab.unsubscribe(&outbox);
-            if let Err(failure) = received {
+        let greeted = stream
+            .set_read_timeout(None)
+            .and_then(|()| write_reply(&mut &*stream, &Ok(String::new())));
+        if greeted.is_ok() {
+            if let Err(failure) = follow(&tab, &outbox, stream, &mut reader) {
                 report(failure);
             }
-        });
-        Ok(())
+        }
+        tab.unsubscribe(&outbox);
+        Ok(greeted?)
     }
 
     fn answer(self: &Arc<Self>, stream: UnixStream) -> Result<(), Failure> {
@@ -275,10 +306,6 @@ impl Engine {
                 Ok(()) => return Ok(()),
                 Err(failure) => Err(failure),
             },
-            Ok(Request::Stop) => {
-                write_reply(&mut &stream, &Ok(String::new()))?;
-                self.stop()
-            }
             Ok(request) => self.handle(request),
             Err(failure) => Err(failure),
         };
@@ -288,24 +315,99 @@ impl Engine {
     fn welcome(self: &Arc<Self>, stream: UnixStream) {
         locked(&self.state).connections += 1;
         let engine = self.clone();
-        thread::spawn(move || {
+        let answering = thread::Builder::new().spawn(move || {
             let _connection = Connection(&engine);
             if let Err(failure) = engine.answer(stream) {
                 report(failure);
             }
         });
+        if let Err(error) = answering {
+            report(error);
+            drop(Connection(self));
+        }
+    }
+
+    fn listens_on(&self, listener: &Arc<UnixListener>) -> bool {
+        Arc::ptr_eq(&locked(&self.listening).listener, listener)
+    }
+
+    fn accept(self: &Arc<Self>, listener: &Arc<UnixListener>) {
+        for stream in listener.incoming() {
+            match stream {
+                Ok(stream) => self.welcome(stream),
+                Err(_) if !self.listens_on(listener) => return,
+                Err(error) => {
+                    report(error);
+                    thread::sleep(ACCEPT_PAUSE);
+                }
+            }
+        }
+    }
+
+    fn start_accepting(self: &Arc<Self>, listener: Arc<UnixListener>) -> io::Result<()> {
+        let engine = self.clone();
+        thread::Builder::new()
+            .spawn(move || engine.accept(&listener))
+            .map(drop)
+    }
+
+    fn repair(self: &Arc<Self>) -> Result<(), Failure> {
+        self.runtime.create()?;
+        let mut listening = locked(&self.listening);
+        if self.runtime.socket_is(listening.identity)? {
+            return Ok(());
+        }
+        let (listener, identity) = self.runtime.listen()?;
+        let listener = Arc::new(listener);
+        if let Err(error) = self.start_accepting(listener.clone()) {
+            self.runtime.remove_socket(identity);
+            return Err(error.into());
+        }
+        let retired = mem::replace(&mut *listening, Listening { listener, identity });
+        drop(listening);
+        Ok(shutdown(&*retired.listener, rustix::net::Shutdown::Both)?)
+    }
+
+    fn keep_reachable(self: &Arc<Self>, guard: &UnixListener) {
+        for asking in guard.incoming() {
+            let repaired = match asking {
+                Ok(asking) if same_user(&asking) => self.repair(),
+                Ok(_) => Err(Failure::UnsafeRuntime),
+                Err(error) => {
+                    thread::sleep(ACCEPT_PAUSE);
+                    Err(error.into())
+                }
+            };
+            if let Err(failure) = repaired {
+                report(failure);
+            }
+        }
     }
 }
 
-fn hold_the_lock(runtime: &Runtime) -> Result<Option<File>, Failure> {
-    for _ in 0..LOCK_ATTEMPTS {
-        if let Some(lock) = runtime.try_lock()? {
-            return Ok(Some(lock));
+fn follow(
+    tab: &Tab,
+    outbox: &Outbox,
+    stream: &UnixStream,
+    reader: &mut BufReader<UnixStream>,
+) -> Result<(), Failure> {
+    thread::scope(|scope| {
+        thread::Builder::new().spawn_scoped(scope, || deliver(tab, outbox, stream))?;
+        let received = receive(tab, reader);
+        outbox.close();
+        received
+    })
+}
+
+fn hold_the_guard(runtime: &Runtime) -> Result<Option<UnixListener>, Failure> {
+    for _ in 0..GUARD_ATTEMPTS {
+        if let Some(guard) = runtime.guard()? {
+            return Ok(Some(guard));
         }
-        if runtime.connect()?.is_some() {
+        if runtime.revive()? && runtime.connect()?.is_some() {
             return Ok(None);
         }
-        thread::sleep(LOCK_PAUSE);
+        thread::sleep(GUARD_PAUSE);
     }
     Err(Failure::NotRunning)
 }
@@ -326,33 +428,44 @@ fn leave_the_session() {
     }
 }
 
+fn leave_if_unused(engine: Arc<Engine>) -> io::Result<()> {
+    thread::Builder::new()
+        .spawn(move || {
+            thread::sleep(STARTUP_GRACE);
+            engine.leave_if_idle();
+        })
+        .map(drop)
+}
+
 pub fn serve() -> Result<(), Failure> {
     let runtime = Runtime::locate()?;
     runtime.create()?;
     leave_the_session();
     env::set_current_dir("/")?;
-    let Some(_lock) = hold_the_lock(&runtime)? else {
+    let Some(guard) = hold_the_guard(&runtime)? else {
         return announce();
     };
-    let listener = runtime.listen()?;
+    if runtime.connect()?.is_some() {
+        return announce();
+    }
+    let (listener, identity) = runtime.listen()?;
+    let listener = Arc::new(listener);
     let engine = Arc::new(Engine {
         runtime,
         state: Mutex::new(State::default()),
+        listening: Mutex::new(Listening {
+            listener: listener.clone(),
+            identity,
+        }),
     });
-    announce()?;
-    let patient = engine.clone();
-    thread::spawn(move || {
-        thread::sleep(STARTUP_GRACE);
-        patient.leave_if_idle();
-    });
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => engine.welcome(stream),
-            Err(error) => {
-                report(error);
-                thread::sleep(ACCEPT_PAUSE);
-            }
-        }
+    let started = engine
+        .start_accepting(listener)
+        .and_then(|()| leave_if_unused(engine.clone()));
+    if let Err(error) = started {
+        engine.runtime.remove_socket(identity);
+        return Err(error.into());
     }
+    announce()?;
+    engine.keep_reachable(&guard);
     Ok(())
 }

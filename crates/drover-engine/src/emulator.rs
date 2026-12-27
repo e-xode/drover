@@ -1,8 +1,11 @@
 use crate::history::{Capture, History};
 use crate::protocol::Size;
+use crate::scanner::{Scanner, Step};
 use std::fmt::Write;
 use std::num::NonZeroU16;
 
+pub const PIECE_MAX: usize = 4096;
+pub const HELD_MAX: usize = 4096;
 const RESET: &str = "\x1bc\x1b[3J";
 const UPDATE_BEGINS: &str = "\x1b[?2026h";
 const UPDATE_ENDS: &str = "\x1b[?2026l";
@@ -11,6 +14,9 @@ const ALTERNATE_SCREEN: &str = "\x1b[?1049h";
 
 pub struct Emulator {
     parser: vt100::Parser<Capture>,
+    scanner: Scanner,
+    held: Vec<u8>,
+    midway: bool,
 }
 
 fn dimension(value: u16) -> NonZeroU16 {
@@ -26,17 +32,76 @@ impl Emulator {
                 0,
                 Capture::default(),
             ),
+            scanner: Scanner::new(size.rows),
+            held: Vec::new(),
+            midway: false,
         }
     }
 
-    pub fn feed(&mut self, bytes: &[u8]) {
-        self.parser.process(bytes);
+    fn scan(&mut self, bytes: &[u8]) -> (usize, Option<usize>, Step) {
+        let mut complete = None;
+        let mut ending = Step::Boundary;
+        for (index, byte) in bytes.iter().enumerate() {
+            let step = self.scanner.step(*byte);
+            if step == Step::Inside {
+                continue;
+            }
+            complete = Some(index + 1);
+            ending = step;
+            if step != Step::Boundary || self.midway || index + 1 >= PIECE_MAX {
+                return (index + 1, complete, ending);
+            }
+        }
+        (bytes.len(), complete, ending)
+    }
+
+    pub fn absorb(&mut self, bytes: &[u8], released: &mut Vec<u8>) -> usize {
+        let (used, complete, ending) = self.scan(bytes);
+        let whole = complete.unwrap_or(0);
+        if complete.is_some() {
+            released.append(&mut self.held);
+            released.extend_from_slice(&bytes[..whole]);
+            self.midway = false;
+        }
+        self.held.extend_from_slice(&bytes[whole..used]);
+        if self.held.len() > HELD_MAX {
+            released.append(&mut self.held);
+            self.midway = true;
+        }
+        self.parser.process(released);
+        match ending {
+            Step::ClearsHistory => self.parser.callbacks_mut().forget_history(),
+            Step::Resets => self.parser.callbacks_mut().forget_everything(),
+            _ => {}
+        }
+        used
+    }
+
+    #[cfg(test)]
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let mut relayed = Vec::new();
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let mut released = Vec::new();
+            let used = self.absorb(rest, &mut released);
+            relayed.append(&mut released);
+            rest = &rest[used..];
+        }
+        relayed
+    }
+
+    pub fn midway(&self) -> bool {
+        self.midway
     }
 
     pub fn resize(&mut self, size: Size) {
+        let (rows, cols) = (dimension(size.rows), dimension(size.cols));
+        if self.parser.screen().size() == (rows, cols) {
+            return;
+        }
         self.parser.screen_mut().clear_scrollback();
-        self.parser
-            .set_size(dimension(size.rows), dimension(size.cols));
+        self.parser.set_size(rows, cols);
+        self.scanner.resize(size.rows);
     }
 
     pub fn synchronized(&self) -> bool {
@@ -51,6 +116,10 @@ impl Emulator {
         self.parser.screen()
     }
 
+    fn rows(&self) -> u16 {
+        self.parser.screen().size().0.get()
+    }
+
     fn write_history(&self, lines: usize, snapshot: &mut String) {
         let capture = self.parser.callbacks();
         let pending = Some(capture.pending()).filter(|line| !line.is_empty());
@@ -62,9 +131,34 @@ impl Emulator {
             written = true;
         }
         if written {
-            let rows = usize::from(self.parser.screen().size().0.get());
-            snapshot.push_str(&"\n".repeat(rows - 1));
+            snapshot.push_str(&"\n".repeat(usize::from(self.rows()) - 1));
         }
+    }
+
+    fn write_margins(&self, snapshot: &mut String) -> std::fmt::Result {
+        let margins = self.scanner.margins();
+        if margins.is_whole(self.rows()) {
+            return Ok(());
+        }
+        write!(
+            snapshot,
+            "\x1b7\x1b[{};{}r\x1b8",
+            margins.top + 1,
+            margins.bottom + 1
+        )?;
+        if margins.origin {
+            let (row, col) = self.parser.screen().cursor_position();
+            let within = row.saturating_sub(margins.top) + 1;
+            write!(snapshot, "\x1b[?6h\x1b[{within};{}H", col + 1)?;
+        }
+        Ok(())
+    }
+
+    fn write_modes(&self, snapshot: &mut String) -> std::fmt::Result {
+        for mode in self.parser.callbacks().replayed_modes() {
+            write!(snapshot, "\x1b[?{mode}h")?;
+        }
+        self.write_margins(snapshot)
     }
 
     pub fn snapshot(&self, lines: usize) -> Vec<u8> {
@@ -76,10 +170,8 @@ impl Emulator {
             snapshot.push_str(ALTERNATE_SCREEN);
         }
         snapshot.push_str(&screen.state_formatted());
-        for mode in self.parser.callbacks().replayed_modes() {
-            if write!(snapshot, "\x1b[?{mode}h").is_err() {
-                break;
-            }
+        if let Err(error) = self.write_modes(&mut snapshot) {
+            crate::failure::report(error);
         }
         snapshot.push_str(UPDATE_ENDS);
         snapshot.into_bytes()
@@ -293,5 +385,171 @@ mod tests {
         assert_eq!(emulator.history().len(), LINES_MAX);
         assert!(megabytes_per_second > 5.0);
         assert!(emulator.history().bytes() < 20_000_000);
+    }
+
+    #[test]
+    fn a_snapshot_never_falls_inside_a_sequence_or_a_character() {
+        let sample =
+            "caf\u{e9} \x1b[31mred\x1b[m \x1b]0;title\x07done \u{1F600}! \x1b[1;4mend".as_bytes();
+        for cut in 0..=sample.len() {
+            let mut emulator = Emulator::new(SIZE);
+            emulator.feed(&sample[..cut]);
+            let mut viewer = viewer();
+            viewer.process(&emulator.snapshot(LINES_MAX));
+            viewer.process(&emulator.feed(&sample[cut..]));
+            let expected = emulator.screen().contents_formatted();
+            assert_eq!(
+                viewer.screen().contents_formatted(),
+                expected,
+                "cut at {cut}"
+            );
+        }
+    }
+
+    #[test]
+    fn everything_fed_is_relayed_unchanged() {
+        let sample = "a\u{e9}\x1b[31mb\x1b]0;t\x07c\x1b[65535bd".as_bytes();
+        for cut in 0..=sample.len() {
+            let mut emulator = Emulator::new(SIZE);
+            let mut relayed = emulator.feed(&sample[..cut]);
+            relayed.extend(emulator.feed(&sample[cut..]));
+            assert_eq!(relayed, sample, "cut at {cut}");
+        }
+        let mut emulator = Emulator::new(SIZE);
+        let unfinished = format!("\x1b]52;c;{}", "A".repeat(3 * HELD_MAX));
+        assert_eq!(emulator.feed(unfinished.as_bytes()).len(), unfinished.len());
+        assert!(emulator.midway());
+        let mut released = Vec::new();
+        assert_eq!(emulator.absorb(b"AA\x07after", &mut released), 3);
+        assert_eq!(released, b"AA\x07");
+        assert!(!emulator.midway());
+    }
+
+    #[test]
+    fn one_costly_sequence_ends_a_piece() {
+        let mut emulator = Emulator::new(SIZE);
+        let mut released = Vec::new();
+        let flood = b"x\x1b[65535bab\x1b[65535b\x1b[65535b";
+        assert_eq!(emulator.absorb(flood, &mut released), 9);
+        assert_eq!(released, b"x\x1b[65535b");
+        let plain = vec![b'a'; 3 * PIECE_MAX];
+        assert_eq!(emulator.absorb(&plain, &mut Vec::new()), PIECE_MAX);
+    }
+
+    #[test]
+    fn cleared_history_does_not_come_back() {
+        let mut emulator = Emulator::new(SIZE);
+        emulator.feed(numbered(60).0.as_bytes());
+        emulator.feed(b"\x1b[H\x1b[2J\x1b[3Jkept");
+        assert!(emulator.history().is_empty());
+        let viewer = restored(&emulator, LINES_MAX);
+        assert_eq!(everything(&viewer), ["kept"]);
+        emulator.feed(numbered(30).0.as_bytes());
+        assert_eq!(emulator.history().len(), 30 - usize::from(SIZE.rows) + 1);
+    }
+
+    #[test]
+    fn a_reset_clears_history_and_saved_modes() {
+        let mut emulator = Emulator::new(SIZE);
+        emulator.feed(numbered(60).0.as_bytes());
+        emulator.feed(b"\x1b[?1004h\x1b[?2026h\x1b[3;8r\x1b[?6h");
+        emulator.feed(b"\x1bcfresh");
+        assert!(emulator.history().is_empty());
+        assert!(!emulator.synchronized());
+        let snapshot = String::from_utf8(emulator.snapshot(LINES_MAX)).unwrap();
+        assert!(!snapshot.contains("\x1b[?1004h"));
+        assert!(!snapshot.contains("r\x1b8"));
+        assert_eq!(everything(&restored(&emulator, LINES_MAX)), ["fresh"]);
+    }
+
+    fn engine_margins(screen: &vt100::Screen) -> (u16, u16, bool) {
+        let dump = format!("{screen:?}");
+        let active = usize::from(screen.alternate_screen());
+        let value = |key: &str| {
+            let after = dump.match_indices(key).nth(active).unwrap().0 + key.len();
+            dump[after..].split([',', ' ']).next().unwrap().to_string()
+        };
+        (
+            value(", scroll_top: ").parse().unwrap(),
+            value(", scroll_bottom: ").parse().unwrap(),
+            value(", origin_mode: ").parse().unwrap(),
+        )
+    }
+
+    #[test]
+    fn margins_are_followed_as_the_emulator_keeps_them() {
+        let mut emulator = Emulator::new(SIZE);
+        let sequences = [
+            "\x1b[3;8r",
+            "\x1b[?6h",
+            "\x1b7",
+            "\x1b[?6l",
+            "\x1b8",
+            "\x1b[?1049h",
+            "\x1b[2;5r",
+            "\x1b[?6h",
+            "\x1b[?1049l",
+            "\x1b[r",
+            "\x1b[5;5r",
+            "\x1b[0;0r",
+            "\x1b[4;99r",
+            "\x1b[?47h",
+            "\x1b[2;4r",
+            "\x1b[?47l",
+            "\x1b[?1049h",
+            "\x1b[?1049h",
+            "\x1b[?6;1049l",
+            "\x1b[?3;8r",
+            "\x1b[ r",
+            "\x1b[2:9;7r",
+            "\x1b[;6r",
+            "\x1b[9r",
+            "\x1b[?6h",
+            "\x1bc",
+            "\x1b[3;8r",
+        ];
+        for sequence in sequences {
+            emulator.feed(sequence.as_bytes());
+            let margins = emulator.scanner.margins();
+            let followed = (margins.top, margins.bottom, margins.origin);
+            assert_eq!(followed, engine_margins(emulator.screen()), "{sequence:?}");
+        }
+        emulator.resize(Size { cols: 40, rows: 20 });
+        let margins = emulator.scanner.margins();
+        assert_eq!(
+            (margins.top, margins.bottom, margins.origin),
+            engine_margins(emulator.screen())
+        );
+    }
+
+    #[test]
+    fn a_snapshot_restores_the_scrolling_region_and_origin_mode() {
+        for setup in [
+            "\x1b[3;8r\x1b[5;1Hin the region",
+            "\x1b[2;6r\x1b[?6h\x1b[3;4Hunder origin mode",
+        ] {
+            let mut emulator = Emulator::new(SIZE);
+            emulator.feed(numbered(9).0.as_bytes());
+            emulator.feed(setup.as_bytes());
+            let mut viewer = restored(&emulator, LINES_MAX);
+            assert_eq!(
+                viewer.screen().cursor_position(),
+                emulator.screen().cursor_position(),
+                "{setup:?}"
+            );
+            let later = "\r\nmore\r\nand more\r\nand more\r\nthe end\x1b[2;2Hplaced";
+            emulator.feed(later.as_bytes());
+            viewer.process(later.as_bytes());
+            assert_eq!(
+                viewer.screen().contents(),
+                emulator.screen().contents(),
+                "{setup:?}"
+            );
+            assert_eq!(
+                viewer.screen().cursor_position(),
+                emulator.screen().cursor_position(),
+                "{setup:?}"
+            );
+        }
     }
 }

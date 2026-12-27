@@ -24,7 +24,7 @@ else
   cargo clippy --locked -p drover-engine --all-targets -- -D warnings
 fi
 cargo test --locked -p drover-core --features keyring-store --lib
-cargo test --locked -p drover-engine -- --nocapture
+cargo test --locked -p drover-engine -- --nocapture --test-threads=1
 
 say "SSH integration test"
 "$ROOT/scripts/test-ssh.sh"

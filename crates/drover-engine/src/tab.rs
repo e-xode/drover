@@ -4,19 +4,31 @@ use crate::outbox::{locked, Outbox};
 use crate::procfs::{agent_of, directory_of, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
-use rustix::io::Errno;
-use rustix::process::{kill_process, kill_process_group, Pid, Signal};
+use rustix::event::Timespec;
+use rustix::event::{poll, PollFd, PollFlags};
+use rustix::io::{ioctl_fionbio, Errno};
+use rustix::process::{
+    kill_process, kill_process_group, waitid, waitpid, Pid, Signal, WaitId, WaitIdOptions,
+    WaitOptions,
+};
 use rustix::termios::tcgetpgrp;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::Child;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const ROW_MARKER: &str = "//";
 const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
+const LAST_WORDS_MAX: usize = 1 << 20;
+const KILL_GRACE: Timespec = Timespec {
+    tv_sec: 2,
+    tv_nsec: 0,
+};
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -24,23 +36,101 @@ pub fn now() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-struct Shared {
+struct Subscriber {
+    outbox: Arc<Outbox>,
+    muted: bool,
+}
+
+pub struct Mirror {
     emulator: Emulator,
-    clients: Vec<Arc<Outbox>>,
-    activity: u64,
-    title: String,
-    order: Option<u32>,
+    clients: Vec<Subscriber>,
+    released: Vec<u8>,
     closed: bool,
 }
 
+impl Mirror {
+    pub fn new(size: Size) -> Self {
+        Self {
+            emulator: Emulator::new(size),
+            clients: Vec::new(),
+            released: Vec::new(),
+            closed: false,
+        }
+    }
+
+    pub fn absorb(&mut self, bytes: &[u8]) -> usize {
+        let was_midway = self.emulator.midway();
+        self.released.clear();
+        let used = self.emulator.absorb(bytes, &mut self.released);
+        let settled = !self.emulator.midway();
+        for client in &mut self.clients {
+            if !(client.muted && was_midway) && !self.released.is_empty() {
+                client.outbox.push(&self.released);
+            }
+            client.muted &= !settled;
+        }
+        used
+    }
+
+    pub fn subscribe(&mut self, history: usize) -> Option<Arc<Outbox>> {
+        if self.closed {
+            return None;
+        }
+        let outbox = Arc::new(Outbox::new(history));
+        self.clients.push(Subscriber {
+            outbox: outbox.clone(),
+            muted: false,
+        });
+        Some(outbox)
+    }
+
+    pub fn unsubscribe(&mut self, outbox: &Arc<Outbox>) {
+        self.clients
+            .retain(|client| !Arc::ptr_eq(&client.outbox, outbox));
+        outbox.close();
+    }
+
+    pub fn snapshot_for(&mut self, outbox: &Outbox) -> Vec<u8> {
+        let midway = self.emulator.midway();
+        for client in &mut self.clients {
+            if std::ptr::eq(&*client.outbox, outbox) {
+                client.muted = midway;
+            }
+        }
+        let snapshot = self.emulator.snapshot(outbox.history());
+        outbox.restart();
+        snapshot
+    }
+
+    fn close(&mut self) -> bool {
+        let first = !self.closed;
+        self.closed = true;
+        for client in self.clients.drain(..) {
+            client.outbox.close();
+        }
+        first
+    }
+}
+
+#[derive(Default)]
+struct Facts {
+    title: String,
+    order: Option<u32>,
+}
+
 pub struct Tab {
-    master: File,
+    master: Mutex<Option<Arc<File>>>,
+    closing: UnixStream,
+    close: UnixStream,
     tty: String,
-    shell: Pid,
+    shell: Mutex<Option<Pid>>,
     created: u64,
     directory: String,
-    shared: Mutex<Shared>,
+    mirror: Mutex<Mirror>,
     settled: Condvar,
+    facts: Mutex<Facts>,
+    activity: AtomicU64,
+    attached: AtomicUsize,
 }
 
 fn expected(result: rustix::io::Result<()>) {
@@ -57,158 +147,346 @@ fn hang_up(group: Pid) {
     }
 }
 
+pub fn ready(sources: &mut [PollFd<'_>]) -> io::Result<()> {
+    loop {
+        match poll(sources, None) {
+            Ok(_) => return Ok(()),
+            Err(Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
 impl Tab {
-    pub fn start(
-        directory: &Path,
-        size: Size,
-        order: Option<u32>,
-    ) -> Result<(Arc<Self>, Child), Failure> {
+    pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
+        let (closing, close) = UnixStream::pair()?;
         let terminal = start_shell(directory, size)?;
         let tab = Self {
-            master: terminal.master,
+            shell: Mutex::new(Some(Pid::from_child(&terminal.shell))),
+            master: Mutex::new(Some(Arc::new(terminal.master))),
+            closing,
+            close,
             tty: terminal.tty,
-            shell: Pid::from_child(&terminal.shell),
             created: now(),
             directory: directory.to_string_lossy().into_owned(),
-            shared: Mutex::new(Shared {
-                emulator: Emulator::new(size),
-                clients: Vec::new(),
-                activity: now(),
+            mirror: Mutex::new(Mirror::new(size)),
+            settled: Condvar::new(),
+            facts: Mutex::new(Facts {
                 title: String::new(),
                 order,
-                closed: false,
             }),
-            settled: Condvar::new(),
+            activity: AtomicU64::new(now()),
+            attached: AtomicUsize::new(0),
         };
-        Ok((Arc::new(tab), terminal.shell))
+        let tab = Arc::new(tab);
+        if let Err(error) = tab
+            .master()
+            .map_or(Ok(()), |master| ioctl_fionbio(&*master, true))
+        {
+            tab.abandon();
+            tab.await_shell();
+            return Err(error.into());
+        }
+        Ok(tab)
     }
 
-    pub fn relay(&self) {
+    fn master(&self) -> Option<Arc<File>> {
+        locked(&self.master).clone()
+    }
+
+    fn shell(&self) -> Option<Pid> {
+        *locked(&self.shell)
+    }
+
+    pub fn await_shell(&self) {
+        let Some(shell) = self.shell() else {
+            return;
+        };
+        loop {
+            match waitid(
+                WaitId::Pid(shell),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            ) {
+                Ok(_) | Err(Errno::CHILD) => break,
+                Err(Errno::INTR) => {}
+                Err(error) => return report(error),
+            }
+        }
+        if let Some(ended) = locked(&self.shell).take() {
+            if let Err(error) = waitpid(Some(ended), WaitOptions::NOHANG) {
+                report(error);
+            }
+        }
+    }
+
+    fn read_into(&self, master: &File, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut master = master;
+        match master.read(buffer) {
+            Ok(0) => Err(ErrorKind::BrokenPipe.into()),
+            Ok(read) => {
+                self.absorb(&buffer[..read]);
+                Ok(read)
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(0),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn last_words(&self, master: &File, buffer: &mut [u8]) {
+        let mut total = 0;
+        while let Ok(read) = self.read_into(master, buffer) {
+            total += read;
+            if read == 0 || total >= LAST_WORDS_MAX {
+                break;
+            }
+        }
+    }
+
+    pub fn relay(&self, shell_exit: &UnixStream) {
+        let Some(master) = self.master() else {
+            return;
+        };
         let mut buffer = vec![0u8; READ_SIZE];
         loop {
-            match (&self.master).read(&mut buffer) {
-                Ok(0) => break,
-                Ok(read) => self.absorb(&buffer[..read]),
-                Err(error) => {
-                    report_unless_closed(&error);
-                    break;
+            let mut sources = [
+                PollFd::new(&*master, PollFlags::IN),
+                PollFd::new(shell_exit, PollFlags::IN),
+                PollFd::new(&self.closing, PollFlags::IN),
+            ];
+            if let Err(error) = ready(&mut sources) {
+                return report(error);
+            }
+            let [output, exited, closing] = sources.map(|source| !source.revents().is_empty());
+            if closing {
+                return;
+            }
+            if exited {
+                return self.last_words(&master, &mut buffer);
+            }
+            if output {
+                if let Err(error) = self.read_into(&master, &mut buffer) {
+                    return report_unless_closed(&error);
                 }
             }
         }
     }
 
     fn absorb(&self, bytes: &[u8]) {
-        let mut shared = locked(&self.shared);
-        shared.emulator.feed(bytes);
-        shared.activity = now();
-        for client in &shared.clients {
-            client.push(bytes);
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let mut mirror = locked(&self.mirror);
+            let used = mirror.absorb(rest);
+            let settled = !mirror.emulator.synchronized();
+            drop(mirror);
+            if settled {
+                self.settled.notify_all();
+            }
+            rest = &rest[used..];
         }
-        if !shared.emulator.synchronized() {
-            self.settled.notify_all();
+        self.activity.store(now(), Ordering::Relaxed);
+    }
+
+    fn wait_for_room(&self, master: &File) -> io::Result<()> {
+        let mut sources = [
+            PollFd::new(master, PollFlags::OUT),
+            PollFd::new(&self.closing, PollFlags::IN),
+        ];
+        ready(&mut sources)?;
+        if sources[1].revents().is_empty() {
+            Ok(())
+        } else {
+            Err(ErrorKind::BrokenPipe.into())
         }
     }
 
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        (&self.master).write_all(bytes)
+        let master = self.master().ok_or(ErrorKind::BrokenPipe)?;
+        let mut writer = &*master;
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            match writer.write(rest) {
+                Ok(written) => rest = &rest[written..],
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    self.wait_for_room(&master)?;
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     pub fn resize(&self, size: Size) -> Result<(), Failure> {
-        let mut shared = locked(&self.shared);
-        shared.emulator.resize(size);
-        set_size(&self.master, size)
+        let master = self.master().ok_or(Failure::UnknownTab)?;
+        let mut mirror = locked(&self.mirror);
+        mirror.emulator.resize(size);
+        set_size(&*master, size)
     }
 
     pub fn subscribe(&self, history: usize) -> Option<Arc<Outbox>> {
-        let mut shared = locked(&self.shared);
-        if shared.closed {
-            return None;
-        }
-        let outbox = Arc::new(Outbox::new(history));
-        shared.clients.push(outbox.clone());
+        let mut mirror = locked(&self.mirror);
+        let outbox = mirror.subscribe(history)?;
+        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
         Some(outbox)
     }
 
     pub fn unsubscribe(&self, outbox: &Arc<Outbox>) {
-        locked(&self.shared)
-            .clients
-            .retain(|client| !Arc::ptr_eq(client, outbox));
-        outbox.close();
+        let mut mirror = locked(&self.mirror);
+        mirror.unsubscribe(outbox);
+        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
     }
 
     pub fn snapshot_for(&self, outbox: &Outbox) -> Vec<u8> {
         let deadline = Instant::now() + SETTLE_MAX;
-        let mut shared = locked(&self.shared);
-        while shared.emulator.synchronized() && !shared.closed {
+        let mut mirror = locked(&self.mirror);
+        while mirror.emulator.synchronized() && !mirror.closed {
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                 break;
             };
-            shared = self
+            mirror = self
                 .settled
-                .wait_timeout(shared, left)
+                .wait_timeout(mirror, left)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-        let snapshot = shared.emulator.snapshot(outbox.history());
-        outbox.restart();
-        snapshot
+        mirror.snapshot_for(outbox)
     }
 
     pub fn close(&self) {
-        let mut shared = locked(&self.shared);
-        shared.closed = true;
-        for client in shared.clients.drain(..) {
-            client.close();
+        if !locked(&self.mirror).close() {
+            return;
         }
-        drop(shared);
+        self.attached.store(0, Ordering::Relaxed);
         self.settled.notify_all();
-        let foreground = tcgetpgrp(&self.master)
-            .ok()
-            .filter(|group| *group != self.shell);
-        for group in foreground.into_iter().chain([self.shell]) {
+        let master = locked(&self.master).take();
+        let foreground = master.and_then(|master| tcgetpgrp(&*master).ok());
+        let shell = locked(&self.shell);
+        for group in foreground
+            .into_iter()
+            .filter(|group| Some(*group) != *shell)
+        {
             hang_up(group);
         }
-        expected(kill_process(self.shell, Signal::HUP));
+        for shell in shell.iter() {
+            hang_up(*shell);
+            expected(kill_process(*shell, Signal::HUP));
+        }
+        drop(shell);
+        if let Err(error) = self.close.shutdown(Shutdown::Both) {
+            report_unless_closed(&error);
+        }
+    }
+
+    fn finish_off(&self) {
+        for shell in locked(&self.shell).iter() {
+            expected(kill_process_group(*shell, Signal::KILL));
+            expected(kill_process(*shell, Signal::KILL));
+        }
+    }
+
+    pub fn abandon(&self) {
+        self.close();
+        self.finish_off();
+    }
+
+    pub fn end_shell(&self, shell_exit: &UnixStream) {
+        let mut sources = [PollFd::new(shell_exit, PollFlags::IN)];
+        if !matches!(poll(&mut sources, Some(&KILL_GRACE)), Ok(ended) if ended > 0) {
+            self.finish_off();
+        }
     }
 
     pub fn set_title(&self, title: String) {
-        locked(&self.shared).title = title;
+        locked(&self.facts).title = title;
     }
 
     pub fn set_order(&self, position: u32) {
-        locked(&self.shared).order = Some(position);
+        locked(&self.facts).order = Some(position);
     }
 
-    fn foreground(&self) -> i32 {
-        tcgetpgrp(&self.master)
-            .unwrap_or(self.shell)
-            .as_raw_nonzero()
-            .get()
+    fn foreground(&self) -> Option<i32> {
+        let group = self.master().and_then(|master| tcgetpgrp(&*master).ok());
+        group
+            .or(self.shell())
+            .map(|group| group.as_raw_nonzero().get())
     }
 
-    fn current_directory(&self, foreground: i32) -> String {
-        directory_of(foreground)
-            .or_else(|| directory_of(self.shell.as_raw_nonzero().get()))
+    fn current_directory(&self, foreground: Option<i32>) -> String {
+        let shell = self.shell().map(|shell| shell.as_raw_nonzero().get());
+        foreground
+            .and_then(directory_of)
+            .or_else(|| shell.and_then(directory_of))
             .unwrap_or_else(|| self.directory.clone())
     }
 
     pub fn row(&self, name: &str) -> String {
         let foreground = self.foreground();
         let directory = self.current_directory(foreground);
-        let shared = locked(&self.shared);
+        let facts = locked(&self.facts);
         format!(
             "{ROW_MARKER}|{name}|{}|{}|{}|{}|{}|{}|{}|{}\n",
-            shared.clients.len(),
-            shared.activity,
+            self.attached.load(Ordering::Relaxed),
+            self.activity.load(Ordering::Relaxed),
             self.created,
             self.tty,
-            agent_of(foreground).unwrap_or(""),
-            shared
+            foreground.and_then(agent_of).unwrap_or(""),
+            facts
                 .order
                 .map(|position| position.to_string())
                 .unwrap_or_default(),
-            shared.title,
+            facts.title,
             printable(&directory),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::emulator::HELD_MAX;
+    use crate::outbox::Batch;
+
+    const SIZE: Size = Size { cols: 40, rows: 10 };
+
+    fn delivered(mirror: &mut Mirror, outbox: &Outbox) -> Vec<u8> {
+        match outbox.next() {
+            Batch::Resync => mirror.snapshot_for(outbox),
+            Batch::Data(bytes) => bytes,
+            Batch::Closed => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_client_that_arrives_inside_a_long_sequence_starts_after_it() {
+        let mut mirror = Mirror::new(SIZE);
+        let earlier = mirror.subscribe(100).unwrap();
+        let mut seen = delivered(&mut mirror, &earlier);
+        let unfinished = format!("shown\x1b]52;c;{}", "A".repeat(2 * HELD_MAX));
+        let mut rest = unfinished.as_bytes();
+        while !rest.is_empty() {
+            rest = &rest[mirror.absorb(rest)..];
+        }
+        let late = mirror.subscribe(100).unwrap();
+        let mut viewer = vt100::Parser::new(10.try_into().unwrap(), 40.try_into().unwrap(), 0);
+        viewer.process(&delivered(&mut mirror, &late));
+        let ending = b"AAAA\x07 and after";
+        let mut rest = &ending[..];
+        while !rest.is_empty() {
+            rest = &rest[mirror.absorb(rest)..];
+        }
+        assert_eq!(delivered(&mut mirror, &late), b" and after");
+        seen.extend(delivered(&mut mirror, &earlier));
+        assert!(seen.ends_with(b"AAAA\x07 and after"));
+        assert!(seen.len() > unfinished.len());
+    }
+
+    #[test]
+    fn a_closed_tab_takes_no_client() {
+        let mut mirror = Mirror::new(SIZE);
+        let outbox = mirror.subscribe(100).unwrap();
+        assert!(mirror.close());
+        assert!(!mirror.close());
+        assert!(mirror.subscribe(100).is_none());
+        assert_eq!(outbox.next(), Batch::Closed);
     }
 }
