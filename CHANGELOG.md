@@ -27,7 +27,7 @@ All notable changes to Drover are documented here. The format follows
 - A machine that hangs up at the first refused key (`MaxAuthTries 1`) is reported as refusing the
   key, not as unreachable, and counts towards the pause after three refusals.
 - Editing a Windows machine without changing its address shows the Windows way to authorise the
-  key, not the Linux command.
+  key, not the Linux command; when Drover cannot tell which system it is, it shows both.
 
 ## [0.6.0] - 2026-12-27
 

@@ -37,6 +37,7 @@ const error = ref('')
 const refusedAt = ref('')
 const windows = ref('')
 const windowsServer = ref(null)
+let serverKindAsked = false
 const busy = ref(false)
 const confirmed = ref(false)
 const removing = ref(false)
@@ -122,7 +123,8 @@ async function run(job) {
 async function learnServerKind() {
   if (probe.value) {
     windowsServer.value = probe.value.windows
-  } else if (windowsServer.value === null) {
+  } else if (!serverKindAsked) {
+    serverKindAsked = true
     windowsServer.value = await actions.announcesWindows(values.value.host, values.value.port)
   }
 }
@@ -171,6 +173,7 @@ function submit() {
   return run(async () => {
     probe.value = null
     windowsServer.value = null
+    serverKindAsked = false
     pasted.value = ''
     refused = false
     if (onlyName.value) {
@@ -253,6 +256,7 @@ function remove() {
     </template>
     <template v-else-if="step === 'authorize'">
       <p>{{ t('machines.authorizeIntro') }}</p>
+      <p v-if="windowsServer === null" class="muted">{{ t('machines.authorizeUnknown') }}</p>
       <template v-if="windowsServer">
         <p class="machine-dialog__step">{{ t('machines.authorizeWindows', { path: WINDOWS_ADMIN_KEYS }) }}</p>
         <CopyField :value="machineKey.publicKey" />
@@ -261,6 +265,10 @@ function remove() {
         <p class="machine-dialog__step">{{ t('machines.authorizeRun', { user: values.user }) }}</p>
         <CopyField :value="machineKey.installCommand" />
         <p class="muted">{{ t('machines.authorizeExpect', { user: values.user }) }}</p>
+        <template v-if="windowsServer === null">
+          <p class="machine-dialog__step">{{ t('machines.authorizeIfWindows', { path: WINDOWS_ADMIN_KEYS }) }}</p>
+          <CopyField :value="machineKey.publicKey" />
+        </template>
       </template>
       <p class="machine-dialog__step">{{ t('machines.authorizeTest') }}</p>
       <p v-if="refusedAt" class="error-text" role="alert">{{ t('machines.stillRefused', { time: refusedAt, user: values.user }) }}</p>

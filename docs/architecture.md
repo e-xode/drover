@@ -134,7 +134,8 @@ What `TerminalPane` does for fluidity and for the processor:
 - Typing. Input goes through `src/shared/writeQueue.js`, one queue per terminal: the first key
   leaves at once; what is typed while a send is under way leaves together, in order, when it
   returns. Each `terminal_write` is a separate task on the Rust side, so two sent at once could
-  otherwise swap. A pane that goes away closes its terminal after the queue is empty.
+  otherwise swap. A pane that goes away closes its terminal once the queue is empty, or after two
+  seconds if a send does not return.
 - Output. `terminal:data` is decoded with the engine's own base64 function when it has one.
 - Drawing. `src/panes/gpuRenderer.js` loads the xterm.js WebGL renderer for the visible pane only
   and releases it when the pane is hidden. It is not used when the browser reports a slow context

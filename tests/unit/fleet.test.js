@@ -64,7 +64,7 @@ describe('fleet store', () => {
     expect(await actions.announcesWindows('windows.example.test', 22)).toBe(true)
     expect(await actions.announcesWindows('dev.example.test', 22)).toBe(false)
     const silenced = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await actions.announcesWindows('down.example.test', 22)).toBe(false)
+    expect(await actions.announcesWindows('down.example.test', 22)).toBeNull()
     silenced.mockRestore()
   })
 

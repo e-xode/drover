@@ -37,6 +37,12 @@ export function createWriteQueue(send) {
         draining = drain()
       }
     },
-    whenEmpty: () => draining
+    whenEmpty(limitMs) {
+      let timer = null
+      const limit = new Promise((resolve) => {
+        timer = setTimeout(resolve, limitMs)
+      })
+      return Promise.race([draining, limit]).finally(() => clearTimeout(timer))
+    }
   }
 }
