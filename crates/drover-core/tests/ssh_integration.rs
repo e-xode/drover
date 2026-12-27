@@ -1,4 +1,5 @@
 use drover_core::config::ConfigStore;
+use drover_core::engine_bundle::{bundled_engine, BundledEngine};
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore, Secret};
 use drover_core::machines::{KeyFileChoice, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
@@ -12,7 +13,7 @@ use russh::keys::{Algorithm, PrivateKey};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
 
 struct Target {
@@ -485,6 +486,489 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     )
     .await;
     a_server_that_hangs_up_at_the_first_refusal_is_counted(&target.host, target.port).await;
+    the_engine_is_installed_on_request_and_keeps_sessions(&target).await;
+}
+
+const NO_TMUX_USER: &str = "bare";
+const ENGINE_PASSPHRASE: &str = "engine passphrase";
+const ENGINE_FILE: &str = r#""$HOME/.local/share/drover/engine/drover-engine""#;
+const FOOTPRINT: &str = r#"find "$HOME" -type f ! -name .bash_history | sort; ls -d "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" 2>/dev/null; echo end"#;
+const FLOOD_SECONDS: u64 = 2;
+const ENGINE_RATE: usize = 4 << 20;
+
+struct Bench {
+    dir: tempfile::TempDir,
+    drover: Drover,
+    machine: String,
+    shell: Connection,
+    target: (String, u16, String, String),
+}
+
+impl Bench {
+    async fn says(&self, command: &str) -> String {
+        self.shell.exec(command).await.unwrap().stdout
+    }
+
+    fn test(&self) -> MachineTest {
+        let (host, port, user, host_key) = self.target.clone();
+        MachineTest {
+            host,
+            port,
+            user,
+            host_key,
+            key: String::new(),
+            file: None,
+        }
+    }
+
+    fn reopened(&self) -> Drover {
+        let drover = drover_in(self.dir.path());
+        drover.key_unlock(ENGINE_PASSPHRASE).unwrap();
+        drover
+    }
+
+    async fn tabs(&self) -> Vec<String> {
+        let sessions = self.drover.sessions_list(&self.machine).await.unwrap();
+        sessions
+            .iter()
+            .flat_map(|session| session.tabs.iter())
+            .map(|tab| tab.tmux_name.clone())
+            .collect()
+    }
+
+    async fn close_every_tab(&self) {
+        for tab in self.tabs().await {
+            self.drover.tab_kill(&self.machine, &tab).await.unwrap();
+        }
+        assert!(self.tabs().await.is_empty());
+    }
+
+    async fn remove_the_engine(&self) {
+        let removal = format!(
+            r#"{ENGINE_FILE} stop; rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)"; echo removed"#
+        );
+        assert!(self.says(&removal).await.ends_with("removed\n"));
+    }
+}
+
+async fn bench(target: &Target, user: &str) -> Bench {
+    let dir = tempfile::tempdir().unwrap();
+    let drover = drover_in(dir.path());
+    let public_key = drover
+        .key_create(Some(ENGINE_PASSPHRASE))
+        .unwrap()
+        .public_key
+        .unwrap();
+    let mut authorized = std::fs::read_to_string(&target.authorized_keys).unwrap();
+    authorized.push_str(&format!("{public_key}\n"));
+    std::fs::write(&target.authorized_keys, authorized).unwrap();
+    let host_key = drover
+        .machine_probe(&target.host, target.port)
+        .await
+        .unwrap()
+        .host_key
+        .public_key;
+    let machine = drover
+        .machine_add(NewMachine {
+            label: user.to_string(),
+            host: target.host.clone(),
+            port: target.port,
+            user: user.to_string(),
+            host_key: host_key.clone(),
+            key: String::new(),
+        })
+        .unwrap();
+    let vault = DeviceKeyVault::new(Box::new(PassphraseFileStore::new(
+        dir.path().join("device_key"),
+    )));
+    vault.unlock(ENGINE_PASSPHRASE).unwrap();
+    let shell = Connection::open(
+        &target.host,
+        target.port,
+        user,
+        &parse_host_key(&host_key).unwrap(),
+        vault.private_key().unwrap(),
+    )
+    .await
+    .unwrap();
+    Bench {
+        dir,
+        drover,
+        machine: machine.id,
+        shell,
+        target: (target.host.clone(), target.port, user.to_string(), host_key),
+    }
+}
+
+fn kept(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+fn sha256_of(bytes: &[u8]) -> &'static str {
+    use sha2::{Digest, Sha256};
+    kept(
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    )
+}
+
+fn counter() -> (TerminalSink, Arc<AtomicUsize>) {
+    let received = Arc::new(AtomicUsize::new(0));
+    let count = received.clone();
+    let sink: TerminalSink = Arc::new(move |_, event| {
+        if let TerminalEvent::Data(data) = event {
+            count.fetch_add(data.len(), Ordering::Relaxed);
+        }
+    });
+    (sink, received)
+}
+
+async fn type_in(drover: &Drover, terminal: u64, text: &str) {
+    drover
+        .terminal_write(terminal, text.as_bytes().to_vec())
+        .await
+        .unwrap();
+}
+
+async fn the_engine_is_installed_on_request_and_keeps_sessions(target: &Target) {
+    let Ok(engine) = bundled_engine() else {
+        assert!(
+            std::env::var("DROVER_TEST_REQUIRED").is_err(),
+            "DROVER_TEST_REQUIRED is set but this build carries no engine"
+        );
+        eprintln!("skipped: built without the bundled-engine feature");
+        return;
+    };
+    a_machine_without_tmux_gets_the_engine_only_when_asked(target, &engine).await;
+    a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target).await;
+}
+
+async fn refused_install(bare: &Bench, engine: &BundledEngine, untouched: &str) {
+    let refusal = bare
+        .drover
+        .engine_install_from(&bare.machine, engine)
+        .await
+        .unwrap_err();
+    assert_eq!(refusal.code(), "engine_install_failed");
+    assert_eq!(bare.says(FOOTPRINT).await, untouched);
+}
+
+async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
+    target: &Target,
+    engine: &BundledEngine,
+) {
+    let bare = bench(target, NO_TMUX_USER).await;
+    let drover = &bare.drover;
+    let machine = bare.machine.as_str();
+    let untouched = bare.says(FOOTPRINT).await;
+    assert!(untouched.ends_with("end\n") && !untouched.contains("drover"));
+
+    for _ in 0..2 {
+        assert!(matches!(
+            drover.sessions_list(machine).await,
+            Err(CoreError::TmuxMissing)
+        ));
+    }
+    assert!(matches!(
+        drover.session_create(machine, 80, 24).await,
+        Err(CoreError::TmuxMissing)
+    ));
+    assert!(matches!(
+        drover.machine_test(bare.dir.path(), bare.test()).await,
+        Err(CoreError::TmuxMissing)
+    ));
+    drover.machine_reconnect(machine).await.unwrap();
+    drover.reset_connections().await;
+    assert!(matches!(
+        drover.sessions_list(machine).await,
+        Err(CoreError::TmuxMissing)
+    ));
+    assert_eq!(bare.says(FOOTPRINT).await, untouched);
+
+    let forged = BundledEngine {
+        system: engine.system,
+        binary: engine.binary,
+        sha256: kept("0".repeat(64)),
+    };
+    refused_install(&bare, &forged, &untouched).await;
+    let truncated = BundledEngine {
+        system: engine.system,
+        binary: &engine.binary[..engine.binary.len() / 2],
+        sha256: engine.sha256,
+    };
+    refused_install(&bare, &truncated, &untouched).await;
+    let impostor: &'static [u8] = b"#!/bin/sh\necho drover-engine 9.9.9 contract 2\n";
+    let other_contract = BundledEngine {
+        system: engine.system,
+        binary: impostor,
+        sha256: sha256_of(impostor),
+    };
+    refused_install(&bare, &other_contract, &untouched).await;
+    let malformed = BundledEngine {
+        system: engine.system,
+        binary: engine.binary,
+        sha256: "0; touch /tmp/drover-injected",
+    };
+    assert_eq!(
+        drover
+            .engine_install_from(machine, &malformed)
+            .await
+            .unwrap_err()
+            .code(),
+        "invalid_input"
+    );
+    let elsewhere = BundledEngine {
+        system: "Linux aarch64",
+        binary: engine.binary,
+        sha256: engine.sha256,
+    };
+    assert_eq!(
+        drover
+            .engine_install_from(machine, &elsewhere)
+            .await
+            .unwrap_err()
+            .code(),
+        "engine_unsupported"
+    );
+    assert_eq!(bare.says(FOOTPRINT).await, untouched);
+    assert!(matches!(
+        drover.sessions_list(machine).await,
+        Err(CoreError::TmuxMissing)
+    ));
+
+    drover.engine_install_from(machine, engine).await.unwrap();
+    let placed = r#"d="$HOME/.local/share/drover/engine"; stat -c '%a' "$d" "$d/drover-engine"; ls -A "$d"; sha256sum < "$d/drover-engine""#;
+    assert_eq!(
+        bare.says(placed).await,
+        format!("700\n700\ndrover-engine\n{}  -\n", engine.sha256)
+    );
+    let identity = format!("stat -c '%i %Y' {ENGINE_FILE}");
+    let installed = bare.says(&identity).await;
+    drover.engine_install_from(machine, engine).await.unwrap();
+    an_engine_in_place_is_kept(&bare, &forged, &installed, &identity).await;
+    assert_eq!(bare.says(&identity).await, installed);
+    drover
+        .machine_test(bare.dir.path(), bare.test())
+        .await
+        .unwrap();
+
+    assert!(drover.sessions_list(machine).await.unwrap().is_empty());
+    let created = drover.session_create(machine, 80, 24).await.unwrap();
+    let first = created.tabs[0].tmux_name.clone();
+    assert_eq!(first, "drv_auto--1_bash_1");
+
+    let (sink, bytes, exited) = collector();
+    let terminal = drover
+        .terminal_open(machine, &first, 80, 24, sink)
+        .await
+        .unwrap();
+    type_in(
+        drover,
+        terminal,
+        "echo marker-$((40+2)); seq 1 400; cd /tmp\n",
+    )
+    .await;
+    assert!(
+        wait_for(&bytes, "marker-42").await,
+        "no echo from the engine"
+    );
+    assert!(wait_for(&bytes, "\n400\r").await);
+    let moved = wait_session(drover, machine, |s| s.tabs[0].directory == "/tmp").await;
+    assert!(moved.tabs[0].attached);
+    assert_eq!(moved.label, "tmp");
+    drover.terminal_resize(terminal, 100, 30).await.unwrap();
+    drover.terminal_close(terminal).await.unwrap();
+    for _ in 0..50 {
+        if *exited.lock().unwrap() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(*exited.lock().unwrap(), "no exit event after close");
+    wait_session(drover, machine, |s| !s.tabs[0].attached).await;
+
+    let fresh = bare.reopened();
+    let (sink, bytes, _) = collector();
+    let again = fresh
+        .terminal_open(machine, &first, 80, 24, sink)
+        .await
+        .unwrap();
+    assert!(
+        wait_for(&bytes, "marker-42").await,
+        "the history did not come back with the session"
+    );
+    type_in(&fresh, again, "echo again-$((1+1))\n").await;
+    assert!(wait_for(&bytes, "again-2").await);
+    fresh.terminal_close(again).await.unwrap();
+
+    let second = drover
+        .tab_create(machine, "auto--1", TabKind::Bash, Some(&first), 80, 24)
+        .await
+        .unwrap();
+    assert_eq!(second.tmux_name, "drv_auto--1_bash_2");
+    assert_eq!(second.directory, "/tmp");
+    for title in ["l'été \"quoted\"; $(id) `id` $HOME", "-t x", ""] {
+        drover
+            .tab_rename(machine, &second.tmux_name, title)
+            .await
+            .unwrap();
+        let listed = drover.sessions_list(machine).await.unwrap();
+        assert_eq!(listed[0].tabs[1].title, title);
+    }
+    drover
+        .session_rename(machine, "auto--1", "demo")
+        .await
+        .unwrap();
+    let other = drover.session_create(machine, 80, 24).await.unwrap();
+    assert!(matches!(
+        drover.session_rename(machine, &other.name, "demo").await,
+        Err(CoreError::SessionExists)
+    ));
+    let wanted = [other.name.clone(), "demo".to_string()];
+    drover.sessions_order(machine, &wanted).await.unwrap();
+    let listed = fresh.sessions_list(machine).await.unwrap();
+    let shown: Vec<(&str, Option<u32>, usize)> = listed
+        .iter()
+        .map(|session| (session.name.as_str(), session.order, session.tabs.len()))
+        .collect();
+    assert_eq!(
+        shown,
+        [(other.name.as_str(), Some(1), 1), ("demo", Some(2), 2)]
+    );
+    assert_eq!(
+        bare.tabs().await[1..],
+        ["drv_demo_bash_1".to_string(), "drv_demo_bash_2".to_string()]
+    );
+
+    let (sink, received) = counter();
+    let flooded = drover
+        .terminal_open(machine, "drv_demo_bash_1", 80, 24, sink)
+        .await
+        .unwrap();
+    let (sink, bytes, _) = collector();
+    let quiet = drover
+        .terminal_open(machine, "drv_demo_bash_2", 80, 24, sink)
+        .await
+        .unwrap();
+    type_in(
+        drover,
+        flooded,
+        &format!("yes {}\n", "0123456789".repeat(7)),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let asked = Instant::now();
+    type_in(drover, quiet, "echo quick-$((3+4))\n").await;
+    assert!(wait_for(&bytes, "quick-7").await);
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "a flood in one tab delayed another: {:?}",
+        asked.elapsed()
+    );
+    let before = received.load(Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_secs(FLOOD_SECONDS)).await;
+    let flow = received.load(Ordering::Relaxed) - before;
+    assert!(flow > 0, "the flooded tab went silent");
+    assert!(
+        flow <= ENGINE_RATE * FLOOD_SECONDS as usize * 3 / 2,
+        "the flood was not held back: {flow} bytes in {FLOOD_SECONDS} s"
+    );
+    drover.terminal_write(flooded, vec![3]).await.unwrap();
+    drover.terminal_close(flooded).await.unwrap();
+    drover.terminal_close(quiet).await.unwrap();
+
+    bare.close_every_tab().await;
+    bare.remove_the_engine().await;
+    assert_eq!(bare.says(FOOTPRINT).await, untouched);
+    assert!(matches!(
+        drover.sessions_list(machine).await,
+        Err(CoreError::TmuxMissing)
+    ));
+}
+
+async fn an_engine_in_place_is_kept(
+    bare: &Bench,
+    engine: &BundledEngine,
+    kept: &str,
+    identity: &str,
+) {
+    bare.drover
+        .engine_install_from(&bare.machine, engine)
+        .await
+        .unwrap();
+    assert_eq!(bare.says(identity).await, kept);
+}
+
+async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Target) {
+    let dev = bench(target, &target.user).await;
+    let drover = &dev.drover;
+    let machine = dev.machine.as_str();
+    let in_tmux = |tab: &str| format!("tmux has-session -t '={tab}' 2>/dev/null && echo tmux");
+    let in_engine = |tab: &str| format!("{ENGINE_FILE} has {tab} 2>/dev/null && echo engine");
+
+    let old = drover.session_create(machine, 80, 24).await.unwrap();
+    let old_tab = old.tabs[0].tmux_name.clone();
+    assert_eq!(dev.says(&in_tmux(&old_tab)).await, "tmux\n");
+    let engine_folder = r#"ls -d "$HOME/.local/share/drover" 2>/dev/null; echo end"#;
+    assert_eq!(dev.says(engine_folder).await, "end\n");
+
+    drover.engine_install(machine).await.unwrap();
+    assert_eq!(dev.tabs().await, std::slice::from_ref(&old_tab));
+    let new = drover.session_create(machine, 80, 24).await.unwrap();
+    let new_tab = new.tabs[0].tmux_name.clone();
+    assert_ne!(new.name, old.name);
+    assert_eq!(dev.says(&in_engine(&new_tab)).await, "engine\n");
+    assert_eq!(dev.says(&in_tmux(&new_tab)).await, "");
+    let beside = drover
+        .tab_create(machine, &old.name, TabKind::Bash, Some(&old_tab), 80, 24)
+        .await
+        .unwrap();
+    assert_eq!(dev.says(&in_engine(&beside.tmux_name)).await, "engine\n");
+    assert_eq!(dev.tabs().await.len(), 3);
+
+    let (sink, bytes, _) = collector();
+    let terminal = drover
+        .terminal_open(machine, &old_tab, 80, 24, sink)
+        .await
+        .unwrap();
+    type_in(drover, terminal, "echo still-$((20+3))\n").await;
+    assert!(
+        wait_for(&bytes, "still-23").await,
+        "the tmux tab stopped answering once the engine was there"
+    );
+    drover.terminal_close(terminal).await.unwrap();
+
+    drover
+        .session_rename(machine, &old.name, "mixed")
+        .await
+        .unwrap();
+    assert_eq!(dev.says(&in_tmux("drv_mixed_bash_1")).await, "tmux\n");
+    assert_eq!(dev.says(&in_engine("drv_mixed_bash_2")).await, "engine\n");
+    for tab in ["drv_mixed_bash_1", "drv_mixed_bash_2"] {
+        drover
+            .tab_rename(machine, tab, "l'été; $(id)")
+            .await
+            .unwrap();
+    }
+    let wanted = [new.name.clone(), "mixed".to_string()];
+    drover.sessions_order(machine, &wanted).await.unwrap();
+    let listed = drover.sessions_list(machine).await.unwrap();
+    assert_eq!(listed[0].name, new.name);
+    assert_eq!(listed[1].order, Some(2));
+    let titles: Vec<&str> = listed[1]
+        .tabs
+        .iter()
+        .map(|tab| tab.title.as_str())
+        .collect();
+    assert_eq!(titles, ["l'été; $(id)", "l'été; $(id)"]);
+
+    dev.close_every_tab().await;
+    assert_eq!(dev.says(&in_tmux("drv_mixed_bash_1")).await, "");
+    dev.remove_the_engine().await;
+    assert_eq!(dev.says(engine_folder).await, "end\n");
+    assert!(drover.sessions_list(machine).await.unwrap().is_empty());
 }
 
 const ONE_ATTEMPT_USER: &str = "strict";

@@ -124,6 +124,10 @@ function errorOf(machineId) {
   return fleet.status[machineId]?.error
 }
 
+function engineOf(machineId) {
+  return fleet.engine[machineId]
+}
+
 function isConnecting(machineId) {
   return fleet.status[machineId]?.state === 'loading'
 }
@@ -178,15 +182,19 @@ function isConnecting(machineId) {
 
         <div v-if="errorOf(machine.id)" class="machine__notice" role="alert">
           <p class="error-text">{{ t(errorKey(errorOf(machine.id))) }}</p>
+          <p v-if="engineOf(machine.id)?.error" class="error-text">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
           <div class="machine__actions">
             <button v-if="['host_key_changed', 'host_key_unknown'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('review-host-key', machine)">
               {{ t('machines.hostKeyReview') }}
             </button>
             <template v-else>
+              <button v-if="errorOf(machine.id).code === 'tmux_missing'" class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
+                {{ engineOf(machine.id)?.installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
+              </button>
               <button v-if="['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                 {{ t('machines.fix') }}
               </button>
-              <button v-if="errorOf(machine.id).code !== 'windows_machine'" class="button" type="button" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
+              <button v-if="errorOf(machine.id).code !== 'windows_machine'" class="button" type="button" :disabled="isConnecting(machine.id) || engineOf(machine.id)?.installing" @click="actions.reconnect(machine.id)">
                 {{ isConnecting(machine.id) ? t('machines.connecting') : t('common.retry') }}
               </button>
             </template>

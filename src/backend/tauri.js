@@ -51,6 +51,7 @@ export function createTauriBackend() {
     machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),
     windowFullscreen: (on) => invoke('window_fullscreen', { on }),
+    engineInstall: (machineId) => invoke('engine_install', { machineId }),
     sessionsList: (machineId) => invoke('sessions_list', { machineId }),
     machineRename: (machineId, label) => invoke('machine_rename', { machineId, label }),
     sessionRename: (machineId, session, name) => invoke('session_rename', { machineId, session, name }),

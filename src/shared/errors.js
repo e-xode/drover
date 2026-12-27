@@ -28,6 +28,11 @@ export const KNOWN = new Set([
   'remote_command',
   'terminal_not_found',
   'session_exists',
+  'engine_not_bundled',
+  'engine_unsupported',
+  'engine_install_failed',
+  'engine_version',
+  'engine_unreachable',
   'io',
   'ssh'
 ])

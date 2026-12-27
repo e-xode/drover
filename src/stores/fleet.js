@@ -18,6 +18,7 @@ export const fleet = reactive({
   machines: [],
   sessions: {},
   status: {},
+  engine: {},
   selection: null,
   activeTab: {}
 })
@@ -29,6 +30,7 @@ export function createFleetActions(api = backend, state = fleet) {
   const listing = {}
   const listingNext = {}
   const reconnecting = {}
+  const installing = {}
 
   function placed(machineId, sessions) {
     const names = pendingOrder[machineId]
@@ -151,6 +153,7 @@ export function createFleetActions(api = backend, state = fleet) {
     state.machines = state.machines.filter((machine) => machine.id !== machineId)
     delete state.sessions[machineId]
     delete state.status[machineId]
+    delete state.engine[machineId]
     reconcileSelection()
   }
 
@@ -243,13 +246,55 @@ export function createFleetActions(api = backend, state = fleet) {
     return updated
   }
 
-  async function saveMachine({ machine, form, hostKey, selection, cancelled = () => false }) {
+  async function lacksOnlyTmux(test) {
+    try {
+      await api.machineTest(test)
+      return false
+    } catch (error) {
+      if (normalizeError(error).code !== 'tmux_missing') {
+        throw error
+      }
+      return true
+    }
+  }
+
+  async function saveMachine({ machine, form, hostKey, selection, cancelled = () => false, withEngine = false }) {
     const { host, port, user } = form
-    await api.machineTest({ host, port, user, hostKey: hostKey || machine.hostKey, ...keySource(selection) })
+    const test = { host, port, user, hostKey: hostKey || machine.hostKey, ...keySource(selection) }
+    let needsEngine = false
+    if (withEngine) {
+      needsEngine = await lacksOnlyTmux(test)
+    } else {
+      await api.machineTest(test)
+    }
     if (cancelled()) {
       return null
     }
-    return machine ? updateMachine(machine, form, hostKey, selection) : addMachineWithKey(form, hostKey, selection)
+    const saved = await (machine ? updateMachine(machine, form, hostKey, selection) : addMachineWithKey(form, hostKey, selection))
+    if (needsEngine) {
+      await installEngine(saved.id)
+    }
+    return saved
+  }
+
+  async function installEngineOnce(machineId) {
+    state.engine[machineId] = { installing: true, error: null }
+    try {
+      await api.engineInstall(machineId)
+    } catch (error) {
+      console.error(error)
+      state.engine[machineId] = { installing: false, error: normalizeError(error) }
+      return
+    }
+    await refreshSessions(machineId)
+    delete state.engine[machineId]
+  }
+
+  function installEngine(machineId) {
+    installing[machineId] ||= installEngineOnce(machineId).finally(() => {
+      delete installing[machineId]
+    })
+    return installing[machineId]
   }
 
   async function announcesWindows(host, port) {
@@ -379,6 +424,7 @@ export function createFleetActions(api = backend, state = fleet) {
     releaseKey,
     addMachineWithKey,
     saveMachine,
+    installEngine,
     announcesWindows,
     reconnect,
     addMachine,

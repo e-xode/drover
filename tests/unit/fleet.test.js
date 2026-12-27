@@ -12,6 +12,7 @@ function setup(search = '') {
     machines: [],
     sessions: {},
     status: {},
+    engine: {},
     selection: null,
     activeTab: {}
   })
@@ -304,6 +305,54 @@ describe('errors', () => {
     const saved = await actions.saveMachine({ form, hostKey: 'key', selection })
     expect(saved.key).toBe('id_ed25519')
     expect(state.status[saved.id].state).toBe('ok')
+  })
+
+  it('installs the engine only when asked, once, and lists the sessions of the machine after', async () => {
+    const { state } = setup()
+    const api = createMockBackend('notmux')
+    const installs = counted(api, 'engineInstall')
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    expect(state.status.m6.error.code).toBe('tmux_missing')
+    await actions.reconnect('m6')
+    await actions.pollOnce()
+    await actions.refreshSessions('m6')
+    expect(installs).toEqual([])
+    await Promise.all([actions.installEngine('m6'), actions.installEngine('m6')])
+    expect(installs).toEqual([['m6']])
+    expect(state.status.m6.state).toBe('ok')
+    expect(state.engine.m6).toBeUndefined()
+  })
+
+  it('keeps the refusal of an install beside the machine', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { state, actions } = setup()
+    await actions.start()
+    const form = { label: 'Arm', host: 'notmux-arm.example.test', port: 22, user: 'dev' }
+    await expect(actions.saveMachine({ form, hostKey: 'key', selection: { choice: '' } })).rejects.toMatchObject({ code: 'tmux_missing' })
+    expect(state.machines).toHaveLength(3)
+    const saved = await actions.saveMachine({ form, hostKey: 'key', selection: { choice: '' }, withEngine: true })
+    expect(state.machines).toHaveLength(4)
+    expect(state.engine[saved.id]).toMatchObject({ installing: false, error: { code: 'engine_unsupported' } })
+    expect(state.status[saved.id].error.code).toBe('tmux_missing')
+    await actions.removeMachine(saved.id)
+    expect(state.engine[saved.id]).toBeUndefined()
+    reported.mockRestore()
+  })
+
+  it('adds a machine without tmux with the engine, and installs nothing on one that has tmux', async () => {
+    const { state } = setup()
+    const api = createMockBackend('')
+    const installs = counted(api, 'engineInstall')
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    const bare = { label: 'Bare', host: 'notmux.example.test', port: 22, user: 'dev' }
+    const saved = await actions.saveMachine({ form: bare, hostKey: 'key', selection: { choice: '' }, withEngine: true })
+    expect(installs).toEqual([[saved.id]])
+    expect(state.status[saved.id].state).toBe('ok')
+    const full = { label: 'Full', host: 'full.example.test', port: 22, user: 'dev' }
+    await actions.saveMachine({ form: full, hostKey: 'key', selection: { choice: '' }, withEngine: true })
+    expect(installs).toHaveLength(1)
   })
 
   it('saves nothing once the dialog is closed', async () => {

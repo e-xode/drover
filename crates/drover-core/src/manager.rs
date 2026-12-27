@@ -1,4 +1,6 @@
 use crate::config::ConfigStore;
+use crate::engine_bundle::{bundled_engine, BundledEngine};
+use crate::engine_cli::{self, Survey};
 use crate::error::CoreError;
 use crate::images;
 use crate::key_file::{self, KeyCandidate};
@@ -159,6 +161,9 @@ fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, Co
         .any(|line| line.trim() == tmux::NO_TMUX_MARKER)
     {
         return Err(CoreError::TmuxMissing);
+    }
+    if engine_cli::failed(&output) {
+        return Err(CoreError::EngineUnreachable);
     }
     match output.status {
         Some(0) => Ok(output.stdout),
@@ -564,6 +569,26 @@ impl Drover {
         }
     }
 
+    pub async fn engine_install(&self, machine_id: &str) -> Result<(), CoreError> {
+        let engine = bundled_engine()?;
+        self.engine_install_from(machine_id, &engine).await
+    }
+
+    pub async fn engine_install_from(
+        &self,
+        machine_id: &str,
+        engine: &BundledEngine,
+    ) -> Result<(), CoreError> {
+        let command = engine_cli::install_command(engine.sha256)?;
+        let survey = self.run(machine_id, &engine_cli::survey_command()).await?;
+        if engine_cli::read_survey(&survey, engine.system)? == Survey::Installed {
+            return Ok(());
+        }
+        let connection = self.connection(machine_id).await?;
+        let output = connection.upload(&command, engine.binary.to_vec()).await?;
+        engine_cli::read_install(&output)
+    }
+
     pub async fn sessions_list(&self, machine_id: &str) -> Result<Vec<Session>, CoreError> {
         let output = self.run(machine_id, &tmux::list_command()).await?;
         tmux::parse_list(&output)
@@ -723,7 +748,8 @@ impl Drover {
         rows: u32,
         sink: TerminalSink,
     ) -> Result<u64, CoreError> {
-        let command = tmux::attach_command(tmux_name)?;
+        let history = self.config.settings()?.terminal.scrollback;
+        let command = tmux::attach_command(tmux_name, history)?;
         let connection = self.connection(machine_id).await?;
         let (writer, mut reader) = match connection.open_terminal(&command, cols, rows).await {
             Ok(pair) => pair,
@@ -777,7 +803,8 @@ impl Drover {
     }
 
     pub async fn terminal_close(&self, id: u64) -> Result<(), CoreError> {
-        if let Some(open) = self.terminals.lock().await.remove(&id) {
+        let removed = self.terminals.lock().await.remove(&id);
+        if let Some(open) = removed {
             open.writer.close().await;
             open.closing.notify_one();
         }

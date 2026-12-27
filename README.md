@@ -21,7 +21,8 @@ agent is working.
 - **Your order.** Drag machines and sessions up or down; on a touch screen, use the grip.
 - **Your focus.** Fold the machines you are not working on.
 
-Nothing stops when you leave. Sessions live in `tmux` on the machine, so you can close Drover, lose
+Nothing stops when you leave. Sessions live on the machine, in `tmux` or in Drover's own session
+engine, so you can close Drover, lose
 the network or change device: the agents keep working, and you find the same sessions when you come
 back. Each device keeps its own list of machines.
 
@@ -40,8 +41,39 @@ English and French.
 
 ## What your machines need
 
-An SSH server, `tmux`, and the agents you want to run. There is no Drover service to install or keep
-up to date on them. Agents start from your login shell, with the setup you already have.
+An SSH server, the agents you want to run, and something that keeps sessions alive: `tmux`, or
+Drover's own session engine on a Linux x86_64 server. Agents start from your login shell, with the
+setup you already have.
+
+### The Drover session engine
+
+On a machine without `tmux`, Drover offers to install its engine. Nothing is installed until you
+click **Install the Drover engine** for that machine: never in the background, never while
+reconnecting or listing sessions.
+
+- **What is installed**: one file, `~/.local/share/drover/engine/drover-engine`, readable by your
+  account only. No root, no service, no change to your shell profile or `PATH`. The file comes from
+  inside the Drover application you installed: nothing is downloaded. The machine checks its
+  SHA-256 against the one built with the application, and a copy that differs is deleted.
+- **What runs**: while tabs are open, one `drover-engine` process holds them and listens on a
+  socket only your account can reach, in `/tmp/drover-<uid>/`. It never listens on the network,
+  writes no terminal content to disk, and exits when its last tab is closed. Sessions are lost when
+  the machine restarts, as with `tmux`.
+- **Scrolling** in an engine tab is the terminal's own: the wheel does not make a round trip to the
+  machine.
+- **With `tmux`**: sessions already in `tmux` stay listed and usable. New tabs open in the engine
+  once it is installed.
+- **Updates**: Drover never replaces or stops an engine by itself, so that an update of the
+  application cannot end your sessions.
+- **To remove it**, on the machine (this ends the sessions it holds):
+
+  ```bash
+  ~/.local/share/drover/engine/drover-engine stop
+  rm -rf ~/.local/share/drover /tmp/drover-$(id -u)
+  ```
+
+The engine needs `sha256sum` and a home directory where a file may be executed. ARM servers, macOS
+and Windows are not supported yet: use `tmux` there.
 
 To add a machine, give its address and user. Drover shows one command to run on the machine: paste
 the line it prints and Drover compares it for you. It then tries the key, and only if the machine
@@ -116,8 +148,9 @@ Close Drover, edit, start it again.
 ## Under the hood
 
 A Vue 3 interface with xterm.js, in a Tauri 2 shell, around a Rust core that handles SSH, keys and
-`tmux`. Each tab is a `tmux` session named `drv_<session>_<kind>_<n>`, which you can also attach to
-from any terminal; Drover leaves your other `tmux` sessions out of its list.
+`tmux` or the session engine (`crates/drover-engine`, a static Linux binary carried inside the
+application). A tab kept by `tmux` is a `tmux` session named `drv_<session>_<kind>_<n>`, which you
+can also attach to from any terminal; Drover leaves your other `tmux` sessions out of its list.
 
 To look around without a machine, run the interface with preview data (Node.js 24):
 
