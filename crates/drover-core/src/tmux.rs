@@ -1,3 +1,4 @@
+use crate::engine_cli;
 use crate::error::CoreError;
 use crate::names::{
     automatic_name, automatic_number, parse_tmux_name, quote_directory, sh_quote, tmux_name,
@@ -14,10 +15,20 @@ const SESSION_MARKER: &str = "//";
 const FOREGROUND_MARKER: &str = "__drover_foreground";
 const STARTING_SECONDS: u64 = 10;
 const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p }"#;
-const GUARD: &str = "command -v tmux >/dev/null 2>&1 || { echo __drover_no_tmux; exit 0; }";
+const HAS_TMUX: &str = "command -v tmux >/dev/null 2>&1";
+const SILENT_EXIT: &str = "exit 1";
+
+fn guard() -> String {
+    format!(
+        "{}; [ \"$x\" != lost ] || {{ {}; }}; [ -n \"$e\" ] || [ \"$x\" = other ] || {HAS_TMUX} || {{ [ -n \"$x\" ] && echo {} || echo {NO_TMUX_MARKER}; exit 0; }}",
+        engine_cli::locate(),
+        engine_cli::LOST,
+        engine_cli::UNUSABLE_MARKER
+    )
+}
 
 pub fn check_command() -> String {
-    GUARD.to_string()
+    guard()
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -44,7 +55,9 @@ pub struct Session {
 
 pub fn list_command() -> String {
     format!(
-        "{GUARD}; tmux -u list-sessions -F '{SESSION_MARKER}|#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{@drover_order}}|#{{@drover_title}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '{FOREGROUND_FILTER}'; echo \"{NOW_MARKER}|$(date +%s)\""
+        "{}; {}; ! {HAS_TMUX} || {{ tmux -u list-sessions -F '{SESSION_MARKER}|#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{@drover_order}}|#{{@drover_title}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '{FOREGROUND_FILTER}'; }}; echo \"{NOW_MARKER}|$(date +%s)\"",
+        guard(),
+        engine_cli::LIST
     )
 }
 
@@ -98,6 +111,7 @@ pub fn parse_list(output: &str) -> Result<Vec<Session>, CoreError> {
     if output.lines().any(|line| line.trim() == NO_TMUX_MARKER) {
         return Err(CoreError::TmuxMissing);
     }
+    engine_cli::check_listed(output)?;
     let now: u64 = output
         .lines()
         .filter_map(|line| line.strip_prefix(&format!("{NOW_MARKER}|")))
@@ -199,51 +213,72 @@ pub fn create_command(
     let tab = validate_tmux_name(tmux_name)?;
     let cols = cols.clamp(20, 500);
     let rows = rows.clamp(5, 300);
-    let mut script = format!("{GUARD}; ");
+    let mut script = format!("{}; ", guard());
     let mut start = format!("tmux -u new-session -d -s {tmux_name} -x {cols} -y {rows}");
-    if let Some(directory) = directory.map(str::trim).filter(|d| !d.is_empty()) {
-        let quoted = quote_directory(directory)?;
+    let quoted = directory
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(quote_directory)
+        .transpose()?;
+    if let Some(quoted) = &quoted {
         script.push_str(&format!(
             "[ -d {quoted} ] || {{ echo {NO_DIRECTORY_MARKER}; exit 0; }}; "
         ));
         start.push_str(&format!(" -c {quoted}"));
     }
-    script.push_str(&start);
     for option in ["mouse on", "status off"] {
-        script.push_str(&format!(
+        start.push_str(&format!(
             " && tmux set-option -t {tmux_name} {option} >/dev/null"
         ));
     }
     if let Some(position) = order {
-        script.push_str(&format!(
+        start.push_str(&format!(
             " && tmux set-option -t {tmux_name} @drover_order {position} >/dev/null"
         ));
     }
     if let Some(launch) = tab.kind.launch_command() {
-        script.push_str(&format!(
+        start.push_str(&format!(
             " && tmux send-keys -t {tmux_name} -l {} && tmux send-keys -t {tmux_name} Enter",
             sh_quote(launch)
         ));
     }
+    let engine = engine_cli::new_command(tmux_name, quoted.as_deref(), order, cols, rows)?;
+    script.push_str(&format!(
+        "if [ -n \"$e\" ]; then {engine}; else {start}; fi"
+    ));
     Ok(script)
 }
 
+fn either(tmux_name: &str, engine: &str, tmux: &str, lost: &str) -> Result<String, CoreError> {
+    Ok(format!(
+        "{}; case $? in 0) {engine};; 1) {tmux};; *) if tmux has-session -t '={tmux_name}' 2>/dev/null; then {tmux}; else {lost}; fi;; esac",
+        engine_cli::owns(tmux_name)?
+    ))
+}
+
 pub fn rename_command(session: &str, tabs: &[Tab]) -> Result<String, CoreError> {
+    let taken = format!("{{ echo {NAME_TAKEN_MARKER}; exit 0; }}");
     let mut checks = Vec::new();
     let mut renames = Vec::new();
     for tab in tabs {
         let created = validate_tmux_name(&tab.tmux_name)?;
         let renamed = tmux_name(session, created.kind, created.index)?;
         checks.push(format!(
-            "tmux has-session -t '={renamed}' 2>/dev/null && {{ echo {NAME_TAKEN_MARKER}; exit 0; }}"
+            "{}; case $? in 0) {taken};; 1) ! tmux has-session -t '={renamed}' 2>/dev/null || {taken};; *) {};; esac",
+            engine_cli::owns(&renamed)?,
+            engine_cli::LOST
         ));
         let current = &tab.tmux_name;
         renames.push(format!(
-            "{{ ! tmux has-session -t '={current}' 2>/dev/null || tmux rename-session -t '={current}' {renamed}; }}"
+            "{{ {}; case $? in 0) {};; 1) ! tmux has-session -t '={current}' 2>/dev/null || tmux rename-session -t '={current}' {renamed};; *) {};; esac; }}",
+            engine_cli::owns(current)?,
+            engine_cli::rename_command(current, &renamed)?,
+            engine_cli::LOST
         ));
     }
     Ok(format!(
-        "{GUARD}; {}; {}",
+        "{}; {}; {}",
+        guard(),
         checks.join("; "),
         renames.join(" && ")
     ))
@@ -252,15 +287,21 @@ pub fn rename_command(session: &str, tabs: &[Tab]) -> Result<String, CoreError> 
 pub fn order_command(sessions: &[Session]) -> Result<String, CoreError> {
     let mut writes = Vec::new();
     for (position, session) in (1..).zip(sessions) {
-        for tab in &session.tabs {
-            let name = &tab.tmux_name;
-            validate_tmux_name(name)?;
+        let names: Vec<&str> = session
+            .tabs
+            .iter()
+            .map(|tab| tab.tmux_name.as_str())
+            .collect();
+        if !names.is_empty() {
+            writes.push(engine_cli::order_command(position, &names)?);
+        }
+        for name in names {
             writes.push(format!(
                 "{{ ! tmux has-session -t '={name}' 2>/dev/null || tmux set-option -t '={name}:' @drover_order {position}; }}"
             ));
         }
     }
-    Ok(format!("{GUARD}; {}", writes.join(" && ")))
+    Ok(format!("{}; {}", guard(), writes.join(" && ")))
 }
 
 fn tmux_argument(value: &str) -> String {
@@ -272,29 +313,46 @@ fn tmux_argument(value: &str) -> String {
 
 pub fn title_command(tmux_name: &str, title: &str) -> Result<String, CoreError> {
     validate_tmux_name(tmux_name)?;
+    let engine = engine_cli::title_command(tmux_name, title)?;
     let title = valid_title(title)?;
     let target = format!("-t '={tmux_name}:' @drover_title");
-    Ok(if title.is_empty() {
-        format!("{GUARD}; tmux -u set-option -u {target}")
+    let tmux = if title.is_empty() {
+        format!("tmux -u set-option -u {target}")
     } else {
         let value = sh_quote(&tmux_argument(&title));
-        format!("{GUARD}; tmux -u set-option {target} {value}")
-    })
+        format!("tmux -u set-option {target} {value}")
+    };
+    Ok(format!(
+        "{}; {}",
+        guard(),
+        either(tmux_name, &engine, &tmux, engine_cli::LOST)?
+    ))
 }
 
 pub fn kill_command(tmux_name: &str) -> Result<String, CoreError> {
-    validate_tmux_name(tmux_name)?;
-    Ok(format!("tmux kill-session -t '={tmux_name}'"))
+    let engine = engine_cli::kill_command(tmux_name)?;
+    let tmux = format!("tmux kill-session -t '={tmux_name}'");
+    Ok(format!(
+        "{}; {}",
+        engine_cli::locate(),
+        either(tmux_name, &engine, &tmux, engine_cli::LOST)?
+    ))
 }
 
-pub fn attach_command(tmux_name: &str) -> Result<String, CoreError> {
-    validate_tmux_name(tmux_name)?;
-    Ok(format!("exec tmux -u attach-session -t '={tmux_name}'"))
+pub fn attach_command(tmux_name: &str, history: u32) -> Result<String, CoreError> {
+    let engine = engine_cli::attach_command(tmux_name, history)?;
+    let tmux = format!("exec tmux -u attach-session -t '={tmux_name}'");
+    Ok(format!(
+        "{}; {}",
+        engine_cli::locate(),
+        either(tmux_name, &engine, &tmux, SILENT_EXIT)?
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ssh::ExecOutput;
 
     fn row(name: &str, created: u64, tty: u32, current: &str, directory: &str) -> String {
         format!("//|{name}|0|1000|{created}|/dev/pts/{tty}|{current}|||{directory}\n")
@@ -516,7 +574,16 @@ mod tests {
         let last_check = command.find("has-session -t '=drv_web_claude_2'").unwrap();
         let first_rename = command.find("rename-session").unwrap();
         assert!(last_check < first_rename);
-        assert!(command.contains("rename-session -t '=drv_api_bash_1' drv_web_bash_1; } && "));
+        assert!(command.contains(
+            "rename-session -t '=drv_api_bash_1' drv_web_bash_1;; *) echo 'drover-engine: unreachable' >&2; exit 1;; esac; } && { own drv_api_claude_2; case $? in "
+        ));
+        let engine_check = command
+            .find("own drv_web_claude_2; case $? in 0) { echo __drover_name_taken; exit 0; };; 1) ! tmux has-session")
+            .unwrap();
+        let engine_rename = command
+            .find("0) \"$e\" rename drv_api_bash_1 drv_web_bash_1;; 1)")
+            .unwrap();
+        assert!(engine_check < engine_rename);
         assert!(rename_command("a;id", &sessions[0].tabs).is_err());
     }
 
@@ -524,12 +591,15 @@ mod tests {
     fn a_tab_title_is_quoted_bounded_and_removable() {
         let command = title_command("drv_api_bash_1", "  l'été #{x}; rm ~  ").unwrap();
         assert!(command.ends_with(
-            "tmux -u set-option -t '=drv_api_bash_1:' @drover_title 'l'\\''été #{x}; rm ~'"
+"0) \"$e\" title drv_api_bash_1 'l'\\''été #{x}; rm ~';; 1) tmux -u set-option -t '=drv_api_bash_1:' @drover_title 'l'\\''été #{x}; rm ~';; *) if tmux has-session -t '=drv_api_bash_1' 2>/dev/null; then tmux -u set-option -t '=drv_api_bash_1:' @drover_title 'l'\\''été #{x}; rm ~'; else echo 'drover-engine: unreachable' >&2; exit 1; fi;; esac"
         ));
         let trailing = title_command("drv_api_bash_1", "a;").unwrap();
-        assert!(trailing.ends_with("@drover_title 'a\\;'"));
+        assert!(trailing.contains("@drover_title 'a\\;';; *)"));
+        assert!(trailing.contains("0) \"$e\" title drv_api_bash_1 'a;';; 1)"));
         let removed = title_command("drv_api_bash_1", "  ").unwrap();
-        assert!(removed.ends_with("set-option -u -t '=drv_api_bash_1:' @drover_title"));
+        assert!(removed.contains(
+            "0) \"$e\" title drv_api_bash_1;; 1) tmux -u set-option -u -t '=drv_api_bash_1:' @drover_title;; *)"
+        ));
         assert!(title_command("drv_api_bash_1", &"é".repeat(64)).is_ok());
         for refused in ["a|b", "a\nb", "a\u{1b}[31m", &"a".repeat(65)] {
             assert!(
@@ -544,6 +614,460 @@ mod tests {
     fn commands_refuse_names_that_are_not_drover_tabs() {
         assert!(create_command("main; rm -rf ~", None, None, 80, 24).is_err());
         assert!(kill_command("main").is_err());
-        assert!(attach_command("drv_a_bash_1;id").is_err());
+        assert!(attach_command("drv_a_bash_1;id", 5000).is_err());
+    }
+
+    #[test]
+    fn a_machine_with_neither_the_engine_nor_tmux_is_told_apart_before_anything_runs() {
+        let guard = format!(
+            "{}; [ \"$x\" != lost ] || {{ echo 'drover-engine: unreachable' >&2; exit 1; }}; [ -n \"$e\" ] || [ \"$x\" = other ] || command -v tmux >/dev/null 2>&1 || {{ [ -n \"$x\" ] && echo __drover_engine_unusable || echo __drover_no_tmux; exit 0; }}; ",
+            engine_cli::locate()
+        );
+        assert!(guard.starts_with(
+            "e=\"$HOME/.local/share/drover/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; held() { _s=\"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}\"; _s=\"${_s%/}/drover-$(id -u)\"; [ -d \"$_s\" ] && [ -O \"$_s\" ] && [ -S \"$_s/engine.sock\" ] && [ -O \"$_s/engine.sock\" ] && [ -r /proc/net/unix ] || return 1; while read -r _a _b _c _f _t _g _i _p; do [ \"$_f\" != 00010000 ] || [ \"$_p\" != \"$_s/engine.sock\" ] || return 0; done < /proc/net/unix; return 1; }; [ -n \"$e\" ] || [ \"$x\" = other ] || ! held || x=lost; own() {"
+        ));
+        assert_eq!(format!("{}; ", check_command()), guard);
+        let commands = [
+            list_command(),
+            create_command("drv_api_bash_1", None, None, 80, 24).unwrap(),
+            title_command("drv_api_bash_1", "a").unwrap(),
+            order_command(&listing(&ordered("drv_api_bash_1", "", "/srv"))).unwrap(),
+            rename_command(
+                "web",
+                &listing(&ordered("drv_api_bash_1", "", "/srv"))[0].tabs,
+            )
+            .unwrap(),
+        ];
+        for command in commands {
+            assert!(command.starts_with(&guard), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_new_tab_goes_to_the_engine_when_it_is_installed_and_to_tmux_otherwise() {
+        let command =
+            create_command("drv_api_claude_1", Some("~/it's; $(id)"), Some(2), 9999, 1).unwrap();
+        assert!(command.contains("[ -d \"$HOME\"/'it'\\''s; $(id)' ] || { echo __drover_no_directory; exit 0; }; if [ -n \"$e\" ]; then \"$e\" new drv_api_claude_1 --cols 500 --rows 5 --directory \"$HOME\"/'it'\\''s; $(id)' --order 2; else tmux -u new-session -d -s drv_api_claude_1 -x 500 -y 5 -c \"$HOME\"/'it'\\''s; $(id)' && "));
+        assert!(command.ends_with("tmux send-keys -t drv_api_claude_1 Enter; fi"));
+        assert!(create_command("drv_api_bash_1", Some("/srv/a\nb"), None, 80, 24).is_err());
+    }
+
+    #[test]
+    fn a_tab_is_reached_where_it_lives() {
+        let attach = attach_command("drv_api_bash_1", 5000).unwrap();
+        assert!(attach.ends_with(
+            "own drv_api_bash_1; case $? in 0) exec \"$e\" attach drv_api_bash_1 --history 5000;; 1) exec tmux -u attach-session -t '=drv_api_bash_1';; *) if tmux has-session -t '=drv_api_bash_1' 2>/dev/null; then exec tmux -u attach-session -t '=drv_api_bash_1'; else exit 1; fi;; esac"
+        ));
+        let kill = kill_command("drv_api_bash_1").unwrap();
+        assert!(kill.ends_with(
+            "own drv_api_bash_1; case $? in 0) \"$e\" kill drv_api_bash_1;; 1) tmux kill-session -t '=drv_api_bash_1';; *) if tmux has-session -t '=drv_api_bash_1' 2>/dev/null; then tmux kill-session -t '=drv_api_bash_1'; else echo 'drover-engine: unreachable' >&2; exit 1; fi;; esac"
+        ));
+        assert!(!attach.contains("__drover") && !attach.contains("echo"));
+    }
+
+    #[test]
+    fn the_order_reaches_the_engine_and_tmux() {
+        let sessions = listing(&format!(
+            "{}{}",
+            ordered("drv_web_bash_1", "", "/srv"),
+            ordered("drv_web_claude_2", "", "/srv")
+        ));
+        let command = order_command(&sessions).unwrap();
+        assert!(command.contains("{ [ -z \"$e\" ] || \"$e\" order 1 drv_web_bash_1 drv_web_claude_2 2>/dev/null || :; } && { ! tmux has-session -t '=drv_web_bash_1' 2>/dev/null || "));
+    }
+
+    #[test]
+    fn the_list_of_the_engine_is_read_like_the_list_of_tmux() {
+        let output = "__drover_engine|drover-engine 0.7.0 contract 1\n//|drv_api_bash_1|1|990|100|/dev/pts/3|claude|2|l'été; $(id)|/srv/a|pi\n//|drv_api_bash_2|0|1000|998|/dev/pts/4||2||/srv/api\n//|main|0|1000|1|/dev/pts/5||||/srv\n__drover_now|1000\n//|drv_old_bash_1|0|940|1|/dev/pts/9|bash|||/home/dev\n__drover_now|1000\n";
+        let sessions = parse_list(output).unwrap();
+        assert_eq!(sessions.len(), 2);
+        let api = &sessions[0];
+        assert_eq!((api.name.as_str(), api.order), ("api", Some(2)));
+        assert_eq!(api.tabs[0].kind, TabKind::Claude);
+        assert!(api.tabs[0].attached);
+        assert_eq!(api.tabs[0].idle_seconds, 10);
+        assert_eq!(api.tabs[0].title, "l'été; $(id)");
+        assert_eq!(api.tabs[0].directory, "/srv/a|pi");
+        assert_eq!(api.tabs[1].kind, TabKind::Bash);
+        assert!(!api.tabs[1].attached);
+        assert_eq!(sessions[1].name, "old");
+        assert_eq!(next_index(&sessions, "api"), 3);
+    }
+
+    #[test]
+    fn an_engine_of_another_contract_is_reported_and_not_driven() {
+        let output = "__drover_engine|drover-engine 0.9.0 contract 2\n//|drv_api_bash_1|0|1|1|/dev/pts/3||||/srv\n__drover_now|5\n";
+        assert!(matches!(parse_list(output), Err(CoreError::EngineVersion)));
+        assert!(list_command().contains(
+            "*) echo __drover_engine_failed;; esac; fi; ! command -v tmux >/dev/null 2>&1 || { tmux -u list-sessions"
+        ));
+    }
+
+    #[cfg(unix)]
+    mod on_a_machine {
+        use super::*;
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::UnixListener;
+        use std::path::{Path, PathBuf};
+        use std::process::Command;
+
+        const WORKING: &str = "case \"$1\" in version) echo 'drover-engine 0.7.0 contract 1';; list) echo '//|drv_new_bash_1|0|1|1|/dev/pts/2||||/srv';; has) exit 3;; esac";
+        const DEAF: &str = "case \"$1\" in version) echo 'drover-engine 0.7.0 contract 1';; *) echo 'drover-engine: unreachable' >&2; exit 1;; esac";
+        const SOMEONE_ELSE: u32 = 65534;
+        const SHARED_FOLDER: &str = "/dev/shm";
+        const FOREIGN: &str = "exit 126";
+        const HALTING: &str = "case \"$1\" in version) echo 'drover-engine 0.7.0 contract 1';; has) case \"$2\" in drv_old_*) exit 0;; *) exit 3;; esac;; rename) echo \"$2\" >> \"$HOME/asked\"; exit 1;; esac";
+        const UNSAFE: &str = "case \"$1\" in version) echo 'drover-engine 0.7.0 contract 1';; *) echo 'drover-engine: unsafe_runtime' >&2; exit 1;; esac";
+        const NEWER: &str = "echo \"$1\" >> \"$HOME/asked\"; echo 'drover-engine 0.9.0 contract 2'";
+        const TMUX: &str = "case \"$*\" in *list-sessions*) for s in \"$HOME\"/sessions/*; do [ ! -e \"$s\" ] || echo \"//|${s##*/}|0|1|1|/dev/pts/1|bash|||/srv\"; done;; *has-session*) n=\"${*##*=}\"; [ -e \"$HOME/sessions/${n%% *}\" ];; *new-session*) : > \"$HOME/sessions/$5\";; *rename-session*) [ ! -e \"$HOME/refuses-${3#=}\" ] || exit 1; mv \"$HOME/sessions/${3#=}\" \"$HOME/sessions/$4\";; *attach-session*) echo attached-to-tmux;; *kill-session*) n=\"${*##*=}\"; rm \"$HOME/sessions/$n\"; echo killed-in-tmux;; esac";
+
+        fn program(path: &Path, body: &str) {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        struct Machine(tempfile::TempDir);
+
+        impl Machine {
+            fn new(engine: Option<&str>, tmux_session: bool) -> Self {
+                let home = tempfile::tempdir().unwrap();
+                program(&home.path().join("bin/tmux"), TMUX);
+                if let Some(body) = engine {
+                    program(
+                        &home.path().join(".local/share/drover/engine/drover-engine"),
+                        body,
+                    );
+                }
+                fs::create_dir(home.path().join("sessions")).unwrap();
+                if tmux_session {
+                    fs::write(home.path().join("sessions/drv_old_bash_1"), "").unwrap();
+                }
+                Self(home)
+            }
+
+            fn without_tmux(self) -> Self {
+                fs::remove_file(self.0.path().join("bin/tmux")).unwrap();
+                let tools = self.0.path().join("tools");
+                fs::create_dir(&tools).unwrap();
+                for folder in ["/usr/bin", "/bin"] {
+                    for entry in fs::read_dir(folder).unwrap() {
+                        let name = entry.unwrap().file_name();
+                        if name != "tmux" && fs::symlink_metadata(tools.join(&name)).is_err() {
+                            let source = Path::new(folder).join(&name);
+                            std::os::unix::fs::symlink(source, tools.join(&name)).unwrap();
+                        }
+                    }
+                }
+                self
+            }
+
+            fn runtime_folder(&self) -> PathBuf {
+                self.0
+                    .path()
+                    .join(format!("drover-{}", self.runs("id -u").1.trim()))
+            }
+
+            fn with_a_daemon_socket(self) -> (Self, UnixListener) {
+                let folder = self.runtime_folder();
+                fs::create_dir(&folder).unwrap();
+                let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
+                (self, socket)
+            }
+
+            fn with_the_socket_of_a_dead_daemon(self) -> Self {
+                let (machine, socket) = self.with_a_daemon_socket();
+                drop(socket);
+                assert!(machine.runtime_folder().join("engine.sock").exists());
+                machine
+            }
+
+            fn with_a_listening_socket_in_a_folder_of_another_account(
+                self,
+            ) -> (Self, UnixListener, Option<PathBuf>) {
+                let folder = self.runtime_folder();
+                if self.runs("id -u").1.trim() == "0" {
+                    fs::create_dir(&folder).unwrap();
+                    let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
+                    std::os::unix::fs::chown(&folder, Some(SOMEONE_ELSE), None).unwrap();
+                    return (self, socket, None);
+                }
+                let left = Path::new(SHARED_FOLDER).join("engine.sock");
+                std::os::unix::fs::symlink(SHARED_FOLDER, &folder).unwrap();
+                let _ = fs::remove_file(&left);
+                let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
+                (self, socket, Some(left))
+            }
+
+            fn tmux_tabs(&self) -> Vec<String> {
+                let mut tabs: Vec<String> = fs::read_dir(self.0.path().join("sessions"))
+                    .unwrap()
+                    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                    .collect();
+                tabs.sort();
+                tabs
+            }
+
+            fn runs(&self, script: &str) -> (bool, String) {
+                self.runs_with_runtime_in(script, self.0.path().to_str().unwrap())
+            }
+
+            fn runs_with_runtime_in(&self, script: &str, runtime: &str) -> (bool, String) {
+                let home = self.0.path().display();
+                let path = if self.0.path().join("tools").exists() {
+                    format!("{home}/bin:{home}/tools")
+                } else {
+                    format!("{home}/bin:/usr/bin:/bin")
+                };
+                let output = Command::new("/bin/sh")
+                    .arg("-c")
+                    .arg(script)
+                    .env("HOME", self.0.path())
+                    .env("DROVER_ENGINE_RUNTIME_DIR", runtime)
+                    .env("PATH", path)
+                    .output()
+                    .unwrap();
+                let mut said = String::from_utf8(output.stdout).unwrap();
+                said.push_str(&String::from_utf8(output.stderr).unwrap());
+                (output.status.success(), said)
+            }
+
+            fn lists(&self) -> Result<Vec<String>, CoreError> {
+                let (_, said) = self.runs(&list_command());
+                let sessions = parse_list(&said)?;
+                Ok(sessions.into_iter().map(|session| session.name).collect())
+            }
+        }
+
+        #[test]
+        fn a_pane_gets_no_byte_from_an_engine_that_cannot_answer() {
+            let attach = attach_command("drv_new_bash_1", 5000).unwrap();
+            let lost = Machine::new(Some(DEAF), false);
+            assert_eq!(lost.runs(&attach), (false, String::new()));
+            let kept = Machine::new(Some(DEAF), true);
+            let in_tmux = attach_command("drv_old_bash_1", 5000).unwrap();
+            assert_eq!(
+                kept.runs(&in_tmux),
+                (true, "attached-to-tmux\n".to_string())
+            );
+        }
+
+        #[test]
+        fn an_engine_that_cannot_be_reached_is_an_error_and_never_an_empty_list() {
+            let alone = Machine::new(Some(DEAF), false);
+            assert_eq!(alone.lists().unwrap_err().code(), "engine_unreachable");
+            let beside = Machine::new(Some(DEAF), true);
+            assert_eq!(beside.lists().unwrap_err().code(), "engine_unreachable");
+            let kill = kill_command("drv_old_bash_1").unwrap();
+            assert_eq!(beside.runs(&kill), (true, "killed-in-tmux\n".to_string()));
+            let (done, said) = alone.runs(&kill);
+            assert!(
+                !done && said.contains("drover-engine: unreachable"),
+                "{said}"
+            );
+        }
+
+        #[test]
+        fn an_engine_file_that_cannot_run_leaves_a_machine_with_tmux_as_it_was() {
+            let machine = Machine::new(Some(FOREIGN), false);
+            assert!(machine.lists().unwrap().is_empty());
+            let create = create_command("drv_x_bash_1", None, None, 80, 24).unwrap();
+            assert_eq!(machine.runs(&create), (true, String::new()));
+            assert_eq!(machine.lists().unwrap(), ["x"]);
+            let attach = attach_command("drv_x_bash_1", 5000).unwrap();
+            assert_eq!(
+                machine.runs(&attach),
+                (true, "attached-to-tmux\n".to_string())
+            );
+            let kill = kill_command("drv_x_bash_1").unwrap();
+            assert_eq!(machine.runs(&kill), (true, "killed-in-tmux\n".to_string()));
+            assert!(machine.lists().unwrap().is_empty());
+        }
+
+        #[test]
+        fn an_engine_file_that_cannot_run_is_named_where_tmux_is_missing() {
+            let machine = Machine::new(Some(FOREIGN), false).without_tmux();
+            let answer = |script: &str| {
+                let (_, stdout) = machine.runs(script);
+                ExecOutput {
+                    status: Some(0),
+                    stdout,
+                    stderr: String::new(),
+                }
+            };
+            let create = create_command("drv_x_bash_1", None, None, 80, 24).unwrap();
+            for script in [list_command(), check_command(), create] {
+                let refusal = engine_cli::refused(&answer(&script)).unwrap_err();
+                assert_eq!(refusal.code(), "engine_unusable");
+            }
+            let none = Machine::new(None, false).without_tmux();
+            assert_eq!(none.lists().unwrap_err().code(), "tmux_missing");
+        }
+
+        #[test]
+        fn an_engine_that_may_hold_sessions_is_never_left_out_of_the_list() {
+            let (silent, _socket) = Machine::new(Some(FOREIGN), true).with_a_daemon_socket();
+            let (done, said) = silent.runs(&list_command());
+            assert!(
+                !done && said.contains("drover-engine: unreachable"),
+                "{said}"
+            );
+            let create = create_command("drv_x_bash_1", None, None, 80, 24).unwrap();
+            assert!(!silent.runs(&create).0);
+            assert_eq!(silent.tmux_tabs(), ["drv_old_bash_1"]);
+            let attach = attach_command("drv_gone_bash_1", 5000).unwrap();
+            assert_eq!(silent.runs(&attach), (false, String::new()));
+            for tmux_session in [true, false] {
+                let unsafe_folder = Machine::new(Some(UNSAFE), tmux_session);
+                assert_eq!(unsafe_folder.lists().unwrap_err().code(), "engine_unsafe");
+            }
+        }
+
+        #[test]
+        fn sessions_of_a_daemon_whose_file_is_gone_are_never_reported_as_gone() {
+            let attach = attach_command("drv_new_bash_1", 5000).unwrap();
+            let create = create_command("drv_x_bash_1", None, None, 80, 24).unwrap();
+            let (beside, _beside_socket) = Machine::new(None, true).with_a_daemon_socket();
+            let (alone, _alone_socket) = Machine::new(None, false)
+                .without_tmux()
+                .with_a_daemon_socket();
+            for machine in [&beside, &alone] {
+                for script in [list_command(), check_command(), create.clone()] {
+                    let (done, said) = machine.runs(&script);
+                    assert!(
+                        !done && said.contains("drover-engine: unreachable"),
+                        "{said}"
+                    );
+                    assert!(!said.contains("__drover_no_tmux"), "{said}");
+                }
+                assert_eq!(machine.runs(&attach), (false, String::new()));
+            }
+            assert_eq!(beside.tmux_tabs(), ["drv_old_bash_1"]);
+            let in_tmux = attach_command("drv_old_bash_1", 5000).unwrap();
+            assert_eq!(
+                beside.runs(&in_tmux),
+                (true, "attached-to-tmux\n".to_string())
+            );
+        }
+
+        fn works_with_tmux_alone(machine: &Machine) {
+            assert_eq!(machine.lists().unwrap(), ["old"]);
+            let check = machine.runs(&check_command());
+            assert_eq!(check, (true, String::new()));
+            let create = create_command("drv_x_bash_1", None, None, 80, 24).unwrap();
+            assert_eq!(machine.runs(&create), (true, String::new()));
+            let tabs = listing(&row("drv_x_bash_1", 1, 1, "bash", "/srv"));
+            let rename = rename_command("y", &tabs[0].tabs).unwrap();
+            assert_eq!(machine.runs(&rename), (true, String::new()));
+            assert_eq!(machine.tmux_tabs(), ["drv_old_bash_1", "drv_y_bash_1"]);
+            let attach = attach_command("drv_y_bash_1", 5000).unwrap();
+            assert_eq!(
+                machine.runs(&attach),
+                (true, "attached-to-tmux\n".to_string())
+            );
+            let kill = kill_command("drv_y_bash_1").unwrap();
+            assert_eq!(machine.runs(&kill), (true, "killed-in-tmux\n".to_string()));
+        }
+
+        #[test]
+        fn the_socket_of_a_dead_daemon_changes_nothing_on_a_machine_with_tmux() {
+            let machine = Machine::new(None, true).with_the_socket_of_a_dead_daemon();
+            works_with_tmux_alone(&machine);
+            let bare = Machine::new(None, false)
+                .without_tmux()
+                .with_the_socket_of_a_dead_daemon();
+            assert_eq!(bare.lists().unwrap_err().code(), "tmux_missing");
+        }
+
+        #[test]
+        fn a_listening_socket_in_a_folder_of_another_account_changes_nothing() {
+            let (machine, _socket, left) =
+                Machine::new(None, true).with_a_listening_socket_in_a_folder_of_another_account();
+            let listening = fs::read_to_string("/proc/net/unix").unwrap();
+            let bound = machine.runtime_folder().join("engine.sock");
+            let seen = listening.contains(bound.to_str().unwrap());
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                assert!(seen, "the socket of the test is not listed as listening");
+                works_with_tmux_alone(&machine);
+            }));
+            if let Some(left) = left {
+                fs::remove_file(left).unwrap();
+            }
+            outcome.unwrap();
+        }
+
+        #[test]
+        fn a_rename_that_fails_on_one_tab_stops_there_and_says_so() {
+            let rows = format!(
+                "{}{}",
+                row("drv_old_bash_1", 1, 1, "bash", "/srv"),
+                row("drv_old_bash_2", 1, 2, "bash", "/srv")
+            );
+            let rename = rename_command("web", &listing(&rows)[0].tabs).unwrap();
+
+            let in_tmux = Machine::new(None, true);
+            let sessions = in_tmux.0.path().join("sessions");
+            fs::write(sessions.join("drv_old_bash_2"), "").unwrap();
+            fs::write(in_tmux.0.path().join("refuses-drv_old_bash_1"), "").unwrap();
+            assert!(!in_tmux.runs(&rename).0);
+            assert_eq!(in_tmux.tmux_tabs(), ["drv_old_bash_1", "drv_old_bash_2"]);
+            fs::remove_file(in_tmux.0.path().join("refuses-drv_old_bash_1")).unwrap();
+            assert_eq!(in_tmux.runs(&rename), (true, String::new()));
+            assert_eq!(in_tmux.tmux_tabs(), ["drv_web_bash_1", "drv_web_bash_2"]);
+
+            let in_engine = Machine::new(Some(HALTING), false);
+            assert!(!in_engine.runs(&rename).0);
+            let asked = fs::read_to_string(in_engine.0.path().join("asked")).unwrap();
+            assert_eq!(asked, "drv_old_bash_1\n");
+        }
+
+        #[test]
+        fn a_runtime_folder_written_with_a_closing_slash_is_the_same_folder() {
+            let (machine, _socket) = Machine::new(None, true).with_a_daemon_socket();
+            let closed = format!("{}/", machine.0.path().display());
+            let (done, said) = machine.runs_with_runtime_in(&list_command(), &closed);
+            assert!(
+                !done && said.contains("drover-engine: unreachable"),
+                "{said}"
+            );
+        }
+
+        #[test]
+        fn a_rename_stops_before_touching_anything_when_the_engine_does_not_answer() {
+            let machine = Machine::new(Some(DEAF), true);
+            let tabs = listing(&row("drv_old_bash_1", 1, 1, "bash", "/srv"));
+            let rename = rename_command("web", &tabs[0].tabs).unwrap();
+            let (done, said) = machine.runs(&rename);
+            assert!(
+                !done && said.contains("drover-engine: unreachable"),
+                "{said}"
+            );
+            assert_eq!(machine.tmux_tabs(), ["drv_old_bash_1"]);
+            let healthy = Machine::new(Some(WORKING), true);
+            assert_eq!(healthy.runs(&rename), (true, String::new()));
+            assert_eq!(healthy.tmux_tabs(), ["drv_web_bash_1"]);
+        }
+
+        #[test]
+        fn an_engine_of_another_contract_is_asked_its_version_and_nothing_else() {
+            let beside = Machine::new(Some(NEWER), true);
+            assert_eq!(beside.lists().unwrap_err().code(), "engine_version");
+            let attach = attach_command("drv_old_bash_1", 5000).unwrap();
+            assert_eq!(
+                beside.runs(&attach),
+                (true, "attached-to-tmux\n".to_string())
+            );
+            let asked = fs::read_to_string(beside.0.path().join("asked")).unwrap();
+            assert_eq!(asked, "version\nversion\n");
+        }
+
+        #[test]
+        fn a_working_engine_and_tmux_make_one_list() {
+            let both = Machine::new(Some(WORKING), true);
+            assert_eq!(both.lists().unwrap(), ["new", "old"]);
+            let only_tmux = Machine::new(None, true);
+            assert_eq!(only_tmux.lists().unwrap(), ["old"]);
+        }
     }
 }

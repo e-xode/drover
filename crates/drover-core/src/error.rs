@@ -61,6 +61,18 @@ pub enum CoreError {
     SessionExists,
     #[error("this build of Drover does not carry its session engine")]
     EngineNotBundled,
+    #[error("the session engine of Drover does not run on this kind of machine")]
+    EngineUnsupported,
+    #[error("the session engine was not installed: {0}")]
+    EngineInstallFailed(String),
+    #[error("the session engine on the machine is not one this version of Drover can drive")]
+    EngineVersion,
+    #[error("the session engine on the machine cannot run there")]
+    EngineUnusable,
+    #[error("the session engine refuses its runtime directory on the machine")]
+    EngineUnsafe,
+    #[error("the session engine on the machine does not answer")]
+    EngineUnreachable,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -101,6 +113,12 @@ impl CoreError {
             CoreError::RemoteCommand(_) => "remote_command",
             CoreError::SessionExists => "session_exists",
             CoreError::EngineNotBundled => "engine_not_bundled",
+            CoreError::EngineUnsupported => "engine_unsupported",
+            CoreError::EngineInstallFailed(_) => "engine_install_failed",
+            CoreError::EngineVersion => "engine_version",
+            CoreError::EngineUnusable => "engine_unusable",
+            CoreError::EngineUnsafe => "engine_unsafe",
+            CoreError::EngineUnreachable => "engine_unreachable",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

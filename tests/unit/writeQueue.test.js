@@ -73,6 +73,40 @@ describe('write queue', () => {
     vi.useRealTimers()
   })
 
+  it('keeps waiting while a large paste is still leaving, piece by piece', async () => {
+    vi.useFakeTimers()
+    const { sent, send, next } = slowSender()
+    const queue = createWriteQueue(send)
+    queue.push(bytes('a'.repeat(32 * 1024) + 'b'.repeat(32 * 1024) + 'c'))
+    let released = false
+    queue.whenEmpty(2000).then(() => (released = true))
+    for (let piece = 0; piece < 2; piece += 1) {
+      await vi.advanceTimersByTimeAsync(1500)
+      next().resolve()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(released).toBe(false)
+    expect(sent.map((piece) => `${piece[0]}${piece.length}`)).toEqual(['a32768', 'b32768', 'c1'])
+    next().resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).toBe(true)
+    vi.useRealTimers()
+  })
+
+  it('drops the rest of a paste when one of its pieces fails', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { sent, send, next } = slowSender()
+    const queue = createWriteQueue(send)
+    queue.push(bytes('a'.repeat(32 * 1024) + 'b'))
+    queue.push(bytes('c'))
+    next().reject(new Error('closed'))
+    await settled()
+    expect(sent.map((piece) => piece[0])).toEqual(['a', 'c'])
+    expect(reported).toHaveBeenCalledTimes(1)
+    reported.mockRestore()
+  })
+
   it('reports a failed send and goes on with the next one', async () => {
     const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { sent, send, next } = slowSender()

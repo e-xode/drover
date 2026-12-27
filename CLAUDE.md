@@ -34,9 +34,15 @@ message. The interface never receives the private key.
 `ssh::Connection::open`'s comparison, and no code accepts a new or changed host key without the
 user's explicit action.
 
-**Everything sent to a machine is built in `drover-core`** — commands come from `tmux.rs` with
-names validated by `names.rs` and paths quoted by `quote_directory`. The interface sends names and
-choices, never shell text.
+**Everything sent to a machine is built in `drover-core`** — commands come from `tmux.rs` and
+`engine_cli.rs` with names validated by `names.rs` and paths quoted by `quote_directory`. The
+interface sends names and choices, never shell text.
+
+**The session engine runs on the user's machine** — `crates/drover-engine` is installed only after
+the user's click for that machine and an installed engine is never overwritten. A tab starts the
+user's login shell and, for an agent, types into it one word from a closed list, chosen by the
+tab's kind. The engine writes no terminal content to disk or logs. It adds nothing to the live
+stream of a program; on attach it sends a reset, the history it holds and a redraw.
 
 **Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
 `src-tauri` only adapts it to commands and events.

@@ -65,6 +65,11 @@ export function createMockBackend(search) {
     sessions.m4 = []
   }
 
+  if (params.has('notmux')) {
+    machines.push({ id: 'm6', label: 'Bare', host: 'notmux.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
+    sessions.m6 = []
+  }
+
   if (params.has('windows')) {
     machines.push({ id: 'm5', label: 'Desk', host: 'windows.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
     sessions.m5 = []
@@ -76,6 +81,12 @@ export function createMockBackend(search) {
 
   function refusesKey(host) {
     return host.startsWith('refused') && (tested.get(host) || 0) < 2
+  }
+
+  const engines = new Set()
+
+  function lacksTmux(host) {
+    return host.startsWith('notmux') && !engines.has(host)
   }
 
   const storedKeys = []
@@ -179,7 +190,7 @@ export function createMockBackend(search) {
       if (host.startsWith('windows')) {
         return fail(tested.get(host) > 1 ? 'windows_machine' : 'auth_failed')
       }
-      if (host.startsWith('notmux')) {
+      if (lacksTmux(host)) {
         return fail('tmux_missing')
       }
       return refusesKey(host) ? fail('auth_failed') : undefined
@@ -222,9 +233,21 @@ export function createMockBackend(search) {
     },
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
     windowFullscreen: async () => {},
+    async engineInstall(machineId) {
+      await wait()
+      const host = machines.find((item) => item.id === machineId)?.host || ''
+      if (host.startsWith('notmux-arm')) {
+        return fail('engine_unsupported')
+      }
+      engines.add(host)
+    },
     async sessionsList(machineId) {
-      if (refusesKey(machines.find((item) => item.id === machineId)?.host || '')) {
+      const host = machines.find((item) => item.id === machineId)?.host || ''
+      if (refusesKey(host)) {
         return fail('auth_failed')
+      }
+      if (lacksTmux(host)) {
+        return fail('tmux_missing')
       }
       if (sessions[machineId] === null) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')

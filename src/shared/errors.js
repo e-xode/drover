@@ -28,11 +28,26 @@ export const KNOWN = new Set([
   'remote_command',
   'terminal_not_found',
   'session_exists',
+  'engine_not_bundled',
+  'engine_unsupported',
+  'engine_install_failed',
+  'engine_version',
+  'engine_unreachable',
+  'engine_unusable',
+  'engine_unsafe',
   'io',
   'ssh'
 ])
 
-const STOPPING = new Set(['auth_failed', 'attempts_paused', 'windows_machine'])
+const STOPPING = new Set([
+  'auth_failed',
+  'attempts_paused',
+  'windows_machine',
+  'tmux_missing',
+  'engine_unusable',
+  'engine_unsafe',
+  'engine_version'
+])
 
 export function stopsRetrying(error) {
   return Boolean(error) && STOPPING.has(normalizeError(error).code)

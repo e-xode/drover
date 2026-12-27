@@ -11,10 +11,20 @@ function joined(parts) {
   return whole
 }
 
+const PIECE_BYTES = 32 * 1024
+
 export function createWriteQueue(send) {
   let waiting = []
   let sending = false
   let draining = Promise.resolve()
+  const watchers = new Set()
+
+  async function sendInPieces(batch) {
+    for (let offset = 0; offset < batch.length; offset += PIECE_BYTES) {
+      await send(batch.subarray(offset, offset + PIECE_BYTES))
+      watchers.forEach((progressed) => progressed())
+    }
+  }
 
   async function drain() {
     sending = true
@@ -22,7 +32,7 @@ export function createWriteQueue(send) {
       const batch = joined(waiting)
       waiting = []
       try {
-        await send(batch)
+        await sendInPieces(batch)
       } catch (err) {
         console.error(err)
       }
@@ -37,12 +47,22 @@ export function createWriteQueue(send) {
         draining = drain()
       }
     },
-    whenEmpty(limitMs) {
+    whenEmpty(stallMs) {
       let timer = null
-      const limit = new Promise((resolve) => {
-        timer = setTimeout(resolve, limitMs)
+      let giveUp = null
+      const stalled = new Promise((resolve) => {
+        giveUp = resolve
       })
-      return Promise.race([draining, limit]).finally(() => clearTimeout(timer))
+      const progressed = () => {
+        clearTimeout(timer)
+        timer = setTimeout(giveUp, stallMs)
+      }
+      watchers.add(progressed)
+      progressed()
+      return Promise.race([draining, stalled]).finally(() => {
+        clearTimeout(timer)
+        watchers.delete(progressed)
+      })
     }
   }
 }

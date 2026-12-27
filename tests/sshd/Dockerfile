@@ -1,10 +1,11 @@
 FROM alpine:3.24
-RUN apk add --no-cache openssh-server tmux bash procps \
+RUN apk add --no-cache openssh-server tmux bash procps fish \
     && ssh-keygen -A \
     && adduser -D -s /bin/bash dev \
     && adduser -D -s /bin/bash strict \
     && adduser -D -s /bin/bash bare \
-    && sed -i 's/^dev:!/dev:*/; s/^strict:!/strict:*/; s/^bare:!/bare:*/' /etc/shadow \
+    && adduser -D -s /usr/bin/fish fishy \
+    && sed -i 's/^dev:!/dev:*/; s/^strict:!/strict:*/; s/^bare:!/bare:*/; s/^fishy:!/fishy:*/' /etc/shadow \
     && mkdir /keys /bare-bin \
     && /bin/busybox --install -s /bare-bin \
     && ln -s /bin/bash /bare-bin/bash \

@@ -228,6 +228,11 @@ async fn machine_trust_host_key(
 }
 
 #[tauri::command]
+async fn engine_install(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
+    drover.engine_install(&machine_id).await
+}
+
+#[tauri::command]
 async fn sessions_list(drover: Shared<'_>, machine_id: String) -> Result<Vec<Session>, CoreError> {
     drover.sessions_list(&machine_id).await
 }
@@ -409,6 +414,7 @@ pub fn run() {
             machine_add,
             machine_remove,
             machine_trust_host_key,
+            engine_install,
             sessions_list,
             machine_rename,
             machines_order,

@@ -39,6 +39,7 @@ const windows = ref('')
 const windowsServer = ref(null)
 let serverKindAsked = false
 const busy = ref(false)
+const installing = ref(false)
 const confirmed = ref(false)
 const removing = ref(false)
 const showingKey = ref(false)
@@ -155,13 +156,14 @@ function finish(id) {
   emit('close')
 }
 
-async function save() {
+async function save(withEngine = false) {
   const saved = await actions.saveMachine({
     machine: current.value,
     form: values.value,
     hostKey: probe.value?.publicKey,
     selection: selection.value,
-    cancelled: () => closed
+    cancelled: () => closed,
+    withEngine
   })
   if (saved) {
     finish(saved.id)
@@ -197,7 +199,13 @@ function submit() {
 }
 
 function test() {
-  return run(save)
+  return run(() => save())
+}
+
+async function installEngine() {
+  installing.value = true
+  await run(() => save(true))
+  installing.value = false
 }
 
 function remove() {
@@ -275,6 +283,7 @@ function remove() {
     </template>
     <template v-else>
       <p>{{ t('machines.tmuxIntro') }}</p>
+      <p class="machine-dialog__step">{{ t('machines.tmuxInstead') }}</p>
       <CopyField :value="TMUX_INSTALL" />
     </template>
     <p v-if="busy && step === 'form' && !removing && !onlyName" class="muted" role="status">{{ t('machines.checking') }}</p>
@@ -299,8 +308,16 @@ function remove() {
         <button v-if="step === 'identity'" class="button button--primary" type="button" :disabled="busy || different" @click="test">
           {{ busy ? t('machines.testing') : t('machines.trust') }}
         </button>
+        <template v-else-if="step === 'tmux'">
+          <button class="button" type="button" :disabled="busy" @click="test">
+            {{ busy && !installing ? t('machines.testing') : t('machines.testAgain') }}
+          </button>
+          <button class="button button--primary" type="button" :disabled="busy" @click="installEngine">
+            {{ installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
+          </button>
+        </template>
         <button v-else class="button button--primary" type="button" :disabled="busy" @click="test">
-          {{ busy ? t('machines.testing') : t(step === 'tmux' ? 'machines.testAgain' : 'machines.test') }}
+          {{ busy ? t('machines.testing') : t('machines.test') }}
         </button>
       </template>
     </template>
