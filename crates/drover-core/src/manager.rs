@@ -10,7 +10,7 @@ use crate::machines::{
     MachineTest, NewMachine, LABEL_MAX,
 };
 use crate::names::{
-    automatic_number, tmux_name, validate_session_name, validate_tmux_name, TabKind,
+    automatic_number, through_sh, tmux_name, validate_session_name, validate_tmux_name, TabKind,
 };
 use crate::settings::Settings;
 use crate::shelf::{key_name, KeyShelf};
@@ -22,6 +22,7 @@ use crate::tmux::{self, Session, Tab};
 use russh::keys::{PrivateKey, PublicKey};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -162,9 +163,7 @@ fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, Co
     {
         return Err(CoreError::TmuxMissing);
     }
-    if engine_cli::failed(&output) {
-        return Err(CoreError::EngineUnreachable);
-    }
+    engine_cli::refused(&output)?;
     match output.status {
         Some(0) => Ok(output.stdout),
         _ if connection.is_windows() => Err(CoreError::WindowsMachine),
@@ -361,7 +360,7 @@ impl Drover {
             .refusals
             .open(&test.host, test.port, &test.user, &host_key, device_key)
             .await?;
-        let checked = match connection.exec(&tmux::check_command()).await {
+        let checked = match connection.exec(&through_sh(&tmux::check_command())).await {
             Ok(output) => read_output(&connection, output).map(|_| ()),
             Err(err) => Err(err),
         };
@@ -544,7 +543,9 @@ impl Drover {
         Ok(connection)
     }
 
-    async fn run(&self, machine_id: &str, command: &str) -> Result<String, CoreError> {
+    async fn run(&self, machine_id: &str, script: &str) -> Result<String, CoreError> {
+        let command = through_sh(script);
+        let command = command.as_str();
         let mut connection = self.connection(machine_id).await?;
         let output = match connection.exec(command).await {
             Ok(output) => output,
@@ -560,7 +561,7 @@ impl Drover {
 
     pub async fn image_upload(&self, machine_id: &str, data: Vec<u8>) -> Result<String, CoreError> {
         let file_name = images::file_name(&data)?;
-        let command = images::upload_command(&file_name);
+        let command = through_sh(&images::upload_command(&file_name));
         let connection = self.connection(machine_id).await?;
         let output = connection.upload(&command, data).await?;
         match output.status {
@@ -579,7 +580,7 @@ impl Drover {
         machine_id: &str,
         engine: &BundledEngine,
     ) -> Result<(), CoreError> {
-        let command = engine_cli::install_command(engine.sha256)?;
+        let command = through_sh(&engine_cli::install_command(engine.sha256)?);
         let survey = self.run(machine_id, &engine_cli::survey_command()).await?;
         if engine_cli::read_survey(&survey, engine.system)? == Survey::Installed {
             return Ok(());
@@ -749,7 +750,7 @@ impl Drover {
         sink: TerminalSink,
     ) -> Result<u64, CoreError> {
         let history = self.config.settings()?.terminal.scrollback;
-        let command = tmux::attach_command(tmux_name, history)?;
+        let command = through_sh(&tmux::attach_command(tmux_name, history)?);
         let connection = self.connection(machine_id).await?;
         let (writer, mut reader) = match connection.open_terminal(&command, cols, rows).await {
             Ok(pair) => pair,
@@ -803,12 +804,23 @@ impl Drover {
     }
 
     pub async fn terminal_close(&self, id: u64) -> Result<(), CoreError> {
-        let removed = self.terminals.lock().await.remove(&id);
-        if let Some(open) = removed {
+        close_entry(&self.terminals, id, |open| async move {
             open.writer.close().await;
             open.closing.notify_one();
-        }
+        })
+        .await;
         Ok(())
+    }
+}
+
+async fn close_entry<T, Closing: Future<Output = ()>>(
+    entries: &Mutex<HashMap<u64, Arc<T>>>,
+    id: u64,
+    close: impl FnOnce(Arc<T>) -> Closing,
+) {
+    let removed = entries.lock().await.remove(&id);
+    if let Some(entry) = removed {
+        close(entry).await;
     }
 }
 
@@ -879,6 +891,27 @@ mod tests {
         assert!(matches!(answer, Err(CoreError::Unreachable(_))));
         assert!(started.elapsed() < Duration::from_secs(3));
         waiting.abort();
+    }
+
+    #[tokio::test]
+    async fn a_terminal_that_is_slow_to_close_does_not_hold_the_others() {
+        let entries = Arc::new(Mutex::new(HashMap::from([
+            (1, Arc::new("stuck")),
+            (2, Arc::new("live")),
+        ])));
+        let closing = {
+            let entries = entries.clone();
+            tokio::spawn(async move {
+                close_entry(&entries, 1, |_| std::future::pending::<()>()).await;
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let others = tokio::time::timeout(Duration::from_secs(1), entries.lock()).await;
+        let Ok(others) = others else {
+            panic!("the terminals stayed locked while one was closing");
+        };
+        assert_eq!(others.keys().copied().collect::<Vec<u64>>(), [2]);
+        closing.abort();
     }
 
     #[derive(Default, Clone)]

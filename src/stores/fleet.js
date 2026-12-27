@@ -59,10 +59,17 @@ export function createFleetActions(api = backend, state = fleet) {
       const listed = await api.sessionsList(machineId)
       state.sessions[machineId] = placed(machineId, listed)
       state.status[machineId] = { state: 'ok', error: null }
+      forgetInstallError(machineId)
     } catch (error) {
       state.status[machineId] = { state: 'error', error: normalizeError(error) }
     }
     reconcileSelection()
+  }
+
+  function forgetInstallError(machineId) {
+    if (state.engine[machineId] && !state.engine[machineId].installing) {
+      delete state.engine[machineId]
+    }
   }
 
   let renaming = false
@@ -236,6 +243,7 @@ export function createFleetActions(api = backend, state = fleet) {
       throw error
     }
     replaceMachine(updated)
+    forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
       delete state.sessions[machine.id]
     }

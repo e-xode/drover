@@ -6,9 +6,11 @@ pub const CONTRACT: u32 = 1;
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
-pub const UNREACHABLE: &str = "drover-engine: unreachable";
-pub const LOCATE: &str = r#"e="$HOME/.local/share/drover/engine/drover-engine"; [ -x "$e" ] || e=; own() { [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) echo __drover_engine_failed; exit 0;; esac; }"#;
-pub const LIST: &str = r#"[ -z "$e" ] || { echo "__drover_engine|$("$e" version 2>/dev/null)"; "$e" list 2>/dev/null || echo __drover_engine_failed; }"#;
+pub const LOST: &str = "echo 'drover-engine: unreachable' >&2; exit 1";
+pub const UNUSABLE_MARKER: &str = "__drover_engine_unusable";
+pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ "$x" != unusable ] || echo __drover_engine_unusable; [ -z "$e" ] || "$e" list 2>/dev/null || { "$e" list 2>&1 >/dev/null | grep -q unsafe_runtime && echo __drover_engine_unusable || echo __drover_engine_failed; }"#;
+const UNREACHABLE: &str = "drover-engine: unreachable";
+const UNSAFE_RUNTIME: &str = "drover-engine: unsafe_runtime";
 const SUPPORTED_SYSTEMS: [&str; 1] = ["Linux x86_64"];
 const SYSTEM_MARKER: &str = "__drover_system";
 const PRESENT_MARKER: &str = "__drover_engine_present";
@@ -16,6 +18,12 @@ const INSTALLED_MARKER: &str = "__drover_engine_installed";
 const REFUSED_MARKER: &str = "__drover_engine_refused";
 const DIGEST_LENGTH: usize = 64;
 const PLACE: &str = r#"d="$HOME/.local/share/drover/engine"; f="$d/drover-engine""#;
+
+pub fn locate() -> String {
+    format!(
+        r#"e="$HOME/.local/share/drover/engine/drover-engine"; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; own() {{ [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
+    )
+}
 
 pub fn owns(tab: &str) -> Result<String, CoreError> {
     validate_tmux_name(tab)?;
@@ -60,7 +68,7 @@ pub fn order_command(position: u32, tabs: &[&str]) -> Result<String, CoreError> 
         validate_tmux_name(tab)?;
     }
     Ok(format!(
-        r#"{{ [ -z "$e" ] || "$e" order {position} {}; }}"#,
+        r#"{{ [ -z "$e" ] || "$e" order {position} {} 2>/dev/null || :; }}"#,
         tabs.join(" ")
     ))
 }
@@ -97,23 +105,30 @@ pub fn check_version(line: &str) -> Result<(), CoreError> {
     }
 }
 
-pub fn failed(output: &ExecOutput) -> bool {
-    let marked = output
-        .stdout
-        .lines()
-        .any(|line| line.trim() == FAILED_MARKER);
-    marked || output.stderr.contains(UNREACHABLE)
+pub fn refused(output: &ExecOutput) -> Result<(), CoreError> {
+    if output.stderr.contains(UNSAFE_RUNTIME) {
+        return Err(CoreError::EngineUnusable);
+    }
+    if output.stderr.contains(UNREACHABLE) {
+        return Err(CoreError::EngineUnreachable);
+    }
+    Ok(())
 }
 
 pub fn check_listed(output: &str) -> Result<(), CoreError> {
-    if output.lines().any(|line| line.trim() == FAILED_MARKER) {
-        return Err(CoreError::EngineUnreachable);
-    }
     output
         .lines()
         .filter_map(|line| line.strip_prefix(VERSION_MARKER))
         .filter_map(|rest| rest.strip_prefix('|'))
-        .try_for_each(check_version)
+        .try_for_each(check_version)?;
+    if output.lines().any(|line| line.trim() == FAILED_MARKER) {
+        return Err(CoreError::EngineUnreachable);
+    }
+    Ok(())
+}
+
+pub fn unusable(output: &str) -> bool {
+    output.lines().any(|line| line.trim() == UNUSABLE_MARKER)
 }
 
 fn marked<'a>(output: &'a str, marker: &str) -> Option<&'a str> {
@@ -276,7 +291,7 @@ mod tests {
         assert!(title_command("drv_api_bash_1", "a\nb").is_err());
         assert_eq!(
             order_command(2, &["drv_api_bash_1", "drv_api_claude_2"]).unwrap(),
-            r#"{ [ -z "$e" ] || "$e" order 2 drv_api_bash_1 drv_api_claude_2; }"#
+            r#"{ [ -z "$e" ] || "$e" order 2 drv_api_bash_1 drv_api_claude_2 2>/dev/null || :; }"#
         );
         assert_eq!(
             rename_command("drv_api_bash_1", "drv_web_bash_1").unwrap(),
@@ -412,23 +427,29 @@ mod tests {
 
     #[test]
     fn an_engine_that_cannot_answer_is_not_an_empty_list() {
-        assert!(LOCATE.contains(
-            r#"case $? in 0) return 0;; 3) return 1;; *) echo __drover_engine_failed; exit 0;; esac"#
-        ));
-        assert!(LIST.ends_with(r#""$e" list 2>/dev/null || echo __drover_engine_failed; }"#));
+        assert!(
+            locate().ends_with(r#"case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }"#)
+        );
+        assert!(!locate().contains("echo"));
         let listed = "__drover_engine|drover-engine 0.7.0 contract 1\n__drover_engine_failed\n";
         assert_eq!(
             check_listed(listed).unwrap_err().code(),
             "engine_unreachable"
         );
-        assert!(failed(&answer(0, "__drover_engine_failed\n")));
-        let refused = ExecOutput {
-            status: Some(1),
-            stdout: String::new(),
-            stderr: "drover-engine: unreachable\n".to_string(),
-        };
-        assert!(failed(&refused));
-        assert!(!failed(&answer(3, "")));
+        assert!(unusable("__drover_engine_unusable\n__drover_now|5\n"));
+        assert!(!unusable(listed));
+        for (said, code) in [
+            ("drover-engine: unreachable\n", "engine_unreachable"),
+            ("drover-engine: unsafe_runtime\n", "engine_unusable"),
+        ] {
+            let answer = ExecOutput {
+                status: Some(1),
+                stdout: String::new(),
+                stderr: said.to_string(),
+            };
+            assert_eq!(refused(&answer).unwrap_err().code(), code);
+        }
+        assert!(refused(&answer(3, "")).is_ok());
     }
 
     #[test]

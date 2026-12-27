@@ -486,7 +486,56 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     )
     .await;
     a_server_that_hangs_up_at_the_first_refusal_is_counted(&target.host, target.port).await;
+    a_login_shell_that_is_not_sh_gets_the_same_commands(&target).await;
     the_engine_is_installed_on_request_and_keeps_sessions(&target).await;
+}
+
+const FISH_USER: &str = "fishy";
+
+async fn a_login_shell_that_is_not_sh_gets_the_same_commands(target: &Target) {
+    let fishy = bench(target, FISH_USER).await;
+    let drover = &fishy.drover;
+    let machine = fishy.machine.as_str();
+    assert_eq!(fishy.says("echo $SHELL").await, "/usr/bin/fish\n");
+    assert!(fishy.says("echo (math 1+1)").await.starts_with('2'));
+
+    drover
+        .machine_test(fishy.dir.path(), fishy.test())
+        .await
+        .unwrap();
+    assert!(drover.sessions_list(machine).await.unwrap().is_empty());
+    let created = drover.session_create(machine, 80, 24).await.unwrap();
+    let tab = created.tabs[0].tmux_name.clone();
+    assert_eq!(fishy.tabs().await, std::slice::from_ref(&tab));
+
+    let (sink, bytes, _) = collector();
+    let terminal = drover
+        .terminal_open(machine, &tab, 80, 24, sink)
+        .await
+        .unwrap();
+    type_in(drover, terminal, "echo fish-(math 20+3)\n").await;
+    assert!(
+        wait_for(&bytes, "fish-23").await,
+        "the terminal of a fish account did not answer"
+    );
+    drover.terminal_close(terminal).await.unwrap();
+
+    drover
+        .tab_rename(machine, &tab, "l'été; $(id) \\")
+        .await
+        .unwrap();
+    drover
+        .session_rename(machine, &created.name, "pond")
+        .await
+        .unwrap();
+    let listed = drover.sessions_list(machine).await.unwrap();
+    assert_eq!(listed[0].name, "pond");
+    assert_eq!(listed[0].tabs[0].title, "l'été; $(id) \\");
+    drover
+        .sessions_order(machine, &["pond".to_string()])
+        .await
+        .unwrap();
+    fishy.close_every_tab().await;
 }
 
 const NO_TMUX_USER: &str = "bare";

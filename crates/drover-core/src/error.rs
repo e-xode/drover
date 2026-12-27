@@ -67,6 +67,8 @@ pub enum CoreError {
     EngineInstallFailed(String),
     #[error("the session engine on the machine is not one this version of Drover can drive")]
     EngineVersion,
+    #[error("the session engine on the machine cannot run there")]
+    EngineUnusable,
     #[error("the session engine on the machine does not answer")]
     EngineUnreachable,
     #[error("unknown terminal")]
@@ -112,6 +114,7 @@ impl CoreError {
             CoreError::EngineUnsupported => "engine_unsupported",
             CoreError::EngineInstallFailed(_) => "engine_install_failed",
             CoreError::EngineVersion => "engine_version",
+            CoreError::EngineUnusable => "engine_unusable",
             CoreError::EngineUnreachable => "engine_unreachable",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",

@@ -33,11 +33,12 @@ export const KNOWN = new Set([
   'engine_install_failed',
   'engine_version',
   'engine_unreachable',
+  'engine_unusable',
   'io',
   'ssh'
 ])
 
-const STOPPING = new Set(['auth_failed', 'attempts_paused', 'windows_machine'])
+const STOPPING = new Set(['auth_failed', 'attempts_paused', 'windows_machine', 'engine_unusable', 'engine_version'])
 
 export function stopsRetrying(error) {
   return Boolean(error) && STOPPING.has(normalizeError(error).code)

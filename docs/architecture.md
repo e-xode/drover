@@ -116,8 +116,11 @@ One SSH connection per machine carries all its channels; it is reopened when nee
 in `/tmp/drover-<uid>/`. It relays bytes and never adds any to a program's output; history and
 scrolling belong to xterm.js.
 
-The core keeps no memory of which machine has it. Every command sent starts by looking for that
-file (`engine_cli::LOCATE`), and `tmux.rs` composes "the engine if it is there, tmux otherwise":
+The core keeps no memory of which machine has it. Every script sent starts by looking for that
+file and asking its version (`engine_cli::locate`), and `tmux.rs` composes "the engine if it is
+there, tmux otherwise". Every script goes to the machine as one argument of `/bin/sh -c`
+(`names::through_sh`, called in `manager.rs`), written so that bash, zsh, dash and fish read the
+same words: the login shell only starts `sh`.
 
 | Action | With the engine | Otherwise |
 | --- | --- | --- |
@@ -131,9 +134,18 @@ file (`engine_cli::LOCATE`), and `tmux.rs` composes "the engine if it is there, 
 So tabs already in tmux stay listed and usable, new tabs go to the engine, and names never collide
 because they are chosen from the one list. An engine that answers another contract number than the
 core's (`engine_cli::CONTRACT`) makes the listing fail with `engine_version`: it is neither driven
-nor replaced. An engine that cannot answer (its code `unreachable`, or any failure of `list` or of
-`has` other than "unknown tab") gives `engine_unreachable`: it is never read as an empty list, and
-no command falls back to tmux for a tab the engine may hold.
+nor replaced. Three states of an engine that cannot be driven are kept apart:
+
+- **It does not answer** (its code `unreachable`, or a failure of `list`): the listing fails with
+  `engine_unreachable`, never an empty list. For one tab (`has` failing other than "unknown tab"),
+  the script uses tmux only if tmux holds that very tab; otherwise it ends with a non-zero status.
+  `attach` then writes nothing: a pane receives no byte that a program did not write, so its
+  reconnection delays keep growing and stop after the last one.
+- **The file cannot run there** (`version` prints nothing: a home shared with another
+  architecture; or `list` answers `unsafe_runtime`): the engine is left out, tmux sessions are
+  listed and driven as before, and new tabs go to tmux when the file cannot start. A listing with
+  no session at all fails with `engine_unusable` instead of reading as empty.
+- **Another contract**: `engine_version`, as above; only `version` is ever asked of it.
 
 Installing is `Drover::engine_install`, called by the command `engine_install(machineId)` and by
 nothing else: no listing, test, reconnection or timer reaches it. It uses the machine's connection,

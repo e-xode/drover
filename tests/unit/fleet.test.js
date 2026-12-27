@@ -340,6 +340,22 @@ describe('errors', () => {
     reported.mockRestore()
   })
 
+  it('forgets the refusal of an install once the machine lists its sessions or is edited', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const [first, second] = state.machines
+    state.engine[first.id] = { installing: false, error: { code: 'engine_unsupported' } }
+    state.engine[second.id] = { installing: true, error: null }
+    await actions.refreshSessions(first.id)
+    await actions.refreshSessions(second.id)
+    expect(state.status[first.id].state).toBe('ok')
+    expect(state.engine[first.id]).toBeUndefined()
+    expect(state.engine[second.id]).toEqual({ installing: true, error: null })
+    state.engine[first.id] = { installing: false, error: { code: 'engine_install_failed' } }
+    await actions.saveMachine({ machine: first, form: { label: first.label, host: first.host, port: first.port, user: first.user }, hostKey: null, selection: { choice: '' } })
+    expect(state.engine[first.id]).toBeUndefined()
+  })
+
   it('adds a machine without tmux with the engine, and installs nothing on one that has tmux', async () => {
     const { state } = setup()
     const api = createMockBackend('')

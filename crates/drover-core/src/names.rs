@@ -116,6 +116,19 @@ pub fn sh_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+pub fn through_sh(script: &str) -> String {
+    let mut quoted = String::from("'");
+    for character in script.chars() {
+        match character {
+            '\'' => quoted.push_str("'\"'\"'"),
+            '\\' => quoted.push_str("'\"\\\\\"'"),
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('\'');
+    format!("/bin/sh -c {quoted}")
+}
+
 pub fn quote_directory(directory: &str) -> Result<String, CoreError> {
     if directory.chars().any(|c| c.is_control()) {
         return Err(CoreError::InvalidInput("directory".to_string()));
@@ -180,6 +193,43 @@ mod tests {
         ] {
             assert!(parse_tmux_name(other).is_none(), "{other}");
         }
+    }
+
+    #[test]
+    fn a_script_is_handed_to_sh_in_words_every_login_shell_reads_alike() {
+        assert_eq!(through_sh("echo ok"), "/bin/sh -c 'echo ok'");
+        assert_eq!(
+            through_sh(r"echo 'a\'"),
+            r#"/bin/sh -c 'echo '"'"'a'"\\"''"'"''"#
+        );
+        let script = r#"printf '%s|' 'it'\''s' "a\\b" 'c\d' '\' "$HOME" 'x;y' '$(id)' '`id`' 'é'"#;
+        let wrapped = through_sh(script);
+        let quoted = wrapped.strip_prefix("/bin/sh -c ").unwrap();
+        let mut inside = false;
+        let mut doubled = false;
+        for character in quoted.chars() {
+            match character {
+                '\'' if !doubled => inside = !inside,
+                '"' if !inside => doubled = !doubled,
+                '\\' => assert!(doubled, "a backslash inside single quotes: {quoted}"),
+                _ => {}
+            }
+        }
+        assert!(!inside && !doubled);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sh_runs_the_wrapped_script_as_it_would_run_the_script() {
+        use std::process::Command;
+
+        let script = r#"printf '%s|' 'it'\''s' "a\\b" 'c\d' '\' 'x;y' '$(id)' '`id`' 'é' '#{x}'"#;
+        let said = |command: &str| {
+            let output = Command::new("/bin/sh").arg("-c").arg(command).output();
+            String::from_utf8(output.unwrap().stdout).unwrap()
+        };
+        assert_eq!(said(script), r"it's|a\b|c\d|\|x;y|$(id)|`id`|é|#{x}|");
+        assert_eq!(said(&through_sh(script)), said(script));
     }
 
     #[test]
