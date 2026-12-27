@@ -1,6 +1,6 @@
 {
   "name": "drover",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Desktop and mobile client for coding agents running on remote machines",
   "type": "module",
