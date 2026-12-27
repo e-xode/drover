@@ -35,6 +35,21 @@ pub fn directory_of(process: i32) -> Option<String> {
     directory.into_os_string().into_string().ok()
 }
 
+fn group_and_session(process: i32) -> Option<(i32, i32)> {
+    let stat = fs::read_to_string(format!("/proc/{process}/stat")).ok()?;
+    let mut fields = stat.rsplit(')').next()?.split_whitespace().skip(2);
+    Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
+}
+
+pub fn group_lives_in(session: i32, group: i32) -> bool {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return false;
+    };
+    entries
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+        .any(|process: i32| group_and_session(process) == Some((group, session)))
+}
+
 pub fn printable(text: &str) -> &str {
     text.split(char::is_control).next().unwrap_or("")
 }
@@ -74,6 +89,14 @@ mod tests {
         assert_eq!(printable("/srv/a\n//|drv_ghost_bash_1|0"), "/srv/a");
         assert_eq!(printable("/srv/été|2"), "/srv/été|2");
         assert_eq!(printable(""), "");
+    }
+
+    #[test]
+    fn this_process_is_found_in_its_group_and_session_only() {
+        let (group, session) = group_and_session(std::process::id() as i32).unwrap();
+        assert!(group_lives_in(session, group));
+        assert!(!group_lives_in(session + 1, group));
+        assert!(!group_lives_in(session, 0));
     }
 
     #[test]

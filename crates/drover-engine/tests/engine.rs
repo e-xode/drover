@@ -4,6 +4,7 @@ use drover_core::tmux::{parse_list, Session};
 use drover_engine::protocol::{Request, Size};
 use drover_engine::pty::{open_pair, set_size};
 use drover_engine::runtime::{own_uid, BASE_VARIABLE};
+use std::env;
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{symlink, FileTypeExt, PermissionsExt};
@@ -61,18 +62,31 @@ fn resident_megabytes(process: u32) -> f64 {
 
 struct Engine {
     base: TempDir,
+    home: TempDir,
+}
+
+fn disposable_account() -> bool {
+    env::var_os("CI").is_some()
+        || ["/.dockerenv", "/run/.containerenv"]
+            .iter()
+            .any(|mark| Path::new(mark).exists())
 }
 
 impl Engine {
     fn new() -> Self {
         Self {
             base: tempfile::tempdir().unwrap(),
+            home: tempfile::tempdir().unwrap(),
         }
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_drover-engine"));
-        command.args(arguments).env(BASE_VARIABLE, self.base.path());
+        command
+            .args(arguments)
+            .env(BASE_VARIABLE, self.base.path())
+            .env("HOME", self.home.path())
+            .env("SSH_AUTH_SOCK", "/run/agent.example.test");
         command
     }
 
@@ -453,6 +467,10 @@ fn a_tab_lives_through_detaching_resizing_renaming_and_ending() {
 
 #[test]
 fn an_agent_tab_types_the_name_of_its_agent() {
+    if !disposable_account() {
+        eprintln!("skipped: an agent is only started in a container or on a CI runner");
+        return;
+    }
     let engine = Engine::new();
     engine.ok(&["new", "drv_api_claude_1"]);
     let mut client = Client::attach(&engine, "drv_api_claude_1", USUAL);
@@ -658,7 +676,7 @@ fn a_socket_removed_from_its_folder_is_put_back_by_the_same_daemon() {
 }
 
 #[test]
-fn a_daemon_that_lost_its_folder_takes_it_back_from_a_newcomer() {
+fn a_daemon_that_lost_its_folder_waits_for_a_newcomer_that_holds_tabs() {
     let engine = Engine::new();
     engine.ok(&["new", "drv_elder_bash_1"]);
     let elder = engine.daemon();
@@ -667,15 +685,65 @@ fn a_daemon_that_lost_its_folder_takes_it_back_from_a_newcomer() {
     engine.ok(&["new", "drv_newcomer_bash_1"]);
     assert_eq!(engine.daemons().len(), 2);
     signal(elder, "-CONT");
-    wait_for("the newcomer to leave", || {
-        (engine.daemons() == [elder]).then_some(())
+    thread::sleep(Duration::from_millis(500));
+    engine.ok(&["has", "drv_newcomer_bash_1"]);
+    assert_eq!(engine.daemons().len(), 2);
+
+    engine.ok(&["kill", "drv_newcomer_bash_1"]);
+    wait_for("the elder to be reachable again", || {
+        engine
+            .run(&["has", "drv_elder_bash_1"])
+            .status
+            .success()
+            .then_some(())
     });
-    let listed = wait_for("the elder to be reachable", || {
-        Some(engine.sessions()).filter(|sessions| !sessions.is_empty())
-    });
-    assert_eq!(listed[0].tabs[0].tmux_name, "drv_elder_bash_1");
     assert_eq!(engine.daemon(), elder);
     assert_eq!(mode(&engine.socket()), 0o600);
+}
+
+#[test]
+fn a_daemon_that_cannot_be_reached_is_not_taken_for_no_tab() {
+    let engine = Engine::new();
+    engine.ok(&["new", "drv_hidden_bash_1"]);
+    let daemon = engine.daemon();
+    signal(daemon, "-STOP");
+    fs::remove_file(engine.socket()).unwrap();
+    let unreachable = (1, "drover-engine: unreachable".to_string());
+    assert_eq!(engine.refused(&["list"]), unreachable);
+    assert_eq!(engine.refused(&["has", "drv_hidden_bash_1"]), unreachable);
+    assert_eq!(engine.refused(&["new", "drv_hidden_bash_2"]), unreachable);
+    signal(daemon, "-CONT");
+    wait_for("the socket to be put back", || {
+        engine.socket().exists().then_some(())
+    });
+    assert_eq!(engine.sessions()[0].tabs.len(), 1);
+    assert_eq!(engine.daemon(), daemon);
+}
+
+#[test]
+fn a_foreground_program_that_ignores_the_hangup_ends_with_its_tab() {
+    let engine = Engine::new();
+    engine.ok(&["new", "drv_stays_bash_1"]);
+    engine.ok(&["new", "drv_stubborn_bash_1"]);
+    let mut client = Client::attach(&engine, "drv_stubborn_bash_1", USUAL);
+    client.send("sh -c \"trap '' HUP; sleep 31340\"\r");
+    wait_for("the stubborn program", || {
+        Some(running("sleep 31340")).filter(|found| !found.is_empty())
+    });
+    engine.ok(&["kill", "drv_stubborn_bash_1"]);
+    assert!(client.ended());
+    wait_for("the stubborn program to be ended", || {
+        running("sleep 31340").is_empty().then_some(())
+    });
+}
+
+#[test]
+fn a_tab_does_not_inherit_the_connection_that_started_the_daemon() {
+    let engine = Engine::new();
+    engine.ok(&["new", "drv_fresh_bash_1"]);
+    let mut client = Client::attach(&engine, "drv_fresh_bash_1", USUAL);
+    client.send("echo \"agent=[$SSH_AUTH_SOCK] term=[$TERM]\"\r");
+    client.wait("agent=[] term=[xterm-256color]");
 }
 
 #[test]
