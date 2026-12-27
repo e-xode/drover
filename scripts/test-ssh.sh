@@ -24,4 +24,4 @@ PORT="$(docker port "$CONTAINER" 22/tcp | head -1 | sed 's/.*://')"
 cd "$ROOT"
 DROVER_TEST_SSH_HOST=127.0.0.1 DROVER_TEST_SSH_PORT="$PORT" DROVER_TEST_SSH_USER=dev \
   DROVER_TEST_AUTHORIZED_KEYS="$KEYS/authorized_keys" DROVER_TEST_REQUIRED=1 \
-  cargo test -p drover-core --test ssh_integration -- --nocapture
+  cargo test --locked -p drover-core --test ssh_integration -- --nocapture

@@ -14,6 +14,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(20);
 const KEEPALIVE: Duration = Duration::from_secs(20);
 const TERMINAL_TYPE: &str = "xterm-256color";
+const MAX_EXEC_OUTPUT: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -173,6 +174,12 @@ impl Connection {
                 ChannelMsg::ExtendedData { data, .. } => stderr.extend_from_slice(&data),
                 ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
                 _ => {}
+            }
+            if stdout.len() + stderr.len() > MAX_EXEC_OUTPUT {
+                let _ = channel.close().await;
+                return Err(CoreError::RemoteCommand(
+                    "the machine sent more output than expected".to_string(),
+                ));
             }
         }
         Ok(ExecOutput {

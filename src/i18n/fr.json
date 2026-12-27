@@ -27,6 +27,7 @@
     "dialogTitle": "Clé publique de cet appareil",
     "dialogIntro": "Ajoutez cette ligne à ~/.ssh/authorized_keys sur chaque machine, pour l'utilisateur avec lequel Drover se connecte.",
     "installCommand": "Ou lancez ceci sur la machine :",
+    "storeUnavailable": "Rien n'a été créé ni remplacé. Si la clé est dans le trousseau du système, déverrouillez le trousseau, puis réessayez.",
     "show": "Clé de l'appareil"
   },
   "machines": {

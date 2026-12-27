@@ -22,6 +22,8 @@ pub type TerminalSink = Arc<dyn Fn(u64, TerminalEvent) + Send + Sync>;
 
 const LABEL_MAX: usize = 64;
 
+type MachineLink = Arc<Mutex<Option<Arc<Connection>>>>;
+
 struct OpenTerminal {
     writer: TerminalWriter,
     closing: Notify,
@@ -30,7 +32,7 @@ struct OpenTerminal {
 pub struct Drover {
     vault: DeviceKeyVault,
     machines: MachineStore,
-    connections: Mutex<HashMap<String, Arc<Connection>>>,
+    connections: Mutex<HashMap<String, MachineLink>>,
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
 }
@@ -92,6 +94,7 @@ impl Drover {
     pub async fn machine_remove(&self, id: &str) -> Result<(), CoreError> {
         self.machines.remove(id)?;
         self.drop_connection(id).await;
+        self.connections.lock().await.remove(id);
         Ok(())
     }
 
@@ -108,15 +111,27 @@ impl Drover {
         Ok(machine)
     }
 
+    async fn link(&self, id: &str) -> MachineLink {
+        self.connections
+            .lock()
+            .await
+            .entry(id.to_string())
+            .or_default()
+            .clone()
+    }
+
     async fn drop_connection(&self, id: &str) {
-        if let Some(connection) = self.connections.lock().await.remove(id) {
+        let link = self.link(id).await;
+        let previous = link.lock().await.take();
+        if let Some(connection) = previous {
             connection.close().await;
         }
     }
 
     async fn connection(&self, machine_id: &str) -> Result<Arc<Connection>, CoreError> {
-        let mut connections = self.connections.lock().await;
-        if let Some(existing) = connections.get(machine_id) {
+        let link = self.link(machine_id).await;
+        let mut current = link.lock().await;
+        if let Some(existing) = current.as_ref() {
             if !existing.is_closed() {
                 return Ok(existing.clone());
             }
@@ -134,7 +149,7 @@ impl Drover {
             )
             .await?,
         );
-        connections.insert(machine_id.to_string(), connection.clone());
+        *current = Some(connection.clone());
         Ok(connection)
     }
 
@@ -278,5 +293,74 @@ impl Drover {
             open.closing.notify_one();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::SelectedStore;
+    use std::time::{Duration, Instant};
+    use tokio::net::TcpListener;
+
+    async fn silent_port() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        port
+    }
+
+    async fn closed_port() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_machine_that_does_not_answer_does_not_block_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let drover = Arc::new(Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            MachineStore::new(dir.path().join("machines.json")),
+        ));
+        let any_key = drover
+            .key_create(Some("a long passphrase"))
+            .unwrap()
+            .public_key
+            .unwrap();
+        let mut ids = Vec::new();
+        for (label, port) in [
+            ("silent", silent_port().await),
+            ("closed", closed_port().await),
+        ] {
+            let machine = drover
+                .machine_add(NewMachine {
+                    label: label.to_string(),
+                    host: "127.0.0.1".to_string(),
+                    port,
+                    user: "dev".to_string(),
+                    host_key: any_key.clone(),
+                })
+                .unwrap();
+            ids.push(machine.id);
+        }
+
+        let waiting = {
+            let drover = drover.clone();
+            let silent = ids[0].clone();
+            tokio::spawn(async move { drover.sessions_list(&silent).await })
+        };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!waiting.is_finished());
+
+        let started = Instant::now();
+        let answer = drover.sessions_list(&ids[1]).await;
+        assert!(matches!(answer, Err(CoreError::Unreachable(_))));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        waiting.abort();
     }
 }

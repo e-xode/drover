@@ -27,6 +27,7 @@ let observer = null
 let retryTimer = null
 let attempts = 0
 let disposed = false
+let opening = false
 
 function send(text) {
   if (connection) {
@@ -74,29 +75,43 @@ async function onExit() {
 
 async function connect() {
   clearTimeout(retryTimer)
-  if (disposed || connection) {
+  if (disposed || connection || opening) {
     return
   }
+  opening = true
   state.value = attempts === 0 ? 'connecting' : 'reconnecting'
+  let ended = false
+  let opened = null
   try {
-    const opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, terminal.cols, terminal.rows, {
+    opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, terminal.cols, terminal.rows, {
       onData(bytes) {
         attempts = 0
         terminal.write(bytes)
       },
-      onExit
+      onExit() {
+        ended = true
+        if (connection === opened && opened) {
+          onExit()
+        }
+      }
     })
-    if (disposed) {
-      opened.close().catch((err) => console.error(err))
-      return
-    }
-    connection = opened
-    state.value = 'attached'
-    resize()
   } catch (err) {
     console.error(err)
-    onExit()
+    ended = true
   }
+  opening = false
+  if (disposed || ended) {
+    if (opened) {
+      opened.close().catch((err) => console.error(err))
+    }
+    if (!disposed) {
+      onExit()
+    }
+    return
+  }
+  connection = opened
+  state.value = 'attached'
+  resize()
 }
 
 function reconnectNow() {

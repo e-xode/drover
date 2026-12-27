@@ -28,6 +28,22 @@ describe('fleet store', () => {
     expect(state.status.m3.error.code).toBe('host_key_changed')
   })
 
+  it('shows a key storage failure instead of offering a new key, and recovers on retry', async () => {
+    const api = createMockBackend('')
+    const working = api.keyStatus
+    api.keyStatus = () => Promise.reject({ code: 'key_store', message: 'keychain not answering' })
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    expect(state.startupError.code).toBe('key_store')
+    expect(state.key.state).toBe('missing')
+    expect(state.machines).toHaveLength(0)
+    api.keyStatus = working
+    await actions.start()
+    expect(state.startupError).toBeNull()
+    expect(state.key.state).toBe('ready')
+  })
+
   it('does not contact machines while the key is locked', async () => {
     const { state, actions } = setup('?key=locked&storage=passphrase')
     await actions.start()

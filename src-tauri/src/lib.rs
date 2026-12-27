@@ -1,6 +1,6 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use drover_core::keys::{DeviceKeyVault, KeyStatus, PassphraseFileStore};
+use drover_core::keys::{DeviceKeyVault, KeyStatus, SecretStore, SelectedStore};
 use drover_core::machines::{Machine, MachineStore, NewMachine};
 use drover_core::names::TabKind;
 use drover_core::ssh::HostKeyInfo;
@@ -28,17 +28,13 @@ struct TerminalExit {
 }
 
 fn build_vault(data_dir: &Path) -> DeviceKeyVault {
-    let file = PassphraseFileStore::new(data_dir.join("device_key"));
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        if !file.exists() {
-            let keyring = drover_core::keys::KeyringStore::new("dev.exode.drover", "device-key");
-            if keyring.is_available() {
-                return DeviceKeyVault::new(Box::new(keyring));
-            }
-        }
-    }
-    DeviceKeyVault::new(Box::new(file))
+    let keychain: Option<Box<dyn SecretStore>> = Some(Box::new(
+        drover_core::keys::KeyringStore::new("dev.exode.drover", "device-key"),
+    ));
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let keychain: Option<Box<dyn SecretStore>> = None;
+    DeviceKeyVault::new(Box::new(SelectedStore::new(data_dir, keychain)))
 }
 
 async fn blocking<T: Send + 'static>(

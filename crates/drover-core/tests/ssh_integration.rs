@@ -1,6 +1,7 @@
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore};
 use drover_core::machines::{MachineStore, NewMachine};
 use drover_core::names::TabKind;
+use drover_core::ssh::{parse_host_key, Connection};
 use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -172,6 +173,26 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         .await
         .unwrap();
     assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
+
+    let direct_vault = DeviceKeyVault::new(Box::new(PassphraseFileStore::new(
+        dir.path().join("device_key"),
+    )));
+    direct_vault.unlock("integration passphrase").unwrap();
+    let direct = Connection::open(
+        &target.host,
+        target.port,
+        &target.user,
+        &parse_host_key(&host_key.public_key).unwrap(),
+        direct_vault.private_key().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(direct.exec("printf ok").await.unwrap().stdout, "ok");
+    assert!(matches!(
+        direct.exec("head -c 3000000 /dev/zero").await,
+        Err(CoreError::RemoteCommand(_))
+    ));
+    assert_eq!(direct.exec("printf again").await.unwrap().stdout, "again");
 
     let other_dir = tempfile::tempdir().unwrap();
     let stranger = drover_in(other_dir.path());

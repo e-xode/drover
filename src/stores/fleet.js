@@ -60,6 +60,7 @@ export function createFleetActions(api = backend, state = fleet) {
   }
 
   async function start() {
+    state.startupError = null
     try {
       state.key = await api.keyStatus()
       if (state.key.state === 'ready') {

@@ -43,3 +43,24 @@ report_disk() {
 app_version() {
   node -p "require('$ROOT/package.json').version"
 }
+
+require_locked() {
+  (cd "$ROOT" && cargo metadata --locked --format-version 1 >/dev/null) \
+    || fail "Cargo.lock does not match the manifests. Update it in a commit of its own."
+}
+
+fresh_artifacts() {
+  rm -rf "${ARTIFACTS:?}/$1"
+  mkdir -p "$ARTIFACTS/$1"
+}
+
+write_checksums() {
+  local directory="$ARTIFACTS/$1"
+  local list
+  list="$(mktemp)"
+  (cd "$directory" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\0' | sort -z | xargs -0 sha256sum --) > "$list"
+  [ -s "$list" ] || fail "no installer was produced."
+  mv "$list" "$directory/SHA256SUMS"
+  chmod 644 "$directory/SHA256SUMS"
+  cat "$directory/SHA256SUMS"
+}

@@ -17,7 +17,7 @@ adds the Linux and Android files built on the server.
 
 The disk is shared with production image builds.
 
-- `DROVER_BUILD_LOCK=/home/christophe/.campaign-build.lock` makes a build wait for the shared lock.
+- `DROVER_BUILD_LOCK=<path of the server's shared lock file>` makes a build wait for that lock.
 - A build refuses to start under `DROVER_MIN_FREE_GB` (default 8) of free space.
 - Release build directories are deleted at the end unless `DROVER_KEEP_TARGET=1`.
 
@@ -67,6 +67,11 @@ and its password never enter the repository or GitHub.
 
 The package is installed by opening the `.apk` on the phone (installation from this source has to
 be allowed once). Nothing goes through a store.
+
+The build disables Android's system backup and device-to-device transfer for the application
+(`scripts/android-harden.mjs`, `src-tauri/android/data_extraction_rules.xml`), so that neither the
+encrypted device key nor the list of machines leaves the phone, and it fails if the finished
+package does not say so.
 
 ## Windows
 

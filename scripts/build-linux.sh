@@ -9,6 +9,7 @@ need cargo "Install Rust with rustup (user level)."
 need pkg-config "See docs/building.md for the system packages."
 pkg-config --exists webkit2gtk-4.1 || fail "webkit2gtk-4.1 development files are missing. See docs/building.md."
 require_free_gb "${DROVER_MIN_FREE_GB:-8}"
+require_locked
 
 cd "$ROOT"
 say "Installing front-end dependencies"
@@ -18,10 +19,10 @@ say "Building Drover $(app_version) for Linux ($BUNDLES)"
 APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true npx tauri build --bundles "$BUNDLES"
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
-mkdir -p "$ARTIFACTS/linux"
-find "$TARGET_DIR/release/bundle" -maxdepth 2 -type f \( -name '*.deb' -o -name '*.AppImage' \) -exec cp -v {} "$ARTIFACTS/linux/" \;
-ls "$ARTIFACTS/linux" | grep -q . || fail "no installer was produced."
-(cd "$ARTIFACTS/linux" && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+fresh_artifacts linux
+find "$TARGET_DIR/release/bundle" -maxdepth 2 -type f \( -name "*_$(app_version)_*.deb" -o -name "*_$(app_version)_*.AppImage" \) -exec cp -v {} "$ARTIFACTS/linux/" \;
+write_checksums linux
+git -C "$ROOT" diff --quiet -- Cargo.lock || fail "the build changed Cargo.lock."
 
 if [ "${DROVER_KEEP_TARGET:-0}" != "1" ]; then
   say "Removing the build directory"

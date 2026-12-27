@@ -9,14 +9,15 @@ say "Versions agree"
 node scripts/check-version.mjs
 
 say "Rust: format, lint, unit tests"
+require_locked
 cargo fmt --all -- --check
 if pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
-  cargo clippy --workspace --all-targets -- -D warnings
+  cargo clippy --locked --workspace --all-targets -- -D warnings
 else
   echo "webkit2gtk-4.1 not installed: the Tauri shell is not compiled here, only the core crate."
-  cargo clippy -p drover-core --all-targets --features keyring-store -- -D warnings
+  cargo clippy --locked -p drover-core --all-targets --features keyring-store -- -D warnings
 fi
-cargo test -p drover-core --features keyring-store --lib
+cargo test --locked -p drover-core --features keyring-store --lib
 
 say "SSH integration test"
 "$ROOT/scripts/test-ssh.sh"

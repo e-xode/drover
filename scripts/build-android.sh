@@ -19,6 +19,7 @@ fi
 BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
 [ -x "$BUILD_TOOLS/apksigner" ] || fail "apksigner not found in the Android build-tools."
 require_free_gb "${DROVER_MIN_FREE_GB:-8}"
+require_locked
 
 cd "$ROOT"
 case "$ABI_TARGET" in
@@ -40,12 +41,14 @@ if [ ! -d src-tauri/gen/android ]; then
   git checkout -- src-tauri/icons 2>/dev/null || true
 fi
 
+node scripts/android-harden.mjs
+
 say "Building Drover $(app_version) for Android ($ABI_TARGET)"
 CI=true npx tauri android build --apk --target "$ABI_TARGET"
 
 UNSIGNED="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)"
 [ -n "$UNSIGNED" ] || fail "no APK was produced."
-mkdir -p "$ARTIFACTS/android"
+fresh_artifacts android
 OUTPUT="$ARTIFACTS/android/drover-$(app_version)-$ABI_TARGET.apk"
 ALIGNED="$ARTIFACTS/android/aligned.apk"
 "$BUILD_TOOLS/zipalign" -f 4 "$UNSIGNED" "$ALIGNED"
@@ -66,7 +69,16 @@ else
 fi
 rm -f "$ALIGNED" "$OUTPUT.idsig"
 "$BUILD_TOOLS/apksigner" verify --print-certs "$OUTPUT" | head -3
-(cd "$ARTIFACTS/android" && sha256sum -- *.apk > SHA256SUMS && cat SHA256SUMS)
+
+say "Checking that the package refuses system backup and device transfer"
+MANIFEST_DUMP="$("$BUILD_TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "$OUTPUT")"
+echo "$MANIFEST_DUMP" | grep -E 'android:allowBackup\(0x[0-9a-f]+\)=false' || fail "the package allows system backup."
+echo "$MANIFEST_DUMP" | grep -E 'android:fullBackupContent\(0x[0-9a-f]+\)=false' || fail "the package has no full-backup exclusion."
+echo "$MANIFEST_DUMP" | grep -E 'android:dataExtractionRules\(0x[0-9a-f]+\)=@0x[0-9a-f]+' || fail "the package has no data extraction rules."
+"$BUILD_TOOLS/aapt2" dump resources "$OUTPUT" | grep -m1 'xml/data_extraction_rules' || fail "the data extraction rules are not in the package."
+
+write_checksums android
+git -C "$ROOT" diff --quiet -- Cargo.lock || fail "the build changed Cargo.lock."
 
 if [ "${DROVER_KEEP_TARGET:-0}" != "1" ]; then
   say "Removing the build directories"

@@ -19,8 +19,10 @@ functions one to one and turns terminal output into the events `terminal:data` (
 | Linux, Windows with a keychain | system keychain (Secret Service, Windows Credential Manager) | ready |
 | Android, or no keychain | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
 
-The choice is made once, when no key exists yet: the keychain if it answers, the passphrase file
-otherwise. The interface only ever receives the public key.
+The choice is made once, when the key is created: the keychain if it answers, the passphrase file
+otherwise. It is recorded next to the application's data (`device_key.storage`) and never
+revisited: a keychain that stops answering is an error shown to the user, never a reason to create
+or look for another key. The interface only ever receives the public key.
 
 ## Host keys
 

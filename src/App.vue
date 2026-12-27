@@ -29,7 +29,11 @@ onBeforeUnmount(stopPolling)
 
 <template>
   <p v-if="!fleet.ready" class="app__loading muted">{{ t('app.loading') }}</p>
-  <p v-else-if="fleet.startupError" class="app__loading error-text" role="alert">{{ t(errorKey(fleet.startupError)) }}</p>
+  <div v-else-if="fleet.startupError" class="app__loading" role="alert">
+    <p class="error-text">{{ t(errorKey(fleet.startupError)) }}</p>
+    <p class="muted">{{ t('key.storeUnavailable') }}</p>
+    <button class="button" type="button" @click="actions.start()">{{ t('common.retry') }}</button>
+  </div>
   <KeyGate v-else-if="fleet.key.state !== 'ready'" />
   <div v-else class="app" :class="{ 'app--menu-open': menuOpen || !current }">
     <SideBar

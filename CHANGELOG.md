@@ -16,6 +16,7 @@ All notable changes to Drover are documented here. The format follows
   several tabs per session, added and stopped from the interface.
 - Sessions keep running when the application closes or the network drops, and are found again on
   the next start or from another device.
+- The Android package refuses system backup and device-to-device transfer of its data.
 - Touch key bar (Ctrl, Esc, Tab, arrows) and a single-column layout on narrow screens.
 - Interface in English and French.
 - Build scripts for Linux and Android on the development server, and a Windows installer built by
