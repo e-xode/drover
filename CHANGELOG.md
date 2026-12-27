@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
 ### Added
 
 - Drover has its own session engine for Linux servers (x86_64). On a machine without `tmux`, the
