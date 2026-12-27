@@ -1,11 +1,12 @@
-use crate::client::{ask, ask_starting, attach, SERVE_COMMAND};
+use crate::client::{ask, ask_starting, attach, ensure_running, SERVE_COMMAND};
 use crate::daemon::serve;
 use crate::failure::Failure;
 use crate::history::LINES_MAX;
 use crate::protocol::{directory, history, number, position, tab_name, title, Request, Size};
-use crate::pty::{become_shell, SHELL_COMMAND};
+use crate::pty::{become_shell, OWN_EXECUTABLE, SHELL_COMMAND};
 use crate::tab::now;
 use crate::CONTRACT;
+use std::env;
 use std::process::ExitCode;
 
 pub const NOW_MARKER: &str = "__drover_now";
@@ -144,8 +145,14 @@ fn perform(command: Command) -> Result<String, Failure> {
             send(&Request::List).map(|rows| format!("{rows}{NOW_MARKER}|{}\n", now()))
         }
         Command::Ask(request) => send(&request),
-        Command::Serve => Ok(String::new()),
+        Command::Serve => ensure_running(),
     }
+}
+
+fn started_by_a_client() -> bool {
+    env::args_os()
+        .next()
+        .is_some_and(|program| program == OWN_EXECUTABLE)
 }
 
 fn run_daemon() -> ExitCode {
@@ -162,7 +169,7 @@ fn run_daemon() -> ExitCode {
 pub fn run(arguments: Vec<String>) -> ExitCode {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let outcome = match parse(&words) {
-        Ok(Command::Serve) => return run_daemon(),
+        Ok(Command::Serve) if started_by_a_client() => return run_daemon(),
         Ok(command) => perform(command),
         Err(failure) => Err(failure),
     };

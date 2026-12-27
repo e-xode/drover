@@ -8,7 +8,7 @@ use crate::pty::{size_of, OWN_EXECUTABLE};
 use crate::runtime::Runtime;
 use rustix::termios::{isatty, tcgetattr, tcsetattr, OptionalActions};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
@@ -19,14 +19,21 @@ use std::time::Duration;
 
 pub const SERVE_COMMAND: &str = "serve";
 const SIZE_CHECK: Duration = Duration::from_millis(100);
-const REACH_ATTEMPTS: u32 = 50;
+const REACH_ATTEMPTS: u32 = 150;
+const REPLY_PATIENCE: Duration = Duration::from_secs(10);
 const REACH_PAUSE: Duration = Duration::from_millis(20);
 const INPUT_SIZE: usize = 16 * 1024;
 
 fn exchange(mut stream: UnixStream, request: &Request) -> Result<String, Failure> {
+    stream.set_read_timeout(Some(REPLY_PATIENCE))?;
     stream.write_all(request.encode().as_bytes())?;
     let mut reader = BufReader::new(stream);
-    read_reply(&mut reader)?;
+    match read_reply(&mut reader) {
+        Err(Failure::Io(ErrorKind::WouldBlock | ErrorKind::TimedOut)) => {
+            return Err(Failure::Unreachable)
+        }
+        reply => reply?,
+    }
     let mut body = String::new();
     reader.read_to_string(&mut body)?;
     Ok(body)
@@ -74,6 +81,12 @@ fn reach_starting(runtime: &Runtime) -> Result<UnixStream, Failure> {
         }
         reached => reached,
     }
+}
+
+pub fn ensure_running() -> Result<String, Failure> {
+    let runtime = Runtime::locate()?;
+    runtime.create()?;
+    reach_starting(&runtime).map(|_| format!("{READY}\n"))
 }
 
 pub fn ask_starting(request: &Request) -> Result<String, Failure> {
