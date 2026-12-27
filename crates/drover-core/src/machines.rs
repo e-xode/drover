@@ -1,4 +1,5 @@
 use crate::error::CoreError;
+use crate::keys::write_private;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -109,15 +110,9 @@ impl MachineStore {
     }
 
     fn write(&self, machines: &[Machine]) -> Result<(), CoreError> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let bytes =
             serde_json::to_vec_pretty(machines).map_err(|e| CoreError::Io(e.to_string()))?;
-        let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, &self.path)?;
-        Ok(())
+        write_private(&self.path, &bytes)
     }
 }
 
@@ -149,6 +144,19 @@ mod tests {
         store.remove("a").unwrap();
         assert!(matches!(store.get("a"), Err(CoreError::MachineNotFound)));
         assert!(matches!(store.remove("a"), Err(CoreError::MachineNotFound)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trusted_host_keys_are_not_writable_by_other_users() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("machines.json");
+        let store = MachineStore::new(path.clone());
+        store.add(sample("a")).unwrap();
+        store.add(sample("b")).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
