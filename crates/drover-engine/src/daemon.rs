@@ -26,7 +26,6 @@ use std::time::{Duration, Instant};
 pub const READY: &str = "ready";
 pub const TABS_MAX: usize = 200;
 const LOCK_ATTEMPTS: u32 = 100;
-const REGAIN_ATTEMPTS: u32 = 500;
 const LOCK_PAUSE: Duration = Duration::from_millis(20);
 const REPAIR_ATTEMPTS: u32 = 20;
 const EVENTS_SIZE: usize = 4096;
@@ -52,7 +51,7 @@ pub struct Engine {
     runtime: Runtime,
     state: Mutex<State>,
     listening: Mutex<Listening>,
-    watcher: OwnedFd,
+    watcher: Option<OwnedFd>,
 }
 
 struct Connection<'a>(&'a Engine);
@@ -359,26 +358,33 @@ impl Engine {
             .map(drop)
     }
 
-    fn regain(&self) -> Result<File, Failure> {
-        for _ in 0..REGAIN_ATTEMPTS {
-            if let Some(lock) = self.runtime.try_lock()? {
-                return Ok(lock);
-            }
-            if let Some(mut usurper) = self.runtime.connect()? {
-                usurper.write_all(Request::Stop.encode().as_bytes())?;
-            }
-            thread::sleep(LOCK_PAUSE);
+    fn regain(&self) -> Result<(), Failure> {
+        self.runtime.create()?;
+        if self.runtime.holds(&locked(&self.listening).lock)? {
+            return Ok(());
         }
-        Err(Failure::NotRunning)
+        let lock = self.runtime.wait_for_the_lock()?;
+        locked(&self.listening).lock = lock;
+        Ok(())
+    }
+
+    fn watch(&self) {
+        let watched = self
+            .watcher
+            .as_ref()
+            .map(|watcher| self.runtime.watch(watcher));
+        if let Some(Err(failure)) = watched {
+            report(failure);
+        }
     }
 
     fn repair(self: &Arc<Self>) -> Result<(), Failure> {
+        self.regain()?;
         let mut listening = locked(&self.listening);
-        self.runtime.create()?;
         if !self.runtime.holds(&listening.lock)? {
-            listening.lock = self.regain()?;
+            return Err(Failure::Unreachable);
         }
-        self.runtime.watch(&self.watcher)?;
+        self.watch();
         if self.runtime.socket_is(listening.identity)? {
             return Ok(());
         }
@@ -395,7 +401,10 @@ impl Engine {
     }
 
     fn wait_for_a_change(&self) {
-        if let Err(error) = read(&self.watcher, &mut [0u8; EVENTS_SIZE]) {
+        let Some(watcher) = &self.watcher else {
+            return thread::park();
+        };
+        if let Err(error) = read(watcher, &mut [0u8; EVENTS_SIZE]) {
             report(error);
             thread::sleep(ACCEPT_PAUSE);
         }
@@ -490,7 +499,9 @@ pub fn serve() -> Result<(), Failure> {
             identity,
             lock,
         }),
-        watcher: inotify::init(inotify::CreateFlags::CLOEXEC)?,
+        watcher: inotify::init(inotify::CreateFlags::CLOEXEC)
+            .map_err(report)
+            .ok(),
     });
     let started = engine
         .start_accepting(listener)

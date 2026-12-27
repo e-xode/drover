@@ -13,11 +13,12 @@ pub enum Failure {
     UnsafeRuntime,
     NotATerminal,
     NotRunning,
+    Unreachable,
     Protocol,
     Io(io::ErrorKind),
 }
 
-const CODES: [(Failure, &str); 11] = [
+const CODES: [(Failure, &str); 12] = [
     (Failure::Usage, "usage"),
     (Failure::InvalidName, "invalid_name"),
     (Failure::InvalidInput, "invalid_input"),
@@ -28,6 +29,7 @@ const CODES: [(Failure, &str); 11] = [
     (Failure::UnsafeRuntime, "unsafe_runtime"),
     (Failure::NotATerminal, "not_a_terminal"),
     (Failure::NotRunning, "not_running"),
+    (Failure::Unreachable, "unreachable"),
     (Failure::Protocol, "protocol"),
 ];
 

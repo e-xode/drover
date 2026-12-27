@@ -1,7 +1,7 @@
 use crate::emulator::Emulator;
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::outbox::{locked, Outbox};
-use crate::procfs::{agent_of, directory_of, printable};
+use crate::procfs::{agent_of, directory_of, group_lives_in, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
 use rustix::event::Timespec;
@@ -19,12 +19,15 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const ROW_MARKER: &str = "//";
 const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
 const LAST_WORDS_MAX: usize = 1 << 20;
+const FOREGROUND_CHECKS: u32 = 20;
+const FOREGROUND_PAUSE: Duration = Duration::from_millis(100);
 const KILL_GRACE: Timespec = Timespec {
     tv_sec: 2,
     tv_nsec: 0,
@@ -124,6 +127,8 @@ pub struct Tab {
     close: UnixStream,
     tty: String,
     shell: Mutex<Option<Pid>>,
+    session: i32,
+    hung_up: Mutex<Option<Pid>>,
     created: u64,
     directory: String,
     mirror: Mutex<Mirror>,
@@ -163,6 +168,8 @@ impl Tab {
         let terminal = start_shell(directory, size)?;
         let tab = Self {
             shell: Mutex::new(Some(Pid::from_child(&terminal.shell))),
+            session: Pid::from_child(&terminal.shell).as_raw_nonzero().get(),
+            hung_up: Mutex::new(None),
             master: Mutex::new(Some(Arc::new(terminal.master))),
             closing,
             close,
@@ -366,6 +373,7 @@ impl Tab {
             .filter(|group| Some(*group) != *shell)
         {
             hang_up(group);
+            *locked(&self.hung_up) = Some(group);
         }
         for shell in shell.iter() {
             hang_up(*shell);
@@ -394,6 +402,20 @@ impl Tab {
         if !matches!(poll(&mut sources, Some(&KILL_GRACE)), Ok(ended) if ended > 0) {
             self.finish_off();
         }
+        self.end_foreground();
+    }
+
+    fn end_foreground(&self) {
+        let Some(group) = locked(&self.hung_up).take() else {
+            return;
+        };
+        for _ in 0..FOREGROUND_CHECKS {
+            if !group_lives_in(self.session, group.as_raw_nonzero().get()) {
+                return;
+            }
+            thread::sleep(FOREGROUND_PAUSE);
+        }
+        expected(kill_process_group(group, Signal::KILL));
     }
 
     pub fn set_title(&self, title: String) {

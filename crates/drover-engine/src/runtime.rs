@@ -1,8 +1,11 @@
 use crate::failure::{report, Failure};
 use rustix::fs::inotify::{self, WatchFlags};
-use rustix::fs::{flock, open, FlockOperation, Mode, OFlags};
+use rustix::fs::{fchmod, flock, open, FlockOperation, Mode, OFlags};
 use rustix::io::Errno;
 use rustix::net::sockopt::socket_peercred;
+use rustix::net::{
+    bind, listen, socket_with, AddressFamily, SocketAddrUnix, SocketFlags, SocketType,
+};
 use rustix::process::getuid;
 use std::env;
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
@@ -17,6 +20,7 @@ const DEFAULT_BASE: &str = "/tmp";
 const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
 const RIGHTS: u32 = 0o7777;
+const BACKLOG: i32 = 128;
 
 pub type Identity = (u64, u64);
 
@@ -129,15 +133,35 @@ impl Runtime {
         }
     }
 
-    pub fn try_lock(&self) -> Result<Option<File>, Failure> {
+    fn opened(&self) -> Result<File, Failure> {
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let directory = File::from(open(&self.directory, flags, Mode::empty())?);
         checked(&directory.metadata()?, private_directory)?;
+        Ok(directory)
+    }
+
+    pub fn try_lock(&self) -> Result<Option<File>, Failure> {
+        let directory = self.opened()?;
         match flock(&directory, FlockOperation::NonBlockingLockExclusive) {
             Ok(()) => Ok(Some(directory)),
             Err(Errno::WOULDBLOCK) => Ok(None),
             Err(error) => Err(error.into()),
         }
+    }
+
+    pub fn wait_for_the_lock(&self) -> Result<File, Failure> {
+        let directory = self.opened()?;
+        loop {
+            match flock(&directory, FlockOperation::LockExclusive) {
+                Ok(()) => return Ok(directory),
+                Err(Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    pub fn daemon_lives(&self) -> Result<bool, Failure> {
+        Ok(self.verified()? && self.try_lock()?.is_none())
     }
 
     pub fn holds(&self, lock: &File) -> Result<bool, Failure> {
@@ -160,7 +184,16 @@ impl Runtime {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
             _ => {}
         }
-        let listener = UnixListener::bind(self.socket())?;
+        let socket = socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::CLOEXEC,
+            None,
+        )?;
+        fchmod(&socket, Mode::from_raw_mode(SOCKET_MODE))?;
+        bind(&socket, &SocketAddrUnix::new(self.socket())?)?;
+        listen(&socket, BACKLOG)?;
+        let listener = UnixListener::from(socket);
         fs::set_permissions(self.socket(), Permissions::from_mode(SOCKET_MODE))?;
         match present(&self.socket())? {
             Some(metadata) => {

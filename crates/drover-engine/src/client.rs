@@ -19,6 +19,8 @@ use std::time::Duration;
 
 pub const SERVE_COMMAND: &str = "serve";
 const SIZE_CHECK: Duration = Duration::from_millis(100);
+const REACH_ATTEMPTS: u32 = 50;
+const REACH_PAUSE: Duration = Duration::from_millis(20);
 const INPUT_SIZE: usize = 16 * 1024;
 
 fn exchange(mut stream: UnixStream, request: &Request) -> Result<String, Failure> {
@@ -30,9 +32,21 @@ fn exchange(mut stream: UnixStream, request: &Request) -> Result<String, Failure
     Ok(body)
 }
 
+fn reach(runtime: &Runtime) -> Result<UnixStream, Failure> {
+    for _ in 0..REACH_ATTEMPTS {
+        if let Some(stream) = runtime.connect()? {
+            return Ok(stream);
+        }
+        if !runtime.daemon_lives()? {
+            return Err(Failure::NotRunning);
+        }
+        thread::sleep(REACH_PAUSE);
+    }
+    Err(Failure::Unreachable)
+}
+
 pub fn ask(request: &Request) -> Result<String, Failure> {
-    let stream = Runtime::locate()?.connect()?.ok_or(Failure::NotRunning)?;
-    exchange(stream, request)
+    exchange(reach(&Runtime::locate()?)?, request)
 }
 
 fn start_daemon() -> Result<(), Failure> {
@@ -52,19 +66,21 @@ fn start_daemon() -> Result<(), Failure> {
     }
 }
 
-fn reach(runtime: &Runtime) -> Result<UnixStream, Failure> {
-    if let Some(stream) = runtime.connect()? {
-        return Ok(stream);
+fn reach_starting(runtime: &Runtime) -> Result<UnixStream, Failure> {
+    match reach(runtime) {
+        Err(Failure::NotRunning) => {
+            start_daemon()?;
+            reach(runtime)
+        }
+        reached => reached,
     }
-    start_daemon()?;
-    runtime.connect()?.ok_or(Failure::NotRunning)
 }
 
 pub fn ask_starting(request: &Request) -> Result<String, Failure> {
     let runtime = Runtime::locate()?;
     runtime.create()?;
-    match exchange(reach(&runtime)?, request) {
-        Err(Failure::Protocol | Failure::Io(_)) => exchange(reach(&runtime)?, request),
+    match exchange(reach_starting(&runtime)?, request) {
+        Err(Failure::Protocol | Failure::Io(_)) => exchange(reach_starting(&runtime)?, request),
         reply => reply,
     }
 }
@@ -128,7 +144,10 @@ pub fn attach(name: String, history: u32) -> Result<(), Failure> {
         return Err(Failure::NotATerminal);
     }
     let size = size_of(&input)?;
-    let mut stream = Runtime::locate()?.connect()?.ok_or(Failure::UnknownTab)?;
+    let mut stream = match reach(&Runtime::locate()?) {
+        Err(Failure::NotRunning) => return Err(Failure::UnknownTab),
+        reached => reached?,
+    };
     stream.write_all(
         Request::Attach {
             name,

@@ -21,6 +21,7 @@ const FALLBACK_SHELL: &str = "/bin/sh";
 const PASSWD: &str = "/etc/passwd";
 const TERM: &str = "xterm-256color";
 const COLORTERM: &str = "truecolor";
+const STALE_VARIABLES: [&str; 4] = ["SSH_AUTH_SOCK", "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
 const UNKNOWN_SIZE: Size = Size { cols: 80, rows: 24 };
 
 pub struct Terminal {
@@ -73,7 +74,11 @@ pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
     let (master, slave, tty) = open_pair()?;
     set_size(&master, size)?;
     accept_utf8_input(&slave)?;
-    let shell = Command::new(OWN_EXECUTABLE)
+    let mut command = Command::new(OWN_EXECUTABLE);
+    for name in STALE_VARIABLES {
+        command.env_remove(name);
+    }
+    let shell = command
         .arg(SHELL_COMMAND)
         .current_dir(directory)
         .env("TERM", TERM)
