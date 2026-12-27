@@ -4,15 +4,18 @@ use crate::outbox::{locked, Batch, Outbox, Pace};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
 use crate::runtime::{same_user, Identity, Runtime};
 use crate::tab::Tab;
+use rustix::fs::inotify;
+use rustix::io::read;
 use rustix::net::shutdown;
 use rustix::process::setsid;
 use rustix::stdio::dup2_stdout;
 use std::collections::BTreeMap;
 use std::env;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, Write};
 use std::mem;
 use std::net::Shutdown;
+use std::os::fd::OwnedFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process;
@@ -22,8 +25,11 @@ use std::time::{Duration, Instant};
 
 pub const READY: &str = "ready";
 pub const TABS_MAX: usize = 200;
-const GUARD_ATTEMPTS: u32 = 100;
-const GUARD_PAUSE: Duration = Duration::from_millis(20);
+const LOCK_ATTEMPTS: u32 = 100;
+const REGAIN_ATTEMPTS: u32 = 500;
+const LOCK_PAUSE: Duration = Duration::from_millis(20);
+const REPAIR_ATTEMPTS: u32 = 20;
+const EVENTS_SIZE: usize = 4096;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 const STARTUP_GRACE: Duration = Duration::from_secs(10);
 const REQUEST_PATIENCE: Duration = Duration::from_secs(5);
@@ -39,12 +45,14 @@ struct State {
 struct Listening {
     listener: Arc<UnixListener>,
     identity: Identity,
+    lock: File,
 }
 
 pub struct Engine {
     runtime: Runtime,
     state: Mutex<State>,
     listening: Mutex<Listening>,
+    watcher: OwnedFd,
 }
 
 struct Connection<'a>(&'a Engine);
@@ -351,9 +359,26 @@ impl Engine {
             .map(drop)
     }
 
+    fn regain(&self) -> Result<File, Failure> {
+        for _ in 0..REGAIN_ATTEMPTS {
+            if let Some(lock) = self.runtime.try_lock()? {
+                return Ok(lock);
+            }
+            if let Some(mut usurper) = self.runtime.connect()? {
+                usurper.write_all(Request::Stop.encode().as_bytes())?;
+            }
+            thread::sleep(LOCK_PAUSE);
+        }
+        Err(Failure::NotRunning)
+    }
+
     fn repair(self: &Arc<Self>) -> Result<(), Failure> {
-        self.runtime.create()?;
         let mut listening = locked(&self.listening);
+        self.runtime.create()?;
+        if !self.runtime.holds(&listening.lock)? {
+            listening.lock = self.regain()?;
+        }
+        self.runtime.watch(&self.watcher)?;
         if self.runtime.socket_is(listening.identity)? {
             return Ok(());
         }
@@ -363,23 +388,33 @@ impl Engine {
             self.runtime.remove_socket(identity);
             return Err(error.into());
         }
-        let retired = mem::replace(&mut *listening, Listening { listener, identity });
+        let retired = mem::replace(&mut listening.listener, listener);
+        listening.identity = identity;
         drop(listening);
-        Ok(shutdown(&*retired.listener, rustix::net::Shutdown::Both)?)
+        Ok(shutdown(&*retired, rustix::net::Shutdown::Both)?)
     }
 
-    fn keep_reachable(self: &Arc<Self>, guard: &UnixListener) {
-        for asking in guard.incoming() {
-            let repaired = match asking {
-                Ok(asking) if same_user(&asking) => self.repair(),
-                Ok(_) => Err(Failure::UnsafeRuntime),
-                Err(error) => {
+    fn wait_for_a_change(&self) {
+        if let Err(error) = read(&self.watcher, &mut [0u8; EVENTS_SIZE]) {
+            report(error);
+            thread::sleep(ACCEPT_PAUSE);
+        }
+    }
+
+    fn keep_reachable(self: &Arc<Self>) -> ! {
+        let mut failures = 0;
+        loop {
+            match self.repair() {
+                Ok(()) => failures = 0,
+                Err(failure) => {
+                    report(failure);
+                    failures += 1;
                     thread::sleep(ACCEPT_PAUSE);
-                    Err(error.into())
                 }
-            };
-            if let Err(failure) = repaired {
-                report(failure);
+            }
+            if failures == 0 || failures > REPAIR_ATTEMPTS {
+                failures = 0;
+                self.wait_for_a_change();
             }
         }
     }
@@ -399,15 +434,15 @@ fn follow(
     })
 }
 
-fn hold_the_guard(runtime: &Runtime) -> Result<Option<UnixListener>, Failure> {
-    for _ in 0..GUARD_ATTEMPTS {
-        if let Some(guard) = runtime.guard()? {
-            return Ok(Some(guard));
+fn hold_the_lock(runtime: &Runtime) -> Result<Option<File>, Failure> {
+    for _ in 0..LOCK_ATTEMPTS {
+        if let Some(lock) = runtime.try_lock()? {
+            return Ok(Some(lock));
         }
-        if runtime.revive()? && runtime.connect()?.is_some() {
+        if runtime.connect()?.is_some() {
             return Ok(None);
         }
-        thread::sleep(GUARD_PAUSE);
+        thread::sleep(LOCK_PAUSE);
     }
     Err(Failure::NotRunning)
 }
@@ -442,12 +477,9 @@ pub fn serve() -> Result<(), Failure> {
     runtime.create()?;
     leave_the_session();
     env::set_current_dir("/")?;
-    let Some(guard) = hold_the_guard(&runtime)? else {
+    let Some(lock) = hold_the_lock(&runtime)? else {
         return announce();
     };
-    if runtime.connect()?.is_some() {
-        return announce();
-    }
     let (listener, identity) = runtime.listen()?;
     let listener = Arc::new(listener);
     let engine = Arc::new(Engine {
@@ -456,7 +488,9 @@ pub fn serve() -> Result<(), Failure> {
         listening: Mutex::new(Listening {
             listener: listener.clone(),
             identity,
+            lock,
         }),
+        watcher: inotify::init(inotify::CreateFlags::CLOEXEC)?,
     });
     let started = engine
         .start_accepting(listener)
@@ -466,6 +500,5 @@ pub fn serve() -> Result<(), Failure> {
         return Err(error.into());
     }
     announce()?;
-    engine.keep_reachable(&guard);
-    Ok(())
+    engine.keep_reachable()
 }

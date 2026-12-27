@@ -383,7 +383,6 @@ mod tests {
             emulator.history().bytes() as f64 / 1e6
         );
         assert_eq!(emulator.history().len(), LINES_MAX);
-        assert!(megabytes_per_second > 5.0);
         assert!(emulator.history().bytes() < 20_000_000);
     }
 

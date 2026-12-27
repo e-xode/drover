@@ -487,6 +487,28 @@ mod tests {
         assert!(mirror.close());
         assert!(!mirror.close());
         assert!(mirror.subscribe(100).is_none());
+        assert_eq!(outbox.next(), Batch::Resync);
+        mirror.snapshot_for(&outbox);
         assert_eq!(outbox.next(), Batch::Closed);
+    }
+
+    #[test]
+    fn a_slow_client_sees_the_end_of_a_tab_that_closes() {
+        let mut mirror = Mirror::new(SIZE);
+        let slow = mirror.subscribe(100).unwrap();
+        let first = mirror.subscribe(100).unwrap();
+        delivered(&mut mirror, &slow);
+        let flood = "x".repeat(crate::outbox::QUEUE_MAX + 1);
+        let mut rest = flood.as_bytes();
+        while !rest.is_empty() {
+            rest = &rest[mirror.absorb(rest)..];
+        }
+        mirror.absorb(b"\r\nlast words");
+        mirror.close();
+        for outbox in [slow, first] {
+            let end = String::from_utf8(delivered(&mut mirror, &outbox)).unwrap();
+            assert!(end.contains("last words"), "{end:?}");
+            assert_eq!(outbox.next(), Batch::Closed);
+        }
     }
 }

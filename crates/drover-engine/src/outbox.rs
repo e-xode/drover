@@ -74,7 +74,7 @@ impl Outbox {
     pub fn next(&self) -> Batch {
         let mut pending = locked(&self.pending);
         loop {
-            if pending.resync && !pending.closed {
+            if pending.resync {
                 return Batch::Resync;
             }
             if !pending.bytes.is_empty() {
@@ -159,6 +159,24 @@ mod tests {
         outbox.push(b"too late");
         assert_eq!(outbox.next(), Batch::Data(b"last words".to_vec()));
         assert_eq!(outbox.next(), Batch::Closed);
+    }
+
+    #[test]
+    fn a_client_that_fell_behind_still_gets_the_final_state() {
+        let late = Outbox::new(100);
+        late.close();
+        assert_eq!(late.next(), Batch::Resync);
+        late.restart();
+        assert_eq!(late.next(), Batch::Closed);
+
+        let slow = Outbox::new(100);
+        slow.restart();
+        slow.push(&vec![b'x'; QUEUE_MAX + 1]);
+        slow.push(b"the end");
+        slow.close();
+        assert_eq!(slow.next(), Batch::Resync);
+        slow.restart();
+        assert_eq!(slow.next(), Batch::Closed);
     }
 
     #[test]

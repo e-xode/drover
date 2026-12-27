@@ -1,22 +1,22 @@
 use crate::failure::{report, Failure};
-use rustix::fs::Mode;
+use rustix::fs::inotify::{self, WatchFlags};
+use rustix::fs::{flock, open, FlockOperation, Mode, OFlags};
+use rustix::io::Errno;
 use rustix::net::sockopt::socket_peercred;
-use rustix::process::{getuid, umask};
+use rustix::process::getuid;
 use std::env;
-use std::fs::{self, DirBuilder, Metadata, Permissions};
-use std::io::{ErrorKind, Read};
-use std::os::linux::net::SocketAddrExt;
+use std::fs::{self, DirBuilder, File, Metadata, Permissions};
+use std::io::ErrorKind;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
-use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 pub const BASE_VARIABLE: &str = "DROVER_ENGINE_RUNTIME_DIR";
 const DEFAULT_BASE: &str = "/tmp";
 const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
 const RIGHTS: u32 = 0o7777;
-const REVIVE_PATIENCE: Duration = Duration::from_secs(5);
 
 pub type Identity = (u64, u64);
 
@@ -129,39 +129,30 @@ impl Runtime {
         }
     }
 
-    fn guard_address(&self) -> Result<SocketAddr, Failure> {
-        let name = format!("drover-engine{}", self.directory.display());
-        Ok(SocketAddr::from_abstract_name(name)?)
-    }
-
-    pub fn guard(&self) -> Result<Option<UnixListener>, Failure> {
-        match UnixListener::bind_addr(&self.guard_address()?) {
-            Ok(guard) => Ok(Some(guard)),
-            Err(error) if error.kind() == ErrorKind::AddrInUse => Ok(None),
+    pub fn try_lock(&self) -> Result<Option<File>, Failure> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let directory = File::from(open(&self.directory, flags, Mode::empty())?);
+        checked(&directory.metadata()?, private_directory)?;
+        match flock(&directory, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => Ok(Some(directory)),
+            Err(Errno::WOULDBLOCK) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
 
-    pub fn revive(&self) -> Result<bool, Failure> {
-        let mut daemon = match UnixStream::connect_addr(&self.guard_address()?) {
-            Ok(daemon) if same_user(&daemon) => daemon,
-            Ok(_) => return Err(Failure::UnsafeRuntime),
-            Err(error) if error.kind() == ErrorKind::ConnectionRefused => return Ok(false),
-            Err(error) => return Err(error.into()),
-        };
-        daemon.set_read_timeout(Some(REVIVE_PATIENCE))?;
-        match daemon.read(&mut [0u8; 1]) {
-            Ok(_) => Ok(true),
-            Err(error) if error.kind() == ErrorKind::ConnectionReset => Ok(true),
-            Err(error) => Err(error.into()),
-        }
+    pub fn holds(&self, lock: &File) -> Result<bool, Failure> {
+        let locked = identity(&lock.metadata()?);
+        Ok(present(&self.directory)?.is_some_and(|metadata| identity(&metadata) == locked))
     }
 
-    pub fn reach(&self) -> Result<Option<UnixStream>, Failure> {
-        match self.connect()? {
-            None if self.revive()? => self.connect(),
-            reached => Ok(reached),
-        }
+    pub fn watch(&self, watcher: &OwnedFd) -> Result<(), Failure> {
+        let changes = WatchFlags::DELETE
+            | WatchFlags::DELETE_SELF
+            | WatchFlags::MOVED_FROM
+            | WatchFlags::MOVE_SELF
+            | WatchFlags::ONLYDIR;
+        inotify::add_watch(watcher, &self.directory, changes)?;
+        Ok(())
     }
 
     pub fn listen(&self) -> Result<(UnixListener, Identity), Failure> {
@@ -169,10 +160,7 @@ impl Runtime {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
             _ => {}
         }
-        let previous = umask(Mode::from_raw_mode(RIGHTS & !SOCKET_MODE));
-        let bound = UnixListener::bind(self.socket());
-        umask(previous);
-        let listener = bound?;
+        let listener = UnixListener::bind(self.socket())?;
         fs::set_permissions(self.socket(), Permissions::from_mode(SOCKET_MODE))?;
         match present(&self.socket())? {
             Some(metadata) => {

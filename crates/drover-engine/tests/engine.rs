@@ -600,6 +600,13 @@ fn nothing_of_a_killed_tab_survives_a_shell_that_ignores_the_hangup() {
     assert_eq!(engine.daemon(), daemon);
 }
 
+fn signal(process: u32, name: &str) {
+    let sent = Command::new("kill")
+        .args([name, &process.to_string()])
+        .status();
+    assert!(sent.unwrap().success());
+}
+
 #[test]
 fn a_socket_removed_from_its_folder_is_put_back_by_the_same_daemon() {
     let engine = Engine::new();
@@ -607,37 +614,68 @@ fn a_socket_removed_from_its_folder_is_put_back_by_the_same_daemon() {
     let daemon = engine.daemon();
     let mut client = Client::attach(&engine, "drv_kept_bash_1", USUAL);
     let busy = threads(daemon);
+    let back = |engine: &Engine| {
+        wait_for("the socket to be put back", || {
+            engine.socket().exists().then_some(())
+        });
+    };
 
-    fs::remove_file(engine.socket()).unwrap();
-    assert_eq!(engine.sessions()[0].tabs.len(), 1);
-    assert_eq!(mode(&engine.socket()), 0o600);
-    fs::remove_file(engine.socket()).unwrap();
-    engine.ok(&["has", "drv_kept_bash_1"]);
-    fs::remove_file(engine.socket()).unwrap();
-    engine.ok(&["new", "drv_kept_bash_2"]);
-    assert_eq!(engine.sessions()[0].tabs.len(), 2);
-
-    fs::remove_dir_all(engine.directory()).unwrap();
+    for _ in 0..3 {
+        fs::remove_file(engine.socket()).unwrap();
+        back(&engine);
+        assert_eq!(mode(&engine.socket()), 0o600);
+        assert_eq!(engine.sessions()[0].tabs.len(), 1);
+    }
+    let aside = engine.base.path().join("moved aside");
+    fs::rename(engine.directory(), &aside).unwrap();
+    back(&engine);
+    fs::remove_dir_all(&aside).unwrap();
+    if let Err(error) = fs::remove_dir_all(engine.directory()) {
+        eprintln!("the folder was refilled before it could be removed: {error}");
+    }
+    back(&engine);
     thread::scope(|scope| {
-        for index in 3..=6 {
+        for index in 2..=5 {
             let engine = &engine;
             scope.spawn(move || engine.ok(&["new", &format!("drv_kept_bash_{index}")]));
         }
     });
-    assert_eq!(engine.sessions()[0].tabs.len(), 6);
+    assert_eq!(engine.sessions()[0].tabs.len(), 5);
     assert_eq!(mode(&engine.directory()), 0o700);
     assert_eq!(mode(&engine.socket()), 0o600);
     assert_eq!(engine.daemon(), daemon);
     wait_for("the listeners that were replaced to end", || {
-        (threads(daemon) <= busy + 10).then_some(())
+        (threads(daemon) <= busy + 8).then_some(())
     });
+    let entries: Vec<_> = fs::read_dir(engine.directory()).unwrap().collect();
+    assert_eq!(entries.len(), 1);
 
     client.send("echo alive-$((40+2))\r");
     client.wait("alive-42");
-    fs::remove_dir_all(engine.directory()).unwrap();
     engine.ok(&["stop"]);
     assert!(client.ended());
     engine.wait_until_gone();
+}
+
+#[test]
+fn a_daemon_that_lost_its_folder_takes_it_back_from_a_newcomer() {
+    let engine = Engine::new();
+    engine.ok(&["new", "drv_elder_bash_1"]);
+    let elder = engine.daemon();
+    signal(elder, "-STOP");
+    fs::remove_dir_all(engine.directory()).unwrap();
+    engine.ok(&["new", "drv_newcomer_bash_1"]);
+    assert_eq!(engine.daemons().len(), 2);
+    signal(elder, "-CONT");
+    wait_for("the newcomer to leave", || {
+        (engine.daemons() == [elder]).then_some(())
+    });
+    let listed = wait_for("the elder to be reachable", || {
+        Some(engine.sessions()).filter(|sessions| !sessions.is_empty())
+    });
+    assert_eq!(listed[0].tabs[0].tmux_name, "drv_elder_bash_1");
+    assert_eq!(engine.daemon(), elder);
+    assert_eq!(mode(&engine.socket()), 0o600);
 }
 
 #[test]

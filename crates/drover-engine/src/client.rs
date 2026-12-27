@@ -31,7 +31,7 @@ fn exchange(mut stream: UnixStream, request: &Request) -> Result<String, Failure
 }
 
 pub fn ask(request: &Request) -> Result<String, Failure> {
-    let stream = Runtime::locate()?.reach()?.ok_or(Failure::NotRunning)?;
+    let stream = Runtime::locate()?.connect()?.ok_or(Failure::NotRunning)?;
     exchange(stream, request)
 }
 
@@ -53,7 +53,7 @@ fn start_daemon() -> Result<(), Failure> {
 }
 
 fn reach(runtime: &Runtime) -> Result<UnixStream, Failure> {
-    if let Some(stream) = runtime.reach()? {
+    if let Some(stream) = runtime.connect()? {
         return Ok(stream);
     }
     start_daemon()?;
@@ -128,7 +128,7 @@ pub fn attach(name: String, history: u32) -> Result<(), Failure> {
         return Err(Failure::NotATerminal);
     }
     let size = size_of(&input)?;
-    let mut stream = Runtime::locate()?.reach()?.ok_or(Failure::UnknownTab)?;
+    let mut stream = Runtime::locate()?.connect()?.ok_or(Failure::UnknownTab)?;
     stream.write_all(
         Request::Attach {
             name,
