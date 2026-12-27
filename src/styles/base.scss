@@ -1,0 +1,136 @@
+@use './variables' as *;
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: $color-bg;
+  color: $color-text;
+  font-family: $font-ui;
+  font-size: $font-size-base;
+  line-height: 1.45;
+  overscroll-behavior: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $space-2;
+  min-height: $touch-target;
+  padding: 0 $space-4;
+  border: 1px solid $color-border;
+  border-radius: $radius-small;
+  background: $color-surface-raised;
+
+  &:hover:not(:disabled) {
+    border-color: $color-text-muted;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $color-accent;
+    outline-offset: 2px;
+  }
+
+  &--primary {
+    border-color: $color-accent;
+    background: $color-accent;
+    color: $color-accent-contrast;
+    font-weight: 600;
+  }
+
+  &--danger {
+    border-color: $color-danger;
+    color: $color-danger;
+  }
+
+  &--ghost {
+    min-height: $space-6;
+    padding: 0 $space-2;
+    border-color: transparent;
+    background: transparent;
+    color: $color-text-muted;
+
+    &:hover:not(:disabled) {
+      border-color: $color-border;
+      color: $color-text;
+    }
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+  margin-bottom: $space-3;
+
+  &__label {
+    color: $color-text-muted;
+    font-size: $font-size-small;
+  }
+
+  &__input {
+    min-height: $touch-target;
+    padding: 0 $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-small;
+    background: $color-bg;
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+      outline-offset: 1px;
+    }
+  }
+
+  &__hint {
+    color: $color-text-muted;
+    font-size: $font-size-small;
+  }
+}
+
+.code-block {
+  display: block;
+  margin: $space-2 0 $space-3;
+  padding: $space-3;
+  border: 1px solid $color-border;
+  border-radius: $radius-small;
+  background: $color-bg;
+  font-family: $font-mono;
+  font-size: $font-size-small;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.error-text {
+  margin: $space-2 0;
+  color: $color-danger;
+}
+
+.muted {
+  color: $color-text-muted;
+}

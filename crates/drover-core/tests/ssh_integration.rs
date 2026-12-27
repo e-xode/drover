@@ -1,0 +1,215 @@
+use drover_core::keys::{DeviceKeyVault, PassphraseFileStore};
+use drover_core::machines::{MachineStore, NewMachine};
+use drover_core::names::TabKind;
+use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+struct Target {
+    host: String,
+    port: u16,
+    user: String,
+    authorized_keys: String,
+}
+
+fn target() -> Option<Target> {
+    Some(Target {
+        host: std::env::var("DROVER_TEST_SSH_HOST").ok()?,
+        port: std::env::var("DROVER_TEST_SSH_PORT").ok()?.parse().ok()?,
+        user: std::env::var("DROVER_TEST_SSH_USER").ok()?,
+        authorized_keys: std::env::var("DROVER_TEST_AUTHORIZED_KEYS").ok()?,
+    })
+}
+
+fn drover_in(dir: &std::path::Path) -> Drover {
+    Drover::new(
+        DeviceKeyVault::new(Box::new(PassphraseFileStore::new(dir.join("device_key")))),
+        MachineStore::new(dir.join("machines.json")),
+    )
+}
+
+type Captured = Arc<Mutex<Vec<u8>>>;
+type Flag = Arc<Mutex<bool>>;
+
+fn collector() -> (TerminalSink, Captured, Flag) {
+    let bytes = Arc::new(Mutex::new(Vec::new()));
+    let exited = Arc::new(Mutex::new(false));
+    let (b, e) = (bytes.clone(), exited.clone());
+    let sink: TerminalSink = Arc::new(move |_, event| match event {
+        TerminalEvent::Data(data) => b.lock().unwrap().extend_from_slice(&data),
+        TerminalEvent::Exit => *e.lock().unwrap() = true,
+    });
+    (sink, bytes, exited)
+}
+
+async fn wait_for(bytes: &Captured, needle: &str) -> bool {
+    for _ in 0..100 {
+        if String::from_utf8_lossy(&bytes.lock().unwrap()).contains(needle) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_survive_a_disconnection_and_keys_are_checked() {
+    let Some(target) = target() else {
+        assert!(
+            std::env::var("DROVER_TEST_REQUIRED").is_err(),
+            "DROVER_TEST_REQUIRED is set but the DROVER_TEST_SSH_* variables are incomplete"
+        );
+        eprintln!("skipped: DROVER_TEST_SSH_* not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let drover = drover_in(dir.path());
+    let key = drover.key_create(Some("integration passphrase")).unwrap();
+    std::fs::write(
+        &target.authorized_keys,
+        format!("{}\n", key.public_key.unwrap()),
+    )
+    .unwrap();
+
+    let host_key = drover
+        .machine_probe(&target.host, target.port)
+        .await
+        .unwrap();
+    assert!(host_key.fingerprint.starts_with("SHA256:"));
+    let machine = drover
+        .machine_add(NewMachine {
+            label: "container".to_string(),
+            host: target.host.clone(),
+            port: target.port,
+            user: target.user.clone(),
+            host_key: host_key.public_key.clone(),
+        })
+        .unwrap();
+
+    assert!(drover.sessions_list(&machine.id).await.unwrap().is_empty());
+    assert!(matches!(
+        drover
+            .tab_create(
+                &machine.id,
+                "demo",
+                TabKind::Bash,
+                Some("/does/not/exist"),
+                80,
+                24
+            )
+            .await,
+        Err(CoreError::DirectoryMissing(_))
+    ));
+    let tab = drover
+        .tab_create(&machine.id, "demo", TabKind::Bash, Some("/tmp"), 80, 24)
+        .await
+        .unwrap();
+    assert_eq!(tab.tmux_name, "drv_demo_bash_1");
+    let second = drover
+        .tab_create(&machine.id, "demo", TabKind::Bash, None, 80, 24)
+        .await
+        .unwrap();
+    assert_eq!(second.tmux_name, "drv_demo_bash_2");
+    let sessions = drover.sessions_list(&machine.id).await.unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].directory, "/tmp");
+    assert_eq!(sessions[0].tabs.len(), 2);
+
+    let (sink, bytes, exited) = collector();
+    let terminal = drover
+        .terminal_open(&machine.id, &tab.tmux_name, 80, 24, sink)
+        .await
+        .unwrap();
+    drover
+        .terminal_write(terminal, b"echo marker-$((40+2)); pwd\n".to_vec())
+        .await
+        .unwrap();
+    assert!(
+        wait_for(&bytes, "marker-42").await,
+        "no output from the first attach"
+    );
+    assert!(wait_for(&bytes, "/tmp").await);
+    drover.terminal_resize(terminal, 100, 30).await.unwrap();
+    drover.terminal_close(terminal).await.unwrap();
+    for _ in 0..50 {
+        if *exited.lock().unwrap() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(*exited.lock().unwrap(), "no exit event after close");
+    let mut detached = false;
+    for _ in 0..50 {
+        let sessions = drover.sessions_list(&machine.id).await.unwrap();
+        if sessions[0].tabs.iter().all(|t| !t.attached) {
+            detached = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(detached, "the tmux client stayed attached after close");
+
+    let fresh = drover_in(dir.path());
+    assert!(matches!(
+        fresh.sessions_list(&machine.id).await,
+        Err(CoreError::KeyLocked)
+    ));
+    fresh.key_unlock("integration passphrase").unwrap();
+    let (sink, bytes, _) = collector();
+    let again = fresh
+        .terminal_open(&machine.id, &tab.tmux_name, 80, 24, sink)
+        .await
+        .unwrap();
+    assert!(
+        wait_for(&bytes, "marker-42").await,
+        "the session did not survive"
+    );
+    fresh.terminal_close(again).await.unwrap();
+
+    fresh.tab_kill(&machine.id, &tab.tmux_name).await.unwrap();
+    fresh
+        .tab_kill(&machine.id, &second.tmux_name)
+        .await
+        .unwrap();
+    assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
+
+    let other_dir = tempfile::tempdir().unwrap();
+    let stranger = drover_in(other_dir.path());
+    let stranger_key = stranger
+        .key_create(Some("another passphrase"))
+        .unwrap()
+        .public_key
+        .unwrap();
+    let unknown = stranger
+        .machine_add(NewMachine {
+            label: "refused".to_string(),
+            host: target.host.clone(),
+            port: target.port,
+            user: target.user.clone(),
+            host_key: host_key.public_key.clone(),
+        })
+        .unwrap();
+    assert!(matches!(
+        stranger.sessions_list(&unknown.id).await,
+        Err(CoreError::AuthFailed)
+    ));
+
+    let forged = stranger
+        .machine_add(NewMachine {
+            label: "forged".to_string(),
+            host: target.host,
+            port: target.port,
+            user: target.user,
+            host_key: stranger_key,
+        })
+        .unwrap();
+    match stranger.sessions_list(&forged.id).await {
+        Err(CoreError::HostKeyChanged(fingerprint)) => {
+            assert_eq!(fingerprint, host_key.fingerprint)
+        }
+        other => panic!(
+            "expected a host key refusal, got {:?}",
+            other.map(|s| s.len())
+        ),
+    }
+}

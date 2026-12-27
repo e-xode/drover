@@ -1,0 +1,21 @@
+[package]
+name = "drover-core"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+default = []
+keyring-store = ["dep:keyring"]
+
+[dependencies]
+russh = { version = "0.67", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+rand = { version = "0.10", features = ["thread_rng"] }
+keyring = { version = "3", optional = true, default-features = false, features = ["async-secret-service", "tokio", "crypto-rust", "windows-native"] }
+
+[dev-dependencies]
+tempfile = "3"

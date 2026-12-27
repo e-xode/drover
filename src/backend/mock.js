@@ -1,0 +1,138 @@
+import { textToBytes } from '../shared/bytes'
+import { isValidSessionName } from '../shared/names'
+
+const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
+const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewHostKeyPreviewHostKeyPreviewHostK'
+const FINGERPRINT = 'SHA256:PreviewPreviewPreviewPreviewPreviewPreview0'
+
+function fail(code, message) {
+  return Promise.reject({ code, message: message || code })
+}
+
+function tab(session, kind, index, idleSeconds) {
+  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds }
+}
+
+function banner(tmuxName) {
+  const kind = tmuxName.split('_')[2]
+  const lines = {
+    claude: ['\x1b[38;5;208m✻\x1b[0m Welcome to Claude Code (preview data, no machine is contacted)', '', '> '],
+    opencode: ['\x1b[1mopencode\x1b[0m (preview data, no machine is contacted)', '', '> '],
+    bash: ['dev@preview:~/workspace$ ']
+  }
+  return lines[kind].join('\r\n')
+}
+
+export function createMockBackend(search) {
+  const params = new URLSearchParams(search)
+  const key = {
+    state: params.get('key') || 'ready',
+    publicKey: PUBLIC_KEY,
+    needsPassphrase: params.get('storage') === 'passphrase',
+    storage: params.get('storage') || 'keyring'
+  }
+  const machines = params.has('empty')
+    ? []
+    : [
+        { id: 'm1', label: 'Dev server', host: 'dev.example.test', port: 22, user: 'dev', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT },
+        { id: 'm2', label: 'Staging', host: 'staging.example.test', port: 22, user: 'deploy', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT },
+        { id: 'm3', label: 'Laptop', host: 'laptop.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT }
+      ]
+  const sessions = {
+    m1: [
+      { name: 'api', directory: '/home/dev/workspace/api', tabs: [tab('api', 'claude', 1, 4), tab('api', 'bash', 2, 300)] },
+      { name: 'web-front', directory: '/home/dev/workspace/web', tabs: [tab('web-front', 'opencode', 1, 900)] }
+    ],
+    m2: [],
+    m3: null
+  }
+  let nextMachine = 10
+
+  function status() {
+    return { state: key.state, publicKey: key.state === 'ready' ? key.publicKey : null, needsPassphrase: key.needsPassphrase, storage: key.storage }
+  }
+
+  return {
+    keyStatus: async () => status(),
+    async keyCreate(passphrase) {
+      if (key.needsPassphrase && (passphrase || '').length < 8) {
+        return fail('passphrase_too_short')
+      }
+      key.state = 'ready'
+      return status()
+    },
+    async keyUnlock(passphrase) {
+      if (passphrase !== 'preview-passphrase') {
+        return fail('bad_passphrase')
+      }
+      key.state = 'ready'
+      return status()
+    },
+    machinesList: async () => machines.map((machine) => ({ ...machine })),
+    async machineProbe(host) {
+      if (host.startsWith('down')) {
+        return fail('unreachable')
+      }
+      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY }
+    },
+    async machineAdd(machine) {
+      const added = { ...machine, id: `m${nextMachine}`, hostKeyFingerprint: FINGERPRINT }
+      nextMachine += 1
+      machines.push(added)
+      sessions[added.id] = []
+      return { ...added }
+    },
+    async machineRemove(machineId) {
+      const index = machines.findIndex((machine) => machine.id === machineId)
+      if (index >= 0) {
+        machines.splice(index, 1)
+      }
+    },
+    async machineTrustHostKey(machineId) {
+      sessions[machineId] = sessions[machineId] || []
+      return { ...machines.find((machine) => machine.id === machineId) }
+    },
+    async sessionsList(machineId) {
+      if (sessions[machineId] === null) {
+        return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
+      }
+      return (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) }))
+    },
+    async tabCreate(machineId, session, kind, directory) {
+      if (!isValidSessionName(session)) {
+        return fail('invalid_name')
+      }
+      if ((directory || '').includes('missing')) {
+        return fail('directory_missing')
+      }
+      const list = sessions[machineId]
+      let target = list.find((item) => item.name === session)
+      if (!target) {
+        target = { name: session, directory: directory || '/home/dev', tabs: [] }
+        list.push(target)
+      }
+      const index = Math.max(0, ...target.tabs.map((item) => item.index)) + 1
+      const created = tab(session, kind, index, 0)
+      target.tabs.push(created)
+      return { ...created }
+    },
+    async tabKill(machineId, tmuxName) {
+      const list = sessions[machineId] || []
+      for (const session of list) {
+        session.tabs = session.tabs.filter((item) => item.tmuxName !== tmuxName)
+      }
+      sessions[machineId] = list.filter((session) => session.tabs.length > 0)
+    },
+    async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
+      setTimeout(() => handlers.onData(textToBytes(banner(tmuxName))), 30)
+      return {
+        async write(bytes) {
+          const echoed = Array.from(bytes, (byte) => (byte === 13 ? '\r\n> ' : byte === 127 ? '\b \b' : String.fromCharCode(byte))).join('')
+          handlers.onData(textToBytes(echoed))
+        },
+        async resize() {},
+        async close() {}
+      }
+    }
+  }
+}

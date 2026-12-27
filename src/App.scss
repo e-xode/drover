@@ -1,0 +1,39 @@
+@use './styles/variables' as *;
+
+.app {
+  display: flex;
+  height: 100%;
+
+  &__sidebar {
+    flex: none;
+  }
+
+  &__main {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__empty,
+  &__loading {
+    margin: auto;
+    padding: $space-5;
+    text-align: center;
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .app {
+    &__sidebar {
+      display: none;
+    }
+
+    &--menu-open &__sidebar {
+      display: flex;
+    }
+
+    &--menu-open &__main {
+      display: none;
+    }
+  }
+}

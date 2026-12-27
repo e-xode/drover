@@ -1,0 +1,22 @@
+[package]
+name = "drover"
+description = "Desktop and mobile client for coding agents running on remote machines"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "drover_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+base64 = "0.22"
+drover-core = { path = "../crates/drover-core" }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+drover-core = { path = "../crates/drover-core", features = ["keyring-store"] }

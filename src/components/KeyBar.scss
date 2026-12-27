@@ -1,0 +1,33 @@
+@use '../styles/variables' as *;
+
+.key-bar {
+  display: none;
+  gap: $space-1;
+  padding: $space-1 $space-2;
+  border-top: 1px solid $color-border;
+  background: $color-surface;
+  overflow-x: auto;
+
+  &__key {
+    flex: 1 0 auto;
+    min-width: $touch-target;
+    min-height: $touch-target;
+    padding: 0 $space-2;
+    border: 1px solid $color-border;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+    font-family: $font-mono;
+    font-size: $font-size-small;
+
+    &--armed {
+      border-color: $color-accent;
+      color: $color-accent;
+    }
+  }
+}
+
+@media (pointer: coarse) {
+  .key-bar {
+    display: flex;
+  }
+}

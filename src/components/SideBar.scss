@@ -1,0 +1,169 @@
+@use '../styles/variables' as *;
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  width: $sidebar-width;
+  height: 100%;
+  border-right: 1px solid $color-border;
+  background: $color-surface;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: $space-3 $space-3 $space-2 $space-4;
+  }
+
+  &__brand {
+    font-size: $font-size-large;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  &__list {
+    flex: 1;
+    padding: $space-2;
+    overflow-y: auto;
+  }
+
+  &__empty {
+    padding: $space-3;
+  }
+
+  &__footer {
+    padding: $space-3;
+    border-top: 1px solid $color-border;
+  }
+
+  &__add {
+    width: 100%;
+  }
+}
+
+.machine {
+  margin-bottom: $space-3;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    padding: $space-1 $space-1 $space-1 $space-2;
+  }
+
+  &__dot {
+    flex: none;
+    width: $dot-size;
+    height: $dot-size;
+    border-radius: 50%;
+    background: $color-text-muted;
+
+    &--ok {
+      background: $color-success;
+    }
+
+    &--loading {
+      background: $color-warning;
+    }
+
+    &--error {
+      background: $color-danger;
+    }
+  }
+
+  &__label {
+    flex: 1;
+    overflow: hidden;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  &__hint {
+    margin: 0;
+    padding: $space-1 $space-2 $space-1 $space-5;
+    font-size: $font-size-small;
+  }
+
+  &__notice {
+    margin: $space-1 $space-2;
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+    font-size: $font-size-small;
+
+    p {
+      margin: 0 0 $space-2;
+    }
+
+    .button + .button {
+      margin-left: $space-2;
+    }
+  }
+
+  &__sessions {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.session {
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+  width: 100%;
+  min-height: $touch-target;
+  padding: 0 $space-2 0 $space-5;
+  border: 0;
+  border-radius: $radius-small;
+  background: transparent;
+  text-align: left;
+
+  &:hover {
+    background: $color-surface-raised;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $color-accent;
+    outline-offset: -2px;
+  }
+
+  &--selected {
+    background: $color-surface-raised;
+    box-shadow: inset 2px 0 0 $color-accent;
+  }
+
+  &__name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__activity {
+    flex: none;
+    width: $dot-size;
+    height: $dot-size;
+    border-radius: 50%;
+    background: $color-success;
+  }
+
+  &__count {
+    flex: none;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .sidebar {
+    width: 100%;
+    border-right: 0;
+  }
+}

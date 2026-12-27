@@ -1,0 +1,50 @@
+@use '../styles/variables' as *;
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: $space-4;
+  background: $color-overlay;
+
+  &__panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: $dialog-width;
+    max-height: 100%;
+    border: 1px solid $color-border;
+    border-radius: $radius-medium;
+    background: $color-surface;
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+    padding: $space-4 $space-4 0;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: $font-size-large;
+    font-weight: 600;
+  }
+
+  &__body {
+    padding: $space-4;
+    overflow-y: auto;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $space-2;
+    padding: 0 $space-4 $space-4;
+  }
+}

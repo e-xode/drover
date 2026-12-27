@@ -1,0 +1,63 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { base64ToBytes, bytesToBase64 } from '../shared/bytes'
+
+export function createTauriBackend() {
+  const listeners = new Map()
+  const pending = new Map()
+  let subscribed = null
+
+  function deliver(id, kind, payload) {
+    const listener = listeners.get(id)
+    if (listener) {
+      listener[kind](payload)
+      return
+    }
+    if (!pending.has(id)) {
+      pending.set(id, [])
+    }
+    pending.get(id).push([kind, payload])
+  }
+
+  function subscribe() {
+    if (!subscribed) {
+      subscribed = Promise.all([
+        listen('terminal:data', (event) => deliver(event.payload.id, 'onData', base64ToBytes(event.payload.data))),
+        listen('terminal:exit', (event) => deliver(event.payload.id, 'onExit', undefined))
+      ])
+    }
+    return subscribed
+  }
+
+  return {
+    keyStatus: () => invoke('key_status'),
+    keyCreate: (passphrase) => invoke('key_create', { passphrase: passphrase || null }),
+    keyUnlock: (passphrase) => invoke('key_unlock', { passphrase }),
+    machinesList: () => invoke('machines_list'),
+    machineProbe: (host, port) => invoke('machine_probe', { host, port }),
+    machineAdd: (machine) => invoke('machine_add', { machine }),
+    machineRemove: (machineId) => invoke('machine_remove', { machineId }),
+    machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
+    sessionsList: (machineId) => invoke('sessions_list', { machineId }),
+    tabCreate: (machineId, session, kind, directory, cols, rows) =>
+      invoke('tab_create', { machineId, session, kind, directory: directory || null, cols, rows }),
+    tabKill: (machineId, tmuxName) => invoke('tab_kill', { machineId, tmuxName }),
+    async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
+      await subscribe()
+      const id = await invoke('terminal_open', { machineId, tmuxName, cols, rows })
+      listeners.set(id, handlers)
+      for (const [kind, payload] of pending.get(id) || []) {
+        handlers[kind](payload)
+      }
+      pending.delete(id)
+      return {
+        write: (bytes) => invoke('terminal_write', { id, data: bytesToBase64(bytes) }),
+        resize: (nextCols, nextRows) => invoke('terminal_resize', { id, cols: nextCols, rows: nextRows }),
+        close: () => {
+          listeners.delete(id)
+          return invoke('terminal_close', { id })
+        }
+      }
+    }
+  }
+}
