@@ -1,13 +1,18 @@
 use crate::error::CoreError;
 use crate::names::{
-    parse_tmux_name, quote_directory, sh_quote, tmux_name, validate_tmux_name, TabKind,
+    automatic_name, automatic_number, parse_tmux_name, quote_directory, sh_quote, tmux_name,
+    validate_tmux_name, TabKind,
 };
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 
 pub const NO_TMUX_MARKER: &str = "__drover_no_tmux";
 pub const NO_DIRECTORY_MARKER: &str = "__drover_no_directory";
 pub const NAME_TAKEN_MARKER: &str = "__drover_name_taken";
 const NOW_MARKER: &str = "__drover_now";
+const FOREGROUND_MARKER: &str = "__drover_foreground";
+const STARTING_SECONDS: u64 = 10;
+const INTERPRETERS: [&str; 4] = ["node", "bun", "sh", "bash"];
 const GUARD: &str = "command -v tmux >/dev/null 2>&1 || { echo __drover_no_tmux; exit 0; }";
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -18,20 +23,76 @@ pub struct Tab {
     pub index: u32,
     pub attached: bool,
     pub idle_seconds: u64,
+    pub directory: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     pub name: String,
-    pub directory: String,
+    pub label: String,
     pub tabs: Vec<Tab>,
 }
 
 pub fn list_command() -> String {
     format!(
-        "{GUARD}; tmux list-sessions -F '#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_path}}' 2>/dev/null; echo \"{NOW_MARKER}|$(date +%s)\""
+        "{GUARD}; tmux -u list-sessions -F '#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '$1 == $2 && $2 == $3 {{ print \"{FOREGROUND_MARKER}|\" $4 \"|\" $5 \" \" $6 \" \" $7 \" \" $8 }}'; echo \"{NOW_MARKER}|$(date +%s)\""
     )
+}
+
+fn program(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+fn agent(word: &str) -> Option<TabKind> {
+    TabKind::parse(program(word)).filter(|kind| *kind != TabKind::Bash)
+}
+
+fn running_kind(current: &str, leader: &str) -> Option<TabKind> {
+    let mut words = leader.split_whitespace();
+    let first = words.next();
+    agent(current)
+        .or_else(|| first.and_then(agent))
+        .or_else(|| {
+            first
+                .filter(|word| INTERPRETERS.contains(&program(word)))
+                .and_then(|_| words.find(|word| !word.starts_with('-')))
+                .and_then(agent)
+        })
+}
+
+fn folder_name(directory: &str) -> &str {
+    let trimmed = directory.trim_end_matches('/');
+    match trimmed.rsplit('/').next() {
+        Some(name) if !name.is_empty() => name,
+        _ => "/",
+    }
+}
+
+fn label_sessions(sessions: &mut [Session]) {
+    let mut taken: HashSet<String> = sessions
+        .iter()
+        .filter(|session| automatic_number(&session.name).is_none())
+        .map(|session| session.name.clone())
+        .collect();
+    for session in sessions {
+        if automatic_number(&session.name).is_none() {
+            session.label = session.name.clone();
+            continue;
+        }
+        let folder = session
+            .tabs
+            .first()
+            .map_or("/", |tab| folder_name(&tab.directory))
+            .to_string();
+        let mut label = folder.clone();
+        let mut suffix = 1;
+        while !taken.insert(label.clone()) {
+            suffix += 1;
+            label = format!("{folder}-{suffix}");
+        }
+        session.label = label;
+    }
 }
 
 pub fn parse_list(output: &str) -> Result<Vec<Session>, CoreError> {
@@ -44,37 +105,64 @@ pub fn parse_list(output: &str) -> Result<Vec<Session>, CoreError> {
         .filter_map(|value| value.trim().parse().ok())
         .next_back()
         .unwrap_or(0);
+    let leaders: HashMap<&str, &str> = output
+        .lines()
+        .filter_map(|line| line.strip_prefix(&format!("{FOREGROUND_MARKER}|")))
+        .filter_map(|rest| rest.split_once('|'))
+        .collect();
     let mut sessions: Vec<Session> = Vec::new();
     for line in output.lines() {
-        let fields: Vec<&str> = line.splitn(4, '|').collect();
-        if fields.len() != 4 {
-            continue;
-        }
-        let Some(tab_name) = parse_tmux_name(fields[0]) else {
+        let fields: Vec<&str> = line.splitn(7, '|').collect();
+        let [name, attached, activity, created, tty, current, directory] = fields[..] else {
             continue;
         };
-        let activity: u64 = fields[2].parse().unwrap_or(now);
+        let Some(tab_name) = parse_tmux_name(name) else {
+            continue;
+        };
+        let leader = leaders
+            .get(tty.strip_prefix("/dev/").unwrap_or(tty))
+            .copied()
+            .unwrap_or("");
+        let age = now.saturating_sub(created.parse().unwrap_or(now));
+        let kind = running_kind(current, leader).unwrap_or(if age < STARTING_SECONDS {
+            tab_name.kind
+        } else {
+            TabKind::Bash
+        });
         let tab = Tab {
-            tmux_name: fields[0].to_string(),
-            kind: tab_name.kind,
+            tmux_name: name.to_string(),
+            kind,
             index: tab_name.index,
-            attached: fields[1] != "0",
-            idle_seconds: now.saturating_sub(activity),
+            attached: attached != "0",
+            idle_seconds: now.saturating_sub(activity.parse().unwrap_or(now)),
+            directory: directory.to_string(),
         };
         match sessions.iter_mut().find(|s| s.name == tab_name.session) {
             Some(session) => session.tabs.push(tab),
             None => sessions.push(Session {
                 name: tab_name.session,
-                directory: fields[3].to_string(),
+                label: String::new(),
                 tabs: vec![tab],
             }),
         }
     }
     for session in &mut sessions {
-        session.tabs.sort_by_key(|t| (t.index, t.kind.as_str()));
+        session
+            .tabs
+            .sort_by(|a, b| (a.index, &a.tmux_name).cmp(&(b.index, &b.tmux_name)));
     }
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
+    label_sessions(&mut sessions);
     Ok(sessions)
+}
+
+pub fn next_automatic_name(sessions: &[Session]) -> String {
+    let highest = sessions
+        .iter()
+        .filter_map(|session| automatic_number(&session.name))
+        .max()
+        .unwrap_or(0);
+    automatic_name(highest.saturating_add(1))
 }
 
 pub fn next_index(sessions: &[Session], session: &str) -> u32 {
@@ -125,8 +213,8 @@ pub fn rename_command(session: &str, tabs: &[Tab]) -> Result<String, CoreError> 
     let mut checks = Vec::new();
     let mut renames = Vec::new();
     for tab in tabs {
-        validate_tmux_name(&tab.tmux_name)?;
-        let renamed = tmux_name(session, tab.kind, tab.index)?;
+        let created = validate_tmux_name(&tab.tmux_name)?;
+        let renamed = tmux_name(session, created.kind, created.index)?;
         checks.push(format!(
             "tmux has-session -t '={renamed}' 2>/dev/null && {{ echo {NAME_TAKEN_MARKER}; exit 0; }}"
         ));
@@ -156,19 +244,90 @@ pub fn attach_command(tmux_name: &str) -> Result<String, CoreError> {
 mod tests {
     use super::*;
 
+    fn row(name: &str, created: u64, tty: u32, current: &str, directory: &str) -> String {
+        format!("{name}|0|1000|{created}|/dev/pts/{tty}|{current}|{directory}\n")
+    }
+
+    fn listing(rows: &str) -> Vec<Session> {
+        parse_list(&format!("{rows}__drover_now|1000\n")).unwrap()
+    }
+
     #[test]
     fn list_groups_tabs_by_session_and_skips_foreign_sessions() {
-        let output = "drv_api_claude_1|1|1000|/srv/api\nmain|0|900|/home/dev\ndrv_api_bash_2|0|940|/srv/api\ndrv_web_opencode_1|0|1000|/srv/we|b\n__drover_now|1000\n";
-        let sessions = parse_list(output).unwrap();
+        let output = "drv_api_claude_1|1|1000|1|/dev/pts/1|claude|/srv/api\nmain|0|900|1|/dev/pts/9|bash|/home/dev\ndrv_api_bash_2|0|940|1|/dev/pts/2|bash|/srv/api\ndrv_web_opencode_1|0|1000|1|/dev/pts/3|opencode|/srv/we|b\n";
+        let sessions = listing(output);
         assert_eq!(sessions.len(), 2);
         assert_eq!(sessions[0].name, "api");
-        assert_eq!(sessions[0].directory, "/srv/api");
+        assert_eq!(sessions[0].label, "api");
         assert_eq!(sessions[0].tabs.len(), 2);
         assert!(sessions[0].tabs[0].attached);
         assert_eq!(sessions[0].tabs[1].idle_seconds, 60);
-        assert_eq!(sessions[1].directory, "/srv/we|b");
+        assert_eq!(sessions[0].tabs[1].directory, "/srv/api");
+        assert_eq!(sessions[1].tabs[0].directory, "/srv/we|b");
         assert_eq!(next_index(&sessions, "api"), 3);
         assert_eq!(next_index(&sessions, "new"), 1);
+    }
+
+    #[test]
+    fn a_tab_shows_the_agent_that_runs_in_it() {
+        let cases = [
+            ("claude", "", TabKind::Claude),
+            ("2.1.358", "claude --resume x", TabKind::Claude),
+            ("node", "node /usr/local/bin/opencode", TabKind::Opencode),
+            ("node", "node --flag /x/claude", TabKind::Claude),
+            ("bash", "/bin/bash /tmp/claude", TabKind::Claude),
+            ("vim", "vim claude", TabKind::Bash),
+            ("node", "node server.js claude", TabKind::Bash),
+            ("bash", "-bash", TabKind::Bash),
+        ];
+        for (current, leader, expected) in cases {
+            let rows = row("drv_x_bash_1", 1, 4, current, "/srv");
+            let sessions = listing(&format!("{rows}__drover_foreground|pts/4|{leader}   \n"));
+            assert_eq!(sessions[0].tabs[0].kind, expected, "{current} / {leader}");
+        }
+        let elsewhere = format!(
+            "{}__drover_foreground|pts/5|claude\n",
+            row("drv_x_bash_1", 1, 4, "bash", "/srv")
+        );
+        assert_eq!(listing(&elsewhere)[0].tabs[0].kind, TabKind::Bash);
+    }
+
+    #[test]
+    fn a_tab_that_just_started_keeps_the_kind_it_was_created_with() {
+        let old = listing(&row("drv_x_claude_1", 1, 1, "bash", "/srv"));
+        assert_eq!(old[0].tabs[0].kind, TabKind::Bash);
+        let new = listing(&row("drv_x_claude_1", 995, 1, "bash", "/srv"));
+        assert_eq!(new[0].tabs[0].kind, TabKind::Claude);
+    }
+
+    #[test]
+    fn automatic_sessions_are_labelled_by_folder_without_collisions() {
+        let rows = [
+            row("drv_auto--1_bash_1", 1, 1, "bash", "/srv/api"),
+            row("drv_auto--2_bash_1", 1, 2, "bash", "/home/dev/api/"),
+            row("drv_api_bash_1", 1, 3, "bash", "/srv/other"),
+            row("drv_auto--3_bash_1", 1, 4, "bash", "/"),
+            row("drv_auto--4_bash_2", 1, 5, "bash", "/tmp/second"),
+            row("drv_auto--4_bash_1", 1, 6, "bash", "/srv/Mon été|2"),
+        ]
+        .concat();
+        let sessions = listing(&rows);
+        let labels: Vec<(&str, &str)> = sessions
+            .iter()
+            .map(|session| (session.name.as_str(), session.label.as_str()))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                ("api", "api"),
+                ("auto--1", "api-2"),
+                ("auto--2", "api-3"),
+                ("auto--3", "/"),
+                ("auto--4", "Mon été|2"),
+            ]
+        );
+        assert_eq!(next_automatic_name(&sessions), "auto--5");
+        assert_eq!(next_automatic_name(&[]), "auto--1");
     }
 
     #[test]
@@ -193,7 +352,11 @@ mod tests {
 
     #[test]
     fn renaming_checks_every_new_name_before_touching_any() {
-        let sessions = parse_list("drv_api_bash_1|0|1|/srv\ndrv_api_claude_2|0|1|/srv\n").unwrap();
+        let sessions = listing(&format!(
+            "{}{}",
+            row("drv_api_bash_1", 1, 1, "claude", "/srv"),
+            row("drv_api_claude_2", 1, 2, "bash", "/srv")
+        ));
         let command = rename_command("web", &sessions[0].tabs).unwrap();
         let last_check = command.find("has-session -t '=drv_web_claude_2'").unwrap();
         let first_rename = command.find("rename-session").unwrap();

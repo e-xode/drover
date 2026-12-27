@@ -192,6 +192,7 @@ export function createFleetActions(api = backend, state = fleet) {
     const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
     if (listed) {
       listed.name = name
+      listed.label = name
       listed.tabs = listed.tabs.map((tab) => ({ ...tab, tmuxName: tab.tmuxName.replace(`drv_${session}_`, `drv_${name}_`) }))
     }
     if (state.selection?.machineId === machineId && state.selection.session === session) {
@@ -209,8 +210,17 @@ export function createFleetActions(api = backend, state = fleet) {
     state.activeTab[selectionKey(machineId, session)] = tmuxName
   }
 
-  async function addTab(machineId, session, kind, directory) {
-    const tab = await api.tabCreate(machineId, session, kind, directory, DEFAULT_COLS, DEFAULT_ROWS)
+  async function addSession(machineId) {
+    const created = await api.sessionCreate(machineId, DEFAULT_COLS, DEFAULT_ROWS)
+    await refreshSessions(machineId)
+    select(machineId, created.name)
+    selectTab(machineId, created.name, created.tabs[0].tmuxName)
+    return created
+  }
+
+  async function addTab(machineId, session, kind) {
+    const fromTab = state.activeTab[selectionKey(machineId, session)]
+    const tab = await api.tabCreate(machineId, session, kind, fromTab, DEFAULT_COLS, DEFAULT_ROWS)
     await refreshSessions(machineId)
     select(machineId, session)
     selectTab(machineId, session, tab.tmuxName)
@@ -250,6 +260,7 @@ export function createFleetActions(api = backend, state = fleet) {
     refreshSessions,
     select,
     selectTab,
+    addSession,
     addTab,
     killTab,
     pollOnce,

@@ -55,7 +55,7 @@ async function run(job) {
 }
 
 function add(kind) {
-  return run(() => actions.addTab(props.machine.id, props.session.name, kind, ''))
+  return run(() => actions.addTab(props.machine.id, props.session.name, kind))
 }
 
 function stop(tab) {

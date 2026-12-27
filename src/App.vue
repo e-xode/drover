@@ -7,7 +7,6 @@ import HostKeyDialog from './components/HostKeyDialog.vue'
 import KeyGate from './components/KeyGate.vue'
 import MachineDialog from './components/MachineDialog.vue'
 import MachineKeyDialog from './components/MachineKeyDialog.vue'
-import SessionDialog from './components/SessionDialog.vue'
 import SessionPane from './components/SessionPane.vue'
 import SideBar from './components/SideBar.vue'
 import { resolveLocale } from './i18n'
@@ -79,7 +78,6 @@ onBeforeUnmount(() => {
     <SideBar
       class="app__sidebar"
       @add-machine="openDialog('machine')"
-      @new-session="(machine) => openDialog('session', machine)"
       @review-host-key="(machine) => openDialog('host-key', machine)"
       @choose-key="(machine) => openDialog('machine-key', machine)"
       @navigate="menuOpen = false"
@@ -102,7 +100,6 @@ onBeforeUnmount(() => {
     </button>
 
     <MachineDialog v-if="dialog?.name === 'machine'" @close="dialog = null" />
-    <SessionDialog v-if="dialog?.name === 'session'" :machine="dialog.machine" @close="dialog = null" />
     <MachineKeyDialog v-if="dialog?.name === 'machine-key'" :machine="dialog.machine" @close="dialog = null" />
     <HostKeyDialog v-if="dialog?.name === 'host-key'" :machine="dialog.machine" @close="dialog = null" />
   </div>

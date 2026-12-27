@@ -6,6 +6,15 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+### Changed
+
+- "+" on a machine opens a shell at once: no more dialog. The session takes the name of the folder
+  you are in, until you rename it.
+- A tab shows Claude or OpenCode while that program runs in it, and Bash otherwise.
+- A new tab opens in the folder of the tab you are looking at.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

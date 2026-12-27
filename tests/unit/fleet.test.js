@@ -104,19 +104,47 @@ describe('fleet store', () => {
     expect(state.activeTab['m1/backend']).toBe('drv_backend_bash_2')
   })
 
-  it('creates a session, selects its tab and clears the selection when it ends', async () => {
+  it('creates a session at once, selects its tab and clears the selection when it ends', async () => {
     const { state, actions } = setup()
     await actions.start()
-    const tab = await actions.addTab('m2', 'docs', 'claude', '~/docs')
-    expect(tab.tmuxName).toBe('drv_docs_claude_1')
-    expect(state.selection).toEqual({ machineId: 'm2', session: 'docs' })
-    expect(state.activeTab['m2/docs']).toBe('drv_docs_claude_1')
-    const second = await actions.addTab('m2', 'docs', 'bash', '')
-    expect(state.activeTab['m2/docs']).toBe(second.tmuxName)
+    const session = await actions.addSession('m2')
+    const first = session.tabs[0].tmuxName
+    expect(first).toBe('drv_auto--1_bash_1')
+    expect(state.selection).toEqual({ machineId: 'm2', session: 'auto--1' })
+    expect(state.activeTab['m2/auto--1']).toBe(first)
+    const second = await actions.addTab('m2', 'auto--1', 'claude')
+    expect(state.activeTab['m2/auto--1']).toBe(second.tmuxName)
     await actions.killTab('m2', second.tmuxName)
-    expect(state.activeTab['m2/docs']).toBe('drv_docs_claude_1')
-    await actions.killTab('m2', tab.tmuxName)
+    expect(state.activeTab['m2/auto--1']).toBe(first)
+    await actions.killTab('m2', first)
     expect(state.selection).toBeNull()
+  })
+
+  it('opens a new tab from the tab being looked at', async () => {
+    const api = createMockBackend('')
+    const create = api.tabCreate
+    const asked = []
+    api.tabCreate = (...request) => {
+      asked.push(request.slice(0, 4))
+      return create(...request)
+    }
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    await actions.addTab('m1', 'api', 'bash')
+    expect(asked).toEqual([['m1', 'api', 'bash', 'drv_api_bash_2']])
+  })
+
+  it('keeps the label of an automatic session once it is renamed', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    await actions.addSession('m2')
+    expect(state.sessions.m2[0].label).toBe('dev')
+    await actions.renameSession('m2', 'auto--1', 'docs')
+    expect(state.sessions.m2.map((session) => [session.name, session.label])).toEqual([['docs', 'docs']])
+    expect(state.activeTab['m2/docs']).toBe('drv_docs_bash_1')
   })
 
   it('keeps the selection when a machine only fails to answer', async () => {

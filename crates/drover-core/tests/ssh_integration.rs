@@ -4,6 +4,7 @@ use drover_core::machines::NewMachine;
 use drover_core::names::TabKind;
 use drover_core::shelf::KeyShelf;
 use drover_core::ssh::{parse_host_key, Connection};
+use drover_core::tmux::Session;
 use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
 use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
 use russh::keys::ssh_key::LineEnding;
@@ -79,6 +80,18 @@ async fn wait_for(bytes: &Captured, needle: &str) -> bool {
     false
 }
 
+async fn wait_session(drover: &Drover, machine: &str, ready: impl Fn(&Session) -> bool) -> Session {
+    let mut last = Vec::new();
+    for _ in 0..100 {
+        last = drover.sessions_list(machine).await.unwrap();
+        if let Some(session) = last.iter().find(|session| ready(session)) {
+            return session.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the session never got there: {last:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let Some(target) = target() else {
@@ -115,50 +128,101 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         .unwrap();
 
     assert!(drover.sessions_list(&machine.id).await.unwrap().is_empty());
+    let created = drover.session_create(&machine.id, 80, 24).await.unwrap();
+    assert_eq!(created.name, "auto--1");
+    let automatic_tab = created.tabs[0].tmux_name.clone();
+    assert_eq!(automatic_tab, "drv_auto--1_bash_1");
+
+    let (sink, _, _) = collector();
+    let shell = drover
+        .terminal_open(&machine.id, &automatic_tab, 80, 24, sink)
+        .await
+        .unwrap();
+    drover
+        .terminal_write(
+            shell,
+            "mkdir -p '/tmp/été dir' && cd '/tmp/été dir'\n"
+                .as_bytes()
+                .to_vec(),
+        )
+        .await
+        .unwrap();
+    let moved = wait_session(&drover, &machine.id, |s| s.label == "été dir").await;
+    assert_eq!(moved.name, "auto--1");
+
+    let second = drover
+        .tab_create(
+            &machine.id,
+            "auto--1",
+            TabKind::Bash,
+            Some(&automatic_tab),
+            80,
+            24,
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.tmux_name, "drv_auto--1_bash_2");
+    assert_eq!(second.directory, "/tmp/été dir");
+
+    drover
+        .terminal_write(
+            shell,
+            b"printf '#!/bin/bash\\nsleep 60\\n' > /tmp/claude && chmod +x /tmp/claude && /tmp/claude\n"
+                .to_vec(),
+        )
+        .await
+        .unwrap();
+    wait_session(&drover, &machine.id, |s| s.tabs[0].kind == TabKind::Claude).await;
+
+    drover
+        .session_rename(&machine.id, "auto--1", "demo")
+        .await
+        .unwrap();
+    let renamed = drover.sessions_list(&machine.id).await.unwrap();
+    assert_eq!(renamed.len(), 1);
+    assert_eq!(
+        (renamed[0].name.as_str(), renamed[0].label.as_str()),
+        ("demo", "demo")
+    );
+    assert_eq!(renamed[0].tabs.len(), 2);
+    assert_eq!(renamed[0].tabs[0].tmux_name, "drv_demo_bash_1");
+    assert!(matches!(
+        drover.session_rename(&machine.id, "demo", "auto--7").await,
+        Err(CoreError::InvalidName(_))
+    ));
+    let tab_name = "drv_demo_bash_1".to_string();
+    let second_name = "drv_demo_bash_2".to_string();
+
+    drover.terminal_write(shell, vec![3]).await.unwrap();
+    wait_session(&drover, &machine.id, |s| s.tabs[0].kind == TabKind::Bash).await;
+    drover
+        .terminal_write(
+            shell,
+            "cd /tmp && rm -f /tmp/claude && rmdir '/tmp/été dir'\n"
+                .as_bytes()
+                .to_vec(),
+        )
+        .await
+        .unwrap();
+    wait_session(&drover, &machine.id, |s| s.tabs[0].directory == "/tmp").await;
     assert!(matches!(
         drover
             .tab_create(
                 &machine.id,
                 "demo",
                 TabKind::Bash,
-                Some("/does/not/exist"),
+                Some(&second_name),
                 80,
                 24
             )
             .await,
         Err(CoreError::DirectoryMissing(_))
     ));
-    let tab = drover
-        .tab_create(&machine.id, "demo", TabKind::Bash, Some("/tmp"), 80, 24)
-        .await
-        .unwrap();
-    assert_eq!(tab.tmux_name, "drv_demo_bash_1");
-    let second = drover
-        .tab_create(&machine.id, "demo", TabKind::Bash, None, 80, 24)
-        .await
-        .unwrap();
-    assert_eq!(second.tmux_name, "drv_demo_bash_2");
-    let sessions = drover.sessions_list(&machine.id).await.unwrap();
-    assert_eq!(sessions.len(), 1);
-    assert_eq!(sessions[0].directory, "/tmp");
-    assert_eq!(sessions[0].tabs.len(), 2);
-
-    drover
-        .session_rename(&machine.id, "demo", "renamed")
-        .await
-        .unwrap();
-    let renamed = drover.sessions_list(&machine.id).await.unwrap();
-    assert_eq!(renamed.len(), 1);
-    assert_eq!(renamed[0].name, "renamed");
-    assert_eq!(renamed[0].tabs.len(), 2);
-    drover
-        .session_rename(&machine.id, "renamed", "demo")
-        .await
-        .unwrap();
+    drover.terminal_close(shell).await.unwrap();
 
     let (sink, bytes, exited) = collector();
     let terminal = drover
-        .terminal_open(&machine.id, &tab.tmux_name, 80, 24, sink)
+        .terminal_open(&machine.id, &tab_name, 80, 24, sink)
         .await
         .unwrap();
     drover
@@ -198,7 +262,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     fresh.key_unlock("integration passphrase").unwrap();
     let (sink, bytes, _) = collector();
     let again = fresh
-        .terminal_open(&machine.id, &tab.tmux_name, 80, 24, sink)
+        .terminal_open(&machine.id, &tab_name, 80, 24, sink)
         .await
         .unwrap();
     assert!(
@@ -207,11 +271,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     );
     fresh.terminal_close(again).await.unwrap();
 
-    fresh.tab_kill(&machine.id, &tab.tmux_name).await.unwrap();
-    fresh
-        .tab_kill(&machine.id, &second.tmux_name)
-        .await
-        .unwrap();
+    fresh.tab_kill(&machine.id, &tab_name).await.unwrap();
+    fresh.tab_kill(&machine.id, &second_name).await.unwrap();
     assert!(fresh.sessions_list(&machine.id).await.unwrap().is_empty());
 
     let rsa = RsaKeypair::random(&mut rand::rng(), 3072).unwrap();

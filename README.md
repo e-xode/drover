@@ -14,7 +14,9 @@ agent is working.
   tabs they hold. A coloured dot tells you whether the machine answers; a green dot on a session
   means something moved in it during the last minute.
 - **On the right, one session.** Its tabs are real terminals running Claude Code, OpenCode or a
-  shell. Add as many as the work needs; each is one click.
+  shell. Add as many as the work needs; each is one click, and opens where you are.
+- **Nothing to fill in.** **+** on a machine opens a shell. Go to your project and start your agent:
+  the session takes the folder's name, and the tab says what runs in it.
 - **Names that suit you.** Double-click a machine or a session to rename it.
 
 Nothing stops when you leave. Sessions live in `tmux` on the machine, so you can close Drover, lose

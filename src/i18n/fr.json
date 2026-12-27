@@ -83,14 +83,6 @@
     "removeKey": "Sa clé SSH, qu’aucune autre machine n’utilise, est supprimée du trousseau de Drover. Votre fichier de clé n’est pas modifié."
   },
   "sessions": {
-    "createTitle": "Nouvelle session sur {label}",
-    "name": "Nom de la session",
-    "namePlaceholder": "mon-projet",
-    "nameHint": "Minuscules, chiffres et tirets.",
-    "directory": "Dossier de travail sur la machine",
-    "directoryPlaceholder": "~/workspace/mon-projet",
-    "firstTab": "Commencer par",
-    "create": "Créer la session",
     "tabs": "{count} onglet | {count} onglets",
     "active": "Active dans la dernière minute",
     "empty": "Choisissez une session à gauche, ou créez-en une sur une machine.",
