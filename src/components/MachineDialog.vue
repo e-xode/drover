@@ -12,6 +12,7 @@ import HostKeyCheck from './HostKeyCheck.vue'
 import KeyChoice from './KeyChoice.vue'
 
 const TMUX_INSTALL = 'sudo apt install tmux'
+const WINDOWS_ADMIN_KEYS = 'C:\\ProgramData\\ssh\\administrators_authorized_keys'
 
 const props = defineProps({
   machine: { type: Object, default: null }
@@ -34,7 +35,7 @@ const machineKey = ref(null)
 const refusal = ref('')
 const error = ref('')
 const refusedAt = ref('')
-const windows = ref(false)
+const windows = ref('')
 const busy = ref(false)
 const confirmed = ref(false)
 const removing = ref(false)
@@ -56,7 +57,7 @@ const onlyName = computed(
     !moved.value &&
     values.value.user === current.value.user &&
     selection.value.choice === current.value.key &&
-    status.value?.state !== 'error'
+    (status.value?.state !== 'error' || values.value.label !== current.value.label)
 )
 const dropping = computed(
   () => editing && selection.value.choice !== current.value.key && status.value?.error?.code !== 'key_unknown' && isLastUseOfKey(fleet.machines, current.value)
@@ -81,11 +82,18 @@ const title = computed(() => {
   return editing ? t('machines.edit', { label: current.value.label }) : t('machines.add')
 })
 
+const submitLabel = computed(() => {
+  if (windows.value === 'announced') {
+    return t('machines.continueAnyway')
+  }
+  return editing ? t('common.save') : t('common.continue')
+})
+
 function forget() {
   refusal.value = ''
   error.value = ''
   refusedAt.value = ''
-  windows.value = false
+  windows.value = ''
 }
 
 function back() {
@@ -121,7 +129,7 @@ function fail(err) {
     step.value = 'tmux'
   } else if (code === 'windows_machine') {
     step.value = 'form'
-    windows.value = true
+    windows.value = 'shell'
   } else if (code === 'host_key_changed' && editing && !moved.value) {
     emit('review-host-key', current.value)
   } else {
@@ -149,6 +157,7 @@ async function save() {
 }
 
 function submit() {
+  const warned = windows.value === 'announced'
   return run(async () => {
     probe.value = null
     pasted.value = ''
@@ -164,8 +173,8 @@ function submit() {
       return
     }
     const presented = await actions.probeMachine(values.value.host, values.value.port)
-    if (presented.windows) {
-      windows.value = true
+    if (presented.windows && !warned) {
+      windows.value = 'announced'
       return
     }
     probe.value = presented
@@ -223,7 +232,9 @@ function remove() {
           <span>{{ t('key.dropConfirm') }}</span>
         </label>
       </fieldset>
-      <p v-if="windows" class="machine-dialog__notice" role="alert">{{ t('errors.windows_machine') }}</p>
+      <p v-if="windows" class="machine-dialog__notice" role="alert">
+          {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
+        </p>
     </form>
     <template v-else-if="step === 'identity'">
       <p>{{ t('machines.identityIntro', { host: values.host }) }}</p>
@@ -231,9 +242,15 @@ function remove() {
     </template>
     <template v-else-if="step === 'authorize'">
       <p>{{ t('machines.authorizeIntro') }}</p>
-      <p class="machine-dialog__step">{{ t('machines.authorizeRun', { user: values.user }) }}</p>
-      <CopyField :value="machineKey.installCommand" />
-      <p class="muted">{{ t('machines.authorizeExpect', { user: values.user }) }}</p>
+      <template v-if="probe?.windows">
+        <p class="machine-dialog__step">{{ t('machines.authorizeWindows', { path: WINDOWS_ADMIN_KEYS }) }}</p>
+        <CopyField :value="machineKey.publicKey" />
+      </template>
+      <template v-else>
+        <p class="machine-dialog__step">{{ t('machines.authorizeRun', { user: values.user }) }}</p>
+        <CopyField :value="machineKey.installCommand" />
+        <p class="muted">{{ t('machines.authorizeExpect', { user: values.user }) }}</p>
+      </template>
       <p class="machine-dialog__step">{{ t('machines.authorizeTest') }}</p>
       <p v-if="refusedAt" class="error-text" role="alert">{{ t('machines.stillRefused', { time: refusedAt, user: values.user }) }}</p>
     </template>
@@ -255,7 +272,7 @@ function remove() {
         </button>
         <button class="button" type="button" @click="emit('close')">{{ t('common.cancel') }}</button>
         <button class="button button--primary" type="submit" form="machine-form" :disabled="busy || incomplete">
-          {{ editing ? t('common.save') : t('common.continue') }}
+          {{ submitLabel }}
         </button>
       </template>
       <template v-else>

@@ -230,12 +230,16 @@ impl Connection {
             tokio::time::timeout(CONNECT_TIMEOUT, authenticate(&mut handle, user, device_key))
                 .await
                 .map_err(|_| CoreError::Timeout)??;
-        if !outcome.success() {
-            return Err(if windows {
-                CoreError::WindowsMachine
-            } else {
-                CoreError::AuthFailed
-            });
+        match outcome {
+            client::AuthResult::Success => {}
+            client::AuthResult::Failure {
+                remaining_methods, ..
+            } if remaining_methods.is_empty() => {
+                return Err(CoreError::Unreachable(
+                    "the connection closed during authentication".to_string(),
+                ));
+            }
+            client::AuthResult::Failure { .. } => return Err(CoreError::AuthFailed),
         }
         Ok(Self { handle, windows })
     }
@@ -401,6 +405,47 @@ mod tests {
         assert!(announced(b"SSH-2.0-OpenSSH_for_Windows_9.5\r\n").await);
         assert!(!announced(b"SSH-2.0-OpenSSH_9.9\r\n").await);
         assert!(!announced(b"").await);
+    }
+
+    struct Vanishing;
+
+    impl russh::server::Handler for Vanishing {
+        type Error = russh::Error;
+
+        async fn auth_publickey_offered(
+            &mut self,
+            _user: &str,
+            _offer: russh::server::PublicKeyOffer<'_>,
+        ) -> Result<russh::server::Auth, Self::Error> {
+            Err(russh::Error::Disconnect)
+        }
+    }
+
+    fn random_key() -> PrivateKey {
+        PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_connection_lost_during_authentication_is_not_a_refusal() {
+        let host_key = random_key();
+        let expected = host_key.public_key().clone();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut config = russh::server::Config::default();
+        config.keys = vec![host_key];
+        let config = Arc::new(config);
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let session = russh::server::run_stream(config, stream, Vanishing)
+                .await
+                .unwrap();
+            let _ = session.await;
+        });
+
+        let outcome =
+            Connection::open("127.0.0.1", port, "dev", &expected, Arc::new(random_key())).await;
+
+        assert!(matches!(outcome, Err(CoreError::Unreachable(_))));
     }
 
     #[test]

@@ -22,7 +22,8 @@ All notable changes to Drover are documented here. The format follows
 - Adding a machine: one command for the key type presented, a field where its answer is pasted and
   compared, then the key is tried. The command that authorises it appears only if it is refused, and
   names the account it ran under. Nothing is saved until the machine accepts the key and has tmux.
-- A Windows SSH server is recognised before any key is sent, and Drover says why it cannot be used.
+- A Windows SSH server is recognised before any key is sent: Drover says that sessions need tmux,
+  and continues only if you ask.
 
 ### Fixed
 

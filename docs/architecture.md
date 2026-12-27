@@ -56,7 +56,8 @@ key before authentication (`host_key_changed`). Trusting a new key is a separate
 
 One dialog does both. The probe also returns the command that prints the fingerprint of the
 presented key type, and whether the server announced itself as Windows (`OpenSSH_for_Windows`, read
-from its first line before the handshake; a hint for the message, never a trust decision). The user
+from its first line before the handshake; a warning the user may pass, never a trust decision). A
+connection that closes during authentication is `unreachable`, not a refused key. The user
 may paste the output of the command: the interface compares it, and trusting stays a click.
 
 `machine_test` then connects with the trusted host key and the chosen key, or a key file not yet

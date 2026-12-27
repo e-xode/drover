@@ -41,30 +41,7 @@ type MachineLink = Arc<Mutex<LinkState>>;
 #[derive(Default)]
 struct LinkState {
     connection: Option<Arc<Connection>>,
-    refused: Option<Refusal>,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum Refusal {
-    Key,
-    Windows,
-}
-
-impl Refusal {
-    fn of(error: &CoreError) -> Option<Self> {
-        match error {
-            CoreError::AuthFailed => Some(Self::Key),
-            CoreError::WindowsMachine => Some(Self::Windows),
-            _ => None,
-        }
-    }
-
-    fn error(self) -> CoreError {
-        match self {
-            Self::Key => CoreError::AuthFailed,
-            Self::Windows => CoreError::WindowsMachine,
-        }
-    }
+    refused: bool,
 }
 
 type PerEndpoint<T> = HashMap<(String, u16), T>;
@@ -120,7 +97,7 @@ impl Refusals {
         let outcome = Connection::open(host, port, user, host_key, device_key).await;
         match &outcome {
             Ok(_) => self.recent(host, port, Vec::clear)?,
-            Err(err) if Refusal::of(err).is_some() => {
+            Err(CoreError::AuthFailed) => {
                 self.recent(host, port, |times| times.push(Instant::now()))?
             }
             Err(_) => 0,
@@ -356,7 +333,7 @@ impl Drover {
 
     pub async fn machine_reconnect(&self, id: &str) -> Result<(), CoreError> {
         self.config.get(id)?;
-        self.link(id).await.lock().await.refused = None;
+        self.link(id).await.lock().await.refused = false;
         Ok(())
     }
 
@@ -532,8 +509,8 @@ impl Drover {
                 return Ok(existing.clone());
             }
         }
-        if let Some(refusal) = current.refused {
-            return Err(refusal.error());
+        if current.refused {
+            return Err(CoreError::AuthFailed);
         }
         let machine = self.config.get(machine_id)?;
         if machine.host_key.is_empty() {
@@ -554,7 +531,7 @@ impl Drover {
         let connection = match opened {
             Ok(connection) => Arc::new(connection),
             Err(err) => {
-                current.refused = Refusal::of(&err);
+                current.refused = matches!(err, CoreError::AuthFailed);
                 return Err(err);
             }
         };
@@ -1049,7 +1026,7 @@ mod tests {
             .machine_add(machine_at("refused", port, &host_key))
             .unwrap();
 
-        drover.link(&machine.id).await.lock().await.refused = Some(Refusal::Key);
+        drover.link(&machine.id).await.lock().await.refused = true;
         for _ in 0..5 {
             assert!(matches!(
                 drover.sessions_list(&machine.id).await,

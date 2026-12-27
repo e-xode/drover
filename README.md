@@ -53,8 +53,8 @@ for ten minutes, so that the machine does not block your device.
 
 ### A Windows PC
 
-Windows has no `tmux`: Drover cannot open sessions on the SSH server of Windows, and says so before
-sending it a key. A Linux installed in that PC with WSL can be added instead: give it an SSH server
+Windows has no `tmux`: Drover warns, before sending a key, that sessions work on a Windows SSH server
+only if it opens a WSL shell. A Linux installed in that PC with WSL can be added instead: give it an SSH server
 and `tmux`, on a port of its own such as 2222, then add it in Drover with that port. This path has
 not been tried yet.
 

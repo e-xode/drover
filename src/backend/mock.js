@@ -172,7 +172,7 @@ export function createMockBackend(search) {
         return fail('unreachable')
       }
       if (host.startsWith('windows')) {
-        return fail('windows_machine')
+        return fail(tested.get(host) > 1 ? 'windows_machine' : 'auth_failed')
       }
       if (host.startsWith('notmux')) {
         return fail('tmux_missing')

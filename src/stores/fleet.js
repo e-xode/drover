@@ -177,7 +177,7 @@ export function createFleetActions(api = backend, state = fleet) {
       return api.keyAdd({ path, filePassphrase })
     }
     if (!choice) {
-      return { name: '', installCommand: state.key.installCommand || '' }
+      return { name: '', publicKey: state.key.publicKey || '', installCommand: state.key.installCommand || '' }
     }
     const found = (await api.keyList()).find((key) => key.name === choice)
     if (!found) {
