@@ -191,6 +191,7 @@
     "engine_unsafe": "The Drover engine refuses its folder in /tmp on this machine, because it is not reserved to your account. Its sessions cannot be shown until that is corrected: the README says how.",
     "engine_required": "To open new sessions, install the Drover engine on this machine: one file in ~/.local/share/drover/, which runs while sessions are open. Those already open in tmux stay usable.",
     "engine_required_local": "To open sessions here, install the Drover engine on this computer: one file in your user folder, which runs while sessions are open.",
+    "engine_outdated_local": "The Drover engine on this computer is older than this version of Drover needs. Update it to open sessions here.",
     "engine_unusable_local": "The Drover engine file on this computer cannot run, so no session can be opened. Drover never replaces that file: remove it as the README says, then install the engine.",
     "engine_confined": "The Drover engine cannot stay running here: the program that starts it would close its sessions when it ends. No session was opened.",
     "engine_lost": "The Drover engine still runs on this machine, but its file is gone. Install it again to get its sessions back.",

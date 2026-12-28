@@ -4,6 +4,7 @@ use crate::ssh::ExecOutput;
 
 pub const CONTRACT: u32 = 1;
 pub const NEEDED: Version = (0, 9, 0);
+pub const CONVERSING: Version = (0, 10, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
@@ -207,12 +208,20 @@ pub fn offered_version(word: &str) -> Result<Version, CoreError> {
 }
 
 pub fn judge(installed: Option<&str>, offered: &str) -> Result<Survey, CoreError> {
+    judge_needing(installed, offered, NEEDED)
+}
+
+pub fn judge_needing(
+    installed: Option<&str>,
+    offered: &str,
+    needed: Version,
+) -> Result<Survey, CoreError> {
     let offered = offered_version(offered)?;
     let Some(line) = installed else {
         return Ok(Survey::Absent);
     };
     let installed = read_version(line)?;
-    Ok(if installed < NEEDED && installed < offered {
+    Ok(if installed < needed && installed < offered {
         Survey::Replaceable(installed)
     } else {
         Survey::Installed

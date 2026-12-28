@@ -191,6 +191,7 @@
     "engine_unsafe": "Le moteur Drover refuse son dossier dans /tmp sur cette machine, car il n’est pas réservé à votre compte. Ses sessions ne peuvent pas être affichées tant que ce n’est pas corrigé : le README indique comment.",
     "engine_required": "Pour ouvrir de nouvelles sessions, installez le moteur Drover sur cette machine : un fichier dans ~/.local/share/drover/, qui tourne tant que des sessions sont ouvertes. Celles déjà ouvertes dans tmux restent utilisables.",
     "engine_required_local": "Pour ouvrir des sessions ici, installez le moteur Drover sur cet ordinateur : un fichier dans votre dossier personnel, qui tourne tant que des sessions sont ouvertes.",
+    "engine_outdated_local": "Le moteur Drover de cet ordinateur est plus ancien que ce dont cette version de Drover a besoin. Mettez-le à jour pour ouvrir des sessions ici.",
     "engine_unusable_local": "Le fichier du moteur Drover sur cet ordinateur ne peut pas s’exécuter : aucune session ne peut être ouverte. Drover ne remplace jamais ce fichier : supprimez-le comme l’indique le README, puis installez le moteur.",
     "engine_confined": "Le moteur Drover ne peut pas rester en marche ici : le programme qui le lance fermerait ses sessions en se terminant. Aucune session n’a été ouverte.",
     "engine_lost": "Le moteur Drover tourne encore sur cette machine, mais son fichier a disparu. Réinstallez-le pour retrouver ses sessions.",

@@ -129,22 +129,22 @@ pub fn install_script(
     let brought = engine_cli::version_line(engine_cli::offered_version(offered)?);
     let place = match replaced {
         Some(installed) => format!(
-            "if(-not(Test-Path -LiteralPath $f -PathType Leaf)){{R 'absent'}};{}R 'changed'}};$a=\"$d\\.aside.$PID.exe\";try{{[IO.File]::Move($f,$a)}}catch{{R 'place'}};try{{[IO.File]::Move($t,$f)}}catch{{[IO.File]::Move($a,$f);R 'place'}};try{{[IO.File]::Delete($a)}}catch{{}}",
+            "if(-not(Test-Path -LiteralPath $f -PathType Leaf)){{Refuse 'absent'}};{}Refuse 'changed'}};$a=\"$d\\.aside.$PID.exe\";try{{[IO.File]::Move($f,$a)}}catch{{Refuse 'place'}};try{{[IO.File]::Move($t,$f)}}catch{{[IO.File]::Move($a,$f);Refuse 'place'}};try{{[IO.File]::Delete($a)}}catch{{}}",
             says("$f", &engine_cli::version_line(installed))
         ),
-        None => "if(Test-Path -LiteralPath $f){R 'present'};try{[IO.File]::Move($t,$f)}catch{R 'place'}".to_string(),
+        None => "if(Test-Path -LiteralPath $f){Refuse 'present'};try{[IO.File]::Move($t,$f)}catch{Refuse 'place'}".to_string(),
     };
     let steps = [
         "$ErrorActionPreference='Stop'".to_string(),
         "$d=Join-Path $env:LOCALAPPDATA 'drover-engine'".to_string(),
         "$f=Join-Path $d 'drover-engine.exe'".to_string(),
         "$t=Join-Path $d \".incoming.$PID.exe\"".to_string(),
-        "function R($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
-        "try{[void][IO.Directory]::CreateDirectory($d)}catch{R 'directory'}".to_string(),
+        "function Refuse($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
+        "try{[void][IO.Directory]::CreateDirectory($d)}catch{Refuse 'directory'}".to_string(),
         "Get-ChildItem -LiteralPath $d -Force -Filter '.aside.*' -ErrorAction SilentlyContinue|Remove-Item -Force -ErrorAction SilentlyContinue".to_string(),
-        "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{R 'write'}".to_string(),
-        format!("if((Get-FileHash -LiteralPath $t -Algorithm SHA256).Hash.ToLower() -ne '{digest}'){{R 'digest'}}"),
-        format!("{}R 'run'}}", says("$t", &brought)),
+        "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{Refuse 'write'}".to_string(),
+        format!("if((Get-FileHash -LiteralPath $t -Algorithm SHA256).Hash.ToLower() -ne '{digest}'){{Refuse 'digest'}}"),
+        format!("{}Refuse 'run'}}", says("$t", &brought)),
         "$v=$n".to_string(),
         place,
         "[Console]::Out.WriteLine('__drover_engine_installed|'+$v)".to_string(),
@@ -259,11 +259,11 @@ mod tests {
             "[Convert]::FromBase64String($l)",
             "Get-FileHash -LiteralPath $t -Algorithm SHA256",
             DIGEST,
-            "R 'digest'",
+            "Refuse 'digest'",
             "& $t version",
             "$n -eq 'drover-engine 0.10.0 contract 1'",
-            "R 'run'",
-            "if(Test-Path -LiteralPath $f){R 'present'}",
+            "Refuse 'run'",
+            "if(Test-Path -LiteralPath $f){Refuse 'present'}",
             "[IO.File]::Move($t,$f)",
             "__drover_engine_installed|",
         ];
@@ -284,15 +284,15 @@ mod tests {
         let order = [
             "Get-FileHash",
             "& $t version",
-            "R 'run'",
+            "Refuse 'run'",
             "Test-Path -LiteralPath $f -PathType Leaf",
-            "R 'absent'",
+            "Refuse 'absent'",
             "& $f version",
             "$n -eq 'drover-engine 0.9.0 contract 1'",
-            "R 'changed'",
+            "Refuse 'changed'",
             "[IO.File]::Move($f,$a)",
             "[IO.File]::Move($t,$f)",
-            "[IO.File]::Move($a,$f);R 'place'",
+            "[IO.File]::Move($a,$f);Refuse 'place'",
             "__drover_engine_installed|'+$v",
         ];
         let mut from = 0;
@@ -301,7 +301,7 @@ mod tests {
             assert!(found.is_some(), "{step} is missing or out of order");
             from += found.unwrap();
         }
-        assert!(!script.contains("R 'present'"));
+        assert!(!script.contains("Refuse 'present'"));
     }
 
     #[test]

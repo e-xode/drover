@@ -138,7 +138,7 @@ export function createMockBackend(search) {
       return null
     }
     if (host === '') {
-      return params.get('local') === 'engine' ? 'engine_required' : null
+      return ['engine', 'outdated'].includes(params.get('local')) ? 'engine_required' : null
     }
     if (host === 'engine.example.test') {
       return params.get('engine')
@@ -147,6 +147,9 @@ export function createMockBackend(search) {
   }
 
   function isOutdated(host) {
+    if (host === '') {
+      return params.get('local') === 'outdated' && !engines.has(host)
+    }
     return host.startsWith('staging') && (params.has('states') || params.has('outdated')) && !engines.has(host)
   }
 

@@ -153,7 +153,22 @@ function needsOf(machineId) {
   return fleet.status[machineId]?.needs
 }
 
+function updatesInPlace(machine) {
+  return Boolean(machine.local && fleet.status[machine.id]?.outdated && needsOf(machine.id)?.code === 'engine_required')
+}
+
+function installLabel(machine) {
+  const installing = engineOf(machine.id)?.installing
+  if (updatesInPlace(machine)) {
+    return installing ? t('machines.engineUpdating') : t('machines.engineUpdate')
+  }
+  return installing ? t('machines.engineInstalling') : t('machines.engineInstall')
+}
+
 function needsText(machine) {
+  if (updatesInPlace(machine)) {
+    return t('errors.engine_outdated_local')
+  }
   const key = errorKey(needsOf(machine.id))
   return t(machine.local && te(`${key}_local`) ? `${key}_local` : key)
 }
@@ -261,7 +276,7 @@ function isConnecting(machineId) {
           <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
           <div v-if="canInstall(machine.id)" class="machine__actions">
             <button class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
-              {{ engineOf(machine.id)?.installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
+              {{ installLabel(machine) }}
             </button>
           </div>
         </div>

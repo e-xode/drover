@@ -219,11 +219,13 @@ impl Asker {
         }
     }
 
-    fn without_engine(&self, offered: bool, state: CoreError) -> Result<Listing, CoreError> {
-        match self {
-            Asker::Windows(..) if !offered => Err(CoreError::WindowsMachine),
-            _ => Ok(Listing::needing(state)),
+    async fn without_engine(&self, state: CoreError) -> Listing {
+        let mut listing = Listing::needing(state);
+        if let Asker::Local(engine) = self {
+            let asked = locally(engine, LOCAL_PATIENCE, |engine| Ok(engine.needs_update()));
+            listing.outdated = asked.await.unwrap_or(false);
         }
+        listing
     }
 }
 
@@ -541,13 +543,7 @@ impl Drover {
     async fn check(&self, connection: &Arc<Connection>) -> Result<(), CoreError> {
         if let Remote::Windows(shell) = self.remote_of(connection).await? {
             let asker = Asker::Windows(connection.clone(), shell);
-            return match asker.one(ask::version()).await {
-                Err(CoreError::EngineRequired) if self.carries(asker.system()) => {
-                    Err(CoreError::EngineRequired)
-                }
-                Err(CoreError::EngineRequired) => Err(CoreError::WindowsMachine),
-                answered => answered.map(drop),
-            };
+            return asker.one(ask::version()).await.map(drop);
         }
         let command = through_sh(&tmux::check_command(self.offered));
         let output = connection.exec(&command).await?;
@@ -562,7 +558,7 @@ impl Drover {
     }
 
     async fn remote_of(&self, connection: &Connection) -> Result<Remote, CoreError> {
-        if !connection.is_windows() {
+        if !connection.is_windows() || !self.carries(windows_cli::SYSTEM) {
             return Ok(Remote::Sh);
         }
         let output = connection.exec(&windows_cli::probe_command()).await?;
@@ -585,7 +581,7 @@ impl Drover {
             return Ok(Way::Asked(Asker::Local(engine)));
         }
         let connection = self.connection(machine_id).await?;
-        if !connection.is_windows() {
+        if !connection.is_windows() || !self.carries(windows_cli::SYSTEM) {
             return Ok(Way::Sh);
         }
         let link = self.link(machine_id).await;
@@ -909,7 +905,7 @@ impl Drover {
                 }
             }
             Err(state @ (CoreError::EngineRequired | CoreError::EngineUnusable)) => {
-                asker.without_engine(self.carries(asker.system()), state)
+                Ok(asker.without_engine(state).await)
             }
             Err(err) => Err(err),
         }

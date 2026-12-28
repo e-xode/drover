@@ -18,7 +18,10 @@ All notable changes to Drover are documented here. The format follows
   host key, then the usual click that installs the engine; editing it offers its name and its
   removal. Its sessions are kept by the Drover engine on the computer itself: nothing goes through
   SSH or the network, the application writes the engine file and talks to it directly. It can be
-  added once. The Windows application will offer it once it carries the Windows engine.
+  added once. The Windows application will offer it once it carries the Windows engine. It needs
+  the engine of version 0.10.0: an older one already on the computer is shown as to update, and
+  the click replaces it. A machine reached over SSH with the engine of 0.9.0 is not asked to
+  update.
 - The engine answers a conversation on its input (`ask`) and attaches without a terminal
   (`attach --frames`) on Linux as it does on Windows. The application uses them for this computer,
   so that listing its sessions every five seconds starts no program.
@@ -32,6 +35,7 @@ All notable changes to Drover are documented here. The format follows
 - The configuration file gains a `local` field for this computer. An earlier version of Drover
   refuses a configuration file that holds it: remove this computer from the list before going
   back to 0.9.0.
+- Version 0.10.0.
 - On Windows, the engine starts its background process only when no job of the starting program
   still holds it, whatever the depth of the jobs, and refuses otherwise instead of opening
   sessions that would be closed with that program. Writing to a client that no longer reads, and

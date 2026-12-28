@@ -231,4 +231,12 @@ describe('a finished tab, once seen', () => {
     await actions.installEngine(added.id)
     expect(state.status[added.id].needs).toBeFalsy()
   })
+
+  it('tells an engine of this computer that is too old from one that is missing', async () => {
+    const { state, actions } = await setup('local=outdated')
+    const added = await actions.addLocalMachine('This computer')
+    expect(state.status[added.id]).toMatchObject({ needs: { code: 'engine_required' }, outdated: true })
+    await actions.installEngine(added.id)
+    expect(state.status[added.id]).toMatchObject({ needs: null, outdated: false })
+  })
 })

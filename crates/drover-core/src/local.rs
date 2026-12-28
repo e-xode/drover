@@ -1,6 +1,6 @@
 use crate::ask::{self, Reply};
 use crate::engine_bundle::BundledEngine;
-use crate::engine_cli::{self, Survey};
+use crate::engine_cli::{self, Survey, CONVERSING};
 use crate::error::CoreError;
 use crate::images;
 use crate::keys::write_private;
@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -33,6 +33,8 @@ const ASIDE: &str = ".aside";
 const PASTED: &str = "paste-";
 const IMAGE_AGE: Duration = Duration::from_secs(24 * 3600);
 const RUNTIME_VARIABLE: &str = "DROVER_ENGINE_RUNTIME_DIR";
+const VERSION_MAX: u64 = 256;
+const VERSION_PATIENCE: Duration = Duration::from_secs(10);
 const BUSY_ATTEMPTS: u32 = 50;
 const BUSY_PAUSE: Duration = Duration::from_millis(10);
 #[cfg(windows)]
@@ -132,14 +134,38 @@ fn started(command: &mut Command) -> io::Result<Child> {
     }
 }
 
-fn says_version(file: &Path) -> Result<String, CoreError> {
-    let output = started(engine_command(file, &["version".to_string()]).stdout(Stdio::piped()))
-        .and_then(Child::wait_with_output)
-        .map_err(|_| CoreError::EngineUnusable)?;
-    if !output.status.success() {
-        return Err(CoreError::EngineUnusable);
+fn first_words(said: ChildStdout) -> io::Result<String> {
+    let mut words = String::new();
+    said.take(VERSION_MAX).read_to_string(&mut words)?;
+    Ok(words)
+}
+
+fn says_version_within(file: &Path, patience: Duration) -> Result<String, CoreError> {
+    let mut command = engine_command(file, &["version".to_string()]);
+    let mut child =
+        started(command.stdout(Stdio::piped())).map_err(|_| CoreError::EngineUnusable)?;
+    let said = child.stdout.take().ok_or(CoreError::EngineUnusable)?;
+    let (sender, heard) = channel();
+    thread::Builder::new().spawn(move || {
+        let _ = sender.send(first_words(said));
+    })?;
+    let words = match heard.recv_timeout(patience) {
+        Ok(words) => words,
+        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CoreError::EngineUnusable);
+        }
+    };
+    let ended = child.wait().map_err(|_| CoreError::EngineUnusable)?;
+    match words {
+        Ok(words) if ended.success() => Ok(words.trim().to_string()),
+        _ => Err(CoreError::EngineUnusable),
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn says_version(file: &Path) -> Result<String, CoreError> {
+    says_version_within(file, VERSION_PATIENCE)
 }
 
 #[cfg(unix)]
@@ -217,8 +243,9 @@ impl Helper {
         let mut ended = 0;
         while ended < requests.len() {
             let from = answered.len();
-            let read = self.output.read_line(&mut answered)?;
-            if read == 0 || answered.len() > REPLIES_MAX {
+            let room = (REPLIES_MAX - from) as u64;
+            let read = (&mut self.output).take(room).read_line(&mut answered)?;
+            if read == 0 || !answered.ends_with('\n') {
                 return Err(ErrorKind::UnexpectedEof.into());
             }
             if ask::is_end(&answered[from..]) {
@@ -433,6 +460,13 @@ impl LocalEngine {
         says_version(&self.file).map(Some)
     }
 
+    pub fn needs_update(&self) -> bool {
+        let installed = self.installed().ok().flatten();
+        installed
+            .and_then(|line| engine_cli::read_version(&line).ok())
+            .is_some_and(|installed| installed < CONVERSING)
+    }
+
     fn folder(&self) -> Result<&Path, CoreError> {
         self.file
             .parent()
@@ -488,7 +522,8 @@ impl LocalEngine {
             return Err(CoreError::EngineUnsupported);
         }
         let found = self.installed()?;
-        if engine_cli::judge(found.as_deref(), engine.version)? == Survey::Installed {
+        let judged = engine_cli::judge_needing(found.as_deref(), engine.version, CONVERSING)?;
+        if judged == Survey::Installed {
             return Ok(());
         }
         for left in entries_named(self.folder()?, ASIDE) {
@@ -606,12 +641,14 @@ mod tests {
         const NEWER: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.9.0 contract 1'\n";
         const CONVERSING: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.9.0 contract 1'; exit 0; }\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.9.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
 
+        const LATEST: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.10.0 contract 1'; exit 0; }\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.10.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
+
         struct Computer {
             home: tempfile::TempDir,
             engine: LocalEngine,
         }
 
-        fn computer() -> Computer {
+        fn empty() -> Computer {
             let home = tempfile::tempdir().unwrap();
             let file = home.path().join("share/engine/drover-engine");
             let engine = LocalEngine::at(LINUX, file, home.path().join("images"));
@@ -629,7 +666,7 @@ mod tests {
 
         impl Computer {
             fn holding(binary: &[u8]) -> Self {
-                let computer = computer();
+                let computer = empty();
                 fs::create_dir_all(computer.engine.file.parent().unwrap()).unwrap();
                 fs::write(&computer.engine.file, binary).unwrap();
                 reserve(&computer.engine.file, 0o700).unwrap();
@@ -654,7 +691,7 @@ mod tests {
 
         #[test]
         fn the_engine_is_written_checked_and_reserved_to_the_user() {
-            let computer = computer();
+            let computer = empty();
             assert_eq!(
                 computer.engine.ask(&[ask::list()]).unwrap_err().code(),
                 "engine_required"
@@ -705,6 +742,40 @@ mod tests {
         }
 
         #[test]
+        fn an_engine_that_cannot_converse_is_updated_by_one_that_can() {
+            let computer = Computer::holding(NEWER);
+            let before = computer.engine.ask(&[ask::list()]).unwrap_err();
+            assert_eq!(before.code(), "engine_required");
+            assert!(computer.engine.needs_update());
+            let same = carried(CONVERSING, "0.9.0");
+            computer.engine.install(&same).unwrap();
+            assert_eq!(fs::read(&computer.engine.file).unwrap(), NEWER);
+            computer.engine.install(&carried(LATEST, "0.10.0")).unwrap();
+            assert_eq!(fs::read(&computer.engine.file).unwrap(), LATEST);
+            assert!(!computer.engine.needs_update());
+            let listed = computer.engine.ask(&[ask::list()]).unwrap();
+            assert!(listed[0].as_ref().unwrap().contains("drv_a_bash_1"));
+            assert_eq!(computer.folder(), ["drover-engine"]);
+            assert!(!empty().engine.needs_update());
+        }
+
+        #[test]
+        fn an_engine_that_never_answers_is_not_waited_for() {
+            let silent = Computer::holding(b"#!/bin/sh\nexec sleep 30\n");
+            let asked = std::time::Instant::now();
+            let heard = says_version_within(&silent.engine.file, Duration::from_millis(300));
+            assert_eq!(heard.unwrap_err().code(), "engine_unusable");
+            assert!(asked.elapsed() < Duration::from_secs(10));
+            let endless = Computer::holding(b"#!/bin/sh\nexec yes drover-engine\n");
+            assert!(says_version(&endless.engine.file).is_err());
+            let unending = Computer::holding(
+                b"#!/bin/sh\n[ \"$1\" = ask ] || exit 0\nread -r line; exec yes | tr -d '\\n'\n",
+            );
+            let asked = unending.engine.ask(&[ask::list()]);
+            assert_eq!(asked.unwrap_err().code(), "engine_required");
+        }
+
+        #[test]
         fn an_engine_of_another_contract_or_a_link_is_never_replaced() {
             let other: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.8.0 contract 2'\n";
             let foreign = Computer::holding(other);
@@ -713,7 +784,7 @@ mod tests {
             assert_eq!(refused.unwrap_err().code(), "engine_version");
             assert_eq!(foreign.identity(), kept);
 
-            let linked = computer();
+            let linked = empty();
             let aside = linked.home.path().join("aside");
             fs::write(&aside, EARLIER).unwrap();
             reserve(&aside, 0o700).unwrap();
@@ -783,7 +854,7 @@ mod tests {
 
         #[test]
         fn a_pasted_image_is_kept_for_the_user_only_and_old_ones_leave() {
-            let computer = computer();
+            let computer = empty();
             let typed = computer.engine.save_image("paste-1.png", b"image").unwrap();
             let path = computer.home.path().join("images/paste-1.png");
             assert_eq!(typed, path.to_str().unwrap());

@@ -305,8 +305,8 @@ function remove() {
         </label>
       </fieldset>
       <p v-if="windows" class="machine-dialog__notice" role="alert">
-          {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
-        </p>
+        {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
+      </p>
     </form>
     <template v-else-if="step === 'identity'">
       <p>{{ t('machines.identityIntro', { host: values.host }) }}</p>

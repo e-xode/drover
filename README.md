@@ -44,6 +44,7 @@ you already have. What keeps the sessions alive depends on the machine:
 
 | Machine | Sessions are kept by |
 | --- | --- |
+| This computer (Linux x86_64 desktop) | Drover's own session engine, with no SSH server and no network |
 | Linux x86_64 server | Drover's own session engine, which Drover offers to install |
 | Linux on ARM, macOS | `tmux`, which you install yourself |
 | Windows | nothing yet: Drover cannot open sessions there |
@@ -100,7 +101,17 @@ The engine needs `sha256sum` and a home folder where a file may be executed. Whe
 missing, no new session can be opened on an x86_64 Linux server; those already in `tmux` stay
 usable.
 
-To add a machine, give its address and user. Drover shows one command to run on the machine: paste
+### This computer
+
+On an x86_64 Linux desktop, the dialog that adds a machine starts with a choice: **Remote machine**
+or **This computer**. This computer needs a name only: no address, no key, no host key, and nothing
+goes through SSH or the network. Its sessions are kept by the same engine, in the same file of your
+home folder, installed by the same click; `tmux` is not used. It can be added once. It needs the
+engine of version 0.10.0 or later: if an older one is already there, Drover says so and your click
+updates it. Machines you reach over SSH are not asked to update for this. The Windows and Android
+applications do not offer this choice yet.
+
+To add a remote machine, give its address and user. Drover shows one command to run on the machine: paste
 the line it prints and Drover compares it for you. It then tries the key, and only if the machine
 refuses it, shows the command that authorises it. Nothing is saved until the connection works. The
 pencil next to a machine edits or removes it.
@@ -164,6 +175,9 @@ Close Drover, edit, start it again.
   cursor blink (it keeps the processor awake while nothing happens), and `"renderer": "dom"` stops
   the graphics card from drawing the visible terminal, if it shows wrong on your machine. A version
   before 0.7.0 refuses a file that has them: remove them before going back.
+- This computer is written `{ "label": "This computer", "local": true }`, without `host`, `user`
+  or `hostKey`, and only once. A version before 0.10.0 refuses a file that has it: remove this
+  computer from the list before going back.
 - A machine needs `host` and `user`; Drover fills in its `id`. Without a `hostKey`, it asks you to
   check the machine first. A `hostKey` you write yourself is trusted as it is.
 - Drover maintains `keys`, the names of imported keys. A machine uses one of them with
