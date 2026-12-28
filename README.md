@@ -436,7 +436,8 @@ Close Drover, edit, start it again.
   the custom theme: `base`, one of the five names above, then `ui` (15 colours) and `terminal`
   (21 colours, the names xterm.js uses), written in full by the settings window the first time
   « Custom » is chosen. A colour is `#rrggbb`, and `#rrggbbaa` for `overlay` only. One that is
-  missing or badly written takes the value of `base`, and the settings window lists it. A
+  missing or badly written takes the value of `base`, and the settings window lists it; such a
+  value, or an unknown theme word, is dropped at the next change Drover writes to the file. A
   version before this one refuses a file that has `theme` or `customTheme`: choose Night and
   remove `customTheme` before going back.
 - Two optional keys under `terminal`, absent until you add them: `"cursorBlink": true` makes the

@@ -21,7 +21,8 @@ you add.
   keychain.
 - The list of your machines: name, address, port, user, verified host key and, on a computer, the
   name of the key a machine uses.
-- The settings: language and terminal.
+- The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
+  last theme is also kept in the local storage of the application, to show it from start-up.
 - The state of the display: whether you skipped the creation of the key, the machines you folded
   and the finished sessions you have already looked at.
 
@@ -118,7 +119,9 @@ aux machines que vous ajoutez.
   système.
 - La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et, sur un
   ordinateur, le nom de la clé qu'une machine utilise.
-- Les réglages : langue et terminal.
+- Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
+  du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
+  démarrage.
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées et les
   sessions terminées déjà consultées.
 
