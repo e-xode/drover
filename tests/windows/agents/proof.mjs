@@ -459,6 +459,8 @@ function claudeHome(home, project) {
     projects: { [project.replaceAll('\\', '/')]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } }
   }
   writeFileSync(join(home, '.claude.json'), JSON.stringify(settings))
+  mkdirSync(join(home, '.claude'), { recursive: true })
+  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'default' } }))
 }
 
 function claudeEnv() {

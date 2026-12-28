@@ -37,5 +37,17 @@ $env:PROOF_PREFIX_CLAUDE = Join-Path $Work 'npm-claude'
 $env:PROOF_PREFIX_CLAUDE_BESIDE = Join-Path $Work 'npm-claude-beside'
 $env:PROOF_PREFIX_OPENCODE2 = Join-Path $Work 'npm-opencode2'
 $env:PROOF_PREFIX_OPENCODE1 = Join-Path $Work 'npm-opencode1'
-& node ./tests/windows/agents/proof.mjs
-if ($LASTEXITCODE -ne 0) { throw "the proof did not run: $LASTEXITCODE" }
+$Newer = Join-Path $env:ProgramFiles 'PowerShell\7'
+$Aside = Join-Path $env:ProgramFiles 'PowerShell\7-aside'
+$Moved = $false
+if ($env:PROOF_SHELL -eq '5' -and (Test-Path -LiteralPath $Newer)) {
+  Rename-Item -LiteralPath $Newer -NewName '7-aside'
+  $Moved = $true
+  Write-Host '== PowerShell 7 is set aside: the tabs run Windows PowerShell 5.1'
+}
+try {
+  & node ./tests/windows/agents/proof.mjs
+  if ($LASTEXITCODE -ne 0) { throw "the proof did not run: $LASTEXITCODE" }
+} finally {
+  if ($Moved) { Rename-Item -LiteralPath $Aside -NewName '7' }
+}
