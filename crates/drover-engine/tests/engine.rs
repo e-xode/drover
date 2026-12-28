@@ -96,7 +96,8 @@ impl Engine {
             .args(arguments)
             .env(BASE_VARIABLE, self.base.path())
             .env("HOME", self.home.path())
-            .env("SSH_AUTH_SOCK", "/run/agent.example.test");
+            .env("SSH_AUTH_SOCK", "/run/agent.example.test")
+            .env("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22");
         command
     }
 
@@ -779,6 +780,22 @@ fn a_tab_does_not_inherit_the_connection_that_started_the_daemon() {
     let mut client = Client::attach(&engine, "drv_fresh_bash_1", USUAL);
     client.send("echo \"agent=[$SSH_AUTH_SOCK] term=[$TERM]\"\r");
     client.wait("agent=[] term=[xterm-256color]");
+}
+
+#[test]
+fn a_tab_keeps_the_agent_of_a_daemon_started_outside_a_connection() {
+    let engine = Engine::new();
+    let started = engine
+        .command(&["new", "drv_desk_bash_1"])
+        .env_remove("SSH_CONNECTION")
+        .env_remove("SSH_CLIENT")
+        .env_remove("SSH_TTY")
+        .output()
+        .unwrap();
+    assert!(started.status.success());
+    let mut client = Client::attach(&engine, "drv_desk_bash_1", USUAL);
+    client.send("echo \"agent=[$SSH_AUTH_SOCK] from=[$SSH_CONNECTION]\"\r");
+    client.wait("agent=[/run/agent.example.test] from=[]");
 }
 
 #[test]

@@ -17,6 +17,10 @@ body,
   margin: 0;
 }
 
+#app {
+  padding: $safe-top $safe-right $safe-bottom $safe-left;
+}
+
 body {
   background: $color-bg;
   color: $color-text;

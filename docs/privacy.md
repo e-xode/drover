@@ -1,0 +1,181 @@
+# Drover privacy policy
+
+Last updated: 2026-12-28. [Version française](#politique-de-confidentialité-de-drover) below.
+
+Drover is published by **E-XODE**, which you can reach through <https://www.e-xode.net>. This policy
+covers the Drover application on Android (`dev.exode.drover`), Windows and Linux. It describes what
+the code of the application does; the code is public, in this repository.
+
+## In short
+
+Drover has no account, no advertising and no analytics. E-XODE runs no server for Drover and
+receives no data from the application. The application connects directly, over SSH, to the machines
+you add.
+
+## What is kept on your device
+
+- The SSH key of the device, created by the application. It is kept in the system keychain. Where
+  there is none that Drover can use (Android always, a computer sometimes), it is kept in the file
+  `device_key` of the application data folder, encrypted with your passphrase; the passphrase is
+  never stored and cannot be recovered. On a computer, the keys you import are kept in the system
+  keychain.
+- The list of your machines: name, address, port, user, verified host key and, on a computer, the
+  name of the key a machine uses.
+- The settings: language and terminal.
+- The state of the display: the machines you folded and the finished sessions you have already
+  looked at.
+
+Terminal content is kept in memory only, while it is displayed. On Android, Drover keeps all of
+this out of the system backup and out of a transfer to another device.
+
+## What is sent, and to whom
+
+Only to the machines you have added, over an encrypted SSH connection:
+
+- your user name on the machine, the public key and a signature; never the private key;
+- what you type or paste into a terminal;
+- the images you paste into a terminal (10 MB at most), copied to `~/.cache/drover/images` on the
+  machine; images older than a day are deleted there at the next paste;
+- the commands that list, open, name, order and close your sessions;
+- Drover's session engine, only when you ask for it to be installed or updated. It runs on the
+  machine, does not listen on the network and does not write terminal content to disk.
+
+If you give a machine by name, your device asks its usual DNS service for the address. Before a
+machine is saved, Drover contacts the address you typed to read its host key, then logs in there
+with the user name you gave and the key of the device, to check that the machine accepts it.
+
+The programs you run on your machines, a coding agent for instance, follow the rules of their own
+publishers.
+
+## Sharing
+
+E-XODE sells, rents and shares no data: it receives none. The store that delivered the application
+(Google Play, for instance) and the system of the device may process data about its installation
+and operation under their own rules and your settings; E-XODE can see the statistics and error
+reports that the store provides to publishers.
+
+## Permissions on Android
+
+Internet access only, to reach your machines.
+
+## Retention and deletion
+
+The data stays on the device for as long as you keep it. Removing a machine in Drover erases its
+record on the device; its sessions go on on the machine. On Android, clearing the application's
+data or uninstalling it deletes everything kept on the device, key included. On a computer, the
+machines and the settings are in the file `~/.drover/config.json`, the keys in the system keychain
+(entries of `dev.exode.drover`) and, where the key is protected by a passphrase, in the application
+data folder: `~/.local/share/dev.exode.drover` on Linux, `%APPDATA%\dev.exode.drover` on Windows.
+Delete them to remove everything.
+
+On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
+folder `~/.cache/drover` and, if it is installed, the engine (the [README](../README.md) says how).
+
+## Children
+
+Drover is a tool for people who administer servers. It is not directed at children.
+
+## Your rights
+
+As E-XODE holds no data from the application, it has nothing to show, correct or erase: everything
+is on your device and on your machines.
+
+## Changes
+
+A change to this policy is published on this page with a new date; the history of the page is
+public.
+
+---
+
+# Politique de confidentialité de Drover
+
+Dernière mise à jour : 2026-12-28.
+
+Drover est édité par **E-XODE**, que vous pouvez joindre par <https://www.e-xode.net>. Cette
+politique porte sur l'application Drover pour Android (`dev.exode.drover`), Windows et Linux. Elle
+décrit ce que fait le code de l'application ; ce code est public, dans ce dépôt.
+
+## En bref
+
+Drover n'a ni compte, ni publicité, ni mesure d'audience. E-XODE n'exploite aucun serveur pour
+Drover et ne reçoit aucune donnée de l'application. L'application se connecte directement, en SSH,
+aux machines que vous ajoutez.
+
+## Ce qui est gardé sur votre appareil
+
+- La clé SSH de l'appareil, créée par l'application. Elle est gardée dans le trousseau du système.
+  Là où Drover n'en a pas à sa disposition (toujours sur Android, parfois sur un ordinateur), elle
+  est gardée dans le fichier `device_key` du dossier de données de l'application, chiffrée par
+  votre phrase de passe ; la phrase de passe n'est jamais enregistrée et ne peut pas être
+  retrouvée. Sur un ordinateur, les clés que vous importez sont gardées dans le trousseau du
+  système.
+- La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et, sur un
+  ordinateur, le nom de la clé qu'une machine utilise.
+- Les réglages : langue et terminal.
+- L'état de l'affichage : les machines repliées et les sessions terminées déjà consultées.
+
+Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage. Sur Android, Drover
+tient tout cela hors de la sauvegarde du système et hors d'un transfert vers un autre appareil.
+
+## Ce qui est envoyé, et à qui
+
+Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
+
+- votre nom d'utilisateur sur la machine, la clé publique et une signature ; jamais la clé privée ;
+- ce que vous tapez ou collez dans un terminal ;
+- les images que vous collez dans un terminal (10 Mo au plus), copiées dans
+  `~/.cache/drover/images` sur la machine ; les images de plus d'un jour y sont supprimées au
+  collage suivant ;
+- les commandes qui listent, ouvrent, nomment, ordonnent et ferment vos sessions ;
+- le moteur de sessions de Drover, seulement quand vous demandez son installation ou sa mise à
+  jour. Il fonctionne sur la machine, n'écoute pas sur le réseau et n'écrit pas le contenu des
+  terminaux sur le disque.
+
+Si vous désignez une machine par un nom, votre appareil demande son adresse à son service DNS
+habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse que vous avez saisie pour
+lire sa clé d'hôte, puis s'y connecte avec le nom d'utilisateur donné et la clé de l'appareil, pour
+vérifier que la machine l'accepte.
+
+Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
+de leurs propres éditeurs.
+
+## Partage
+
+E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. La boutique qui a
+fourni l'application (Google Play, par exemple) et le système de l'appareil peuvent traiter des
+données sur son installation et son fonctionnement, selon leurs propres règles et vos réglages ;
+E-XODE peut voir les statistiques et les rapports d'erreurs que la boutique fournit aux éditeurs.
+
+## Autorisations sur Android
+
+L'accès à Internet seulement, pour joindre vos machines.
+
+## Conservation et suppression
+
+Les données restent sur l'appareil tant que vous les gardez. Retirer une machine dans Drover efface
+son enregistrement sur l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer
+les données de l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé
+comprise. Sur un ordinateur, les machines et les réglages sont dans le fichier
+`~/.drover/config.json`, les clés dans le trousseau du système (entrées de `dev.exode.drover`) et,
+quand la clé est protégée par une phrase de passe, dans le dossier de données de l'application :
+`~/.local/share/dev.exode.drover` sous Linux, `%APPDATA%\dev.exode.drover` sous Windows.
+Supprimez-les pour tout retirer.
+
+Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
+`~/.ssh/authorized_keys`, le dossier `~/.cache/drover` et, s'il est installé, le moteur (la marche
+à suivre est dans le [README](../README.md)).
+
+## Enfants
+
+Drover est un outil pour les personnes qui administrent des serveurs. Il ne s'adresse pas aux
+enfants.
+
+## Vos droits
+
+E-XODE ne détenant aucune donnée issue de l'application, elle n'a rien à montrer, à rectifier ni à
+effacer : tout est sur votre appareil et sur vos machines.
+
+## Modifications
+
+Toute modification de cette politique est publiée sur cette page avec une nouvelle date ;
+l'historique de la page est public.

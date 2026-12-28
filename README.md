@@ -6,7 +6,7 @@ Drover is for people who run coding agents on several machines, with several ses
 keeps them all in one list: every machine, every session, one click from the terminal where the
 agent is working.
 
-![Drover: machines and their sessions on the left, the tabs and terminal of the selected session on the right](docs/images/overview.png)
+![Drover: three machines and their sessions on the left, each marked as working, waiting or done; on the right, the Claude Code, OpenCode and Bash tabs of the selected session, with Claude Code at work in the terminal](docs/images/overview.png)
 
 ## Finding your way
 
@@ -106,10 +106,11 @@ usable.
 On an x86_64 Linux desktop, the dialog that adds a machine starts with a choice: **Remote machine**
 or **This computer**. This computer needs a name only: no address, no key, no host key, and nothing
 goes through SSH or the network. Its sessions are kept by the same engine, in the same file of your
-home folder, installed by the same click; `tmux` is not used. It can be added once. It needs the
-engine of version 0.10.0 or later: if an older one is already there, Drover says so and your click
-updates it. Machines you reach over SSH are not asked to update for this. The Windows and Android
-applications do not offer this choice yet.
+home folder, installed by the same click; `tmux` is not used. It can be added once. Its tabs keep
+the SSH agent of your desktop session (`SSH_AUTH_SOCK`), unless the engine was started from an SSH
+connection. It needs the engine of version 0.10.0 or later: if an older one is already there,
+Drover says so and your click updates it. Machines you reach over SSH are not asked to update for
+this. The Windows and Android applications do not offer this choice yet.
 
 To add a remote machine, give its address and user. Drover shows one command to run on the machine: paste
 the line it prints and Drover compares it for you. It then tries the key, and only if the machine
@@ -208,8 +209,8 @@ Then open <http://localhost:1420>.
 | Linux, Android packages | `./scripts/build-linux.sh`, `./scripts/build-android.sh` |
 | Windows installer | GitHub Actions, workflow `installers` |
 
-More in [architecture](docs/architecture.md), [building](docs/building.md) and the
-[changelog](CHANGELOG.md).
+More in [architecture](docs/architecture.md), [building](docs/building.md), the
+[privacy policy](docs/privacy.md) and the [changelog](CHANGELOG.md).
 
 ## Contributing and licence
 

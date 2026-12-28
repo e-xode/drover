@@ -21,7 +21,8 @@ const FALLBACK_SHELL: &str = "/bin/sh";
 const PASSWD: &str = "/etc/passwd";
 const TERM: &str = "xterm-256color";
 const COLORTERM: &str = "truecolor";
-const STALE_VARIABLES: [&str; 4] = ["SSH_AUTH_SOCK", "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
+const AGENT_VARIABLE: &str = "SSH_AUTH_SOCK";
+const CONNECTION_VARIABLES: [&str; 3] = ["SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
 const UNKNOWN_SIZE: Size = Size { cols: 80, rows: 24 };
 
 pub struct Terminal {
@@ -70,12 +71,22 @@ fn accept_utf8_input(terminal: impl AsFd) -> Result<(), Failure> {
     Ok(tcsetattr(&terminal, OptionalActions::Now, &modes)?)
 }
 
+fn stale_variables(is_set: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    if CONNECTION_VARIABLES.iter().any(|name| is_set(name)) {
+        let mut stale = CONNECTION_VARIABLES.to_vec();
+        stale.push(AGENT_VARIABLE);
+        stale
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
     let (master, slave, tty) = open_pair()?;
     set_size(&master, size)?;
     accept_utf8_input(&slave)?;
     let mut command = Command::new(OWN_EXECUTABLE);
-    for name in STALE_VARIABLES {
+    for name in stale_variables(|name| env::var_os(name).is_some()) {
         command.env_remove(name);
     }
     let shell = command
@@ -141,6 +152,17 @@ mod tests {
         dev:x:1000:1000:Dev,,,:/home/dev:/usr/bin/zsh\n\
         broken:x:1001:1001\n\
         ten:x:10:10:ten:/home/ten:/bin/dash\n";
+
+    #[test]
+    fn the_agent_of_a_connection_is_forgotten_and_the_one_of_the_desktop_is_kept() {
+        assert!(stale_variables(|name| name == AGENT_VARIABLE).is_empty());
+        assert!(stale_variables(|_| false).is_empty());
+        for connection in CONNECTION_VARIABLES {
+            let stale = stale_variables(|name| name == connection);
+            assert!(stale.contains(&AGENT_VARIABLE), "{connection}");
+            assert_eq!(stale.len(), 4);
+        }
+    }
 
     #[test]
     fn the_shell_is_the_one_of_the_account() {

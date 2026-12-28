@@ -1,0 +1,5 @@
+First version on Google Play.
+- All your machines and their sessions in one list
+- Full terminals, with a key bar for the phone
+- The state of each session, when the agent reports it
+- An SSH key created on the device, encrypted with your passphrase

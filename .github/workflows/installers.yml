@@ -17,7 +17,7 @@ on:
         type: boolean
         default: true
       android:
-        description: Build the Android package (signed with a test key)
+        description: Build the Android package and app bundle (signed with a test key)
         type: boolean
         default: true
   push:

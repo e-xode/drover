@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { actions, fleet } from '../stores/fleet'
 import KeyImport from './KeyImport.vue'
+import PrivacyDialog from './PrivacyDialog.vue'
 
 const { t } = useI18n()
 const passphrase = ref('')
@@ -11,6 +12,7 @@ const repeat = ref('')
 const busy = ref(false)
 const error = ref('')
 const importing = ref(false)
+const privacy = ref(false)
 
 const creating = computed(() => fleet.key.state === 'missing')
 const mismatch = computed(() => creating.value && fleet.key.needsPassphrase && repeat.value !== '' && repeat.value !== passphrase.value)
@@ -69,6 +71,8 @@ async function submit() {
         {{ t('key.importAction') }}
       </button>
     </form>
+    <button class="button button--ghost" type="button" @click="privacy = true">{{ t('privacy.open') }}</button>
+    <PrivacyDialog v-if="privacy" @close="privacy = false" />
   </main>
 </template>
 

@@ -6,6 +6,7 @@ ABI_TARGET="${DROVER_ANDROID_TARGET:-aarch64}"
 KEYSTORE="${DROVER_ANDROID_KEYSTORE:-$HOME/.config/drover/android-release.jks}"
 KEYSTORE_PASSWORD_FILE="${DROVER_ANDROID_KEYSTORE_PASSWORD_FILE:-$HOME/.config/drover/android-release.password}"
 KEY_ALIAS="${DROVER_ANDROID_KEY_ALIAS:-drover}"
+TARGET_SDK=36
 
 need node "Node 24 is required (see .nvmrc)."
 need cargo "Install Rust with rustup (user level)."
@@ -18,6 +19,7 @@ if [ -z "${NDK_HOME:-}" ]; then
 fi
 BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
 [ -x "$BUILD_TOOLS/apksigner" ] || fail "apksigner not found in the Android build-tools."
+[ -x "$JAVA_HOME/bin/jarsigner" ] || fail "jarsigner not found in the JDK."
 require_free_gb "${DROVER_MIN_FREE_GB:-8}"
 clean_before_release
 require_locked
@@ -43,34 +45,46 @@ if [ ! -d src-tauri/gen/android ]; then
   git checkout -- src-tauri/icons 2>/dev/null || true
 fi
 
-node scripts/android-harden.mjs
+node scripts/android-harden.mjs "$TARGET_SDK"
 
 say "Building Drover $(app_version) for Android ($ABI_TARGET)"
-with_disk_guard env CI=true npx tauri android build --apk --target "$ABI_TARGET" --features bundled-engine
+with_disk_guard env CI=true npx tauri android build --apk --aab --target "$ABI_TARGET" --features bundled-engine
 
 UNSIGNED="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)"
 [ -n "$UNSIGNED" ] || fail "no APK was produced."
+UNSIGNED_BUNDLE="$(find src-tauri/gen/android/app/build/outputs/bundle -name '*release*.aab' | head -1)"
+[ -n "$UNSIGNED_BUNDLE" ] || fail "no app bundle was produced."
 fresh_artifacts android
-OUTPUT="$ARTIFACTS/android/drover-$(app_version)-$ABI_TARGET.apk"
+NAME="$ARTIFACTS/android/drover-$(app_version)-$ABI_TARGET"
 ALIGNED="$ARTIFACTS/android/aligned.apk"
 "$BUILD_TOOLS/zipalign" -f 4 "$UNSIGNED" "$ALIGNED"
 
+TEST_KEY_DIR=""
 if [ -f "$KEYSTORE" ] && [ -f "$KEYSTORE_PASSWORD_FILE" ]; then
   say "Signing with the release key"
-  "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
-    --ks-pass "file:$KEYSTORE_PASSWORD_FILE" --out "$OUTPUT" "$ALIGNED"
 else
   say "No release key at $KEYSTORE: signing with a throw-away test key (not for distribution)"
-  OUTPUT="${OUTPUT%.apk}-testkey.apk"
-  TEST_KEY="$(mktemp -d)/test.jks"
-  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$TEST_KEY" -storepass drover-test -keypass drover-test \
-    -alias drover -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Drover test build" >/dev/null 2>&1
-  "$BUILD_TOOLS/apksigner" sign --ks "$TEST_KEY" --ks-key-alias drover --ks-pass pass:drover-test \
-    --out "$OUTPUT" "$ALIGNED"
-  rm -rf "$(dirname "$TEST_KEY")"
+  NAME="$NAME-testkey"
+  TEST_KEY_DIR="$(mktemp -d)"
+  KEYSTORE="$TEST_KEY_DIR/test.jks"
+  KEYSTORE_PASSWORD_FILE="$TEST_KEY_DIR/password"
+  KEY_ALIAS=drover
+  printf 'drover-test' > "$KEYSTORE_PASSWORD_FILE"
+  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" -storepass:file "$KEYSTORE_PASSWORD_FILE" \
+    -keypass:file "$KEYSTORE_PASSWORD_FILE" -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 30 \
+    -dname "CN=Drover test build" >/dev/null 2>&1
 fi
+OUTPUT="$NAME.apk"
+BUNDLE="$NAME.aab"
+"$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass "file:$KEYSTORE_PASSWORD_FILE" --out "$OUTPUT" "$ALIGNED"
+SIGNING="$("$JAVA_HOME/bin/jarsigner" -keystore "$KEYSTORE" -storepass:file "$KEYSTORE_PASSWORD_FILE" \
+  -keypass:file "$KEYSTORE_PASSWORD_FILE" -sigalg SHA256withRSA -digestalg SHA-256 \
+  -signedjar "$BUNDLE" "$UNSIGNED_BUNDLE" "$KEY_ALIAS" 2>&1)" || { echo "$SIGNING" >&2; fail "jarsigner could not sign the app bundle."; }
+[ -z "$TEST_KEY_DIR" ] || rm -rf "$TEST_KEY_DIR"
 rm -f "$ALIGNED" "$OUTPUT.idsig"
 "$BUILD_TOOLS/apksigner" verify --print-certs "$OUTPUT" | head -3
+"$JAVA_HOME/bin/jarsigner" -verify "$BUNDLE" | grep -q 'jar verified' || fail "the app bundle is not signed."
 
 say "Checking that the package refuses system backup and device transfer"
 MANIFEST_DUMP="$("$BUILD_TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "$OUTPUT")"
@@ -78,6 +92,9 @@ echo "$MANIFEST_DUMP" | grep -E 'android:allowBackup\(0x[0-9a-f]+\)=false' || fa
 echo "$MANIFEST_DUMP" | grep -E 'android:fullBackupContent\(0x[0-9a-f]+\)=false' || fail "the package has no full-backup exclusion."
 echo "$MANIFEST_DUMP" | grep -E 'android:dataExtractionRules\(0x[0-9a-f]+\)=@0x[0-9a-f]+' || fail "the package has no data extraction rules."
 "$BUILD_TOOLS/aapt2" dump resources "$OUTPUT" | grep -m1 'xml/data_extraction_rules' || fail "the data extraction rules are not in the package."
+
+say "Checking that the package targets Android API $TARGET_SDK"
+"$BUILD_TOOLS/aapt2" dump badging "$OUTPUT" | grep -x "targetSdkVersion:'$TARGET_SDK'" || fail "the package does not target API $TARGET_SDK."
 
 write_checksums android
 git -C "$ROOT" diff --quiet -- Cargo.lock || fail "the build changed Cargo.lock."

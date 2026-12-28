@@ -23,12 +23,20 @@ All notable changes to Drover are documented here. The format follows
   the click replaces it. A machine reached over SSH with the engine of 0.9.0 is not asked to
   update.
 - The engine answers a conversation on its input (`ask`) and attaches without a terminal
-  (`attach --frames`) on Linux as it does on Windows. The application uses them for this computer,
-  so that listing its sessions every five seconds starts no program.
+  (`attach --frames`) on Linux as it does on Windows. The application uses them for this computer:
+  with an engine of 0.10.0 one such conversation stays open, and listing the sessions every five
+  seconds starts no program. While the engine is missing or older, each listing starts it once
+  more to ask, until you install or update it.
 - The core knows how to drive the engine of a Windows machine over SSH, whatever its default shell
   (cmd, PowerShell, Git Bash), and how to install it there with one PowerShell script that checks
   the file before it places it. This stays unused until the application carries the Windows
   engine: a Windows machine is refused as before.
+- A privacy policy, on the screen that creates or unlocks the key and as a public page
+  (`docs/privacy.md`).
+- The Android build also produces an App Bundle (`.aab`) beside the package, signed with the same
+  key, and a store listing for Google Play lives in `store/google-play`. A workflow started by
+  hand, `play`, can send both to the internal test track; it does nothing until the publisher has
+  set up its Google identity (`docs/google-play.md`). Nothing is published yet.
 
 ### Changed
 
@@ -36,11 +44,17 @@ All notable changes to Drover are documented here. The format follows
   refuses a configuration file that holds it: remove this computer from the list before going
   back to 0.9.0.
 - Version 0.10.0.
+- A tab keeps `SSH_AUTH_SOCK` when its engine was not started from an SSH connection, so that
+  the tabs of this computer reach the agent of your desktop session. Started from a connection,
+  the engine still forgets it, as before.
 - On Windows, the engine starts its background process only when no job of the starting program
   still holds it, whatever the depth of the jobs, and refuses otherwise instead of opening
   sessions that would be closed with that program. Writing to a client that no longer reads, and
   waiting for it to read a reply, now end after a delay instead of holding the engine.
-
+- On Android, the interface keeps clear of the status and navigation bars, where the system
+  WebView reports them (version 136 or later).
+- The Android package targets API level 36 instead of 37, so that machines of your own network
+  stay reachable on Android 17 without a new permission.
 - **Full screen** replaces the focus mode: the whole application takes the screen, with the list and
   the tabs where they were, and nothing floats over the terminal. Its button moves from the tabs to
   the end of the line of the application name, the same button leaves, and F11 still does both;
