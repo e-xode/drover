@@ -284,14 +284,6 @@ export function createMockBackend(search) {
       }
       return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: CHECK_COMMAND, windows: host.startsWith('windows') }
     },
-    localAvailable: async () => params.get('local') !== 'off',
-    async machineAddLocal(label) {
-      const added = { id: `m${nextMachine}`, label, host: '', port: 0, user: '', hostKey: '', hostKeyFingerprint: '', local: true }
-      nextMachine += 1
-      machines.push(added)
-      sessions[added.id] = []
-      return { ...added }
-    },
     async machineAdd(form) {
       const added = { ...form, id: `m${nextMachine}`, hostKeyFingerprint: FINGERPRINT, local: false }
       nextMachine += 1

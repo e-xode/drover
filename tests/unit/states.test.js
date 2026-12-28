@@ -201,7 +201,5 @@ describe('a finished tab, once seen', () => {
     await actions.installEngine('m2')
     expect(state.engine.m2).toBeUndefined()
     expect(state.status.m2.outdated).toBe(false)
-    expect(await api.localAvailable()).toBe(true)
-    expect(await api.machineAddLocal('This computer')).toMatchObject({ local: true, host: '', hostKey: '' })
   })
 })
