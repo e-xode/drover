@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
-import { isPasteShortcut, pastedImage } from '../shared/clipboard'
+import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, writeClipboard } from '../shared/clipboard'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
@@ -19,6 +19,7 @@ import { terminalOptions } from './terminalOptions'
 
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
+const CLIPBOARD_REQUEST = 52
 
 const props = defineProps({
   machineId: { type: String, required: true },
@@ -101,18 +102,20 @@ function onPaste(event) {
   }
 }
 
-async function copySelection() {
-  try {
-    await navigator.clipboard.writeText(terminal.getSelection())
-  } catch (err) {
-    console.error(err)
+function copySelection() {
+  if (terminal.hasSelection()) {
+    writeClipboard(terminal.getSelection())
   }
+}
+
+function mayWriteClipboard() {
+  return clipboardWriteAllowed(props.active, host.value)
 }
 
 function onKey(event) {
   if (isCopyShortcut(event)) {
     event.preventDefault()
-    if (event.type === 'keydown' && terminal.hasSelection()) {
+    if (event.type === 'keydown') {
       copySelection()
     }
     return false
@@ -271,6 +274,8 @@ onMounted(() => {
   terminal.open(host.value)
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
+  terminal.onSelectionChange(copySelection)
+  terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
   grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize })
   gpu = createGpuRenderer(terminal, fleet.settings.terminal.renderer, { onLost: resize })
