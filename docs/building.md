@@ -139,4 +139,6 @@ switch does the same from a branch that Azure trusts; without it the artifact is
 ## GitHub Actions
 
 Pull requests run `checks` on Linux only. `installers` builds Windows, Linux and Android, on a
-version tag as by hand, where each target can be switched off. No schedule, no matrix, no macOS.
+version tag as by hand, where each target can be switched off. Linux is built there in the same
+Debian container as on the server, so that the AppImage carries the libraries its notices name.
+No schedule, no matrix, no macOS.
