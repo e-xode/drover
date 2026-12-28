@@ -10,8 +10,9 @@ const FILE_MAX: u64 = 1 << 20;
 const TIMEOUT_SECONDS: u32 = 5;
 const OWN_FILE: &str = "drover.json";
 const HOOKS_FOLDER: &str = "hooks";
-const REPORTERS: [&str; 4] = [
+const REPORTERS: [&str; 5] = [
     "/drover-engine report ",
+    "drover-engine' report ",
     "drover-engine.exe' report ",
     "drover-engine\", \"args\": [\"report\"",
     "drover-engine.exe\", \"args\": [\"report\"",
