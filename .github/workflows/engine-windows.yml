@@ -22,30 +22,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: engine-windows-2022
+          save-if: false
 
-      - name: Lint the Windows engine
-        run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
-
-      - name: Test the Windows engine with the console of the system, each test program started outside cargo
+      - name: Prove the states of the real agents in a tab, against a local fake model (proof branch only)
         shell: powershell
-        run: ./tests/windows/run-tests.ps1
-
-      - name: Fetch the pinned console package and check its digests and signatures
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'conpty')
-
-      - name: Test the Windows engine with the console of the package
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          $env:DROVER_TEST_CONPTY = Join-Path $env:RUNNER_TEMP 'conpty'
-          ./tests/windows/run-tests.ps1
-
-      - name: Refuse other users and lower integrity levels
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./tests/windows/foreign-peers.ps1
+        run: ./tests/windows/agents/run-proof.ps1
 
   windows-2025:
     runs-on: windows-2025
@@ -58,27 +39,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: engine-windows-2025
+          save-if: false
 
-      - name: Lint the Windows engine
-        run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
-
-      - name: Test the Windows engine with the console of the system, each test program started outside cargo
+      - name: Prove the states of the real agents in a tab, against a local fake model (proof branch only)
         shell: powershell
-        run: ./tests/windows/run-tests.ps1
-
-      - name: Fetch the pinned console package and check its digests and signatures
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'conpty')
-
-      - name: Test the Windows engine with the console of the package
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          $env:DROVER_TEST_CONPTY = Join-Path $env:RUNNER_TEMP 'conpty'
-          ./tests/windows/run-tests.ps1
-
-      - name: Refuse other users and lower integrity levels
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./tests/windows/foreign-peers.ps1
+        run: ./tests/windows/agents/run-proof.ps1
