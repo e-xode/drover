@@ -1,5 +1,6 @@
 use crate::error::CoreError;
 
+#[derive(Clone, Copy)]
 pub struct BundledEngine {
     pub system: &'static str,
     pub version: &'static str,
@@ -70,6 +71,16 @@ pub fn bundled_engine() -> Result<BundledEngine, CoreError> {
     Err(CoreError::EngineNotBundled)
 }
 
+pub fn bundled_engine_for(system: &str) -> Result<BundledEngine, CoreError> {
+    bundled_engine().and_then(|engine| {
+        if engine.system == system {
+            Ok(engine)
+        } else {
+            Err(CoreError::EngineNotBundled)
+        }
+    })
+}
+
 pub fn bundled_system() -> Option<&'static str> {
     bundled_engine().ok().map(|engine| engine.system)
 }
@@ -85,6 +96,7 @@ mod tests {
             panic!("this build carries an engine");
         };
         assert_eq!(error.code(), "engine_not_bundled");
+        assert!(bundled_engine_for("Linux x86_64").is_err());
     }
 
     #[cfg(feature = "bundled-engine")]
@@ -105,5 +117,8 @@ mod tests {
         assert_eq!(engine.system, "Linux x86_64");
         assert!(engine.binary.starts_with(b"\x7fELF"));
         assert_eq!(sha256_of(engine.binary), engine.sha256);
+        assert!(bundled_engine_for("Linux x86_64").is_ok());
+        let other = bundled_engine_for("Windows x86_64").err();
+        assert_eq!(other.map(|error| error.code()), Some("engine_not_bundled"));
     }
 }

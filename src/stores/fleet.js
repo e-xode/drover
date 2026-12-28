@@ -211,6 +211,22 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     return machine
   }
 
+  async function addLocalMachine(label) {
+    const machine = await api.machineAddLocal(label)
+    state.machines.push(machine)
+    await refreshSessions(machine.id)
+    return machine
+  }
+
+  async function localAvailable() {
+    try {
+      return await api.localAvailable()
+    } catch (error) {
+      console.error(error)
+      return false
+    }
+  }
+
   async function removeMachine(machineId) {
     await api.machineRemove(machineId)
     state.machines = state.machines.filter((machine) => machine.id !== machineId)
@@ -503,6 +519,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     announcesWindows,
     reconnect,
     addMachine,
+    addLocalMachine,
+    localAvailable,
     removeMachine,
     renameMachine,
     renameSession,

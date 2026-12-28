@@ -77,6 +77,8 @@ pub enum CoreError {
     EngineRequired,
     #[error("the session engine runs on the machine but its file is gone")]
     EngineLost,
+    #[error("the session engine cannot outlive the program that starts it on this machine")]
+    EngineConfined,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -125,6 +127,7 @@ impl CoreError {
             CoreError::EngineUnreachable => "engine_unreachable",
             CoreError::EngineRequired => "engine_required",
             CoreError::EngineLost => "engine_lost",
+            CoreError::EngineConfined => "engine_confined",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

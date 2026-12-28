@@ -17,7 +17,7 @@ defineProps({
   fullscreen: { type: Boolean, default: false }
 })
 const emit = defineEmits(['add-machine', 'review-host-key', 'edit-machine', 'navigate', 'toggle-fullscreen'])
-const { t } = useI18n()
+const { t, te } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
 const creating = ref(null)
@@ -153,6 +153,11 @@ function needsOf(machineId) {
   return fleet.status[machineId]?.needs
 }
 
+function needsText(machine) {
+  const key = errorKey(needsOf(machine.id))
+  return t(machine.local && te(`${key}_local`) ? `${key}_local` : key)
+}
+
 function canInstall(machineId) {
   return ['engine_required', 'engine_lost'].includes(needsOf(machineId)?.code)
 }
@@ -212,7 +217,7 @@ function isConnecting(machineId) {
             @submit="(label) => renameMachine(machine.id, label)"
             @cancel="renaming = null"
           />
-          <span v-else class="machine__title" :title="`${machine.user}@${machine.host}`" @pointerdown="press($event, MACHINES, machine.id)" @dblclick="startRename(machine.id)">
+          <span v-else class="machine__title" :title="machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`" @pointerdown="press($event, MACHINES, machine.id)" @dblclick="startRename(machine.id)">
             <span class="machine__label">{{ machine.label }}</span>
             <template v-if="isCollapsed(machine.id) && fleet.status[machine.id]?.state === 'ok'">
               <span class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
@@ -237,11 +242,11 @@ function isConnecting(machineId) {
           <p class="error-text">{{ t(errorKey(errorOf(machine.id))) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
           <div class="machine__actions">
-            <button v-if="['host_key_changed', 'host_key_unknown'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('review-host-key', machine)">
+            <button v-if="!machine.local && ['host_key_changed', 'host_key_unknown'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('review-host-key', machine)">
               {{ t('machines.hostKeyReview') }}
             </button>
             <template v-else>
-              <button v-if="['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
+              <button v-if="!machine.local && ['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                 {{ t('machines.fix') }}
               </button>
               <button v-if="errorOf(machine.id).code !== 'windows_machine'" class="button" type="button" :disabled="isConnecting(machine.id) || engineOf(machine.id)?.installing" @click="actions.reconnect(machine.id)">
@@ -252,7 +257,7 @@ function isConnecting(machineId) {
         </div>
         <p v-else-if="isConnecting(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
         <div v-else-if="needsOf(machine.id) && !isCollapsed(machine.id)" class="machine__notice">
-          <p class="muted">{{ t(errorKey(needsOf(machine.id))) }}</p>
+          <p class="muted">{{ needsText(machine) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
           <div v-if="canInstall(machine.id)" class="machine__actions">
             <button class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">

@@ -13,8 +13,29 @@ All notable changes to Drover are documented here. The format follows
   open. Nothing installs or uses it yet: the application still keeps its sessions on Linux
   machines only. Its system calls live in a new crate, `drover-winsys`, the only place with
   unsafe code.
+- **This computer**: on an x86_64 Linux desktop, the dialog that adds a machine starts with a choice
+  between a remote machine and this computer. This computer needs a name only, no address, key or
+  host key, then the usual click that installs the engine; editing it offers its name and its
+  removal. Its sessions are kept by the Drover engine on the computer itself: nothing goes through
+  SSH or the network, the application writes the engine file and talks to it directly. It can be
+  added once. The Windows application will offer it once it carries the Windows engine.
+- The engine answers a conversation on its input (`ask`) and attaches without a terminal
+  (`attach --frames`) on Linux as it does on Windows. The application uses them for this computer,
+  so that listing its sessions every five seconds starts no program.
+- The core knows how to drive the engine of a Windows machine over SSH, whatever its default shell
+  (cmd, PowerShell, Git Bash), and how to install it there with one PowerShell script that checks
+  the file before it places it. This stays unused until the application carries the Windows
+  engine: a Windows machine is refused as before.
 
 ### Changed
+
+- The configuration file gains a `local` field for this computer. An earlier version of Drover
+  refuses a configuration file that holds it: remove this computer from the list before going
+  back to 0.9.0.
+- On Windows, the engine starts its background process only when no job of the starting program
+  still holds it, whatever the depth of the jobs, and refuses otherwise instead of opening
+  sessions that would be closed with that program. Writing to a client that no longer reads, and
+  waiting for it to read a reply, now end after a delay instead of holding the engine.
 
 - **Full screen** replaces the focus mode: the whole application takes the screen, with the list and
   the tabs where they were, and nothing floats over the terminal. Its button moves from the tabs to

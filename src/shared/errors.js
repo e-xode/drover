@@ -37,6 +37,7 @@ export const KNOWN = new Set([
   'engine_unsafe',
   'engine_required',
   'engine_lost',
+  'engine_confined',
   'io',
   'ssh'
 ])

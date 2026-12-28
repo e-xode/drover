@@ -116,6 +116,9 @@ impl ConfigStore {
             .iter_mut()
             .find(|m| m.id == id)
             .ok_or(CoreError::MachineNotFound)?;
+        if entry.local {
+            return Err(CoreError::InvalidInput("machine".to_string()));
+        }
         entry.label.clone_from(&change.label);
         entry.host.clone_from(&change.host);
         entry.port = change.port;
@@ -153,6 +156,7 @@ impl ConfigStore {
             user: machine.user,
             host_key: machine.host_key,
             key: machine.key,
+            local: machine.local,
         });
         self.write(&config)
     }
@@ -176,6 +180,9 @@ impl ConfigStore {
             .iter_mut()
             .find(|m| m.id == id)
             .ok_or(CoreError::MachineNotFound)?;
+        if entry.local {
+            return Err(CoreError::InvalidInput("machine".to_string()));
+        }
         entry.host_key = host_key.to_string();
         let updated = entry.to_machine()?;
         self.write(&config)?;
@@ -307,6 +314,7 @@ impl From<LegacyEntry> for Entry {
             user: old.user,
             host_key: old.host_key,
             key: String::new(),
+            local: false,
         }
     }
 }
@@ -325,6 +333,7 @@ mod tests {
             host_key: String::new(),
             host_key_fingerprint: String::new(),
             key: String::new(),
+            local: false,
         }
     }
 

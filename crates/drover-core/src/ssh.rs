@@ -364,6 +364,16 @@ impl Connection {
         Ok((TerminalWriter { writer }, reader))
     }
 
+    pub async fn open_stream(
+        &self,
+        command: &str,
+    ) -> Result<(TerminalWriter, ChannelReadHalf), CoreError> {
+        let channel = self.handle.channel_open_session().await?;
+        channel.exec(true, command).await?;
+        let (reader, writer) = channel.split();
+        Ok((TerminalWriter { writer }, reader))
+    }
+
     pub async fn close(&self) {
         let _ = self
             .handle

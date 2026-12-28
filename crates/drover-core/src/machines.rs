@@ -18,6 +18,27 @@ pub struct Machine {
     pub host_key: String,
     pub host_key_fingerprint: String,
     pub key: String,
+    pub local: bool,
+}
+
+impl Machine {
+    pub fn on_this_computer(label: String) -> Self {
+        Self {
+            id: new_machine_id(),
+            label,
+            host: String::new(),
+            port: 0,
+            user: String::new(),
+            host_key: String::new(),
+            host_key_fingerprint: String::new(),
+            key: String::new(),
+            local: true,
+        }
+    }
+}
+
+fn is_remote(local: &bool) -> bool {
+    !local
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -27,14 +48,18 @@ pub(crate) struct Entry {
     pub(crate) id: String,
     #[serde(default)]
     pub(crate) label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) host: String,
     #[serde(default = "default_port")]
     pub(crate) port: u16,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) user: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) host_key: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) key: String,
+    #[serde(default, skip_serializing_if = "is_remote")]
+    pub(crate) local: bool,
 }
 
 fn default_port() -> u16 {
@@ -47,6 +72,25 @@ pub fn new_machine_id() -> String {
 }
 
 impl Entry {
+    fn names_no_machine(&self) -> bool {
+        self.host.is_empty()
+            && self.user.is_empty()
+            && self.host_key.is_empty()
+            && self.key.is_empty()
+    }
+
+    fn to_local_machine(&self) -> Result<Machine, CoreError> {
+        let labelled = !self.label.trim().is_empty() && self.label.chars().count() <= LABEL_MAX;
+        if !labelled || !self.names_no_machine() {
+            return Err(CoreError::InvalidInput("local".to_string()));
+        }
+        Ok(Machine {
+            id: self.id.clone(),
+            label: self.label.clone(),
+            ..Machine::on_this_computer(String::new())
+        })
+    }
+
     pub(crate) fn complete(&mut self) -> bool {
         if self.label.trim().is_empty() {
             self.label = self.host.chars().take(LABEL_MAX).collect();
@@ -59,6 +103,9 @@ impl Entry {
     }
 
     pub(crate) fn to_machine(&self) -> Result<Machine, CoreError> {
+        if self.local {
+            return self.to_local_machine();
+        }
         validate_host(&self.host)?;
         validate_user(&self.user)?;
         if self.port == 0 {
@@ -83,6 +130,7 @@ impl Entry {
             host_key: self.host_key.clone(),
             host_key_fingerprint: fingerprint,
             key: self.key.clone(),
+            local: false,
         })
     }
 }
@@ -179,5 +227,48 @@ mod tests {
         assert!(validate_host("").is_err());
         assert!(validate_user("dev_user").is_ok());
         assert!(validate_user("root;id").is_err());
+    }
+
+    fn entry(text: &str) -> Entry {
+        serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn this_computer_is_kept_without_an_address_a_key_or_a_host_key() {
+        let kept = Machine::on_this_computer("Desk".to_string());
+        assert!(kept.local && kept.host.is_empty() && kept.host_key.is_empty());
+        let local = entry(r#"{"id":"a1","label":"Desk","port":0,"local":true}"#);
+        let machine = local.to_machine().unwrap();
+        assert_eq!(
+            (machine.id.as_str(), machine.label.as_str()),
+            ("a1", "Desk")
+        );
+        assert!(machine.local && machine.user.is_empty() && machine.port == 0);
+        assert_eq!(
+            serde_json::to_string(&local).unwrap(),
+            r#"{"id":"a1","label":"Desk","port":0,"local":true}"#
+        );
+        for mixed in [
+            r#"{"id":"a1","label":"Desk","host":"dev.example.test","local":true}"#,
+            r#"{"id":"a1","label":"Desk","user":"dev","local":true}"#,
+            r#"{"id":"a1","label":"Desk","key":"id_work","local":true}"#,
+            r#"{"id":"a1","label":" ","local":true}"#,
+        ] {
+            assert!(entry(mixed).to_machine().is_err(), "{mixed}");
+        }
+        let remote = entry(r#"{"id":"b2","label":"Dev","host":"dev.example.test","user":"dev"}"#);
+        assert!(!remote.to_machine().unwrap().local);
+        assert!(!serde_json::to_string(&remote).unwrap().contains("local"));
+        for nameless in [
+            r#"{"id":"b2","label":"Dev","user":"dev"}"#,
+            r#"{"id":"b2","label":"Dev","host":"dev.example.test"}"#,
+            r#"{"id":"b2","label":"Dev","host":"dev.example.test","user":"dev","local":false,"where":"x"}"#,
+        ] {
+            let read: Result<Entry, _> = serde_json::from_str(nameless);
+            assert!(
+                read.is_err() || read.unwrap().to_machine().is_err(),
+                "{nameless}"
+            );
+        }
     }
 }

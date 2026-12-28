@@ -1,6 +1,7 @@
 use crate::handle::{last, owned, raw, wide};
 use std::io;
 use std::mem::{size_of, zeroed};
+use std::os::windows::io::OwnedHandle;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -14,9 +15,13 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP,
-    CREATE_UNICODE_ENVIRONMENT, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
+    CreateProcessW, GetCurrentProcess, ResumeThread, TerminateProcess, CREATE_BREAKAWAY_FROM_JOB,
+    CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, DETACHED_PROCESS,
+    PROCESS_INFORMATION, STARTUPINFOW,
 };
+
+const NEVER_RESUMED: u32 = u32::MAX;
+const REFUSED_STATUS: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Confinement {
@@ -61,13 +66,32 @@ pub fn confinement() -> io::Result<Confinement> {
     Ok(confinement_of(limits.BasicLimitInformation.LimitFlags))
 }
 
-pub fn start_detached(command: &str, directory: &Path, breakaway: bool) -> io::Result<u32> {
+fn held_by_a_job(process: &OwnedHandle) -> io::Result<bool> {
+    let mut inside = 0;
+    if unsafe { IsProcessInJob(raw(process), null_mut(), &mut inside) } == 0 {
+        return Err(last());
+    }
+    Ok(inside != 0)
+}
+
+fn release(process: &OwnedHandle, thread: &OwnedHandle) -> io::Result<bool> {
+    if held_by_a_job(process)? {
+        return Ok(false);
+    }
+    if unsafe { ResumeThread(raw(thread)) } == NEVER_RESUMED {
+        return Err(last());
+    }
+    Ok(true)
+}
+
+pub fn start_detached(command: &str, directory: &Path, breakaway: bool) -> io::Result<Option<u32>> {
     let mut line = wide(command)?;
     let directory = wide(directory)?;
     let mut startup: STARTUPINFOW = unsafe { zeroed() };
     startup.cb = size_of::<STARTUPINFOW>() as u32;
     let mut started: PROCESS_INFORMATION = unsafe { zeroed() };
-    let mut flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
+    let mut flags =
+        DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
     if breakaway {
         flags |= CREATE_BREAKAWAY_FROM_JOB;
     }
@@ -88,9 +112,15 @@ pub fn start_detached(command: &str, directory: &Path, breakaway: bool) -> io::R
     if created == 0 {
         return Err(last());
     }
-    drop(owned(started.hThread)?);
-    drop(owned(started.hProcess)?);
-    Ok(started.dwProcessId)
+    let thread = owned(started.hThread)?;
+    let process = owned(started.hProcess)?;
+    match release(&process, &thread) {
+        Ok(true) => Ok(Some(started.dwProcessId)),
+        outcome => {
+            unsafe { TerminateProcess(raw(&process), REFUSED_STATUS) };
+            outcome.map(|_| None)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

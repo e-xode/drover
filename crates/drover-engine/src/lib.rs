@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cli;
+pub mod conversation;
 pub mod emulator;
 pub mod failure;
 pub mod history;

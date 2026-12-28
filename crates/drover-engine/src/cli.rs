@@ -1,6 +1,6 @@
-#[cfg(windows)]
-use crate::client::converse;
-use crate::client::{attach, ensure_running, Daemons, SERVE_COMMAND};
+#[cfg(target_os = "linux")]
+use crate::client::attach_frames;
+use crate::client::{attach, converse, ensure_running, Daemons, SERVE_COMMAND};
 use crate::daemon::serve;
 use crate::failure::Failure;
 use crate::history::LINES_MAX;
@@ -30,13 +30,11 @@ pub enum Command {
         name: String,
         history: u32,
     },
-    #[cfg(windows)]
     Frames {
         name: String,
         size: Size,
         history: u32,
     },
-    #[cfg(windows)]
     Converse,
     Ask(Request),
 }
@@ -90,6 +88,9 @@ fn kept_lines(options: &[&str]) -> Result<u32, Failure> {
 
 #[cfg(target_os = "linux")]
 fn attachment(name: &str, options: &[&str]) -> Result<Command, Failure> {
+    if options.first() == Some(&"--frames") {
+        return framed(name, options);
+    }
     only(options, &["--history"])?;
     Ok(Command::Attach {
         name: tab_name(name)?,
@@ -99,6 +100,10 @@ fn attachment(name: &str, options: &[&str]) -> Result<Command, Failure> {
 
 #[cfg(windows)]
 fn attachment(name: &str, options: &[&str]) -> Result<Command, Failure> {
+    framed(name, options)
+}
+
+fn framed(name: &str, options: &[&str]) -> Result<Command, Failure> {
     let ["--frames", options @ ..] = options else {
         return Err(Failure::Usage);
     };
@@ -127,7 +132,6 @@ pub fn parse(arguments: &[&str]) -> Result<Command, Failure> {
         [SERVE_COMMAND, GENERATION] => return Ok(Command::Daemon),
         #[cfg(target_os = "linux")]
         [SHELL_COMMAND] => return Ok(Command::Shell),
-        #[cfg(windows)]
         ["ask"] => return Ok(Command::Converse),
         ["attach", name, options @ ..] => return attachment(name, options),
         ["list"] => Request::List,
@@ -205,13 +209,18 @@ fn perform(command: Command) -> Result<String, Failure> {
         Command::Shell => Err(become_shell().into()),
         #[cfg(target_os = "linux")]
         Command::Attach { name, history } => attach(name, history).map(|()| String::new()),
+        #[cfg(target_os = "linux")]
+        Command::Frames {
+            name,
+            size,
+            history,
+        } => attach_frames(name, size, history).map(|()| String::new()),
         #[cfg(windows)]
         Command::Frames {
             name,
             size,
             history,
         } => attach(name, size, history).map(|()| String::new()),
-        #[cfg(windows)]
         Command::Converse => converse(ask, &version()).map(|()| String::new()),
         Command::Ask(request) => ask(request),
         Command::Serve => ensure_running(),
@@ -294,6 +303,27 @@ mod tests {
                 history: 5000
             })
         );
+        let framed = parse(&[
+            "attach",
+            "drv_api_bash_1",
+            "--frames",
+            "--cols",
+            "120",
+            "--rows",
+            "40",
+            "--history",
+            "5000",
+        ]);
+        let expected = Command::Frames {
+            name: "drv_api_bash_1".into(),
+            size: Size {
+                cols: 120,
+                rows: 40,
+            },
+            history: 5000,
+        };
+        assert_eq!(framed, Ok(expected));
+        assert_eq!(parse(&["ask"]), Ok(Command::Converse));
         assert_eq!(parse(&["serve"]), Ok(Command::Serve));
         assert_eq!(parse(&["serve", "2"]), Ok(Command::Daemon));
         let cleared = parse(&["title", "drv_api_bash_1"]);
@@ -309,7 +339,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn no_command_takes_a_program_or_shell_text() {
-        let refused: [&[&str]; 24] = [
+        let refused: [&[&str]; 25] = [
             &[],
             &["run", "sh"],
             &["new"],
@@ -324,8 +354,9 @@ mod tests {
             &["serve", "--listen", "0.0.0.0"],
             &["serve", "1"],
             &["serve", "2", "3"],
-            &["ask"],
             &["ask", "list"],
+            &["ask", "--shell"],
+            &["attach", "drv_a_bash_1", "--frames", "--shell", "sh"],
             &["version", "--all"],
             &["attach", "drv_a_bash_1;id"],
             &["attach", "drv_a_bash_1", "--cols", "80"],

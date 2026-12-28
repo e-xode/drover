@@ -1,3 +1,4 @@
+use crate::conversation;
 use crate::daemon::READY;
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::outbox::locked;
@@ -296,4 +297,44 @@ pub fn attach(name: String, history: u32) -> Result<(), Failure> {
     let relayed = relay(&input, output, stream, downstream, size);
     tcsetattr(&input, OptionalActions::Now, &cooked)?;
     relayed
+}
+
+fn pour(mut from: impl Read, mut to: impl Write) -> io::Result<()> {
+    let mut buffer = vec![0u8; INPUT_SIZE];
+    loop {
+        match from.read(&mut buffer)? {
+            0 => return Ok(()),
+            read => to.write_all(&buffer[..read])?,
+        }
+    }
+}
+
+fn forward_frames(input: File, upstream: UnixStream) {
+    if let Err(error) = pour(input, &upstream) {
+        report_unless_closed(&error);
+    }
+    if let Err(error) = upstream.shutdown(Shutdown::Both) {
+        report_unless_closed(&error);
+    }
+}
+
+pub fn attach_frames(name: String, size: Size, history: u32) -> Result<(), Failure> {
+    let (input, output) = (own(io::stdin())?, own(io::stdout())?);
+    let request = Request::Attach {
+        name,
+        size,
+        history,
+    };
+    let (stream, downstream) = Daemons::locate()?.join(&request)?;
+    thread::Builder::new().spawn(move || forward_frames(input, stream))?;
+    pour(downstream, output)?;
+    Ok(())
+}
+
+pub fn converse(
+    ask: impl Fn(Request) -> Result<String, Failure>,
+    version: &str,
+) -> Result<(), Failure> {
+    let (input, output) = (BufReader::new(own(io::stdin())?), own(io::stdout())?);
+    conversation::converse(input, output, ask, version)
 }
