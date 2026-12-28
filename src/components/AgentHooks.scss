@@ -15,6 +15,14 @@
     margin-top: 0;
   }
 
+  &__after {
+    margin: $space-3 0 0;
+    padding: $space-3;
+    border: 1px solid $color-warning;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+  }
+
   &__list {
     margin: 0;
     padding: 0;

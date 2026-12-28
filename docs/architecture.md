@@ -277,7 +277,12 @@ For an agent that reports nothing, the engine can be told by the agent's own hoo
   command itself and never in the daemon. Install writes `~/.copilot/hooks/drover.json` or
   `~/.grok/hooks/drover.json` only when the agent's folder exists and that file does not, and
   adds one marked block to `~/.kimi-code/config.toml`; remove deletes the file only when it is
-  byte for byte what install writes, or takes the marked block out. Anything else is refused
+  byte for byte what install writes, or takes the marked block out. Kimi's file is parsed as
+  TOML (`toml`, parser only) before and after every change and left alone when either fails;
+  Drover's entries are known by their command (`…/drover-engine report …`) as well as by the
+  marks, and the file is read again just before it is renamed into place. Every written
+  command ends so that it cannot fail (`>/dev/null 2>&1 || :`, or a PowerShell `try` and
+  `exit 0`). Anything else is refused
   (`hook_taken`) and left as it is. The files are read and changed on the machine: nothing of
   them goes to the client, a log or an error. Grok and Kimi run a hook through a shell, so
   their hook is written on Linux only, and only when the engine's path is plain;

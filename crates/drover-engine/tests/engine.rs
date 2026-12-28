@@ -1545,11 +1545,19 @@ fn a_hook_is_written_for_an_agent_that_is_there_and_taken_back() {
     );
     let file = folder.join("hooks").join("drover.json");
     let written = fs::read_to_string(&file).unwrap();
-    let reporter = format!(
-        "\"exec\": \"{}\", \"args\": [\"report\", ",
-        engine.program().display()
-    );
+    let reporter = format!("\"bash\": \"{} report ", engine.program().display());
     assert_eq!(written.matches(&reporter).count(), 8, "{written}");
+    let program = engine.program().display().to_string();
+    let told = format!("{program} report working >/dev/null 2>&1 || :");
+    assert!(written.contains(&told), "{written}");
+    for stand_in in ["/nowhere/drover-engine", "/bin/false", "/bin/ls"] {
+        let ran = Command::new("/bin/sh")
+            .args(["-c", &told.replace(&program, stand_in)])
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{stand_in}");
+        assert!(ran.stdout.is_empty() && ran.stderr.is_empty(), "{stand_in}");
+    }
     assert_eq!(mode(&file), 0o600);
     assert_eq!(
         engine.ok(&["hooks", "install", "copilot"]),

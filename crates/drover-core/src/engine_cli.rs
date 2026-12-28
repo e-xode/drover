@@ -6,7 +6,7 @@ use crate::ssh::ExecOutput;
 pub const CONTRACT: u32 = 1;
 pub const NEEDED: Version = (0, 9, 0);
 pub const CONVERSING: Version = (0, 10, 0);
-pub const REPORTING: Version = (0, 12, 0);
+pub const REPORTING: Version = (0, 13, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
@@ -510,12 +510,12 @@ mod tests {
             let line = format!("drover-engine {installed} contract 1");
             judge_needing(Some(&line), offered, REPORTING).unwrap()
         };
-        assert_eq!(judged("0.11.0", "0.12.0"), Survey::Replaceable((0, 11, 0)));
-        assert_eq!(judged("0.9.0", "0.12.1"), Survey::Replaceable((0, 9, 0)));
+        assert_eq!(judged("0.11.0", "0.13.0"), Survey::Replaceable((0, 11, 0)));
+        assert_eq!(judged("0.9.0", "0.13.1"), Survey::Replaceable((0, 9, 0)));
         for (installed, offered) in [
-            ("0.12.0", "0.12.0"),
-            ("0.12.0", "0.12.1"),
-            ("0.13.0", "0.12.0"),
+            ("0.13.0", "0.13.0"),
+            ("0.13.0", "0.13.1"),
+            ("0.14.0", "0.13.0"),
             ("0.11.0", "0.11.0"),
             ("0.11.0", "0.10.4"),
         ] {
@@ -525,12 +525,20 @@ mod tests {
                 "{installed} {offered}"
             );
         }
-        let other = judge_needing(Some("drover-engine 0.11.0 contract 2"), "0.12.0", REPORTING);
+        let other = judge_needing(Some("drover-engine 0.11.0 contract 2"), "0.13.0", REPORTING);
         assert_eq!(other.unwrap_err().code(), "engine_version");
         assert_eq!(
-            judge_needing(None, "0.12.0", REPORTING).unwrap(),
+            judge_needing(None, "0.13.0", REPORTING).unwrap(),
             Survey::Absent
         );
+    }
+
+    #[test]
+    fn no_floor_asks_for_an_engine_newer_than_the_one_this_version_carries() {
+        let carried = offered_version(env!("CARGO_PKG_VERSION")).unwrap();
+        for floor in [NEEDED, CONVERSING, REPORTING, crate::windows_cli::NEEDED] {
+            assert!(floor <= carried, "{floor:?}");
+        }
     }
 
     #[test]

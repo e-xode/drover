@@ -4,7 +4,7 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.13.0] - 2026-12-28
 
 ### Added
 
@@ -24,7 +24,12 @@ All notable changes to Drover are documented here. The format follows
   that runs `drover-engine report`; « Remove » takes back exactly what was written. A file or
   settings Drover did not write are never replaced. Each tab's shell now has `DROVER_TAB`, a
   token the hook uses to tell the engine which tab it speaks for. This needs the engine of
-  this version on the machine: the window offers the update. Proven on a Linux runner for Copilot CLI 1.0.129: the engine wrote the hook, the real agent ran it at each event, a second tab showed working, waiting for a permission and done, and the removal left nothing; that version also reports by itself, which wins in its own tab. Grok and Kimi
+  this version on the machine: the window offers the update. **After the update, close every
+  tab of that machine and open new ones**: while a tab opened before it is left, the old
+  engine keeps them all, and neither the hooks nor the new names work. The
+  command written cannot fail, even with an older or missing engine. Kimi's `config.toml` is
+  changed only when it parses as TOML before and after, and not if it changed meanwhile.
+  Proven on a Linux runner for Copilot CLI 1.0.129: the engine wrote the hook, the real agent ran it at each event, a second tab showed working, waiting for a permission and done, and the removal left nothing; that version also reports by itself, which wins in its own tab. Grok and Kimi
   hooks are built from their documentation and were never run by the real agent; Grok cannot
   say that it waits. Nothing of this was tried in an installed application or on Windows.
 

@@ -185,17 +185,24 @@ them and writes that command only on your click, per agent:
 - Grok: the file `~/.grok/hooks/drover.json`, on Linux;
 - Kimi: one block between two `# drover:` lines in `~/.kimi-code/config.toml`, on Linux.
 
-The command is the engine itself, `drover-engine report <state>`: it reads nothing the agent
-gives it, prints nothing, always succeeds, and does nothing outside a Drover tab. It is never
+The command is the engine itself, `drover-engine report <state>`, written so that it cannot
+fail even if the engine is older or gone (`… >/dev/null 2>&1 || :` for `sh`, a `try` that ends
+with `exit 0` for PowerShell): it reads nothing the agent gives it, prints nothing, and does
+nothing outside a Drover tab. It is never
 put on a tool about to run or on a permission to answer; where an agent lets a hook answer
 the start or the end of a turn, printing nothing is no answer. A file that is
-already there, or settings Drover cannot read, are left as they are and the install is refused.
+already there, or a `config.toml` that does not parse as TOML or would not after the change,
+is left as it is and the install is refused; so is a file that changed while Drover was
+writing. Drover knows its Kimi entries by their command, also when Kimi rewrote the file
+without the two comment lines.
 « Remove » deletes the file only if it is still exactly what Drover wrote, or takes the block
 out; you can also delete the file or the block by hand, nothing else refers to it. The hook is
 in the account's own settings: it applies to every tab of that account on the machine, and a
 home folder shared between machines shares it. A state told by a hook is dropped as soon as the
-agent reports by itself. It needs the engine of 0.12.0 on the machine: the same window offers
-the update.
+agent reports by itself. It needs the engine of 0.13.0 on the machine: the same window offers
+the update. **After that update, close every tab of the machine and open new ones**: while one
+tab opened before it is left, the old engine keeps them all, without hooks and without the
+new names.
 
 ### This computer
 

@@ -7,6 +7,7 @@ license.workspace = true
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 vt100 = "0.18"
+toml = { version = "1", default-features = false, features = ["parse", "std"] }
 
 [target.'cfg(windows)'.dependencies]
 drover-winsys = { path = "../drover-winsys" }

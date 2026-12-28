@@ -136,7 +136,8 @@
     "intro": "When one of these agents does not say by itself what it is doing, a hook in its own settings can. Drover writes it on this machine when you ask, for every tab of this account, and takes it back the same way.",
     "asking": "Asking the machine…",
     "engineAbsent": "This needs the Drover engine on this machine.",
-    "engineOutdated": "The engine on this machine is older than this feature.",
+    "engineOutdated": "The engine on this machine is older than this feature. After the update, the tabs already open on this machine stay with the old engine: close them all, then open new ones.",
+    "afterUpdate": "The engine is updated. Close every tab of this machine, then open new ones: the tabs opened before stay with the old engine, without the hooks and the new names.",
     "install": "Install",
     "noneHere": "None of these agents can be given a hook on this machine.",
     "standing": {
