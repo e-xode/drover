@@ -107,6 +107,8 @@ jobs:
           cat drover-engine-windows-x86_64.exe.sha256
           echo "$(stat -c %s drover-engine-windows-x86_64.exe) bytes"
           echo "sha256=$(cut -d' ' -f1 drover-engine-windows-x86_64.exe.sha256)" >> "$GITHUB_OUTPUT"
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: drover-engine-windows-${{ needs.version.outputs.number }}-unsigned
@@ -132,9 +134,8 @@ jobs:
       - name: The engine to sign is the one this run built
         shell: bash
         run: |
-          cd engine
-          sha256sum --check --strict drover-engine-windows-x86_64.exe.sha256
-          [ "$(cut -d' ' -f1 drover-engine-windows-x86_64.exe.sha256)" = "$BUILT_SHA256" ] || { echo "not the engine built by this run"; exit 1; }
+          [ -n "$BUILT_SHA256" ] || { echo "this run announced no Windows engine"; exit 1; }
+          [ "$(sha256sum -- engine/drover-engine-windows-x86_64.exe | cut -d' ' -f1)" = "$BUILT_SHA256" ] || { echo "not the engine built by this run"; exit 1; }
         env:
           BUILT_SHA256: ${{ needs.engine-windows.outputs.sha256 }}
       - name: Prepare the signing command
@@ -205,7 +206,7 @@ jobs:
           name: drover-engine-windows-${{ needs.version.outputs.number }}
           path: engine/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   windows:
     name: windows ${{ needs.version.outputs.number }}
@@ -218,6 +219,8 @@ jobs:
     timeout-minutes: 45
     env:
       SIGN: ${{ github.event_name == 'push' || inputs.sign }}
+    outputs:
+      sha256: ${{ steps.application.outputs.sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -253,12 +256,10 @@ jobs:
         shell: bash
         run: |
           cd engine
-          sha256sum --check --strict drover-engine-linux-x86_64.sha256
-          [ "$(cut -d' ' -f1 drover-engine-linux-x86_64.sha256)" = "$ENGINE_SHA256" ] || { echo "not the engine built by this run"; exit 1; }
-          sha256sum --check --strict drover-engine-windows-x86_64.exe.sha256
+          announced() { [ -n "$2" ] && [ "$(sha256sum -- "$1" | cut -d' ' -f1)" = "$2" ] && [ "$(cut -d' ' -f1 "$1.sha256")" = "$2" ]; }
+          announced drover-engine-linux-x86_64 "$ENGINE_SHA256" || { echo "not the engine built by this run"; exit 1; }
           if [ "$SIGN" = "true" ]; then expected="$SIGNED_SHA256"; else expected="$UNSIGNED_SHA256"; fi
-          [ -n "$expected" ] || { echo "this run announced no Windows engine"; exit 1; }
-          [ "$(cut -d' ' -f1 drover-engine-windows-x86_64.exe.sha256)" = "$expected" ] || { echo "not the Windows engine of this run"; exit 1; }
+          announced drover-engine-windows-x86_64.exe "$expected" || { echo "not the Windows engine of this run"; exit 1; }
           echo "$(stat -c %s drover-engine-linux-x86_64) bytes for Linux, $(stat -c %s drover-engine-windows-x86_64.exe) bytes for Windows"
         env:
           ENGINE_SHA256: ${{ needs.engine.outputs.sha256 }}
@@ -273,9 +274,17 @@ jobs:
           "$($signature.Status) | $subject"
           if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw 'the engine is not signed as expected' }
           if ($subject -notmatch '(^|, )CN=E-XODE(,|$)') { throw 'the engine is signed by someone else' }
+      - name: The engines the core carries match their checksums
+        run: cargo test --locked -p drover-core --features keyring-store,bundled-engine,bundled-windows-engine --lib engine_bundle
+        env:
+          DROVER_ENGINE_DIR: ${{ github.workspace }}/engine
       - run: npx tauri build --no-bundle --features bundled-engine,bundled-windows-engine
         env:
           DROVER_ENGINE_DIR: ${{ github.workspace }}/engine
+      - name: Announce the application that may be signed
+        id: application
+        shell: bash
+        run: echo "sha256=$(sha256sum -- target/release/drover.exe | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Bundle an unsigned installer
         if: env.SIGN != 'true'
         run: npx tauri bundle --bundles nsis
@@ -318,6 +327,13 @@ jobs:
         with:
           name: drover-windows-application-${{ needs.version.outputs.number }}
           path: target/release
+      - name: The application to sign is the one this run built
+        shell: bash
+        run: |
+          [ -n "$BUILT_SHA256" ] || { echo "this run announced no application"; exit 1; }
+          [ "$(sha256sum -- target/release/drover.exe | cut -d' ' -f1)" = "$BUILT_SHA256" ] || { echo "not the application built by this run"; exit 1; }
+        env:
+          BUILT_SHA256: ${{ needs.windows.outputs.sha256 }}
       - name: Prepare the signing command
         shell: pwsh
         run: |

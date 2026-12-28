@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
 import { isKeySelectionComplete, isLastUseOfKey, newKeySelection } from '../shared/keys'
+import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
@@ -203,7 +204,7 @@ function submit() {
       return
     }
     const presented = await actions.probeMachine(values.value.host, values.value.port)
-    if (presented.windows && !presented.windowsEngine && !warned) {
+    if (warnsOfWindows(presented, warned)) {
       windows.value = 'announced'
       return
     }

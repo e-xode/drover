@@ -53,13 +53,13 @@ with a second Cargo feature, `bundled-windows-engine`, which reads
 `drover-engine-windows-x86_64.exe` and its checksum from the same `DROVER_ENGINE_DIR` and fails
 unless the file is a Windows x86_64 program. Only the `installers` workflow builds it:
 
-- `engine-windows` compiles it on a Windows runner and announces its SHA-256;
+- `engine-windows` compiles it on a Windows runner with the C runtime linked in, so that it starts
+  on a PC without the Visual C++ runtime, and announces its SHA-256;
 - `engine-windows-sign`, when the installer is to be signed, takes that file, checks it against the
   announced checksum, signs it as the application is signed (see Windows below), fails unless the
-  certificate names E-XODE, and announces the SHA-256 of the signed file. That artifact is kept
-  seven days;
+  certificate names E-XODE, and announces the SHA-256 of the signed file;
 - `windows` takes the signed engine when the installer is to be signed and the unsigned one
-  otherwise, compares it with the checksum announced for it, checks the signature again before a
+  otherwise, hashes the file and compares it with the checksum announced for it, checks the signature again before a
   build that will be signed, and only then compiles the application around both engines. An
   unsigned engine can only end in an artifact named `-unsigned`.
 
