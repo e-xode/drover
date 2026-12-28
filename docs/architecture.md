@@ -435,10 +435,14 @@ future conversation view replaces the entry for a kind without touching the rest
 What `TerminalPane` does for fluidity and for the processor:
 
 - Size. `src/panes/paneGrid.js`: the visible pane fits its frame and records the grid in
-  `src/panes/frameSize.js`. A hidden pane cannot measure itself, so it takes that grid, attaches
-  with it and follows it; a tab is never attached at 80×24 and resized when it is shown. A size
-  goes to the machine only when it differs from the last one sent, and a change of the frame is
-  applied after a pause of 100 ms. The WebGL renderer rounds a cell to whole device pixels, so the
+  `src/panes/frameSize.js`. A hidden pane cannot measure itself, so it takes that grid and
+  attaches with it: a tab is never attached at 80×24. Once attached, a hidden pane keeps its size
+  and sends none, whatever the window does, so that a session in use on another device is not
+  resized from behind. A pane that comes back on screen is fitted and its size is sent again,
+  changed or not, since the engine applies the last size it was given and another device may
+  have changed it meanwhile; for tmux an unchanged size changes nothing. While a pane stays on
+  screen, a size goes to the machine only when it differs from the last one sent, and a change of
+  the frame is applied after a pause of 100 ms. The WebGL renderer rounds a cell to whole device pixels, so the
   grid is fitted after it attaches and again if its context is lost, never before.
 - Typing. Input goes through `src/shared/writeQueue.js`, one queue per terminal: the first key
   leaves at once; what is typed while a send is under way leaves together, in order, when it

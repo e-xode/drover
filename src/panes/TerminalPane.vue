@@ -146,11 +146,20 @@ function onKey(event) {
   return !isPasteShortcut(event)
 }
 
+function canFit() {
+  return props.active && host.value && host.value.clientWidth !== 0 && !gpu.isPending()
+}
+
 function resize() {
-  if (!props.active || !host.value || host.value.clientWidth === 0 || gpu.isPending()) {
-    return
+  if (canFit()) {
+    grid.fitVisible()
   }
-  grid.fitVisible()
+}
+
+function resizeShown() {
+  if (canFit()) {
+    grid.fitShown()
+  }
 }
 
 function followFrame() {
@@ -162,7 +171,7 @@ async function show() {
   if (disposed || !props.active) {
     return
   }
-  resize()
+  resizeShown()
   focus()
   start()
 }

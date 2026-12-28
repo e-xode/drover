@@ -91,4 +91,25 @@ describe('pane grid', () => {
     grid.fitVisible()
     expect(orders).toEqual(['110x49'])
   })
+
+  it('sends its size again each time a pane comes back on screen, even unchanged', () => {
+    const { grid, orders, send } = setup()
+    grid.fitShown()
+    expect(orders).toEqual([])
+    grid.attached(grid.current(), send)
+    grid.fitVisible()
+    expect(orders).toEqual([])
+    grid.fitShown()
+    grid.fitVisible()
+    grid.fitShown()
+    expect(orders).toEqual(['121x49', '121x49'])
+  })
+
+  it('sends nothing for a pane that comes back while its terminal is closed', () => {
+    const { grid, orders, send } = setup()
+    grid.attached(grid.current(), send)
+    grid.detached()
+    grid.fitShown()
+    expect(orders).toEqual([])
+  })
 })

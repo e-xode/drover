@@ -242,7 +242,10 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   default execution policy refuses, and a `claude.cmd` sits beside it, the engine types
   `claude.cmd` instead; likewise `opencode.cmd`. That file starts `node` by name unless
   `node.exe` sits beside it, and `cmd` looks in the current folder first: so it is typed only
-  when `node.exe` is beside it, or when the folder the tab opens in holds no file named `node`.
+  when `node.exe` is beside it, when (since 0.10.4) the file is exactly what `npm` writes for a
+  package that ships a program, its eight fixed lines then one line that starts an existing
+  `.exe` under its folder and never `node`, or when the folder the tab opens in holds no file
+  named `node`.
   The engine decides from the `PATH` and `PATHEXT` it was started with, and falls back to the
   plain word when a folder of `PATH` before the program is relative or on a network share. What
   your profile does is not followed when `claude.cmd` is typed: an alias or a function named
