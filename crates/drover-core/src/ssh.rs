@@ -17,8 +17,6 @@ use tokio::sync::watch;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(20);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(90);
-const PIECE_TIMEOUT: Duration = Duration::from_secs(20);
-const PIECES_TIMEOUT: Duration = Duration::from_secs(300);
 const PING_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const KEEPALIVE: Duration = Duration::from_secs(20);
@@ -276,82 +274,6 @@ impl Drop for RunningCommand {
     }
 }
 
-#[derive(Default)]
-struct Heard {
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    status: Option<u32>,
-    closed_by_the_machine: bool,
-    over: bool,
-    unsent: bool,
-}
-
-fn acknowledged(stdout: &[u8], mark: &str) -> usize {
-    stdout
-        .split(|byte| *byte == b'\n')
-        .filter(|line| line.trim_ascii() == mark.as_bytes())
-        .count()
-}
-
-impl Heard {
-    fn take(&mut self, message: Option<ChannelMsg>) -> Result<(), CoreError> {
-        match message {
-            Some(ChannelMsg::Data { data }) => self.stdout.extend_from_slice(&data),
-            Some(ChannelMsg::ExtendedData { data, .. }) => self.stderr.extend_from_slice(&data),
-            Some(ChannelMsg::ExitStatus { exit_status }) => self.status = Some(exit_status),
-            Some(ChannelMsg::Close) => self.closed_by_the_machine = true,
-            Some(_) => {}
-            None => self.over = true,
-        }
-        if self.stdout.len() + self.stderr.len() > MAX_EXEC_OUTPUT {
-            return Err(CoreError::RemoteCommand(
-                "the machine sent more output than expected".to_string(),
-            ));
-        }
-        Ok(())
-    }
-
-    async fn piece_taken(
-        &mut self,
-        command: &RunningCommand,
-        reader: &mut ChannelReadHalf,
-        piece: &[u8],
-        expected: usize,
-        mark: &str,
-    ) -> Result<(), CoreError> {
-        if let (false, Some(writer)) = (self.unsent, command.writer.as_ref()) {
-            self.unsent = writer.data_bytes(piece.to_vec()).await.is_err();
-        }
-        while !self.over && (self.unsent || acknowledged(&self.stdout, mark) < expected) {
-            self.take(reader.wait().await)?;
-        }
-        Ok(())
-    }
-
-    fn output(self, mark: &str) -> Result<ExecOutput, CoreError> {
-        if self.status.is_none() && !self.closed_by_the_machine {
-            return Err(CoreError::Ssh(
-                "the connection closed before the command ended".to_string(),
-            ));
-        }
-        let said: Vec<&str> = std::str::from_utf8(&self.stdout)
-            .unwrap_or_default()
-            .lines()
-            .filter(|line| line.trim() != mark)
-            .collect();
-        Ok(ExecOutput {
-            status: self.status,
-            stdout: said.join("\n"),
-            stderr: String::from_utf8_lossy(&self.stderr).into_owned(),
-        })
-    }
-}
-
-enum Copy {
-    Ended(ExecOutput),
-    Stalled,
-}
-
 async fn send_input(command: &RunningCommand, input: Option<Vec<u8>>) -> Result<(), russh::Error> {
     if let (Some(writer), Some(input)) = (command.writer.as_ref(), input) {
         writer.data_bytes(input).await?;
@@ -464,54 +386,6 @@ impl Connection {
     pub async fn upload(&self, command: &str, data: Vec<u8>) -> Result<ExecOutput, CoreError> {
         let work = self.exec_unbounded(command, Some(data));
         self.within(UPLOAD_TIMEOUT, PING_TIMEOUT, work).await
-    }
-
-    pub async fn upload_in_pieces(
-        &self,
-        command: &str,
-        pieces: &[Vec<u8>],
-        mark: &str,
-    ) -> Result<ExecOutput, CoreError> {
-        let first = self.copy_once(command, pieces, mark);
-        if let Copy::Ended(output) = self.within(PIECES_TIMEOUT, PING_TIMEOUT, first).await? {
-            return Ok(output);
-        }
-        let second = self.copy_once(command, pieces, mark);
-        match self.within(PIECES_TIMEOUT, PING_TIMEOUT, second).await? {
-            Copy::Ended(output) => Ok(output),
-            Copy::Stalled => Err(self.after_silence(PING_TIMEOUT).await),
-        }
-    }
-
-    async fn copy_once(
-        &self,
-        command: &str,
-        pieces: &[Vec<u8>],
-        mark: &str,
-    ) -> Result<Copy, CoreError> {
-        let channel = self.handle.channel_open_session().await?;
-        channel.exec(true, command).await?;
-        let (mut reader, writer) = channel.split();
-        let running = RunningCommand {
-            writer: Some(writer),
-            ended: AtomicBool::new(false),
-        };
-        let mut heard = Heard::default();
-        for (sent, piece) in pieces.iter().enumerate() {
-            let taken = heard.piece_taken(&running, &mut reader, piece, sent + 1, mark);
-            match tokio::time::timeout(PIECE_TIMEOUT, taken).await {
-                Ok(taken) => taken?,
-                Err(_) => return Ok(Copy::Stalled),
-            }
-            if heard.over {
-                break;
-            }
-        }
-        while !heard.over {
-            heard.take(reader.wait().await)?;
-        }
-        running.ended();
-        heard.output(mark).map(Copy::Ended)
     }
 
     fn following(&self, reader: ChannelReadHalf) -> TerminalReader {
@@ -701,24 +575,6 @@ mod tests {
         let work = connection.exec_unbounded("true", None);
         let output = connection.within(limit, SOON, work).await?;
         Ok(output.stdout)
-    }
-
-    #[test]
-    fn a_piece_counts_once_the_machine_answered_it_and_answers_leave_the_output() {
-        assert_eq!(acknowledged(b"", "+"), 0);
-        assert_eq!(acknowledged(b"+\r\n+\r\n", "+"), 2);
-        assert_eq!(
-            acknowledged(b"+\n__drover_engine_refused|a+b\n++\n", "+"),
-            1
-        );
-        let heard = Heard {
-            stdout: b"+\r\n+\r\n__drover_engine_placed|conpty.dll\r\n".to_vec(),
-            status: Some(0),
-            ..Heard::default()
-        };
-        let output = heard.output("+").unwrap();
-        assert_eq!(output.stdout, "__drover_engine_placed|conpty.dll");
-        assert!(Heard::default().output("+").is_err());
     }
 
     #[test]

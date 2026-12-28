@@ -26,10 +26,14 @@ All notable changes to Drover are documented here. The format follows
     Windows program on Windows Server 2025, against the system's OpenSSH server and the pinned
     Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
     administrator and for a standard account.
-  - Known defect: the copy of the engine to a Windows machine sometimes stops and ends after 90
-    seconds with "the machine is busy", with nothing left under the engine's names; it happened in
-    none to three quarters of the cases of a run, with every server, shell and account, from the
-    Linux and from the Windows program. The cause is not known yet.
+  - Known defect, not fixed: the copy of the engine to a Windows machine sometimes stops and
+    ends after 90 seconds with "the machine is busy", with nothing left under the engine's names.
+    At the usual log level of the server it stopped in 8 of 39 cases from the Windows program and
+    in 1 of 12 from the Linux one, with every server, shell and account. What was seen: the SSH
+    server hands PowerShell its input through a pipe opened for overlapped reading, and
+    PowerShell's read of it does not return once it had to wait for data. Two changes were tried
+    and withdrawn: not waiting for the end of the input (1 of 36 and 29 of 36 cases stopped), and
+    sending pieces answered one by one (36 of 36 from each program).
   - Not tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a real network, Windows on
     ARM, and the installers themselves, which no run has built with these changes.
 - **The key file of a standard Windows account** is shown beside the one of an administrator

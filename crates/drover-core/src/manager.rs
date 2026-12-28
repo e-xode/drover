@@ -898,27 +898,16 @@ impl Drover {
             Survey::Replaceable(installed) => Some(installed),
         };
         for file in engine.console {
-            let pieces = windows_cli::upload_pieces(file.binary);
-            let script = windows_cli::console_script(
-                file.name,
-                file.sha256,
-                replaced.is_some(),
-                pieces.len(),
-            )?;
+            let script = windows_cli::console_script(file.name, file.sha256, replaced.is_some())?;
             let command = windows_cli::encoded(&script)?;
-            let output = connection
-                .upload_in_pieces(&command, &pieces, windows_cli::PIECE_RECEIVED)
-                .await?;
+            let upload = windows_cli::upload_lines(file.binary);
+            let output = connection.upload(&command, upload).await?;
             windows_cli::read_placed(&output, file.name)?;
         }
-        let pieces = windows_cli::upload_pieces(engine.binary);
-        let script =
-            windows_cli::install_script(engine.sha256, engine.version, replaced, pieces.len())?;
+        let script = windows_cli::install_script(engine.sha256, engine.version, replaced)?;
         let command = windows_cli::encoded(&script)?;
-        let output = connection
-            .upload_in_pieces(&command, &pieces, windows_cli::PIECE_RECEIVED)
-            .await?;
-        engine_cli::read_install(&output)
+        let upload = windows_cli::upload_lines(engine.binary);
+        engine_cli::read_install(&connection.upload(&command, upload).await?)
     }
 
     async fn install_asked(&self, asker: Asker, engine: &BundledEngine) -> Result<(), CoreError> {

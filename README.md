@@ -305,9 +305,9 @@ What was tried is the core of the application, as a real Linux program beside a 
 and Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
 administrator and for a standard account: the list of what this covers is in
 `docs/architecture.md`. Known defect: the copy of the engine sometimes stops and ends after 90
-seconds with "the machine is busy", for a cause not known yet. Not tried: a Windows 10 or 11
-desktop, an antivirus, a real phone, a real network, Windows on ARM; the Android package was only
-checked to carry the files.
+seconds with "the machine is busy": PowerShell stops reading what the SSH server hands it. Not
+tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a real network, Windows on ARM;
+the Android package was only checked to carry the files.
 A build of Drover that does not carry the Windows engine says so and refuses a Windows machine.
 
 ## Security
