@@ -99,6 +99,28 @@ it.
   send to its program. **A tab on Windows shows no state yet**: Claude Code reports only after its
   question `ESC ] 7501 ; ?` got a reply, and the Windows engine sends none, because the Windows
   pseudoconsole does not pass that question on to it.
+- **A Claude Code tab kept by `tmux`** reports nothing to Drover, so Drover asks Claude Code
+  itself: while it lists the sessions of a machine that has such a tab, at most every 15 seconds,
+  it runs `claude agents --json` there and keeps, of the answer, the process number, the status
+  and the kind of a wait. Folders, session names and session identifiers never leave the machine.
+  What this gives, and what it does not:
+  - the state can be **up to about 20 seconds late**, and a short turn between two questions is
+    not seen at all;
+  - **done is shown only if Drover saw the work**: a turn that started and ended while Drover was
+    closed, or before it was opened, shows nothing;
+  - **a session that wakes up on a schedule looks finished** in between, because Claude Code
+    calls it idle while it waits;
+  - **nothing for OpenCode** in a tmux tab, which has no such command;
+  - nothing either without `timeout` on the machine (macOS has none by default) or without
+    `claude` on the `PATH` or in `~/.local/bin`;
+  - Claude Code gets 3 seconds to answer and is then stopped; the listing that asked is held
+    about 5 seconds at most. A question left without an answer keeps the state already shown,
+    which can then be stale. After three questions that brought nothing, Drover asks only every
+    10 minutes.
+
+  Renaming, ordering or opening a session or a tab never waits for that question.
+
+  A tab kept by the engine is never asked this way: it shows what its program reports.
 - **If the file is gone while the engine still runs**, Drover says so and offers to install it
   again, which brings its sessions back.
 - **If Drover says the engine refuses its folder in `/tmp`**: `ls -ld /tmp/drover-$(id -u)` shows

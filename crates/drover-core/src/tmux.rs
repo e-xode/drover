@@ -16,7 +16,11 @@ const STATE_MARKER: &str = "//state";
 const TMUX_ROWS_MARKER: &str = "__drover_tmux";
 const FOREGROUND_MARKER: &str = "__drover_foreground";
 const STARTING_SECONDS: u64 = 10;
-const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "opencode2") p = "opencode"; if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p }"#;
+const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "opencode2") p = "opencode"; if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p "|" $1 }"#;
+const AGENT_MARKER: &str = "__drover_agent";
+const ANSWERED_MARKER: &str = "__drover_agents";
+const AGENT_FILTER: &str = r#"{ n = length($0); for (i = 1; i <= n; i++) { c = substr($0, i, 1); if (s) { if (c == "\\") i++; else if (c == "\"") { s = 0; if (d == 2 && o) { if (!a) k = t; else if (k == "status") u = t; else if (k == "waitingFor") w = t } } else if (length(t) < 32) t = t c; continue } if (c == "\"") { s = 1; t = ""; continue } if (c == "{" || c == "[") { d++; if (d == 1) l = (c == "["); if (d == 2) { o = (l && c == "{"); a = 0; k = ""; p = ""; u = ""; w = "" } continue } if (c == "}" || c == "]") { if (d == 2 && o && c == "}") { o = 0; m = ""; if (u == "waiting" && (w == "permission prompt" || w == "sandbox request")) m = "permission"; if (u == "waiting" && w == "input needed") m = "question"; if (p ~ /^[0-9]+$/ && length(p) < 10 && (u == "busy" || u == "waiting" || u == "idle")) print "__drover_agent|" p "|" u "|" m } d--; if (d == 0) { if (l) print "__drover_agents"; exit } continue } if (d != 2 || !o) continue; if (c == ":") a = 1; else if (c == ",") { a = 0; k = "" } else if (a && k == "pid" && c !~ /[ \t\r]/) p = p c } }"#;
+const CLAUDE_QUESTION: &str = r#"if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || { _mawk=; case "$(awk -W version 2>&1 </dev/null)" in mawk*) _mawk="-W interactive";; esac; (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk $_mawk"#;
 const HAS_TMUX: &str = "command -v tmux >/dev/null 2>&1";
 const SILENT_EXIT: &str = "exit 1";
 const OPENCODE_ALIAS: &str = "opencode2";
@@ -151,6 +155,8 @@ pub struct Tab {
     pub directory: String,
     pub engine: bool,
     pub state: Option<TabState>,
+    #[serde(skip)]
+    pub pid: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -183,12 +189,60 @@ impl Listing {
     }
 }
 
-pub fn list_command(offered: Option<&str>) -> String {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    Busy,
+    Waiting(Option<StateKind>),
+    Idle,
+}
+
+#[derive(Debug, Default)]
+pub struct Glance {
+    pub now: u64,
+    pub answered: bool,
+    pub seen: HashMap<u32, Seen>,
+}
+
+fn list_script(offered: Option<&str>, question: &str) -> String {
     format!(
-        "{}; {}; ! {HAS_TMUX} || {{ echo {TMUX_ROWS_MARKER}; tmux -u list-sessions -F '{SESSION_MARKER}|#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{@drover_order}}|#{{@drover_title}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '{FOREGROUND_FILTER}'; }}; echo \"{NOW_MARKER}|$(date +%s)\"",
+        "{}; {}; ! {HAS_TMUX} || {{ echo {TMUX_ROWS_MARKER}; tmux -u list-sessions -F '{SESSION_MARKER}|#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{@drover_order}}|#{{@drover_title}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '{FOREGROUND_FILTER}'; {question}}}; echo \"{NOW_MARKER}|$(date +%s)\"",
         survey(offered),
         engine_cli::LIST
     )
+}
+
+pub fn list_command(offered: Option<&str>) -> String {
+    list_script(offered, "")
+}
+
+pub fn list_command_asking_claude(offered: Option<&str>) -> String {
+    list_script(
+        offered,
+        &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}' 2>/dev/null; }}; fi; "),
+    )
+}
+
+fn read_leader(record: &str) -> Option<(&str, (&str, Option<u32>))> {
+    let mut fields = record.split('|');
+    let tty = fields.next()?;
+    let program = fields.next()?;
+    let pid = fields.next().and_then(|pid| pid.trim().parse().ok());
+    Some((tty, (program, pid)))
+}
+
+fn read_seen(line: &str) -> Option<(u32, Seen)> {
+    let record = line.strip_prefix(AGENT_MARKER)?.strip_prefix('|')?;
+    let fields: Vec<&str> = record.split('|').collect();
+    let [pid, status, kind] = fields[..] else {
+        return None;
+    };
+    let seen = match status {
+        "busy" => Seen::Busy,
+        "waiting" => Seen::Waiting(state_kind(kind)),
+        "idle" => Seen::Idle,
+        _ => return None,
+    };
+    Some((pid.parse().ok()?, seen))
 }
 
 fn program(word: &str) -> &str {
@@ -241,6 +295,10 @@ fn label_sessions(sessions: &mut [Session]) {
 }
 
 pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
+    read_list(output).map(|(listing, _)| listing)
+}
+
+pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
     let engine = match refusal(output) {
         Err(CoreError::TmuxMissing) => return Err(CoreError::TmuxMissing),
         state => state.err(),
@@ -251,11 +309,12 @@ pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
         .filter_map(|value| value.trim().parse().ok())
         .next_back()
         .unwrap_or(0);
-    let leaders: HashMap<&str, &str> = output
+    let leaders: HashMap<&str, (&str, Option<u32>)> = output
         .lines()
         .filter_map(|line| line.strip_prefix(&format!("{FOREGROUND_MARKER}|")))
-        .filter_map(|rest| rest.split_once('|'))
+        .filter_map(read_leader)
         .collect();
+    let seen = output.lines().filter_map(read_seen).collect();
     let mut sessions: Vec<Session> = Vec::new();
     let mut from_engine = true;
     for line in output.lines() {
@@ -277,10 +336,10 @@ pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
         let Some(tab_name) = parse_tmux_name(name) else {
             continue;
         };
-        let leader = leaders
+        let (leader, pid) = leaders
             .get(tty.strip_prefix("/dev/").unwrap_or(tty))
             .copied()
-            .unwrap_or("");
+            .unwrap_or(("", None));
         let age = now.saturating_sub(created.parse().unwrap_or(now));
         let kind = running_kind(current, leader).unwrap_or(if age < STARTING_SECONDS {
             tab_name.kind
@@ -297,6 +356,7 @@ pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
             directory: directory.to_string(),
             engine: from_engine,
             state: None,
+            pid: pid.filter(|_| agent(leader.trim()) == Some(TabKind::Claude)),
         };
         let order = order.parse().ok().filter(|position| *position > 0);
         match sessions.iter_mut().find(|s| s.name == tab_name.session) {
@@ -321,12 +381,19 @@ pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
     label_sessions(&mut sessions);
     sessions.sort_by_key(|session| session.order.unwrap_or(u32::MAX));
     let outdated = engine.is_none() && engine_cli::outdated(output);
-    Ok(Listing {
+    let listing = Listing {
         sessions,
         engine,
         outdated,
         windows_build: None,
-    })
+    };
+    let answered = marks(output, ANSWERED_MARKER);
+    let glance = Glance {
+        now,
+        answered,
+        seen,
+    };
+    Ok((listing, glance))
 }
 
 pub fn next_automatic_name(sessions: &[Session]) -> String {
@@ -608,7 +675,7 @@ mod tests {
         let output = filter.wait_with_output().unwrap();
         assert_eq!(
             String::from_utf8(output.stdout).unwrap(),
-            "__drover_foreground|pts/1|opencode\n__drover_foreground|pts/3|claude\n__drover_foreground|pts/5|claude\n__drover_foreground|pts/7|opencode\n__drover_foreground|pts/8|opencode\n"
+            "__drover_foreground|pts/1|opencode|10\n__drover_foreground|pts/3|claude|12\n__drover_foreground|pts/5|claude|14\n__drover_foreground|pts/7|opencode|16\n__drover_foreground|pts/8|opencode|17\n"
         );
     }
 
@@ -812,6 +879,7 @@ mod tests {
         let quoted = r#"[ "$(uname -sm)" = 'Linux'\''; touch /tmp/x; '\''$(id)' ]"#;
         for command in [
             list_command(Some(hostile)),
+            list_command_asking_claude(Some(hostile)),
             check_command(Some(hostile)),
             create_command("drv_api_bash_1", None, None, 80, 24, Some(hostile)).unwrap(),
         ] {
@@ -998,6 +1066,77 @@ mod tests {
         assert!(!unreachable.outdated && unreachable.engine.is_some());
     }
 
+    #[test]
+    fn a_tmux_tab_carries_the_pid_of_the_claude_in_front_and_the_interface_never_gets_it() {
+        let output = "__drover_tmux\n\
+            //|drv_api_claude_1|0|1|1|/dev/pts/1|claude|||/srv\n\
+            //|drv_api_bash_2|0|1|1|/dev/pts/2|bash|||/srv\n\
+            //|drv_api_bash_3|0|1|1|/dev/pts/3|node|||/srv\n\
+            //|drv_api_claude_4|0|1|1|/dev/pts/4|claude|||/srv\n\
+            //|drv_api_claude_5|0|1|1|/dev/pts/5|claude|||/srv\n\
+            __drover_foreground|pts/1|claude|4242\n\
+            __drover_foreground|pts/2|claude|43 \n\
+            __drover_foreground|pts/3|opencode|44\n\
+            __drover_foreground|pts/5|claude|-5\n\
+            __drover_agent|4242|waiting|permission\n\
+            __drover_agent|43|waiting|later\n\
+            __drover_agent|44|idle|\n\
+            __drover_agent|45|busy|\n\
+            __drover_agent|46|sleeping|\n\
+            __drover_agent|47|busy\n\
+            __drover_agent|4294967296|busy|\n\
+            __drover_agent |48|busy|\n\
+            __drover_agents\n\
+            __drover_now|1000\n";
+        let (listing, glance) = read_list(output).unwrap();
+        let tabs = &listing.sessions[0].tabs;
+        let pids: Vec<Option<u32>> = tabs.iter().map(|tab| tab.pid).collect();
+        assert_eq!(pids, [Some(4242), Some(43), None, None, None]);
+        assert_eq!(tabs[1].kind, TabKind::Claude);
+        assert!(tabs.iter().all(|tab| tab.state.is_none()));
+        assert!(serde_json::to_value(&tabs[0]).unwrap().get("pid").is_none());
+        assert_eq!(glance.now, 1000);
+        assert!(glance.answered);
+        assert!(
+            !read_list(&output.replace("agents\n", "agents|\n"))
+                .unwrap()
+                .1
+                .answered
+        );
+        let mut seen: Vec<(u32, Seen)> = glance.seen.into_iter().collect();
+        seen.sort_by_key(|(pid, _)| *pid);
+        assert_eq!(
+            seen,
+            [
+                (43, Seen::Waiting(None)),
+                (44, Seen::Idle),
+                (45, Seen::Busy),
+                (4242, Seen::Waiting(Some(StateKind::Permission))),
+            ]
+        );
+    }
+
+    #[test]
+    fn claude_is_asked_only_by_the_listing_that_says_so() {
+        let plain = list_command(OFFERED);
+        assert!(!plain.contains("agents") && !plain.contains("__drover_agent"));
+        let asking = list_command_asking_claude(OFFERED);
+        assert!(asking.contains(
+            r#"; if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || { _mawk=; case "$(awk -W version 2>&1 </dev/null)" in mawk*) _mawk="-W interactive";; esac; (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk $_mawk '{ n = length($0);"#
+        ));
+        assert!(asking
+            .ends_with(r#"p = p c } }' 2>/dev/null; }; fi; }; echo "__drover_now|$(date +%s)""#));
+        assert!(!asking.contains("--all"));
+        assert!(!AGENT_FILTER.contains('\''));
+        assert_eq!(
+            asking.replace(
+                &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}' 2>/dev/null; }}; fi; "),
+                ""
+            ),
+            plain
+        );
+    }
+
     #[cfg(unix)]
     mod on_a_machine {
         use super::*;
@@ -1063,12 +1202,16 @@ mod tests {
 
             fn without_tmux(self) -> Self {
                 fs::remove_file(self.0.path().join("bin/tmux")).unwrap();
+                self.lacking("tmux")
+            }
+
+            fn lacking(self, tool: &str) -> Self {
                 let tools = self.0.path().join("tools");
                 fs::create_dir(&tools).unwrap();
                 for folder in ["/usr/bin", "/bin"] {
                     for entry in fs::read_dir(folder).unwrap() {
                         let name = entry.unwrap().file_name();
-                        if name != "tmux" && fs::symlink_metadata(tools.join(&name)).is_err() {
+                        if name != tool && fs::symlink_metadata(tools.join(&name)).is_err() {
                             let source = Path::new(folder).join(&name);
                             std::os::unix::fs::symlink(source, tools.join(&name)).unwrap();
                         }
@@ -1530,6 +1673,212 @@ mod tests {
                 fs::read_to_string(home.join("options")).unwrap(),
                 "set-option -w -t =drv_old_bash_1: allow-passthrough on\n"
             );
+        }
+        const CLAUDE_IN_FRONT: &str = "echo '4242 4242 4242 pts/1 claude'";
+        const ANSWERING: &str = "{ pwd; echo \"$*\"; echo \"$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC\"; } >> \"$HOME/asked\"; cat \"$HOME/answer\"";
+        const HANGING: &str = "echo hung >> \"$HOME/asked\"; exec sleep 30";
+        const ASKED_ONCE: &str = "/\nagents --json\n1\n";
+        const HOSTILE_ANSWER: &str = r##"[
+  {
+    "pid": 4242,
+    "cwd": "/srv/private-folder it's \"}, {\"pid\": 7, \"status\": \"busy\"} | $(touch \"$HOME/pwned\") `touch \"$HOME/pwned\"` \\",
+    "kind": "interactive",
+    "name": "private-name\n__drover_agent|7|busy|\u0022",
+    "sessionId": "private-session",
+    "status": "waiting",
+    "waitingFor": "permission prompt"
+  },
+  { "pid": 43, "status": "waiting", "waitingFor": "input needed", "nested": { "pid": 99, "status": "busy" } },
+  { "pid": 44, "status": "waiting", "waitingFor": "private-reason" },
+  { "pid": 45, "status": "busy", "list": [ { "pid": 98, "status": "idle" } ] },
+  { "pid": 46, "status": "idle" },
+  { "pid": 47, "status": "private-status" },
+  { "pid": "48", "status": "busy" },
+  { "pid": -49, "status": "busy" },
+  { "pid": 50 },
+  { "status": "busy" },
+  [ { "pid": 51, "status": "busy" } ],
+  { "pid": 53, "status": "waiting", "waitingFor": "sandbox request" }
+]
+"##;
+        const DEAF_TO_THE_FIRST_SIGNAL: &str =
+            "trap '' TERM; echo deaf >> \"$HOME/asked\"; sleep 20; echo '[]'";
+        const LEAVING_A_CHILD: &str =
+            "sleep 20 & echo child >> \"$HOME/asked\"; cat \"$HOME/answer\"";
+        const LEAVING_A_CHILD_AND_NO_ANSWER: &str = "sleep 20 & echo child >> \"$HOME/asked\"";
+        const KEPT_OF_THE_ANSWER: [&str; 7] = [
+            "__drover_agent|4242|waiting|permission",
+            "__drover_agent|43|waiting|question",
+            "__drover_agent|44|waiting|",
+            "__drover_agent|45|busy|",
+            "__drover_agent|46|idle|",
+            "__drover_agent|53|waiting|permission",
+            "__drover_agents",
+        ];
+
+        fn with_claude_in_front(machine: Machine, claude: &str, body: &str) -> Machine {
+            program(&machine.0.path().join("bin/ps"), CLAUDE_IN_FRONT);
+            program(&machine.0.path().join(claude), body);
+            machine
+        }
+
+        fn asked(machine: &Machine) -> String {
+            fs::read_to_string(machine.0.path().join("asked")).unwrap_or_default()
+        }
+
+        fn answers_of_claude(said: &str) -> Vec<&str> {
+            said.lines()
+                .filter(|line| line.starts_with(AGENT_MARKER))
+                .collect()
+        }
+
+        #[test]
+        fn of_what_claude_answers_only_a_pid_a_status_and_a_kind_leave_the_machine() {
+            let machine = with_claude_in_front(Machine::new(None, true), "bin/claude", ANSWERING);
+            let home = machine.0.path();
+            let on_one_line: String = HOSTILE_ANSWER.lines().map(str::trim).collect();
+            let compact = on_one_line.replace(": ", ":").replace(", ", ",");
+            assert!(compact
+                .starts_with(r#"[{"pid":4242,"cwd":"/srv/private-folder it's \"},{\"pid\":7,"#));
+            for answer in [HOSTILE_ANSWER, &on_one_line, &compact] {
+                fs::write(home.join("answer"), answer).unwrap();
+                let said = machine.answers(&list_command_asking_claude(None)).unwrap();
+                assert_eq!(answers_of_claude(&said), KEPT_OF_THE_ANSWER, "{answer}");
+                assert!(
+                    !said.contains("private") && !said.contains("pwned"),
+                    "{said}"
+                );
+                assert!(!home.join("pwned").exists());
+                assert_eq!(asked(&machine), ASKED_ONCE);
+                fs::remove_file(home.join("asked")).unwrap();
+                let (listing, glance) = read_list(&said).unwrap();
+                assert!(glance.answered);
+                assert_eq!(listing.sessions[0].tabs[0].pid, Some(4242));
+                assert_eq!(
+                    glance.seen.get(&4242),
+                    Some(&Seen::Waiting(Some(StateKind::Permission)))
+                );
+            }
+        }
+
+        #[test]
+        fn a_listing_that_does_not_ask_never_starts_claude() {
+            let machine = with_claude_in_front(Machine::new(None, true), "bin/claude", ANSWERING);
+            fs::write(machine.0.path().join("answer"), HOSTILE_ANSWER).unwrap();
+            let said = machine.answers(&list_command(None)).unwrap();
+            assert!(answers_of_claude(&said).is_empty());
+            assert_eq!(
+                read_list(&said).unwrap().0.sessions[0].tabs[0].pid,
+                Some(4242)
+            );
+            assert_eq!(asked(&machine), "");
+        }
+
+        #[test]
+        fn a_claude_that_hangs_is_stopped_and_the_sessions_are_listed_all_the_same() {
+            let machine = with_claude_in_front(Machine::new(None, true), "bin/claude", HANGING);
+            let started = std::time::Instant::now();
+            let said = machine.answers(&list_command_asking_claude(None)).unwrap();
+            assert!(started.elapsed() < std::time::Duration::from_secs(15));
+            assert_eq!(asked(&machine), "hung\n");
+            assert!(answers_of_claude(&said).is_empty());
+            let (listing, glance) = read_list(&said).unwrap();
+            assert_eq!(listing.sessions[0].name, "old");
+            assert!(glance.seen.is_empty() && !glance.answered);
+        }
+
+        fn listed_within(machine: &Machine, seconds: u64) -> String {
+            let started = std::time::Instant::now();
+            let said = machine.answers(&list_command_asking_claude(None)).unwrap();
+            let took = started.elapsed();
+            assert!(took < std::time::Duration::from_secs(seconds), "{took:?}");
+            assert_eq!(read_list(&said).unwrap().0.sessions[0].name, "old");
+            said
+        }
+
+        #[test]
+        fn a_claude_deaf_to_the_first_signal_or_leaving_a_child_does_not_hold_the_listing() {
+            let deaf = with_claude_in_front(
+                Machine::new(None, true),
+                "bin/claude",
+                DEAF_TO_THE_FIRST_SIGNAL,
+            );
+            let said = listed_within(&deaf, 12);
+            assert_eq!(asked(&deaf), "deaf\n");
+            assert!(answers_of_claude(&said).is_empty());
+
+            let silent = with_claude_in_front(
+                Machine::new(None, true),
+                "bin/claude",
+                LEAVING_A_CHILD_AND_NO_ANSWER,
+            );
+            let said = listed_within(&silent, 12);
+            assert_eq!(asked(&silent), "child\n");
+            assert!(!read_list(&said).unwrap().1.answered);
+
+            let answering =
+                with_claude_in_front(Machine::new(None, true), "bin/claude", LEAVING_A_CHILD);
+            fs::write(answering.0.path().join("answer"), HOSTILE_ANSWER).unwrap();
+            let said = listed_within(&answering, 3);
+            assert_eq!(answers_of_claude(&said), KEPT_OF_THE_ANSWER);
+        }
+
+        #[test]
+        fn claude_is_found_in_the_folder_of_its_installer_and_nothing_is_asked_without_it() {
+            let installed = with_claude_in_front(
+                Machine::new(None, true).lacking("claude"),
+                ".local/bin/claude",
+                ANSWERING,
+            );
+            fs::write(installed.0.path().join("answer"), HOSTILE_ANSWER).unwrap();
+            let said = installed
+                .answers(&list_command_asking_claude(None))
+                .unwrap();
+            assert_eq!(answers_of_claude(&said), KEPT_OF_THE_ANSWER);
+            assert_eq!(asked(&installed), ASKED_ONCE);
+
+            let absent = Machine::new(None, true).lacking("claude");
+            program(&absent.0.path().join("bin/ps"), CLAUDE_IN_FRONT);
+            let (done, said) = absent.runs(&list_command_asking_claude(None));
+            assert!(done, "{said}");
+            assert!(
+                !said.contains("claude: ") && !said.contains("not found"),
+                "{said}"
+            );
+            assert_eq!(read_list(&said).unwrap().0.sessions[0].name, "old");
+
+            let unbounded = with_claude_in_front(
+                Machine::new(None, true).lacking("timeout"),
+                "bin/claude",
+                ANSWERING,
+            );
+            let said = unbounded
+                .answers(&list_command_asking_claude(None))
+                .unwrap();
+            assert!(answers_of_claude(&said).is_empty());
+            assert_eq!(asked(&unbounded), "");
+            assert_eq!(read_list(&said).unwrap().0.sessions[0].name, "old");
+        }
+
+        const AWK_THAT_IS_NOT_MAWK: &str = "if [ \"$1 $2\" = '-W version' ]; then echo 'awk: unknown option -W ignored'; exit 2; fi; [ \"$1\" != -W ] || { echo interactive >> \"$HOME/awk\"; exit 2; }; exec /usr/bin/awk \"$@\"";
+        const AWK_THAT_IS_MAWK: &str = "if [ \"$1 $2\" = '-W version' ]; then echo 'mawk 1.3.4 20250131'; exit; fi; [ \"$1\" != -W ] || { echo \"$2\" >> \"$HOME/awk\"; shift 2; }; exec /usr/bin/awk \"$@\"";
+
+        #[test]
+        fn only_mawk_is_told_to_read_the_answer_as_it_comes() {
+            for (awk, told) in [
+                (AWK_THAT_IS_NOT_MAWK, ""),
+                (AWK_THAT_IS_MAWK, "interactive\n"),
+            ] {
+                let machine =
+                    with_claude_in_front(Machine::new(None, true), "bin/claude", ANSWERING);
+                let home = machine.0.path();
+                program(&home.join("bin/awk"), awk);
+                fs::write(home.join("answer"), HOSTILE_ANSWER).unwrap();
+                let said = machine.answers(&list_command_asking_claude(None)).unwrap();
+                assert_eq!(answers_of_claude(&said), KEPT_OF_THE_ANSWER, "{awk}");
+                let options = fs::read_to_string(home.join("awk")).unwrap_or_default();
+                assert_eq!(options, told, "{awk}");
+            }
         }
     }
 }
