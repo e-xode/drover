@@ -34,6 +34,8 @@ case "$ABI_TARGET" in
 esac
 rustup target add "$RUST_TARGET"
 build_engine
+add_windows_engine
+check_carried_engines
 
 say "Installing front-end dependencies"
 npm ci --no-audit --no-fund
@@ -48,7 +50,7 @@ fi
 node scripts/android-harden.mjs "$TARGET_SDK"
 
 say "Building Drover $(app_version) for Android ($ABI_TARGET)"
-with_disk_guard env CI=true npx tauri android build --apk --aab --target "$ABI_TARGET" --features bundled-engine
+with_disk_guard env CI=true npx tauri android build --apk --aab --target "$ABI_TARGET" --features "$(engine_features)"
 
 UNSIGNED="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)"
 [ -n "$UNSIGNED" ] || fail "no APK was produced."
@@ -95,6 +97,16 @@ echo "$MANIFEST_DUMP" | grep -E 'android:dataExtractionRules\(0x[0-9a-f]+\)=@0x[
 
 say "Checking that the package targets Android API $TARGET_SDK"
 "$BUILD_TOOLS/aapt2" dump badging "$OUTPUT" | grep -x "targetSdkVersion:'$TARGET_SDK'" || fail "the package does not target API $TARGET_SDK."
+
+if carries_windows_engine; then
+  say "Checking that the package carries the Windows session engine"
+  CARRIED="$(mktemp -d)"
+  unzip -q -o "$OUTPUT" 'lib/*/libdrover_lib.so' -d "$CARRIED"
+  LIBRARY="$(find "$CARRIED/lib" -name libdrover_lib.so | head -1)"
+  [ -n "$LIBRARY" ] || fail "the package holds no libdrover_lib.so."
+  require_windows_engine_in "$LIBRARY"
+  rm -rf "$CARRIED"
+fi
 
 write_checksums android
 git -C "$ROOT" diff --quiet -- Cargo.lock || fail "the build changed Cargo.lock."

@@ -113,9 +113,30 @@ No binary of it is in the repository:
   of the two digests in the core and in the engine, of the notice, and of `windows_cli::NEEDED`
   so that the click replaces the files on machines that have the old ones.
 
-The Linux and Android packages carry the Linux engine only: from them a Windows machine is
-refused as before. `check.sh`, `build-linux.sh` and `build-android.sh` never fetch the console
-host and need none of its files.
+The Linux and Android packages carry the Windows engine and the two console files too, when the
+build is given them. Nothing of them can be made on Linux, so two variables name what another
+machine made:
+
+- `DROVER_WINDOWS_ENGINE_DIR`, a folder that holds `drover-engine-windows-x86_64.exe`,
+  `conpty.dll` and `OpenConsole.exe`;
+- `DROVER_WINDOWS_ENGINE_SHA256`, the SHA-256 that engine must have.
+
+`build-linux.sh` and `build-android.sh` (`add_windows_engine` in `scripts/lib.sh`) refuse an
+engine with another digest, copy the three files beside the Linux engine, run the `engine_bundle`
+tests, which compare the console files with their pinned digests, build with the feature
+`bundled-windows-engine` and then look for the digest in the application they built (in
+`libdrover_lib.so` of the Android package). `in-container.sh build-linux` copies the folder into
+its container. Without the folder the scripts build as before and say so: such a build refuses a
+Windows machine. On a tagged commit they stop instead.
+
+In the `installers` workflow the `engine windows` job builds the engine and fetches the console
+files on Windows, `engine windows signed` signs the engine, and the `linux` and `android` jobs
+download them and compare the engine with the digest that job announced; the `publish` job looks
+for that digest in the application of the `.deb`. A run that does not sign names its Linux and
+Android artifacts `-unsigned`, like the Windows one. For an Android bundle built outside the
+workflow, download `drover-engine-windows-<version>` and `drover-console-<version>` from the run
+of the tag, where they are kept seven days, and give the digest written in the summary of that
+run. `check.sh` never fetches the console host and needs none of these files.
 
 The Rust target is added with `rustup target add x86_64-unknown-linux-musl` when it is missing.
 

@@ -57,7 +57,7 @@ you already have. What keeps the sessions alive depends on the machine:
 | This computer (Linux x86_64 desktop; Windows x86_64 with Drover for Windows) | Drover's own session engine, with no SSH server and no network |
 | Linux x86_64 server | Drover's own session engine, which Drover offers to install |
 | Linux on ARM, macOS | `tmux`, which you install yourself |
-| Windows x86_64 | Drover's own session engine, from Drover for Windows only; from Linux and Android, nothing yet |
+| Windows x86_64 PC with its OpenSSH server | Drover's own session engine, which Drover offers to install, from Windows, Linux and Android |
 
 ### The Drover session engine
 
@@ -345,10 +345,37 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   that is running keeps what it was started as: close the tabs of that PC so that the new one
   takes over.
 
-Drover for Linux and Android cannot open sessions on Windows yet. Before sending a key, they warn
-that sessions work on a Windows SSH server only if it opens a WSL (Linux) shell. A Linux installed
-in that PC with WSL can be added instead: give it an SSH server, on a port of its own such as 2222,
-then add it in Drover with that port. This path has not been tried yet.
+**From Linux and Android too, since 0.15.0.** Drover for Linux and for Android carry the same
+Windows engine and the same two console files as Drover for Windows, and open sessions on a
+Windows PC over SSH in the same way: the engine is installed at your click, in
+`%LOCALAPPDATA%\drover-engine` of the account you sign in with. What differs from sitting at
+that PC:
+
+- **Where the key goes.** OpenSSH for Windows reads the keys of an administrator account in
+  `C:\ProgramData\ssh\administrators_authorized_keys`, and those of a standard account in
+  `%USERPROFILE%\.ssh\authorized_keys`. Drover shows both.
+- **An administrator account has two lists of sessions.** Over SSH an administrator gets its
+  full rights, while a program started at the PC runs with fewer. The engine keeps the two
+  apart, as it refuses any program of another level: sessions opened at the PC in Drover for
+  Windows are not listed over SSH, and those opened over SSH are not listed at the PC. A
+  standard account has one list.
+- **An image cannot be pasted** into a tab of a Windows machine yet.
+- **The first install sends about 1.8 MB**, the larger file 1.1 MB in one piece that must
+  arrive within 90 seconds: a connection slower than about 100 kbit/s upwards cannot install
+  the engine. The files go to the PC's own `scp.exe`; where there is none, they go as text to
+  PowerShell, a third larger, and that copy was seen to stop at times.
+- **A console file that is damaged later is not put back** over SSH while the engine is
+  current: its tabs work, without states.
+- **A server that opens a WSL shell** is a Linux machine for Drover, as before.
+
+What was tried is the core of the application, as a real Linux program beside a Windows Server
+2022 (WSL 1) and as a Windows program on Windows Server 2025, against the system's OpenSSH server
+and Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
+administrator and for a standard account: the list of what this covers is in
+`docs/architecture.md`. Not tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a
+real network, Windows on ARM, a PC without `scp.exe`; the Android package was only checked to
+carry the files.
+A build of Drover that does not carry the Windows engine says so and refuses a Windows machine.
 
 ## Security
 

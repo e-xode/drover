@@ -6,6 +6,64 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
+### Added
+
+- **Sessions on a Windows PC from Drover for Linux and for Android.** Both now carry the engine
+  for Windows and the two files of Microsoft's console host that Drover for Windows carries
+  (about 0.9 MB more in each package), and open, leave and find again sessions on a Windows
+  x86_64 PC through its OpenSSH server: the engine is installed at your click, three files in
+  `%LOCALAPPDATA%\drover-engine` of the account you sign in with, each checked on the PC before
+  it takes its name. Nothing changes in what the application may do; the engine a PC needs is
+  still the one of 0.10.4.
+  - An administrator account has two lists of sessions: over SSH it gets its full rights, a
+    program started at the PC fewer, and the engine keeps the two apart. Sessions opened at the
+    PC in Drover for Windows are not listed over SSH, nor the other way round.
+  - An image cannot be pasted into a tab of a Windows machine yet.
+  - The install sends about 1.8 MB, the larger file within 90 seconds: not possible below about
+    100 kbit/s upwards.
+  - Tried on GitHub's Windows runners only, by the test of the `engine windows` workflow: the
+    core of the application, as a Linux program beside Windows Server 2022 (WSL 1) and as a
+    Windows program on Windows Server 2025, against the system's OpenSSH server and the pinned
+    Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
+    administrator and for a standard account.
+  - Seen three times on the runners: the very first sign-in of an account Windows has never
+    opened takes longer than the 20 seconds a listing waits, and the machine is shown as not
+    answering; the next try works.
+  - Not tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a real network, Windows on
+    ARM, a PC without `scp.exe`, and the installed applications: a run by hand built the Linux
+    and Android packages and checked only that they carry the Windows engine.
+- **The key file of a standard Windows account** is shown beside the one of an administrator
+  account when a Windows machine refuses the key: `%USERPROFILE%\.ssh\authorized_keys`.
+
+### Changed
+
+- **The command that shows the host key of a Windows machine** names the file of OpenSSH for
+  Windows, `C:\ProgramData\ssh\ssh_host_<type>_key.pub`, instead of the Linux path; in Drover
+  for Windows too.
+- **The texts about the engine name both systems**: one file in `~/.local/share/drover/` on
+  Linux, three in `%LOCALAPPDATA%\drover-engine` on Windows. A build that does not carry the
+  Windows engine says so where it refuses a Windows machine.
+- **Builds.** The Linux and Android packages are built with the Windows engine of the same run,
+  the signed one when the run signs, and the release is refused when the application of the
+  `.deb` does not carry it; a run of `installers` that does not sign names every artifact
+  `-unsigned`. The engine and the console files of a release run are kept seven days, for the
+  Android bundle that is built apart. The base image of the SSH test container is pinned by
+  its digest.
+
+### Fixed
+
+- **The copy of the engine to a Windows machine no longer stops.** A file sent over SSH, from
+  Drover for Windows too, was read by PowerShell from its input, and that read sometimes never
+  returned: the install ended after 90 seconds with "the machine is busy" (9 of 39 cases on
+  GitHub's Windows runners, with every server, default shell and account). The file now goes to
+  the machine's own `scp.exe` (the one of Windows first, else the first on the path), started by
+  the same script, which still checks the SHA-256 and gives the file its name only then: no copy stopped in two measures of 72 cases each, half
+  from the Linux program beside Windows Server 2022 and half from the Windows one on Windows
+  Server 2025, with cmd, Windows PowerShell and Git Bash as default shell. Where no `scp.exe` is found the copy goes as before;
+  that path is covered by unit tests only.
+
 ## [0.14.0] - 2026-12-28
 
 ### Added

@@ -34,7 +34,7 @@ Microsoft WebView2 loader (Windows)
   BSD-3-Clause [4]
   https://www.nuget.org/packages/Microsoft.Web.WebView2
 
-Microsoft Windows console host, conpty.dll and OpenConsole.exe of the package Microsoft.Windows.Console.ConPTY 1.25.261218001, unmodified and signed by Microsoft (Windows)
+Microsoft Windows console host, conpty.dll and OpenConsole.exe of the package Microsoft.Windows.Console.ConPTY 1.25.261218001, unmodified and signed by Microsoft (carried by every package, installed on Windows machines only)
   MIT [5]
   https://github.com/microsoft/terminal and https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261218001
 

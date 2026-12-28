@@ -20,7 +20,7 @@ Drover se connecte directement à vos machines. Aucun serveur intermédiaire, au
 Ce qu'il faut sur vos machines
 - Serveur Linux x86_64 : le moteur de sessions de Drover, un seul fichier installé dans votre dossier personnel, uniquement quand vous le demandez, sans droits d'administrateur.
 - Linux sur ARM et macOS : tmux, que vous installez vous-même.
-- Windows : pas encore pris en charge.
+- PC Windows x86_64 avec son serveur OpenSSH : le même moteur, trois fichiers dans votre dossier d'utilisateur, uniquement quand vous le demandez, sans droits d'administrateur.
 
 Bon à savoir
 Sur Android, Drover utilise une seule clé, créée dans l'application ; il n'importe pas de clé existante. Chaque appareil garde sa propre liste de machines.

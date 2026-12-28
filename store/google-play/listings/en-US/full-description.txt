@@ -20,7 +20,7 @@ Drover connects directly to your machines. No server in between, no analytics.
 What your machines need
 - Linux x86_64 server: Drover's session engine, a single file installed in your home folder, only when you ask for it, without administrator rights.
 - Linux on ARM and macOS: tmux, which you install yourself.
-- Windows: not supported yet.
+- Windows x86_64 PC with its OpenSSH server: the same engine, three files in your user folder, only when you ask for it, without administrator rights.
 
 Good to know
 On Android, Drover uses a single key, created in the app; it does not import an existing key. Each device keeps its own list of machines.

@@ -42,8 +42,8 @@ interface sends names and choices, never shell text.
 
 **The session engine runs on the user's machine** — `crates/drover-engine` is installed only after
 the user's click for that machine and an installed engine is never overwritten. Where the engine
-exists (Linux x86_64; Windows x86_64 from the Windows application only, not tried on a real
-machine yet), no new session or tab is started without it; elsewhere tmux keeps the sessions.
+exists (Linux x86_64; Windows x86_64 from every application that carries the Windows engine, not
+tried on a real machine yet), no new session or tab is started without it; elsewhere tmux keeps the sessions.
 This computer (`local.rs`; a desktop whose application carries the engine of its system) is a
 machine without a connection: the core writes the engine file and talks to it directly, and
 nothing of it goes through SSH or the network. Sessions already in tmux stay listed and usable everywhere, and a session that may still
@@ -104,7 +104,12 @@ that replaces an older engine replaces one that differs (on this computer, also 
 again for the engine version already there, which puts back a file that is missing or differs). The engine uses them only when both have
 the pinned SHA-256, loads the library by an absolute path with its imports from `System32`
 (`drover_winsys::Host`; unsafe code stays in `drover-winsys`), and otherwise runs the tab in the console of the
-system, without states. Linux builds and `scripts/check.sh` need none of these files.
+system, without states. A file goes to a Windows machine over SSH through that machine's own
+`scp.exe` (`%SystemRoot%\System32\OpenSSH` first, then `PATH`), started by the script of
+`windows_cli.rs` that then checks and places it; where there is none, as lines to PowerShell.
+`scripts/check.sh` and a Linux build that does not carry the Windows engine need none of these
+files; a Linux or Android build that carries it takes the engine and both files from
+`DROVER_WINDOWS_ENGINE_DIR` (`scripts/lib.sh`), and a release is never built without them.
 
 **Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
 `src-tauri` only adapts it to commands and events.

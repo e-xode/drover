@@ -15,6 +15,7 @@ const CANDIDATES = [
 ]
 const FINGERPRINT = 'SHA256:PreviewPreviewPreviewPreviewPreviewPreview0'
 const CHECK_COMMAND = 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
+const WINDOWS_CHECK_COMMAND = 'ssh-keygen -lf C:\\ProgramData\\ssh\\ssh_host_ed25519_key.pub'
 
 function fail(code, message) {
   return Promise.reject({ code, message: message || code })
@@ -223,7 +224,16 @@ export function createMockBackend(search) {
     return host.startsWith('refused') && (tested.get(host) || 0) < 2
   }
 
-  const engines = new Set()
+  const engines = new Set(params.has('windows') ? ['windows.example.test'] : [])
+
+  function isWindows(host) {
+    return host.startsWith('windows')
+  }
+
+  function carriesEngineFor(host) {
+    return isWindows(host) && !host.startsWith('windows-bare')
+  }
+
   const HOOK_FILES = { copilot: '~/.copilot/hooks/drover.json', grok: '~/.grok/hooks/drover.json' }
   const HOOK_STANDINGS = { copilot: 'installed', grok: 'absent' }
   const HOOKS = Object.keys(HOOK_FILES).map((agent) => ({ agent, standing: HOOK_STANDINGS[agent], file: HOOK_FILES[agent] }))
@@ -248,7 +258,7 @@ export function createMockBackend(search) {
     if (host === 'engine.example.test') {
       return params.get('engine')
     }
-    return host.startsWith('notmux') && !lacksTmux(host) ? 'engine_required' : null
+    return carriesEngineFor(host) || (host.startsWith('notmux') && !lacksTmux(host)) ? 'engine_required' : null
   }
 
   function isOutdated(host) {
@@ -377,8 +387,11 @@ export function createMockBackend(search) {
       if (host.startsWith('down')) {
         return fail('unreachable')
       }
-      if (host.startsWith('windows')) {
-        return fail(tested.get(host) > 1 ? 'windows_machine' : 'auth_failed')
+      if (isWindows(host) && tested.get(host) < 2) {
+        return fail('auth_failed')
+      }
+      if (isWindows(host) && !carriesEngineFor(host)) {
+        return fail('windows_machine')
       }
       if (lacksTmux(host)) {
         return fail('tmux_missing')
@@ -432,7 +445,7 @@ export function createMockBackend(search) {
       if (host.startsWith('down')) {
         return fail('unreachable')
       }
-      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: CHECK_COMMAND, windows: host.startsWith('windows'), windowsEngine: false }
+      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: isWindows(host) ? WINDOWS_CHECK_COMMAND : CHECK_COMMAND, windows: isWindows(host), windowsEngine: carriesEngineFor(host) }
     },
     localAvailable: async () => params.get('local') !== 'off' && !machines.some((machine) => machine.local),
     async machineAddLocal(label) {
