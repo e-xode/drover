@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
 ### Added
 
 - **Sessions on a Windows PC from Drover for Linux and for Android.** Both now carry the engine
@@ -19,23 +21,16 @@ All notable changes to Drover are documented here. The format follows
     program started at the PC fewer, and the engine keeps the two apart. Sessions opened at the
     PC in Drover for Windows are not listed over SSH, nor the other way round.
   - An image cannot be pasted into a tab of a Windows machine yet.
-  - The install sends about 2.5 MB, the larger file within 90 seconds: not possible below about
-    130 kbit/s upwards.
+  - The install sends about 1.8 MB, the larger file within 90 seconds: not possible below about
+    100 kbit/s upwards.
   - Tried on GitHub's Windows runners only, by the test of the `engine windows` workflow: the
     core of the application, as a Linux program beside Windows Server 2022 (WSL 1) and as a
     Windows program on Windows Server 2025, against the system's OpenSSH server and the pinned
     Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
     administrator and for a standard account.
-  - Known defect, not fixed: the copy of the engine to a Windows machine sometimes stops and
-    ends after 90 seconds with "the machine is busy", with nothing left under the engine's names.
-    At the usual log level of the server it stopped in 8 of 39 cases from the Windows program and
-    in 1 of 12 from the Linux one, with every server, shell and account. What was seen: the SSH
-    server hands PowerShell its input through a pipe opened for overlapped reading, and
-    PowerShell's read of it does not return once it had to wait for data. Two changes were tried
-    and withdrawn: not waiting for the end of the input (1 of 36 and 29 of 36 cases stopped), and
-    sending pieces answered one by one (36 of 36 from each program).
   - Not tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a real network, Windows on
-    ARM, and the installers themselves, which no run has built with these changes.
+    ARM, a PC without `scp.exe`, and the installers themselves, which no run has built with these
+    changes.
 - **The key file of a standard Windows account** is shown beside the one of an administrator
   account when a Windows machine refuses the key: `%USERPROFILE%\.ssh\authorized_keys`.
 
@@ -53,6 +48,18 @@ All notable changes to Drover are documented here. The format follows
   `-unsigned`. The engine and the console files of a release run are kept seven days, for the
   Android bundle that is built apart. The base image of the SSH test container is pinned by
   its digest.
+
+### Fixed
+
+- **The copy of the engine to a Windows machine no longer stops.** A file sent over SSH, from
+  Drover for Windows too, was read by PowerShell from its input, and that read sometimes never
+  returned: the install ended after 90 seconds with "the machine is busy" (9 of 39 cases on
+  GitHub's Windows runners, with every server, default shell and account). The file now goes to
+  the machine's own `scp.exe`, started by the same script, which still checks the SHA-256 and
+  gives the file its name only then: 0 of 72 cases stopped, 36 from the Linux program beside
+  Windows Server 2022 and 36 from the Windows one on Windows Server 2025, with cmd, Windows
+  PowerShell and Git Bash as default shell. Where no `scp.exe` is found the copy goes as before;
+  that path is covered by unit tests only.
 
 ## [0.14.0] - 2026-12-28
 

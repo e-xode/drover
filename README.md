@@ -345,7 +345,7 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   that is running keeps what it was started as: close the tabs of that PC so that the new one
   takes over.
 
-**From Linux and Android too.** Drover for Linux and for Android carry the same
+**From Linux and Android too, since 0.15.0.** Drover for Linux and for Android carry the same
 Windows engine and the same two console files as Drover for Windows, and open sessions on a
 Windows PC over SSH in the same way: the engine is installed at your click, in
 `%LOCALAPPDATA%\drover-engine` of the account you sign in with. What differs from sitting at
@@ -360,9 +360,10 @@ that PC:
   Windows are not listed over SSH, and those opened over SSH are not listed at the PC. A
   standard account has one list.
 - **An image cannot be pasted** into a tab of a Windows machine yet.
-- **The first install sends about 2.5 MB**, the larger file 1.45 MB in one piece that must
-  arrive within 90 seconds: a connection slower than about 130 kbit/s upwards cannot install
-  the engine.
+- **The first install sends about 1.8 MB**, the larger file 1.1 MB in one piece that must
+  arrive within 90 seconds: a connection slower than about 100 kbit/s upwards cannot install
+  the engine. The files go to the PC's own `scp.exe`; where there is none, they go as text to
+  PowerShell, a third larger, and that copy was seen to stop at times.
 - **A console file that is damaged later is not put back** over SSH while the engine is
   current: its tabs work, without states.
 - **A server that opens a WSL shell** is a Linux machine for Drover, as before.
@@ -371,10 +372,9 @@ What was tried is the core of the application, as a real Linux program beside a 
 2022 (WSL 1) and as a Windows program on Windows Server 2025, against the system's OpenSSH server
 and Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
 administrator and for a standard account: the list of what this covers is in
-`docs/architecture.md`. Known defect: the copy of the engine sometimes stops and ends after 90
-seconds with "the machine is busy": PowerShell stops reading what the SSH server hands it. Not
-tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a real network, Windows on ARM;
-the Android package was only checked to carry the files.
+`docs/architecture.md`. Not tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a
+real network, Windows on ARM, a PC without `scp.exe`; the Android package was only checked to
+carry the files.
 A build of Drover that does not carry the Windows engine says so and refuses a Windows machine.
 
 ## Security
