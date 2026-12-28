@@ -140,7 +140,6 @@ jobs:
           retention-days: 1
 
   windows-sign:
-    name: windows-sign ${{ needs.version.outputs.number }}
     if: github.event_name == 'push' || (inputs.windows && inputs.sign)
     needs: [version, windows]
     runs-on: windows-latest
@@ -227,7 +226,6 @@ jobs:
           retention-days: 7
 
   linux:
-    name: linux ${{ needs.version.outputs.number }}
     needs: version
     if: github.event_name == 'workflow_dispatch' && inputs.linux
     runs-on: ubuntu-latest
@@ -259,7 +257,6 @@ jobs:
           retention-days: 7
 
   android:
-    name: android ${{ needs.version.outputs.number }}
     needs: version
     if: github.event_name == 'workflow_dispatch' && inputs.android
     runs-on: ubuntu-latest
@@ -291,7 +288,6 @@ jobs:
           retention-days: 7
 
   draft-release:
-    name: draft-release ${{ needs.version.outputs.number }}
     if: github.event_name == 'push'
     needs: [version, windows-sign]
     runs-on: ubuntu-latest
