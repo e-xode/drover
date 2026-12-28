@@ -111,8 +111,14 @@ it.
   - **a session that wakes up on a schedule looks finished** in between, because Claude Code
     calls it idle while it waits;
   - **nothing for OpenCode** in a tmux tab, which has no such command;
-  - nothing either without `timeout` on the machine (macOS has none by default), without `claude`
-    on the `PATH` or in `~/.local/bin`, or when the answer takes more than 3 seconds.
+  - nothing either without `timeout` on the machine (macOS has none by default) or without
+    `claude` on the `PATH` or in `~/.local/bin`;
+  - Claude Code gets 3 seconds to answer and is then stopped; the listing that asked is held
+    about 5 seconds at most. A question left without an answer keeps the state already shown,
+    which can then be stale. After three questions that brought nothing, Drover asks only every
+    10 minutes.
+
+  Renaming, ordering or opening a session or a tab never waits for that question.
 
   A tab kept by the engine is never asked this way: it shows what its program reports.
 - **If the file is gone while the engine still runs**, Drover says so and offers to install it

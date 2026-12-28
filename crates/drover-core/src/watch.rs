@@ -4,12 +4,15 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 const INTERVAL: Duration = Duration::from_secs(15);
+const INTERVAL_WITHOUT_ANSWERS: Duration = Duration::from_secs(600);
+const MISSES_BEFORE_WAITING: u32 = 3;
 const MILLISECONDS: u64 = 1000;
 
 #[derive(Default)]
 pub struct Watch {
     asked: Option<Instant>,
     watches: bool,
+    misses: u32,
     kept: HashMap<u32, TabState>,
 }
 
@@ -35,9 +38,14 @@ fn after(seen: Option<Seen>, earlier: Option<TabState>, at: u64) -> Option<TabSt
 
 impl Watch {
     pub fn asks(&mut self, now: Instant) -> bool {
+        let interval = if self.misses < MISSES_BEFORE_WAITING {
+            INTERVAL
+        } else {
+            INTERVAL_WITHOUT_ANSWERS
+        };
         let recently = self
             .asked
-            .is_some_and(|at| now.saturating_duration_since(at) < INTERVAL);
+            .is_some_and(|at| now.saturating_duration_since(at) < interval);
         if !self.watches || recently {
             return false;
         }
@@ -45,20 +53,21 @@ impl Watch {
         true
     }
 
-    pub fn follow(&mut self, listing: &mut Listing, answer: Option<&Glance>) {
+    pub fn follow(&mut self, listing: &mut Listing, asked: bool, glance: &Glance) {
+        let answered = asked && glance.answered;
         let mut kept = HashMap::new();
+        let mut known = false;
         for tab in listing.sessions.iter_mut().flat_map(|s| &mut s.tabs) {
             let Some(pid) = watched(tab) else {
                 continue;
             };
             let earlier = self.kept.get(&pid).copied();
-            let state = match answer {
-                Some(glance) => after(
-                    glance.seen.get(&pid).copied(),
-                    earlier,
-                    glance.now.saturating_mul(MILLISECONDS),
-                ),
-                None => earlier,
+            let seen = glance.seen.get(&pid).copied().filter(|_| answered);
+            known |= seen.is_some();
+            let state = if answered {
+                after(seen, earlier, glance.now.saturating_mul(MILLISECONDS))
+            } else {
+                earlier
             };
             kept.extend(state.map(|state| (pid, state)));
             tab.state = tab.state.or(state);
@@ -69,6 +78,11 @@ impl Watch {
             .flat_map(|session| &session.tabs)
             .any(|tab| watched(tab).is_some());
         self.kept = kept;
+        if known {
+            self.misses = 0;
+        } else if asked && self.watches {
+            self.misses = self.misses.saturating_add(1);
+        }
     }
 }
 
@@ -85,13 +99,21 @@ mod tests {
         )
     }
 
-    fn shown(watch: &mut Watch, rows: &str, answer: Option<&str>, now: u64) -> Option<TabState> {
-        let agents = answer.unwrap_or("");
-        let output = format!("{rows}{agents}__drover_now|{now}\n");
-        let (mut listing, glance) = read_list(&output).unwrap();
-        watch.follow(&mut listing, answer.map(|_| &glance));
+    fn followed(watch: &mut Watch, output: &str, asked: bool) -> Option<TabState> {
+        let (mut listing, glance) = read_list(output).unwrap();
+        watch.follow(&mut listing, asked, &glance);
         let tab = listing.sessions.first()?.tabs.first()?;
         tab.state
+    }
+
+    fn shown(watch: &mut Watch, rows: &str, answer: Option<&str>, now: u64) -> Option<TabState> {
+        let agents = answer.map_or_else(String::new, |lines| format!("{lines}__drover_agents\n"));
+        let output = format!("{rows}{agents}__drover_now|{now}\n");
+        followed(watch, &output, answer.is_some())
+    }
+
+    fn unanswered(watch: &mut Watch, rows: &str, now: u64) -> Option<TabState> {
+        followed(watch, &format!("{rows}__drover_now|{now}\n"), true)
     }
 
     fn told(watch: &mut Watch, status: &str, now: u64) -> Option<(StateName, u64)> {
@@ -175,6 +197,57 @@ mod tests {
     }
 
     #[test]
+    fn a_question_left_without_an_answer_forgets_nothing_and_an_answer_without_the_pid_does() {
+        let mut watch = Watch::default();
+        let rows = tmux_tab("drv_api_claude_1", CLAUDE);
+        assert!(told(&mut watch, "busy|", 1).is_some());
+        for now in 2..6 {
+            let state = unanswered(&mut watch, &rows, now).unwrap();
+            assert_eq!((state.name, state.since), (StateName::Working, 1000));
+        }
+        let cut = format!("{rows}__drover_agent|{CLAUDE}|idle|\n__drover_now|6\n");
+        let state = followed(&mut watch, &cut, true).unwrap();
+        assert_eq!(state.name, StateName::Working);
+        let unasked =
+            format!("{rows}__drover_agent|{CLAUDE}|idle|\n__drover_agents\n__drover_now|7\n");
+        assert_eq!(followed(&mut watch, &unasked, false), Some(state));
+        assert_eq!(told(&mut watch, "idle|", 8), Some((StateName::Done, 8000)));
+        assert!(unanswered(&mut watch, &rows, 9).is_some());
+        assert_eq!(shown(&mut watch, &rows, Some(""), 10), None);
+    }
+
+    #[test]
+    fn after_three_questions_that_brought_nothing_claude_is_asked_much_later() {
+        let start = Instant::now();
+        let later = |seconds| start + Duration::from_secs(seconds);
+        let rows = tmux_tab("drv_api_claude_1", CLAUDE);
+        let other = "__drover_agent|7|busy|\n";
+        let mut watch = Watch::default();
+        shown(&mut watch, &rows, None, 1);
+        assert!(watch.asks(later(0)));
+        unanswered(&mut watch, &rows, 1);
+        assert!(watch.asks(later(15)));
+        shown(&mut watch, &rows, Some(other), 2);
+        shown(&mut watch, &rows, None, 2);
+        assert!(watch.asks(later(30)));
+        shown(&mut watch, &rows, Some(""), 3);
+        assert!(!watch.asks(later(45)));
+        assert!(!watch.asks(later(629)));
+        assert!(watch.asks(later(630)));
+        unanswered(&mut watch, &rows, 4);
+        assert!(!watch.asks(later(1229)));
+        assert!(watch.asks(later(1230)));
+        assert!(told(&mut watch, "idle|", 5).is_none());
+        assert!(watch.asks(later(1245)));
+        unanswered(&mut watch, &rows, 6);
+        unanswered(&mut watch, &rows, 7);
+        assert!(watch.asks(later(1260)));
+        shown(&mut watch, "", Some(""), 8);
+        shown(&mut watch, &rows, None, 9);
+        assert!(watch.asks(later(1275)));
+    }
+
+    #[test]
     fn a_state_follows_a_renamed_tab_and_ends_with_its_program() {
         let mut watch = Watch::default();
         assert!(told(&mut watch, "busy|", 1).is_some());
@@ -214,6 +287,7 @@ mod tests {
             "{}{answer}__drover_now|3\n",
             tmux_tab("drv_api_claude_1", CLAUDE)
         );
+        let output = output.replace("__drover_now", "__drover_agents\n__drover_now");
         let (mut listing, glance) = read_list(&output).unwrap();
         let reported = TabState {
             name: StateName::Failed,
@@ -221,7 +295,7 @@ mod tests {
             since: 7,
         };
         listing.sessions[0].tabs[0].state = Some(reported);
-        watch.follow(&mut listing, Some(&glance));
+        watch.follow(&mut listing, true, &glance);
         assert_eq!(listing.sessions[0].tabs[0].state, Some(reported));
     }
 

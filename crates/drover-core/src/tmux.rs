@@ -18,8 +18,9 @@ const FOREGROUND_MARKER: &str = "__drover_foreground";
 const STARTING_SECONDS: u64 = 10;
 const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "opencode2") p = "opencode"; if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p "|" $1 }"#;
 const AGENT_MARKER: &str = "__drover_agent";
-const AGENT_FILTER: &str = r#"{ n = length($0); for (i = 1; i <= n; i++) { c = substr($0, i, 1); if (s) { if (c == "\\") i++; else if (c == "\"") { s = 0; if (d == 2 && o) { if (!a) k = t; else if (k == "status") u = t; else if (k == "waitingFor") w = t } } else if (length(t) < 32) t = t c; continue } if (c == "\"") { s = 1; t = ""; continue } if (c == "{" || c == "[") { d++; if (d == 1) l = (c == "["); if (d == 2) { o = (l && c == "{"); a = 0; k = ""; p = ""; u = ""; w = "" } continue } if (c == "}" || c == "]") { if (d == 2 && o && c == "}") { o = 0; m = ""; if (u == "waiting" && (w == "permission prompt" || w == "sandbox request")) m = "permission"; if (u == "waiting" && w == "input needed") m = "question"; if (p ~ /^[0-9]+$/ && length(p) < 10 && (u == "busy" || u == "waiting" || u == "idle")) print "__drover_agent|" p "|" u "|" m } d--; continue } if (d != 2 || !o) continue; if (c == ":") a = 1; else if (c == ",") { a = 0; k = "" } else if (a && k == "pid" && c !~ /[ \t\r]/) p = p c } }"#;
-const CLAUDE_QUESTION: &str = r#"if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C awk"#;
+const ANSWERED_MARKER: &str = "__drover_agents";
+const AGENT_FILTER: &str = r#"{ n = length($0); for (i = 1; i <= n; i++) { c = substr($0, i, 1); if (s) { if (c == "\\") i++; else if (c == "\"") { s = 0; if (d == 2 && o) { if (!a) k = t; else if (k == "status") u = t; else if (k == "waitingFor") w = t } } else if (length(t) < 32) t = t c; continue } if (c == "\"") { s = 1; t = ""; continue } if (c == "{" || c == "[") { d++; if (d == 1) l = (c == "["); if (d == 2) { o = (l && c == "{"); a = 0; k = ""; p = ""; u = ""; w = "" } continue } if (c == "}" || c == "]") { if (d == 2 && o && c == "}") { o = 0; m = ""; if (u == "waiting" && (w == "permission prompt" || w == "sandbox request")) m = "permission"; if (u == "waiting" && w == "input needed") m = "question"; if (p ~ /^[0-9]+$/ && length(p) < 10 && (u == "busy" || u == "waiting" || u == "idle")) print "__drover_agent|" p "|" u "|" m } d--; if (d == 0) { if (l) print "__drover_agents"; exit } continue } if (d != 2 || !o) continue; if (c == ":") a = 1; else if (c == ",") { a = 0; k = "" } else if (a && k == "pid" && c !~ /[ \t\r]/) p = p c } }"#;
+const CLAUDE_QUESTION: &str = r#"if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk -W interactive"#;
 const HAS_TMUX: &str = "command -v tmux >/dev/null 2>&1";
 const SILENT_EXIT: &str = "exit 1";
 const OPENCODE_ALIAS: &str = "opencode2";
@@ -198,6 +199,7 @@ pub enum Seen {
 #[derive(Debug, Default)]
 pub struct Glance {
     pub now: u64,
+    pub answered: bool,
     pub seen: HashMap<u32, Seen>,
 }
 
@@ -216,7 +218,7 @@ pub fn list_command(offered: Option<&str>) -> String {
 pub fn list_command_asking_claude(offered: Option<&str>) -> String {
     list_script(
         offered,
-        &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}'; fi; "),
+        &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}' 2>/dev/null; fi; "),
     )
 }
 
@@ -385,7 +387,13 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
         outdated,
         windows_build: None,
     };
-    Ok((listing, Glance { now, seen }))
+    let answered = marks(output, ANSWERED_MARKER);
+    let glance = Glance {
+        now,
+        answered,
+        seen,
+    };
+    Ok((listing, glance))
 }
 
 pub fn next_automatic_name(sessions: &[Session]) -> String {
@@ -1078,6 +1086,7 @@ mod tests {
             __drover_agent|47|busy\n\
             __drover_agent|4294967296|busy|\n\
             __drover_agent |48|busy|\n\
+            __drover_agents\n\
             __drover_now|1000\n";
         let (listing, glance) = read_list(output).unwrap();
         let tabs = &listing.sessions[0].tabs;
@@ -1087,6 +1096,13 @@ mod tests {
         assert!(tabs.iter().all(|tab| tab.state.is_none()));
         assert!(serde_json::to_value(&tabs[0]).unwrap().get("pid").is_none());
         assert_eq!(glance.now, 1000);
+        assert!(glance.answered);
+        assert!(
+            !read_list(&output.replace("agents\n", "agents|\n"))
+                .unwrap()
+                .1
+                .answered
+        );
         let mut seen: Vec<(u32, Seen)> = glance.seen.into_iter().collect();
         seen.sort_by_key(|(pid, _)| *pid);
         assert_eq!(
@@ -1106,13 +1122,18 @@ mod tests {
         assert!(!plain.contains("agents") && !plain.contains("__drover_agent"));
         let asking = list_command_asking_claude(OFFERED);
         assert!(asking.contains(
-            r#"; if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C awk '{ n = length($0);"#
+            r#"; if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk -W interactive '{ n = length($0);"#
         ));
-        assert!(asking.ends_with(r#"p = p c } }'; fi; }; echo "__drover_now|$(date +%s)""#));
+        assert!(
+            asking.ends_with(r#"p = p c } }' 2>/dev/null; fi; }; echo "__drover_now|$(date +%s)""#)
+        );
         assert!(!asking.contains("--all"));
         assert!(!AGENT_FILTER.contains('\''));
         assert_eq!(
-            asking.replace(&format!("{CLAUDE_QUESTION} '{AGENT_FILTER}'; fi; "), ""),
+            asking.replace(
+                &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}' 2>/dev/null; fi; "),
+                ""
+            ),
             plain
         );
     }
@@ -1681,13 +1702,19 @@ mod tests {
   { "pid": 53, "status": "waiting", "waitingFor": "sandbox request" }
 ]
 "##;
-        const KEPT_OF_THE_ANSWER: [&str; 6] = [
+        const DEAF_TO_THE_FIRST_SIGNAL: &str =
+            "trap '' TERM; echo deaf >> \"$HOME/asked\"; sleep 20; echo '[]'";
+        const LEAVING_A_CHILD: &str =
+            "sleep 20 & echo child >> \"$HOME/asked\"; cat \"$HOME/answer\"";
+        const LEAVING_A_CHILD_AND_NO_ANSWER: &str = "sleep 20 & echo child >> \"$HOME/asked\"";
+        const KEPT_OF_THE_ANSWER: [&str; 7] = [
             "__drover_agent|4242|waiting|permission",
             "__drover_agent|43|waiting|question",
             "__drover_agent|44|waiting|",
             "__drover_agent|45|busy|",
             "__drover_agent|46|idle|",
             "__drover_agent|53|waiting|permission",
+            "__drover_agents",
         ];
 
         fn with_claude_in_front(machine: Machine, claude: &str, body: &str) -> Machine {
@@ -1726,6 +1753,7 @@ mod tests {
                 assert_eq!(asked(&machine), ASKED_ONCE);
                 fs::remove_file(home.join("asked")).unwrap();
                 let (listing, glance) = read_list(&said).unwrap();
+                assert!(glance.answered);
                 assert_eq!(listing.sessions[0].tabs[0].pid, Some(4242));
                 assert_eq!(
                     glance.seen.get(&4242),
@@ -1757,7 +1785,43 @@ mod tests {
             assert!(answers_of_claude(&said).is_empty());
             let (listing, glance) = read_list(&said).unwrap();
             assert_eq!(listing.sessions[0].name, "old");
-            assert!(glance.seen.is_empty());
+            assert!(glance.seen.is_empty() && !glance.answered);
+        }
+
+        fn listed_within(machine: &Machine, seconds: u64) -> String {
+            let started = std::time::Instant::now();
+            let said = machine.answers(&list_command_asking_claude(None)).unwrap();
+            let took = started.elapsed();
+            assert!(took < std::time::Duration::from_secs(seconds), "{took:?}");
+            assert_eq!(read_list(&said).unwrap().0.sessions[0].name, "old");
+            said
+        }
+
+        #[test]
+        fn a_claude_deaf_to_the_first_signal_or_leaving_a_child_does_not_hold_the_listing() {
+            let deaf = with_claude_in_front(
+                Machine::new(None, true),
+                "bin/claude",
+                DEAF_TO_THE_FIRST_SIGNAL,
+            );
+            let said = listed_within(&deaf, 12);
+            assert_eq!(asked(&deaf), "deaf\n");
+            assert!(answers_of_claude(&said).is_empty());
+
+            let silent = with_claude_in_front(
+                Machine::new(None, true),
+                "bin/claude",
+                LEAVING_A_CHILD_AND_NO_ANSWER,
+            );
+            let said = listed_within(&silent, 12);
+            assert_eq!(asked(&silent), "child\n");
+            assert!(!read_list(&said).unwrap().1.answered);
+
+            let answering =
+                with_claude_in_front(Machine::new(None, true), "bin/claude", LEAVING_A_CHILD);
+            fs::write(answering.0.path().join("answer"), HOSTILE_ANSWER).unwrap();
+            let said = listed_within(&answering, 3);
+            assert_eq!(answers_of_claude(&said), KEPT_OF_THE_ANSWER);
         }
 
         #[test]

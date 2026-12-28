@@ -946,9 +946,18 @@ impl Drover {
         };
         let output = self.run(machine_id, &command).await?;
         let (mut listing, glance) = tmux::read_list(&output)?;
-        let answer = asked.then_some(&glance);
-        self.watching(machine_id, |watch| watch.follow(&mut listing, answer))?;
+        self.watching(machine_id, |watch| {
+            watch.follow(&mut listing, asked, &glance)
+        })?;
         Ok(listing)
+    }
+
+    async fn sessions_at_a_click(&self, machine_id: &str) -> Result<Listing, CoreError> {
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            return self.asked_list(&asker).await;
+        }
+        let command = tmux::list_command(self.offered);
+        tmux::parse_list(&self.run(machine_id, &command).await?)
     }
 
     fn watching<T>(
@@ -976,7 +985,7 @@ impl Drover {
         if automatic_number(name).is_some() {
             return Err(CoreError::InvalidName(name.to_string()));
         }
-        let sessions = whole(self.sessions_list(machine_id).await?)?;
+        let sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
         if sessions.iter().any(|known| known.name == name) {
             return Err(CoreError::SessionExists);
         }
@@ -1008,7 +1017,7 @@ impl Drover {
         machine_id: &str,
         names: &[String],
     ) -> Result<(), CoreError> {
-        let mut sessions = whole(self.sessions_list(machine_id).await?)?;
+        let mut sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
         if sessions.is_empty() {
             return Ok(());
         }
@@ -1085,7 +1094,7 @@ impl Drover {
     }
 
     async fn sessions_for_a_new_tab(&self, machine_id: &str) -> Result<Vec<Session>, CoreError> {
-        let listing = self.sessions_list(machine_id).await?;
+        let listing = self.sessions_at_a_click(machine_id).await?;
         match listing.engine {
             Some(refusal) => Err(refusal),
             None => Ok(listing.sessions),

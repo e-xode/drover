@@ -200,24 +200,35 @@ tmux passes no status report on, so for a tab that tmux keeps the core asks Clau
   `__drover_foreground|<tty>|<claude|opencode>|<pid>`. `Tab.pid` holds it for a Claude Code tab and
   is never serialised.
 - **The question**: when the core asks for it, the listing ends its tmux part with
-  `timeout 3 <claude> agents --json </dev/null 2>/dev/null`, run from `/` with
+  `timeout -k 1 3 <claude> agents --json </dev/null 2>/dev/null`, run from `/` with
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (without it each call opens connections), never
   with `--all`. `<claude>` is `command -v claude` when that is a path, else
   `$HOME/.local/bin/claude`. Without `timeout`, or without that file, nothing runs. The script is
   constant: no value of the interface or of the machine reaches it.
+- **Bounded**: Claude Code is stopped after 3 seconds and killed one second later. The reader of
+  its answer runs under `timeout -k 1 5`, reads the pipe as it comes (`awk -W interactive`, for
+  `mawk`, which otherwise waits for the end of the input) and leaves as soon as the array is
+  closed, so a child
+  that Claude Code left with the pipe open holds nothing: the listing is held about 5 seconds at
+  most, and nothing of the question is tied to the output of the listing.
 - **What leaves the machine**: a constant `awk` program reads the answer as JSON, strings and
   nesting included, and prints `__drover_agent|<pid>|<busy|waiting|idle>|<permission|question|>`
   for each object of the top-level array whose `pid` is a number and whose `status` is one of
   those three words. `waitingFor` gives the kind: `permission prompt` and `sandbox request` are
   `permission`, `input needed` is `question`, anything else is no kind. `cwd`, `name`,
-  `sessionId` and every other field stay on the machine and are never logged.
-- **When**: only inside `sessions_list`, at most every 15 seconds per machine (`watch::INTERVAL`),
-  and only if the listing before it showed a tmux tab with Claude Code in front. No timer: the
-  interface already lists every 5 seconds, so a state is up to about 20 seconds late.
+  `sessionId` and every other field stay on the machine and are never logged. A closed array
+  is followed by `__drover_agents`: without that line the question got no answer.
+- **When**: only in the listing the interface asks for (`sessions_list`), never in the one that
+  precedes a rename, an ordering or a new tab; at most every 15 seconds per machine
+  (`watch::INTERVAL`), and only if the listing before it showed a tmux tab with Claude Code in
+  front. No timer: the interface already lists every 5 seconds, so a state is up to about 20
+  seconds late. After three questions in a row that brought no answer, or an answer without any
+  watched pid, the next ones are 10 minutes apart until one brings a state.
 - **What is shown**: `busy` is `working`, `waiting` is `waiting` with its kind, `idle` is `done`
   only after `working` or `waiting` was observed for that pid, as the engine does with a
-  reported `idle`. A pid the answer does not hold, an unknown status, an error or the timeout
-  show nothing and forget what was observed. `since` is the clock of the machine at the listing
+  reported `idle`. A pid the answer does not hold, or one with an unknown status, shows nothing
+  and forgets what was observed. A question without an answer (timeout, error) changes nothing:
+  the last state stays, so one slow answer does not lose `working`. `since` is the clock of the machine at the listing
   that saw the change, in milliseconds.
 - **What is kept**: per machine, in memory, the last state of each watched pid. It is kept
   between two questions, follows a tab that is renamed, and goes when another pid is in front
@@ -401,7 +412,8 @@ its engine installed or updated), `?latency=<ms>`. A new machine whose host star
   characters in every value, the digest and the list of systems of an installation, the
   replacement of an engine run under `sh` (a refusal leaves the file as it was), state lines,
   the question to Claude Code run under `sh` with a stand-in `claude` (hostile folder and name,
-  one-line answer, a hang, no `claude`, no `timeout`) and the states that follow from its answers,
+  one-line answer, a hang, a `claude` deaf to the first signal, one that leaves a child, no
+  `claude`, no `timeout`) and the states that follow from its answers,
   parsing, key storage, the
   authorisation command, editing a machine, the pauses after refusals.
 - `crates/drover-core/tests/ssh_integration.rs`, run by `scripts/test-ssh.sh` against a throw-away

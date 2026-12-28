@@ -233,6 +233,17 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     wait_session(&drover, &machine.id, |s| s.tabs[0].kind == TabKind::Claude).await;
     let working_since = a_tmux_tab_tells_what_its_claude_does(&drover, &machine.id).await;
     let watched = Instant::now();
+    let clicking = tmux_only(dir.path());
+    clicking.key_unlock("integration passphrase").unwrap();
+    assert_eq!(
+        sessions_of(&clicking, &machine.id).await[0].tabs[0].state,
+        None
+    );
+    clicking
+        .sessions_order(&machine.id, &["auto--1".to_string()])
+        .await
+        .unwrap();
+    clicking.reset_connections().await;
 
     drover
         .session_rename(&machine.id, "auto--1", "demo")
