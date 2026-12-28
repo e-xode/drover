@@ -91,6 +91,26 @@ pub fn base64(data: &[u8]) -> String {
     text
 }
 
+pub fn tar_archive(path: &str, data: &[u8]) -> Vec<u8> {
+    let mut header = [0u8; 512];
+    header[..path.len()].copy_from_slice(path.as_bytes());
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    header[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].copy_from_slice(b"        ");
+    header[156] = b'0';
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut archive = header.to_vec();
+    archive.extend_from_slice(data);
+    archive.resize(archive.len().div_ceil(512) * 512 + 1024, 0);
+    archive
+}
+
 pub fn encoded_script(script: &str) -> String {
     let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
     base64(&bytes)
@@ -138,6 +158,29 @@ mod tests {
             sha256(&[b'a'; 1000]),
             "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
         );
+    }
+
+    #[test]
+    fn tar_archive_is_read_by_tar() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let folder = std::env::temp_dir().join(format!("proof-tar-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let data: Vec<u8> = (0..70_001u32).map(|value| (value % 251) as u8).collect();
+        let mut tar = Command::new("tar")
+            .args(["-xf", "-"])
+            .current_dir(&folder)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        tar.stdin
+            .take()
+            .unwrap()
+            .write_all(&tar_archive("a/b/file.bin", &data))
+            .unwrap();
+        assert!(tar.wait().unwrap().success());
+        assert_eq!(std::fs::read(folder.join("a/b/file.bin")).unwrap(), data);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -72,6 +72,7 @@ function Start-TestServer($Label, $Daemon, $Port) {
     'PubkeyAuthentication yes',
     'PasswordAuthentication no',
     'StrictModes no',
+    'Subsystem sftp sftp-server.exe',
     'SyslogFacility LOCAL0',
     'LogLevel VERBOSE'
   )
@@ -204,7 +205,6 @@ try {
     '--admin', $AdminUser, '--standard', $StandardUser, '--binary', $Proof, '--summary', $Summary)
   foreach ($Server in $Servers) { $Arguments += @('--server', $Server) }
   foreach ($Shell in $Shells) { $Arguments += @('--shell', $Shell) }
-  if ($env:PROOF_ONLY) { $Arguments += @('--only', $env:PROOF_ONLY) }
   & $Proof @Arguments
   $Code = $LASTEXITCODE
   if ((Test-Path -LiteralPath $Summary) -and $env:GITHUB_STEP_SUMMARY) {

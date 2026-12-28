@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::hash::{encoded_script, escape, sha256};
+use crate::hash::{base64, encoded_script, escape, sha256, tar_archive};
 use crate::noise::{Noise, Verifier};
 use crate::report::Line;
 use crate::{handshake, osc};
@@ -72,7 +72,6 @@ struct Driver {
     standard: String,
     binary: String,
     summary: String,
-    only: String,
     servers: Vec<Server>,
     shells: Vec<(String, String)>,
     results: Vec<String>,
@@ -345,25 +344,11 @@ impl Driver {
             }
         };
         let wanted = sha256(&bytes);
-        let to_end = "$i.CopyTo($o)".to_string();
-        let counted = format!(
-            "$n={};$b=New-Object byte[] 65536;$r=0;while($r -lt $n){{$c=$i.Read($b,0,[Math]::Min($b.Length,$n-$r));if($c -le 0){{break}};$o.Write($b,0,$c);$r+=$c}}",
-            bytes.len()
-        );
-        let copies = [
-            (
-                "with -InputFormat None, until the end of its input",
-                " -InputFormat None",
-                to_end.clone(),
-            ),
-            (
-                "with -InputFormat None, for the announced length",
-                " -InputFormat None",
-                counted.clone(),
-            ),
-            ("until the end of its input", "", to_end),
-            ("for the announced length", "", counted),
-        ];
+        let copies = [(
+            "until the end of its input",
+            "",
+            "$i.CopyTo($o)".to_string(),
+        )];
         let mut failures = Vec::new();
         for (way, option, copy) in copies {
             let script = format!(
@@ -376,7 +361,7 @@ impl Driver {
             let outcome = run_fed(
                 self.ssh(port, user, &remote),
                 bytes.clone(),
-                Duration::from_secs(60),
+                Duration::from_secs(25),
             );
             if outcome.text().contains(&format!("uploaded {wanted}")) {
                 let text = format!(
@@ -420,64 +405,144 @@ impl Driver {
         )
     }
 
-    fn upload_diagnosis(&self) {
-        let bytes = fs::read(&self.binary).unwrap_or_default();
-        let wanted = sha256(&bytes);
-        let mark = "[Console]::Error.WriteLine";
-        let counted = format!(
-            "$n={};$b=New-Object byte[] 65536;$r=0;while($r -lt $n){{$c=$i.Read($b,0,[Math]::Min($b.Length,$n-$r));{mark}('read '+$c);if($c -le 0){{break}};$o.Write($b,0,$c);$r+=$c}}",
-            bytes.len()
+    fn digest_matches(
+        &self,
+        port: &str,
+        user: &str,
+        prefix: &str,
+        file: &str,
+        wanted: &str,
+    ) -> (bool, String) {
+        let seen = self.remote(
+            port,
+            user,
+            &format!("{prefix}proof.exe digest {SLASH_PREFIX}{file}"),
+            60,
         );
-        let to_end = "$i.CopyTo($o)".to_string();
-        let ways = [
-            ("counted", "powershell -NoProfile -NonInteractive", &counted),
-            ("to-end", "powershell -NoProfile -NonInteractive", &to_end),
-            (
-                "counted-inputformat-none",
-                "powershell -NoProfile -NonInteractive -InputFormat None",
-                &counted,
-            ),
-            ("counted-interactive", "powershell -NoProfile", &counted),
-            ("counted-pwsh7", "pwsh -NoProfile -NonInteractive", &counted),
-            ("to-end-pwsh7", "pwsh -NoProfile -NonInteractive", &to_end),
-        ];
-        for server in &self.servers {
-            for (name, program, copy) in ways {
-                let script = format!(
-                    "$ErrorActionPreference='Stop';{mark}('started');$d=Join-Path $env:LOCALAPPDATA '{FOLDER}';[void][IO.Directory]::CreateDirectory($d);$t=Join-Path $d 'diag-{}-{name}.bin';$i=[Console]::OpenStandardInput();{mark}('opened');$o=[IO.File]::Create($t);{mark}('created');{copy};{mark}('copied');$o.Close();$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $t).Hash.ToLower();{mark}('hashed');[Console]::Out.Write('uploaded '+$h)",
-                    server.label
-                );
-                let remote = format!("{program} -EncodedCommand {}", encoded_script(&script));
-                let outcome = run_fed(
-                    self.ssh(&server.port, &self.standard, &remote),
-                    bytes.clone(),
-                    Duration::from_secs(30),
-                );
-                let errors = String::from_utf8_lossy(&outcome.err).replace("_x000D__x000A_", " ");
-                let head: String = errors.chars().take(900).collect();
-                let tail: String = errors
-                    .chars()
-                    .rev()
-                    .take(300)
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
-                println!(
-                    "DIAG [{}] [sshd {} {}] {name}: {} after {} ms, exit {:?}, timed out {}, output \"{}\", errors start \"{}\", errors end \"{}\"",
-                    self.runner,
-                    server.label,
-                    server.version,
-                    if outcome.text().contains(&format!("uploaded {wanted}")) { "RIGHT DIGEST" } else { "NO DIGEST" },
-                    outcome.elapsed.as_millis(),
-                    outcome.code,
-                    outcome.timed_out,
-                    escape(outcome.text().as_bytes(), 120),
-                    escape(head.as_bytes(), 900),
-                    escape(tail.as_bytes(), 300)
-                );
+        (
+            seen.text().contains(&format!("digest {wanted}")),
+            seen.describe(),
+        )
+    }
+
+    fn other_uploads(
+        &mut self,
+        port: &str,
+        user: &str,
+        context: &str,
+        prefix: &str,
+        tag: &str,
+        with_sftp: bool,
+    ) {
+        let bytes = match fs::read(&self.binary) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("{} not readable on the runner: {error}", self.binary);
+                return;
             }
+        };
+        let wanted = sha256(&bytes);
+
+        let text_file = format!("text-{tag}.bin");
+        let script = format!(
+            "$ErrorActionPreference='Stop';$d=Join-Path $env:LOCALAPPDATA '{FOLDER}';[void][IO.Directory]::CreateDirectory($d);$t=Join-Path $d '{text_file}';[IO.File]::WriteAllBytes($t,[Convert]::FromBase64String((@($input) -join '')));$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $t).Hash.ToLower();[Console]::Out.Write('uploaded '+$h)"
+        );
+        let remote = format!(
+            "powershell -NoProfile -NonInteractive -EncodedCommand {}",
+            encoded_script(&script)
+        );
+        let lines: Vec<String> = base64(&bytes)
+            .as_bytes()
+            .chunks(76)
+            .map(|line| String::from_utf8_lossy(line).to_string())
+            .collect();
+        let outcome = run_fed(
+            self.ssh(port, user, &remote),
+            (lines.join("\r\n") + "\r\n").into_bytes(),
+            Duration::from_secs(90),
+        );
+        let pass = outcome.text().contains(&format!("uploaded {wanted}"));
+        self.verdict(
+            "0.6 other way: base64 text read by the encoded script",
+            context,
+            pass,
+            &if pass {
+                format!(
+                    "{} bytes arrived with the right SHA-256 in {} ms",
+                    bytes.len(),
+                    outcome.elapsed.as_millis()
+                )
+            } else {
+                outcome.describe()
+            },
+        );
+
+        let archive_file = format!("archive-{tag}.bin");
+        let archive = tar_archive(&format!("{SLASH_PREFIX}{archive_file}"), &bytes);
+        let outcome = run_fed(
+            self.ssh(port, user, "tar -xf -"),
+            archive,
+            Duration::from_secs(90),
+        );
+        let (pass, seen) = self.digest_matches(port, user, prefix, &archive_file, &wanted);
+        self.verdict(
+            "0.6 other way: tar archive on the input of the system's tar",
+            context,
+            pass,
+            &if pass {
+                format!(
+                    "{} bytes arrived with the right SHA-256 in {} ms",
+                    bytes.len(),
+                    outcome.elapsed.as_millis()
+                )
+            } else {
+                format!("tar: {}; digest: {seen}", outcome.describe())
+            },
+        );
+
+        if !with_sftp {
+            return;
         }
+        let transfer_file = format!("transfer-{tag}.bin");
+        let batch = std::env::temp_dir().join(format!("drover-proof-{tag}.sftp"));
+        let order = format!(
+            "put \"{}\" {SLASH_PREFIX}{transfer_file}\n",
+            self.binary.replace('\\', "/")
+        );
+        if let Err(error) = fs::write(&batch, order) {
+            eprintln!("transfer order not written: {error}");
+            return;
+        }
+        let mut command = Command::new(Path::new(&self.ssh).with_file_name("sftp.exe"));
+        command
+            .args(["-P", port, "-i", &self.key, "-b"])
+            .arg(&batch);
+        for option in [
+            "BatchMode=yes",
+            "IdentitiesOnly=yes",
+            "StrictHostKeyChecking=yes",
+            "LogLevel=ERROR",
+        ] {
+            command.args(["-o", option]);
+        }
+        command.args(["-o", &format!("UserKnownHostsFile={}", self.known_hosts)]);
+        command.arg(format!("{user}@127.0.0.1"));
+        let outcome = run(command, Stdio::null(), Duration::from_secs(90));
+        let (pass, seen) = self.digest_matches(port, user, prefix, &transfer_file, &wanted);
+        self.verdict(
+            "0.6 other way: SFTP",
+            context,
+            pass,
+            &if pass {
+                format!(
+                    "{} bytes arrived with the right SHA-256 in {} ms",
+                    bytes.len(),
+                    outcome.elapsed.as_millis()
+                )
+            } else {
+                format!("sftp: {}; digest: {seen}", outcome.describe())
+            },
+        );
     }
 
     fn place_by_hand(&self, user: &str) -> bool {
@@ -519,6 +584,15 @@ impl Driver {
             }
             self.installed.push(user.to_string());
         }
+        let tag = format!("{}-{user}", server.label);
+        self.other_uploads(
+            &server.port,
+            user,
+            &format!("{context}, shell cmd"),
+            BACKSLASH_PREFIX,
+            &tag,
+            true,
+        );
         true
     }
 
@@ -903,6 +977,9 @@ impl Driver {
             }
             let (pass, text) = self.upload(&port, &user, &format!("upload-{name}.bin"));
             self.verdict(upload_id, &context, pass, &text);
+            if let Some(prefix) = usable {
+                self.other_uploads(&port, &user, &context, prefix, &name, false);
+            }
         }
         set_default_shell("");
     }
@@ -976,7 +1053,6 @@ pub fn main(arguments: &[&str]) -> i32 {
             "--standard" => driver.standard = value,
             "--binary" => driver.binary = value,
             "--summary" => driver.summary = value,
-            "--only" => driver.only = value,
             "--server" => {
                 let mut fields = value.splitn(3, '=').map(str::to_string);
                 match (fields.next(), fields.next(), fields.next()) {
@@ -1000,12 +1076,6 @@ pub fn main(arguments: &[&str]) -> i32 {
                 return 2;
             }
         }
-    }
-
-    if driver.only == "upload" {
-        set_default_shell("");
-        driver.upload_diagnosis();
-        return 0;
     }
 
     let local = "runner's own process";

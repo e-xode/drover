@@ -35,6 +35,16 @@ fn main() {
             println!("pid={} {}", std::process::id(), sys::job_report());
             0
         }
+        ["digest", path] => match std::fs::read(path) {
+            Ok(bytes) => {
+                println!("digest {}", hash::sha256(&bytes));
+                0
+            }
+            Err(error) => {
+                println!("digest unreadable: {error}");
+                1
+            }
+        },
         ["source", size] => stream::source(size.parse().unwrap_or(0)),
         ["sink", size] => stream::sink(size.parse().unwrap_or(0)),
         ["echo"] => stream::echo(),
