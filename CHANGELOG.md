@@ -20,9 +20,7 @@ All notable changes to Drover are documented here. The format follows
   read the same way (relative, network share). What is typed is still one word of a closed
   list, and in a tab the execution policy is neither changed nor bypassed. An alias or a
   function named `claude` in your profile, or a profile that puts another `claude` first on
-  `PATH`, is not followed when `claude.cmd` is typed. Not tried on Windows yet: the choice of
-  the word is tested on Linux, and the test with a refused script, written for Windows runners,
-  has not run at the time of this entry.
+  `PATH`, is not followed when `claude.cmd` is typed. Not tried on a user's computer yet.
 - A tab of the shell on a Windows machine is labelled PowerShell, not Bash.
 
 ### Changed
