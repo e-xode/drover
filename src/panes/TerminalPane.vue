@@ -5,6 +5,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../shared/clipboard'
+import { usePulseWhile } from '../shared/usePulse'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
@@ -38,6 +39,7 @@ const ctrlArmed = ref(false)
 const sendingImage = ref(false)
 const imageError = ref('')
 const received = ref(false)
+usePulseWhile('loading', () => props.active && !received.value && !veil.value)
 
 let terminal = null
 let fit = null
@@ -393,9 +395,8 @@ defineExpose({
         <button class="button" type="button" @click="imageError = ''">{{ t('common.close') }}</button>
       </template>
     </div>
-    <div v-if="!received && !veil" class="terminal-pane__waiting" role="status">
-      <AppIcon name="drover" />
-      <span>{{ t('terminal.connecting') }}</span>
+    <div v-if="!received && !veil" class="terminal-pane__waiting" role="status" :aria-label="t('terminal.connecting')">
+      <AppIcon name="loading" large />
     </div>
     <div v-else-if="state === 'connecting' || state === 'ended'" class="terminal-pane__status" role="status">
       <span>{{ t('terminal.connecting') }}</span>

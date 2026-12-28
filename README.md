@@ -350,7 +350,8 @@ Close Drover, edit, start it again.
 }
 ```
 
-- `language` is `auto`, `en` or `fr`.
+- `language` is `auto`, `en` or `fr`. It is the one setting the application writes itself, from
+  its settings window, while it runs.
 - Two optional keys under `terminal`, absent until you add them: `"cursorBlink": true` makes the
   cursor blink (it keeps the processor awake while nothing happens), and `"renderer": "dom"` stops
   the graphics card from drawing the visible terminal, if it shows wrong on your machine. A version

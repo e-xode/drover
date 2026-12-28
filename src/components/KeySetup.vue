@@ -95,7 +95,7 @@ function skip() {
 </script>
 
 <template>
-  <div v-if="fleet.keyError" class="key-setup">
+  <div v-if="fleet.keyError" class="key-setup" :class="{ 'key-setup--gate': gate }">
     <p class="error-text" role="alert">{{ t(errorKey(fleet.keyError)) }}</p>
     <p class="muted">{{ t('key.storeUnavailable') }}</p>
     <div class="key-setup__actions">
@@ -103,14 +103,14 @@ function skip() {
     </div>
   </div>
   <KeyImport v-else-if="mode === 'import'" :replacing="state !== 'missing'" @done="show('form')" @cancel="show('form')" />
-  <form v-else class="key-setup" @submit.prevent="submit">
-    <p v-if="replacing">{{ t('key.replaceNewConfirm') }}</p>
-    <p v-else-if="state === 'missing'">{{ t('key.createIntro') }}</p>
-    <p v-else-if="state === 'locked'">{{ t('key.unlockIntro') }}</p>
-    <p v-else>{{ t('key.unreadableIntro') }}</p>
+  <form v-else class="key-setup" :class="{ 'key-setup--gate': gate }" @submit.prevent="submit">
+    <p v-if="replacing" class="key-setup__intro">{{ t('key.replaceNewConfirm') }}</p>
+    <p v-else-if="state === 'missing'" class="key-setup__intro">{{ t('key.createIntro') }}</p>
+    <p v-else-if="state === 'locked'" class="key-setup__intro">{{ t('key.unlockIntro') }}</p>
+    <p v-else class="key-setup__intro">{{ t('key.unreadableIntro') }}</p>
     <p v-if="creating" class="muted">{{ fleet.key.needsPassphrase ? t('key.createPassphrase') : t('key.createKeyring') }}</p>
 
-    <template v-if="asksPassphrase">
+    <div v-if="asksPassphrase" class="key-setup__fields">
       <label class="field">
         <span class="field__label">{{ t('key.passphrase') }}</span>
         <input v-model="passphrase" class="field__input" type="password" autocomplete="off" autofocus />
@@ -121,7 +121,7 @@ function skip() {
         <input v-model="repeat" class="field__input" type="password" autocomplete="off" />
       </label>
       <p v-if="mismatch" class="error-text">{{ t('key.passphraseMismatch') }}</p>
-    </template>
+    </div>
 
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <div class="key-setup__actions">
@@ -132,7 +132,7 @@ function skip() {
       <template v-else>
         <button class="button button--primary" type="submit" :disabled="blocked">{{ t(submitLabel) }}</button>
         <button v-if="offersImport" class="button" type="button" :disabled="busy" @click="show('import')">{{ t('key.importAction') }}</button>
-        <button v-if="gate" class="button" type="button" :disabled="busy" @click="skip">{{ t('key.skip') }}</button>
+        <button v-if="gate" class="button button--ghost key-setup__skip" type="button" :disabled="busy" @click="skip">{{ t('key.skip') }}</button>
       </template>
     </div>
     <p v-if="gate && state === 'missing'" class="muted key-setup__hint">{{ t(hint) }}</p>

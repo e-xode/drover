@@ -5,7 +5,7 @@ use drover_core::key_file::KeyCandidate;
 use drover_core::keys::{DeviceKeyVault, KeyStatus, SecretStore, SelectedStore};
 use drover_core::machines::{Machine, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
-use drover_core::settings::Settings;
+use drover_core::settings::{Language, Settings};
 use drover_core::ssh::Probe;
 use drover_core::tmux::{Listing, Session, Tab};
 use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
@@ -209,6 +209,11 @@ async fn machine_test(
 #[tauri::command]
 async fn settings_get(drover: Shared<'_>) -> Result<Settings, CoreError> {
     drover.settings()
+}
+
+#[tauri::command]
+async fn settings_language(drover: Shared<'_>, language: Language) -> Result<Settings, CoreError> {
+    drover.set_language(language)
 }
 
 #[tauri::command]
@@ -435,6 +440,7 @@ pub fn run() {
             machine_reconnect,
             machine_test,
             settings_get,
+            settings_language,
             machines_list,
             machine_probe,
             machine_add,

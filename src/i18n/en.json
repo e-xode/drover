@@ -145,14 +145,15 @@
   "states": {
     "working": "Working",
     "waiting": "Waiting for you",
-    "done": "Finished",
+    "done": "Finished, not seen yet",
+    "seen": "Finished, seen",
+    "failedSeen": "Failed, seen",
     "failed": "Failed",
     "waitingFor": {
       "permission": "Waiting for your permission",
       "question": "Waiting for your answer",
       "auth": "Waiting for you to sign in"
-    },
-    "next": "Open the session that waits for you | Open the next of the {count} sessions that wait for you"
+    }
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash", "powershell": "PowerShell" },
   "terminal": {
@@ -166,6 +167,24 @@
   "fullscreen": {
     "enter": "Full screen (F11)",
     "leave": "Leave full screen (F11)"
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "languages": { "auto": "Automatic", "en": "English", "fr": "Français" },
+    "languageInText": { "en": "English", "fr": "French" },
+    "autoHint": "Automatic: the language of the system, here {language}.",
+    "shortcuts": "Keyboard shortcuts",
+    "shortcutsHint": "Every other key goes to the program in the terminal.",
+    "shortcut": {
+      "fullscreen": "Full screen",
+      "copy": "Copy the selection",
+      "paste": "Paste",
+      "eraseWord": "Erase the previous word",
+      "escape": "Close a window, cancel a rename",
+      "enter": "Confirm a rename"
+    },
+    "key": { "ctrl": "Ctrl", "shift": "Shift", "backspace": "Backspace", "esc": "Esc", "enter": "Enter" }
   },
   "privacy": {
     "open": "Privacy policy",

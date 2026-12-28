@@ -10,6 +10,11 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 
+  &--large {
+    width: $icon-size-large;
+    height: $icon-size-large;
+  }
+
   &__full {
     fill: currentColor;
     stroke: none;
@@ -18,4 +23,19 @@
   &--grip {
     stroke-width: $icon-stroke-bold;
   }
+
+  &--mark,
+  &--loading {
+    color: $color-border-strong;
+  }
+
+  &--mark &__part--2 {
+    fill: $color-text;
+  }
+}
+
+:root[data-load='1'] .app-icon--loading .app-icon__part--2,
+:root[data-load='2'] .app-icon--loading .app-icon__part--3,
+:root[data-load='3'] .app-icon--loading .app-icon__part--4 {
+  fill: $color-text-muted;
 }

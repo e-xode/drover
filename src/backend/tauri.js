@@ -44,6 +44,7 @@ export function createTauriBackend() {
     machineUpdate: (machineId, change) => invoke('machine_update', { machineId, change }),
     machineReconnect: (machineId) => invoke('machine_reconnect', { machineId }),
     settingsGet: () => invoke('settings_get'),
+    settingsLanguage: (language) => invoke('settings_language', { language }),
     machinesList: () => invoke('machines_list'),
     machineProbe: (host, port) => invoke('machine_probe', { host, port }),
     machineAdd: (machine) => invoke('machine_add', { machine }),

@@ -50,6 +50,14 @@ function everyState(machines, sessions) {
   sessions.m9 = []
 }
 
+function only(name, count) {
+  return Array.from({ length: count }, (_, index) => {
+    const session = `${name}-${index + 1}`
+    return { name: session, label: session, tabs: [inState(name, '', 2000 + index, tab(session, 'claude', 1, 5))] }
+  })
+}
+
+const LANGUAGES = ['auto', 'en', 'fr']
 const LOST_AFTER_MS = 600
 const LOST_LISTINGS = 3
 
@@ -86,6 +94,7 @@ export function createMockBackend(search) {
     needsPassphrase: params.get('storage') === 'passphrase',
     storage: params.get('storage') || 'keyring'
   }
+  const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }
   const canImport = params.get('import') !== 'off'
   const machines = params.has('empty')
     ? []
@@ -108,6 +117,15 @@ export function createMockBackend(search) {
 
   if (params.has('states') && machines.length) {
     everyState(machines, sessions)
+  }
+
+  if (params.has('pulse') && machines.length) {
+    const [working, waiting] = params.get('pulse').split(',').map(Number)
+    sessions.m1 = [...only('working', working || 0), ...only('waiting', waiting || 0)]
+  }
+
+  if (params.has('tabs') && machines.length) {
+    sessions.m1[0].tabs = Array.from({ length: Number(params.get('tabs')) || 1 }, (_, index) => tab(sessions.m1[0].name, index % 2 ? 'bash' : 'claude', index + 1, 60))
   }
 
   if (params.has('refused')) {
@@ -333,7 +351,14 @@ export function createMockBackend(search) {
       return { ...machine }
     },
     machineReconnect: () => wait(),
-    settingsGet: async () => ({ ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }),
+    settingsGet: async () => ({ ...settings }),
+    async settingsLanguage(language) {
+      if (!LANGUAGES.includes(language)) {
+        return fail('invalid_input')
+      }
+      settings.language = language
+      return { ...settings }
+    },
     machinesList: async () => machines.map((machine) => ({ ...machine })),
     async machineProbe(host) {
       await wait()
@@ -496,7 +521,7 @@ export function createMockBackend(search) {
         await wait()
         return fail('timeout')
       }
-      setTimeout(() => handlers.onData(textToBytes(banner(tmuxName))), 30)
+      setTimeout(() => handlers.onData(textToBytes(banner(tmuxName))), Number(params.get('attach') || 30))
       if (drops) {
         dropped.add(tmuxName)
         setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)

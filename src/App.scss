@@ -21,11 +21,24 @@
     text-align: center;
   }
 
+  &__failure p {
+    margin: 0;
+  }
+
+  &__failure p + p {
+    margin-top: $space-2;
+  }
+
   &__actions {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
+    flex-direction: column;
     gap: $space-2;
+    margin-top: $space-5;
+  }
+
+  &__skip {
+    align-self: center;
+    min-height: $touch-target;
   }
 }
 

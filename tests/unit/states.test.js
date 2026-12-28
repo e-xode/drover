@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { readSeen } from '../../src/shared/seen'
-import { machineState, mostUrgent, nextWaiting, sessionState, stateLabelKey, tabState, waitingCount } from '../../src/shared/states'
+import { machineState, mostUrgent, movingStates, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
 import { createFleetActions } from '../../src/stores/fleet'
 
 function memory() {
@@ -30,32 +30,42 @@ function tabOf(state, machineId, tmuxName) {
   return state.sessions[machineId].flatMap((session) => session.tabs).find((tab) => tab.tmuxName === tmuxName)
 }
 
-function shown(state) {
-  return [state.selection.machineId, state.activeTab[`${state.selection.machineId}/${state.selection.session}`]]
-}
-
 describe('session states', () => {
-  it('orders states by urgency: waiting, failed, finished, working', () => {
-    expect(mostUrgent(['working', 'done', null, 'failed', 'waiting'])).toBe('waiting')
-    expect(mostUrgent(['working', 'done', 'failed'])).toBe('failed')
-    expect(mostUrgent(['working', 'done'])).toBe('done')
-    expect(mostUrgent(['working', null])).toBe('working')
+  it('orders states: failed, failed and seen, waiting, working, finished, finished and seen', () => {
+    expect(mostUrgent(['working', 'done', null, 'failed', 'waiting'])).toBe('failed')
+    expect(mostUrgent(['working', 'failedSeen', 'waiting'])).toBe('failedSeen')
+    expect(mostUrgent(['working', 'done', 'waiting', 'seen'])).toBe('waiting')
+    expect(mostUrgent(['working', 'done', 'seen'])).toBe('working')
+    expect(mostUrgent(['seen', 'done'])).toBe('done')
+    expect(mostUrgent(['seen', null])).toBe('seen')
     expect(mostUrgent([null])).toBe(null)
   })
 
-  it('gives each tab its own state, and a session or a machine the most urgent one', async () => {
+  it('gives each tab its own state, and a session or a machine the highest one only', async () => {
     const { state } = await setup()
     const api = sessionOf(state, 'm1', 'api')
     expect(api.tabs.map((tab) => tabState(state, 'm1', tab))).toEqual(['working', null, 'waiting', 'done'])
     expect(state.sessions.m1.map((session) => sessionState(state, 'm1', session))).toEqual(['waiting', 'waiting', 'done', 'failed', null])
-    expect(['m1', 'm2', 'm3', 'm8', 'm9'].map((id) => machineState(state, id))).toEqual(['waiting', 'waiting', null, 'done', null])
+    expect(['m1', 'm2', 'm3', 'm8', 'm9'].map((id) => machineState(state, id))).toEqual(['failed', 'waiting', null, 'working', null])
   })
 
-  it('ignores a word it does not know', async () => {
-    const { state } = await setup()
-    const tab = { tmuxName: 'drv_api_bash_9', state: { name: 'sleeping', kind: null, since: 1 } }
-    expect(tabState(state, 'm1', tab)).toBe(null)
-    expect(tabState(state, 'm1', { tmuxName: 'drv_api_bash_9' })).toBe(null)
+  it('draws a seen state with the shape of its state', () => {
+    expect(['working', 'waiting', 'done', 'seen', 'failed', 'failedSeen'].map(stateShape)).toEqual(['working', 'waiting', 'done', 'done', 'failed', 'failed'])
+  })
+
+  it('moves only the states that are on screen', async () => {
+    const { state, actions } = await setup()
+    expect(movingStates(state)).toEqual(['working', 'waiting', 'failed'])
+    actions.markSeen('m1', tabOf(state, 'm1', 'drv_billing_claude_1'))
+    expect(movingStates(state)).toEqual(['working', 'waiting'])
+    state.status.m8 = { state: 'error', error: { code: 'unreachable' } }
+    expect(movingStates(state)).toEqual(['waiting'])
+    actions.select('m1', 'api')
+    expect(movingStates(state)).toEqual(['working', 'waiting'])
+    expect(movingStates((await setup('empty')).state)).toEqual([])
+    expect(movingStates((await setup('pulse=0,0')).state)).toEqual([])
+    expect(movingStates((await setup('pulse=6,0')).state)).toEqual(['working'])
+    expect(movingStates((await setup('pulse=0,2')).state)).toEqual(['waiting'])
   })
 
   it('names what a waiting tab waits for when the engine says it', () => {
@@ -77,7 +87,7 @@ describe('session states', () => {
     const { state } = await setup()
     const waiting = waitingCount(state)
     state.status.m1 = { state: 'busy', error: null }
-    expect(machineState(state, 'm1')).toBe('waiting')
+    expect(machineState(state, 'm1')).toBe('failed')
     expect(waitingCount(state)).toBe(waiting)
   })
 
@@ -88,52 +98,41 @@ describe('session states', () => {
     expect(waitingCount(state)).toBe(3)
     expect(waitingCount((await setup('empty')).state)).toBe(0)
   })
-
-  it('opens each waiting tab in turn, in the order of the sidebar, then starts again', async () => {
-    const { state, actions } = await setup()
-    expect(actions.openNextWaiting()).toEqual({ machineId: 'm1', session: 'api', tmuxName: 'drv_api_opencode_3' })
-    expect(shown(state)).toEqual(['m1', 'drv_api_opencode_3'])
-    actions.openNextWaiting()
-    expect(shown(state)).toEqual(['m1', 'drv_web-front_opencode_1'])
-    actions.openNextWaiting()
-    expect(shown(state)).toEqual(['m2', 'drv_release_claude_1'])
-    actions.openNextWaiting()
-    expect(shown(state)).toEqual(['m1', 'drv_api_opencode_3'])
-  })
-
-  it('starts from the session on screen, and stays on the only one that waits', async () => {
-    const { state, actions } = await setup()
-    actions.select('m1', 'docs')
-    actions.openNextWaiting()
-    expect(shown(state)).toEqual(['m2', 'drv_release_claude_1'])
-    const alone = await setup('')
-    expect(waitingCount(alone.state)).toBe(1)
-    alone.actions.openNextWaiting()
-    alone.actions.openNextWaiting()
-    expect(shown(alone.state)).toEqual(['m1', 'drv_web-front_opencode_1'])
-    expect(nextWaiting((await setup('empty')).state)).toBe(null)
-    expect((await setup('empty')).actions.openNextWaiting()).toBe(null)
-  })
 })
 
 describe('a finished tab, once seen', () => {
-  it('loses its mark, and only a finished tab can be seen', async () => {
+  it('keeps a quieter mark, and only a finished or failed tab can be seen', async () => {
     const { state, actions, storage } = await setup()
     const tests = tabOf(state, 'm1', 'drv_api_bash_4')
     actions.markSeen('m1', tests)
     actions.markSeen('m1', tabOf(state, 'm1', 'drv_api_opencode_3'))
-    expect(tabState(state, 'm1', tests)).toBe(null)
+    actions.markSeen('m1', tabOf(state, 'm1', 'drv_api_claude_1'))
+    expect(tabState(state, 'm1', tests)).toBe('seen')
     expect(tabState(state, 'm1', tabOf(state, 'm1', 'drv_api_opencode_3'))).toBe('waiting')
+    expect(tabState(state, 'm1', tabOf(state, 'm1', 'drv_api_claude_1'))).toBe('working')
     expect(readSeen(storage)).toEqual({ 'm1/drv_api_bash_4': 1003 })
+  })
+
+  it('covers a failed tab too: it stays red, seen, after a poll and a restart', async () => {
+    const first = await setup()
+    const billing = () => sessionOf(first.state, 'm1', 'billing')
+    expect(sessionState(first.state, 'm1', billing())).toBe('failed')
+    first.actions.markSeen('m1', tabOf(first.state, 'm1', 'drv_billing_claude_1'))
+    expect(sessionState(first.state, 'm1', billing())).toBe('failedSeen')
+    await first.actions.pollOnce()
+    expect(sessionState(first.state, 'm1', billing())).toBe('failedSeen')
+    expect(machineState(first.state, 'm1')).toBe('failedSeen')
+    const second = await setup('states', first.storage)
+    expect(sessionState(second.state, 'm1', sessionOf(second.state, 'm1', 'billing'))).toBe('failedSeen')
   })
 
   it('stays seen after a poll and after the application restarts', async () => {
     const first = await setup()
     first.actions.markSeen('m1', tabOf(first.state, 'm1', 'drv_docs_claude_1'))
     await first.actions.pollOnce()
-    expect(sessionState(first.state, 'm1', sessionOf(first.state, 'm1', 'docs'))).toBe(null)
+    expect(sessionState(first.state, 'm1', sessionOf(first.state, 'm1', 'docs'))).toBe('seen')
     const second = await setup('states', first.storage)
-    expect(sessionState(second.state, 'm1', sessionOf(second.state, 'm1', 'docs'))).toBe(null)
+    expect(sessionState(second.state, 'm1', sessionOf(second.state, 'm1', 'docs'))).toBe('seen')
     expect(sessionState(second.state, 'm8', sessionOf(second.state, 'm8', 'bench'))).toBe('done')
   })
 
@@ -142,7 +141,7 @@ describe('a finished tab, once seen', () => {
     actions.markSeen('m1', tabOf(state, 'm1', 'drv_docs_claude_1'))
     await actions.renameSession('m1', 'docs', 'manual')
     expect(readSeen(storage)).toEqual({ 'm1/drv_manual_claude_1': 1004 })
-    expect(sessionState(state, 'm1', sessionOf(state, 'm1', 'manual'))).toBe(null)
+    expect(sessionState(state, 'm1', sessionOf(state, 'm1', 'manual'))).toBe('seen')
   })
 
   it('is marked again when the tab finishes another time', async () => {
@@ -246,5 +245,22 @@ describe('a finished tab, once seen', () => {
     expect(state.status[added.id]).toMatchObject({ needs: { code: 'engine_required' }, outdated: true })
     await actions.installEngine(added.id)
     expect(state.status[added.id]).toMatchObject({ needs: null, outdated: false })
+  })
+})
+
+describe('the language of the interface', () => {
+  it('is kept by the backend and applies at once', async () => {
+    const { state, actions, api } = await setup('lang=fr')
+    expect(state.settings.language).toBe('fr')
+    await actions.setLanguage('auto')
+    expect(state.settings.language).toBe('auto')
+    expect((await api.settingsGet()).language).toBe('auto')
+    expect(state.settings.terminal.fontSize).toBe(13)
+  })
+
+  it('refuses a language Drover does not have, and keeps the one in use', async () => {
+    const { state, actions } = await setup('lang=fr')
+    await expect(actions.setLanguage('de')).rejects.toMatchObject({ code: 'invalid_input' })
+    expect(state.settings.language).toBe('fr')
   })
 })

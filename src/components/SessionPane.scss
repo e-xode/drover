@@ -33,7 +33,7 @@
     background: $color-warning;
   }
 
-  &__tabs {
+  &__strip {
     position: relative;
     z-index: 1;
     display: flex;
@@ -44,12 +44,21 @@
     overflow: scroll hidden;
   }
 
+  &__tabs {
+    display: flex;
+    flex: none;
+  }
+
   &__add {
+    position: sticky;
+    right: 0;
     display: flex;
     flex: none;
     align-items: center;
-    gap: $space-1;
+    align-self: flex-start;
+    height: $tabbar-height;
     padding: 0 $space-2;
+    background: $color-surface;
   }
 
   &__notice {

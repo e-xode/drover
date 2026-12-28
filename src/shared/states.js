@@ -1,7 +1,10 @@
-import { selectionKey } from './names'
 import { seenKey } from './seen'
 
-export const URGENCY = ['waiting', 'failed', 'done', 'working']
+export const URGENCY = ['failed', 'failedSeen', 'waiting', 'working', 'done', 'seen']
+const REPORTED = ['working', 'waiting', 'done', 'failed']
+const ONCE_SEEN = { done: 'seen', failed: 'failedSeen' }
+const SHAPES = { seen: 'done', failedSeen: 'failed' }
+const MOVING = ['working', 'waiting', 'failed']
 const LISTED = ['ok', 'busy']
 const WAITING_KINDS = ['permission', 'question', 'auth']
 
@@ -11,10 +14,28 @@ export function mostUrgent(names) {
 
 export function tabState(fleet, machineId, tab) {
   const name = tab.state?.name
-  if (!LISTED.includes(fleet.status[machineId]?.state) || !URGENCY.includes(name)) {
+  if (!LISTED.includes(fleet.status[machineId]?.state) || !REPORTED.includes(name)) {
     return null
   }
-  return name === 'done' && fleet.seen[seenKey(machineId, tab.tmuxName)] === tab.state.since ? null : name
+  const seen = name in ONCE_SEEN && fleet.seen[seenKey(machineId, tab.tmuxName)] === tab.state.since
+  return seen ? ONCE_SEEN[name] : name
+}
+
+export function stateShape(name) {
+  return SHAPES[name] || name
+}
+
+export function movingStates(fleet) {
+  const shown = new Set()
+  for (const machine of fleet.machines) {
+    for (const session of fleet.sessions[machine.id] || []) {
+      const selected = fleet.selection?.machineId === machine.id && fleet.selection.session === session.name
+      const names = session.tabs.map((tab) => tabState(fleet, machine.id, tab))
+      const marks = selected ? names : [mostUrgent(names)]
+      marks.forEach((name) => shown.add(name))
+    }
+  }
+  return MOVING.filter((name) => shown.has(name))
 }
 
 export function stateLabelKey(tab, name) {
@@ -31,19 +52,4 @@ export function machineState(fleet, machineId) {
 
 export function waitingCount(fleet) {
   return fleet.machines.flatMap((machine) => (fleet.sessions[machine.id] || []).filter((session) => sessionState(fleet, machine.id, session) === 'waiting')).length
-}
-
-function isShown(fleet, { machineId, session, tmuxName }) {
-  return fleet.selection?.machineId === machineId && fleet.selection.session === session && fleet.activeTab[selectionKey(machineId, session)] === tmuxName
-}
-
-export function nextWaiting(fleet) {
-  const tabs = fleet.machines.flatMap((machine) =>
-    (fleet.sessions[machine.id] || []).flatMap((session) =>
-      session.tabs.map((tab) => ({ machineId: machine.id, session: session.name, tmuxName: tab.tmuxName, waiting: tabState(fleet, machine.id, tab) === 'waiting' }))
-    )
-  )
-  const shown = tabs.findIndex((tab) => isShown(fleet, tab))
-  const found = [...tabs.slice(shown + 1), ...tabs.slice(0, shown + 1)].find((tab) => tab.waiting)
-  return found ? { machineId: found.machineId, session: found.session, tmuxName: found.tmuxName } : null
 }
