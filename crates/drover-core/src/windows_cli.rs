@@ -20,7 +20,7 @@ const PLACED_MARKER: &str = "__drover_engine_placed";
 const FILE_NAME_MAX: usize = 64;
 const NO_SCP: &str = "__drover_engine_refused|noscp";
 const READ_LINES: &str = "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{Refuse 'write'}";
-const RUN_SCP: &str = "$s=(Get-Command scp.exe -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1).Source;if(-not $s){Refuse 'noscp'};if(Test-Path -LiteralPath $t){Refuse 'write'};try{$i=New-Object Diagnostics.ProcessStartInfo;$i.FileName=$s;$i.Arguments='-t \"'+$t+'\"';$i.UseShellExecute=$false;$p=[Diagnostics.Process]::Start($i);$p.WaitForExit();if($p.ExitCode -ne 0){throw 'scp'}}catch{Refuse 'write'}";
+const RUN_SCP: &str = "$s=Join-Path $env:SystemRoot 'System32\\OpenSSH\\scp.exe';if(-not(Test-Path -LiteralPath $s -PathType Leaf)){$s=(Get-Command scp.exe -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1).Source};if(-not $s){Refuse 'noscp'};if(Test-Path -LiteralPath $t){Refuse 'write'};try{$i=New-Object Diagnostics.ProcessStartInfo;$i.FileName=$s;$i.Arguments='-t \"'+$t+'\"';$i.UseShellExecute=$false;$p=[Diagnostics.Process]::Start($i);$p.WaitForExit();if($p.ExitCode -ne 0){throw 'scp'}}catch{Refuse 'write'}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Copy {
@@ -287,6 +287,8 @@ mod tests {
             console_script("conpty.dll", DIGEST, true, Copy::Scp).unwrap(),
         ] {
             let order = [
+                "$s=Join-Path $env:SystemRoot 'System32\\OpenSSH\\scp.exe'",
+                "if(-not(Test-Path -LiteralPath $s -PathType Leaf))",
                 "Get-Command scp.exe -CommandType Application",
                 "Refuse 'noscp'",
                 "if(Test-Path -LiteralPath $t){Refuse 'write'}",

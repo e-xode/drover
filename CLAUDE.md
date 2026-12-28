@@ -104,7 +104,12 @@ that replaces an older engine replaces one that differs (on this computer, also 
 again for the engine version already there, which puts back a file that is missing or differs). The engine uses them only when both have
 the pinned SHA-256, loads the library by an absolute path with its imports from `System32`
 (`drover_winsys::Host`; unsafe code stays in `drover-winsys`), and otherwise runs the tab in the console of the
-system, without states. Linux builds and `scripts/check.sh` need none of these files.
+system, without states. A file goes to a Windows machine over SSH through that machine's own
+`scp.exe` (`%SystemRoot%\System32\OpenSSH` first, then `PATH`), started by the script of
+`windows_cli.rs` that then checks and places it; where there is none, as lines to PowerShell.
+`scripts/check.sh` and a Linux build that does not carry the Windows engine need none of these
+files; a Linux or Android build that carries it takes the engine and both files from
+`DROVER_WINDOWS_ENGINE_DIR` (`scripts/lib.sh`), and a release is never built without them.
 
 **Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
 `src-tauri` only adapts it to commands and events.

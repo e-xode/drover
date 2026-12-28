@@ -55,8 +55,8 @@ All notable changes to Drover are documented here. The format follows
   Drover for Windows too, was read by PowerShell from its input, and that read sometimes never
   returned: the install ended after 90 seconds with "the machine is busy" (9 of 39 cases on
   GitHub's Windows runners, with every server, default shell and account). The file now goes to
-  the machine's own `scp.exe`, started by the same script, which still checks the SHA-256 and
-  gives the file its name only then: 0 of 72 cases stopped, 36 from the Linux program beside
+  the machine's own `scp.exe` (the one of Windows first, else the first on the path), started by
+  the same script, which still checks the SHA-256 and gives the file its name only then: 0 of 72 cases stopped, 36 from the Linux program beside
   Windows Server 2022 and 36 from the Windows one on Windows Server 2025, with cmd, Windows
   PowerShell and Git Bash as default shell. Where no `scp.exe` is found the copy goes as before;
   that path is covered by unit tests only.
