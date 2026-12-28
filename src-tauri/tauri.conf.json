@@ -25,7 +25,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage", "nsis"],
+    "targets": ["deb", "appimage", "rpm", "nsis"],
     "resources": { "../THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt" },
     "category": "DeveloperTool",
     "shortDescription": "Coding agents on your machines, from one window",

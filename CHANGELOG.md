@@ -4,6 +4,15 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **An `.rpm` package for Fedora and its relatives**, `Drover-<version>-1.x86_64.rpm`, beside the
+  `.deb` and the AppImage in each release, built by the same job and named in
+  `SHA256SUMS-linux`. Like the `.deb`, it carries none of the system libraries and is not
+  signed.
+
 ## [0.10.3] - 2026-12-28
 
 ### Added

@@ -7,7 +7,7 @@ packages on the development server, for testing; they are the same everywhere, C
 | Target | Where | Command | Output |
 | --- | --- | --- | --- |
 | Windows (NSIS `-setup.exe`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
-| Linux (`.deb`, `.AppImage`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
+| Linux (`.deb`, `.AppImage`, `.rpm`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
 | Linux, for testing | development server | `./scripts/build-linux.sh` | `artifacts/linux/` |
 | Android (`.apk` and `.aab`, arm64) | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
 
@@ -22,7 +22,8 @@ change is the first run of the job that publishes.
   carries the tag, and `CHANGELOG.md` has one dated, non-empty section `## [X.Y.Z] - YYYY-MM-DD`.
   That section, written by `scripts/release-notes.mjs`, becomes the text of the release.
 - **What is published**: `Drover_<version>_x64-setup.exe`, signed; `Drover_<version>_amd64.deb`;
-  `Drover_<version>_amd64.AppImage`; `SHA256SUMS-windows` and `SHA256SUMS-linux`. Nothing else,
+  `Drover_<version>_amd64.AppImage`; `Drover-<version>-1.x86_64.rpm`; `SHA256SUMS-windows` and
+  `SHA256SUMS-linux`. Nothing else,
   and nothing built on the development server.
 - **How**: the job `publish` is the only one that may write to the repository, and it runs no code
   of the repository. It takes the files of the same run, compares them with the checksums the

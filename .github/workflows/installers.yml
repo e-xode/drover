@@ -550,23 +550,24 @@ jobs:
           setup="Drover_${VERSION}_x64-setup.exe"
           deb="Drover_${VERSION}_amd64.deb"
           appimage="Drover_${VERSION}_amd64.AppImage"
+          rpm="Drover-${VERSION}-1.x86_64.rpm"
           holds_only built/windows "$setup" || refuse "the Windows artifact does not hold $setup alone"
-          holds_only built/linux "$deb" "$appimage" SHA256SUMS || refuse "the Linux artifact does not hold $deb, $appimage and SHA256SUMS alone"
+          holds_only built/linux "$deb" "$appimage" "$rpm" SHA256SUMS || refuse "the Linux artifact does not hold $deb, $appimage, $rpm and SHA256SUMS alone"
           holds_only built/notes RELEASE_NOTES.md || refuse "the notes artifact does not hold RELEASE_NOTES.md alone"
-          for file in "built/windows/$setup" "built/linux/$deb" "built/linux/$appimage" built/linux/SHA256SUMS built/notes/RELEASE_NOTES.md; do
+          for file in "built/windows/$setup" "built/linux/$deb" "built/linux/$appimage" "built/linux/$rpm" built/linux/SHA256SUMS built/notes/RELEASE_NOTES.md; do
             [ -f "$file" ] && [ ! -L "$file" ] && [ -s "$file" ] || refuse "$file is not a file with content"
           done
           announced "built/windows/$setup" "$WINDOWS_SHA256" || refuse "not the installer signed by this run"
           announced built/linux/SHA256SUMS "$LINUX_SUMS_SHA256" || refuse "not the checksum list of the Linux build of this run"
           announced built/notes/RELEASE_NOTES.md "$NOTES_SHA256" || refuse "not the release notes written by this run"
           listed="$(sed -E 's/^[0-9a-f]{64} [ *]//' built/linux/SHA256SUMS | LC_ALL=C sort)"
-          [ "$listed" = "$(printf '%s\n' "$deb" "$appimage" | LC_ALL=C sort)" ] || refuse "the Linux checksum list does not name the two packages alone"
+          [ "$listed" = "$(printf '%s\n' "$deb" "$appimage" "$rpm" | LC_ALL=C sort)" ] || refuse "the Linux checksum list does not name the three packages alone"
           (cd built/linux && sha256sum --check --strict SHA256SUMS)
           mkdir release
-          cp -- "built/windows/$setup" "built/linux/$deb" "built/linux/$appimage" release/
+          cp -- "built/windows/$setup" "built/linux/$deb" "built/linux/$appimage" "built/linux/$rpm" release/
           cd release
           sha256sum -- "$setup" > SHA256SUMS-windows
-          sha256sum -- "$appimage" "$deb" > SHA256SUMS-linux
+          sha256sum -- "$appimage" "$deb" "$rpm" > SHA256SUMS-linux
           sha256sum --check --strict SHA256SUMS-windows
           sha256sum --check --strict SHA256SUMS-linux
           ls -l
@@ -618,7 +619,7 @@ jobs:
 
           cd release
           files=(*)
-          [ "${#files[@]}" = 5 ] || refuse "expected five files to publish, found ${#files[@]}"
+          [ "${#files[@]}" = 6 ] || refuse "expected six files to publish, found ${#files[@]}"
           still_our_draft || refuse "release $TAG is no longer the draft of this workflow"
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber -- "${files[@]}"
 
@@ -627,12 +628,12 @@ jobs:
           done | LC_ALL=C sort)"
           attached="$(gh api "$api/releases/$id" -q '.assets[] | [.name, .size, .digest, .state] | @tsv' | LC_ALL=C sort)"
           printf '%s\n' "$attached"
-          [ "$attached" = "$expected" ] || refuse "the draft does not hold exactly the five files of this run"
+          [ "$attached" = "$expected" ] || refuse "the draft does not hold exactly the six files of this run"
           still_our_draft || refuse "release $TAG is no longer the draft of this workflow"
           tag_names_the_built_commit || refuse "tag $TAG no longer names the commit that was built"
 
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false
-          [ "$(gh api "$api/releases/tags/$TAG" -q '[.draft, (.assets | length)] | @tsv')" = "false"$'\t'"5" ] || refuse "release $TAG is not public with its five files"
+          [ "$(gh api "$api/releases/tags/$TAG" -q '[.draft, (.assets | length)] | @tsv')" = "false"$'\t'"6" ] || refuse "release $TAG is not public with its six files"
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
