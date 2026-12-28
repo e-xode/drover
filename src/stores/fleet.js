@@ -74,7 +74,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.sessions[machineId] = placed(machineId, shown)
     state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated), windowsBuild: windowsBuild ?? null }
     if (!refusal) {
-      forgetInstallError(machineId)
+      if (!outdated) {
+        forgetInstallError(machineId)
+      }
       forgetSeen(machineId, sessions)
     }
   }

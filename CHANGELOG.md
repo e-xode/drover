@@ -23,10 +23,10 @@ All notable changes to Drover are documented here. The format follows
   message, and a state that says "working" or "waiting" ends with the program that reported it.
   States come with the list of sessions, so up to five seconds late.
 - An engine installed by an earlier version can be updated: Drover knows when the engine of a
-  machine is older than it needs, and the click that installs the engine replaces it, for that
-  machine, once the new file has been checked there. Nothing is replaced without that click, by an
-  older engine or by one meant for another version of Drover. Until then everything keeps working,
-  without states.
+  machine is older than it needs and shows a quiet line under its name, **Update the engine**. One
+  click replaces it, for that machine, once the new file has been checked there. Nothing is replaced
+  without that click, and never by an older engine or by one meant for another version of Drover.
+  Until then everything keeps working, without states.
 - Tabs that were open before the update stay open, usable and kept by the engine that started
   them, so they show no state until they are closed; tabs opened afterwards are kept by the new
   one. Both are listed together.

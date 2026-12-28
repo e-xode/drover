@@ -157,6 +157,10 @@ function newSessionLabel(machineId) {
   return canInstall(machineId) ? t('machines.engineFirst') : t('machines.newSession')
 }
 
+function canUpdate(machineId) {
+  return fleet.status[machineId]?.state === 'ok' && fleet.status[machineId].outdated && !needsOf(machineId) && !isCollapsed(machineId)
+}
+
 function isConnecting(machineId) {
   return fleet.status[machineId]?.state === 'loading'
 }
@@ -243,6 +247,13 @@ function isConnecting(machineId) {
           </div>
         </div>
         <p v-else-if="!isCollapsed(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
+
+        <template v-if="canUpdate(machine.id)">
+          <button class="machine__update" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
+            {{ engineOf(machine.id)?.installing ? t('machines.engineUpdating') : t('machines.engineUpdate') }}
+          </button>
+          <p v-if="engineOf(machine.id)?.error" class="machine__hint error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
+        </template>
 
         <div v-if="failure?.machineId === machine.id" class="machine__notice" role="alert">
           <p class="error-text">{{ t(failure.key) }}</p>

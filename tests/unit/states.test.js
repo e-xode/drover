@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { readSeen } from '../../src/shared/seen'
@@ -180,10 +180,26 @@ describe('a finished tab, once seen', () => {
   })
 
   it('reports the outdated engine and the Windows build of a listing', async () => {
-    const { state, actions, api } = await setup()
+    const { state, actions } = await setup()
     expect(state.status.m2).toMatchObject({ outdated: true, windowsBuild: null })
     expect(state.status.m1.outdated).toBe(false)
     await actions.installEngine('m2')
+    expect(state.status.m2.outdated).toBe(false)
+  })
+
+  it('keeps the error of a failed update on screen across polls, until an update works', async () => {
+    const { state, actions, api } = await setup()
+    const install = api.engineInstall
+    api.engineInstall = () => Promise.reject({ code: 'engine_install_failed' })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await actions.installEngine('m2')
+    await actions.pollOnce()
+    vi.restoreAllMocks()
+    expect(state.engine.m2).toMatchObject({ installing: false, error: { code: 'engine_install_failed' } })
+    expect(state.status.m2.outdated).toBe(true)
+    api.engineInstall = install
+    await actions.installEngine('m2')
+    expect(state.engine.m2).toBeUndefined()
     expect(state.status.m2.outdated).toBe(false)
     expect(await api.localAvailable()).toBe(true)
     expect(await api.machineAddLocal('This computer')).toMatchObject({ local: true, host: '', hostKey: '' })

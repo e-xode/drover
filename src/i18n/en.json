@@ -105,6 +105,8 @@
     "engineInstall": "Install the Drover engine",
     "engineInstalling": "Installing…",
     "engineFirst": "Install the Drover engine first",
+    "engineUpdate": "Update the engine",
+    "engineUpdating": "Updating…",
     "edit": "Edit {label}",
     "fix": "Fix the connection"
   },

@@ -105,6 +105,8 @@
     "engineInstall": "Installer le moteur Drover",
     "engineInstalling": "Installation…",
     "engineFirst": "Installez d’abord le moteur Drover",
+    "engineUpdate": "Mettre à jour le moteur",
+    "engineUpdating": "Mise à jour…",
     "edit": "Modifier {label}",
     "fix": "Corriger la connexion"
   },
