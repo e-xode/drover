@@ -99,9 +99,10 @@ async fn key_status(drover: Shared<'_>) -> Result<KeyStatus, CoreError> {
 async fn key_create(
     drover: Shared<'_>,
     passphrase: Option<String>,
+    replace_unreadable: bool,
 ) -> Result<KeyStatus, CoreError> {
     let drover = drover.inner().clone();
-    blocking(move || drover.key_create(passphrase.as_deref())).await
+    blocking(move || drover.key_create(passphrase.as_deref(), replace_unreadable)).await
 }
 
 #[tauri::command]

@@ -1,27 +1,48 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { fleet } from '../stores/fleet'
+import { keySetupTitle } from '../shared/keys'
+import { actions, fleet } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
 import KeyImport from './KeyImport.vue'
+import KeySetup from './KeySetup.vue'
 
 const emit = defineEmits(['close'])
 const { t } = useI18n()
-const importing = ref(false)
+const mode = ref('form')
+const settingUp = computed(() => fleet.key.state !== 'ready')
+const importing = computed(() => !settingUp.value && mode.value === 'import')
+const title = computed(() => (fleet.keyError ? 'key.dialogTitle' : keySetupTitle(fleet.key.state, mode.value)))
+
+watch(settingUp, () => {
+  mode.value = 'form'
+})
+
+onMounted(async () => {
+  if (!settingUp.value) {
+    return
+  }
+  try {
+    await actions.refreshKey()
+  } catch (err) {
+    console.error(err)
+  }
+})
 </script>
 
 <template>
-  <BaseDialog :title="importing ? t('key.importTitle') : t('key.dialogTitle')" @close="emit('close')">
-    <KeyImport v-if="importing" replacing @done="importing = false" @cancel="importing = false" />
+  <BaseDialog :title="t(title)" @close="emit('close')">
+    <KeySetup v-if="settingUp" v-model:mode="mode" />
+    <KeyImport v-else-if="importing" replacing @done="mode = 'form'" @cancel="mode = 'form'" />
     <template v-else>
       <p>{{ t('key.dialogIntro') }}</p>
       <CopyField :value="fleet.key.publicKey || ''" />
       <p class="muted">{{ t('key.installCommand') }}</p>
       <CopyField :value="fleet.key.installCommand || ''" />
     </template>
-    <template v-if="!importing" #actions>
-      <button v-if="fleet.key.canImport" class="button" type="button" @click="importing = true">{{ t('key.importAction') }}</button>
+    <template v-if="!settingUp && !importing" #actions>
+      <button v-if="fleet.key.canImport" class="button" type="button" @click="mode = 'import'">{{ t('key.importAction') }}</button>
       <button class="button" type="button" @click="emit('close')">{{ t('common.close') }}</button>
     </template>
   </BaseDialog>

@@ -7,7 +7,7 @@ use crate::engine_cli::{self, Survey, Version};
 use crate::error::CoreError;
 use crate::images;
 use crate::key_file::{self, KeyCandidate};
-use crate::keys::{decode_stored, install_command, DeviceKeyVault, KeyStatus};
+use crate::keys::{decode_stored, encode_unprotected, install_command, DeviceKeyVault, KeyStatus};
 use crate::local::{LocalEngine, LocalTerminal};
 use crate::machines::{
     new_machine_id, validate_host, validate_port, validate_user, Machine, MachineChange,
@@ -23,6 +23,7 @@ use crate::ssh::{
     TerminalReader, TerminalWriter,
 };
 use crate::tmux::{self, Listing, Session, Tab};
+use crate::watch::Watch;
 use crate::windows_cli::{self, Remote, Shell};
 use russh::keys::{PrivateKey, PublicKey};
 use serde::Serialize;
@@ -310,6 +311,7 @@ pub struct Drover {
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
     refusals: Refusals,
+    watches: std::sync::Mutex<HashMap<String, Watch>>,
     offered: Option<&'static str>,
     local: Option<Arc<LocalEngine>>,
     carried: Vec<&'static str>,
@@ -325,6 +327,7 @@ impl Drover {
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
             refusals: Refusals::default(),
+            watches: std::sync::Mutex::new(HashMap::new()),
             offered: bundled_system(),
             local: None,
             carried: bundled_systems(),
@@ -450,15 +453,31 @@ impl Drover {
         let file_name = path.file_name().unwrap_or_default().to_string_lossy();
         let (name, already_shelved) = self.free_key_name(&file_name, &key)?;
         if !already_shelved {
-            self.shelf()?.save(&name, &key.to_bytes()?)?;
-            if self.shelved_key(&name)?.is_none() {
-                return Err(CoreError::KeyStore(
-                    "the key was not stored as written".to_string(),
-                ));
-            }
+            self.shelve(&name, &key)?;
         }
         self.config.add_key(&name)?;
         StoredKey::new(name, &key)
+    }
+
+    fn shelve(&self, name: &str, key: &PrivateKey) -> Result<(), CoreError> {
+        let saved = self.shelf()?.save(name, &encode_unprotected(key)?);
+        let kept = saved.is_ok()
+            && self
+                .shelved_key(name)
+                .ok()
+                .flatten()
+                .is_some_and(|shelved| {
+                    shelved.public_key().key_data() == key.public_key().key_data()
+                });
+        if kept {
+            return Ok(());
+        }
+        let removed = self.shelf()?.delete(name);
+        saved?;
+        removed?;
+        Err(CoreError::KeyStore(
+            "the key was not stored as written".to_string(),
+        ))
     }
 
     fn free_key_name(
@@ -631,8 +650,12 @@ impl Drover {
         self.vault.status()
     }
 
-    pub fn key_create(&self, passphrase: Option<&str>) -> Result<KeyStatus, CoreError> {
-        self.vault.create(passphrase)
+    pub fn key_create(
+        &self,
+        passphrase: Option<&str>,
+        replace_unreadable: bool,
+    ) -> Result<KeyStatus, CoreError> {
+        self.vault.create(passphrase, replace_unreadable)
     }
 
     pub fn key_unlock(&self, passphrase: &str) -> Result<KeyStatus, CoreError> {
@@ -942,9 +965,38 @@ impl Drover {
         if let Way::Asked(asker) = self.way(machine_id).await? {
             return self.asked_list(&asker).await;
         }
-        let command = tmux::list_command(self.offered);
+        let asked = self.watching(machine_id, |watch| watch.asks(Instant::now()))?;
+        let command = if asked {
+            tmux::list_command_asking_claude(self.offered)
+        } else {
+            tmux::list_command(self.offered)
+        };
         let output = self.run(machine_id, &command).await?;
-        tmux::parse_list(&output)
+        let (mut listing, glance) = tmux::read_list(&output)?;
+        self.watching(machine_id, |watch| {
+            watch.follow(&mut listing, asked, &glance)
+        })?;
+        Ok(listing)
+    }
+
+    async fn sessions_at_a_click(&self, machine_id: &str) -> Result<Listing, CoreError> {
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            return self.asked_list(&asker).await;
+        }
+        let command = tmux::list_command(self.offered);
+        tmux::parse_list(&self.run(machine_id, &command).await?)
+    }
+
+    fn watching<T>(
+        &self,
+        machine_id: &str,
+        look: impl FnOnce(&mut Watch) -> T,
+    ) -> Result<T, CoreError> {
+        let mut watches = self
+            .watches
+            .lock()
+            .map_err(|_| CoreError::Io("the states of the tabs are unavailable".to_string()))?;
+        Ok(look(watches.entry(machine_id.to_string()).or_default()))
     }
 
     pub async fn session_rename(
@@ -960,7 +1012,7 @@ impl Drover {
         if automatic_number(name).is_some() {
             return Err(CoreError::InvalidName(name.to_string()));
         }
-        let sessions = whole(self.sessions_list(machine_id).await?)?;
+        let sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
         if sessions.iter().any(|known| known.name == name) {
             return Err(CoreError::SessionExists);
         }
@@ -992,7 +1044,7 @@ impl Drover {
         machine_id: &str,
         names: &[String],
     ) -> Result<(), CoreError> {
-        let mut sessions = whole(self.sessions_list(machine_id).await?)?;
+        let mut sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
         if sessions.is_empty() {
             return Ok(());
         }
@@ -1069,7 +1121,7 @@ impl Drover {
     }
 
     async fn sessions_for_a_new_tab(&self, machine_id: &str) -> Result<Vec<Session>, CoreError> {
-        let listing = self.sessions_list(machine_id).await?;
+        let listing = self.sessions_at_a_click(machine_id).await?;
         match listing.engine {
             Some(refusal) => Err(refusal),
             None => Ok(listing.sessions),
@@ -1102,6 +1154,7 @@ impl Drover {
                     directory: directory.unwrap_or_default().to_string(),
                     engine: true,
                     state: None,
+                    pid: None,
                 }),
             };
         }
@@ -1126,6 +1179,7 @@ impl Drover {
             directory: directory.unwrap_or_default().to_string(),
             engine: !tmux::started_in_tmux(&output),
             state: None,
+            pid: None,
         })
     }
 
@@ -1336,7 +1390,7 @@ mod tests {
             ConfigStore::new(dir.path().join("config.json")),
         ));
         let any_key = drover
-            .key_create(Some("a long passphrase"))
+            .key_create(Some("a long passphrase"), false)
             .unwrap()
             .public_key
             .unwrap();
@@ -1649,7 +1703,7 @@ mod tests {
             ConfigStore::new(dir.join("config.json")),
         );
         let public_key = drover
-            .key_create(Some("a long passphrase"))
+            .key_create(Some("a long passphrase"), false)
             .unwrap()
             .public_key
             .unwrap();
@@ -1900,6 +1954,74 @@ mod tests {
             .unwrap();
         assert!(drover.key_list().unwrap().is_empty());
         assert!(shelf.0.lock().unwrap().is_empty());
+    }
+
+    #[derive(Default, Clone)]
+    struct TextOnlyShelf(MemoryShelf);
+
+    impl KeyShelf for TextOnlyShelf {
+        fn load(&self, name: &str) -> Result<Option<crate::keys::Secret>, CoreError> {
+            self.0.load(name)
+        }
+        fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
+            self.0
+                .save(name, String::from_utf8_lossy(secret).as_bytes())
+        }
+        fn delete(&self, name: &str) -> Result<(), CoreError> {
+            self.0.delete(name)
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_machine_key_survives_a_keychain_that_only_keeps_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = TextOnlyShelf::default();
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(dir.path().join("config.json")),
+        )
+        .with_shelf(Box::new(shelf.clone()));
+        let added = drover
+            .key_add(dir.path(), &key_file_in(dir.path(), "id_work"), None)
+            .unwrap();
+        let listed = drover.key_list().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].public_key, added.public_key);
+        assert!(!added.public_key.is_empty());
+    }
+
+    #[derive(Default, Clone)]
+    struct DamagingShelf(MemoryShelf);
+
+    impl KeyShelf for DamagingShelf {
+        fn load(&self, name: &str) -> Result<Option<crate::keys::Secret>, CoreError> {
+            self.0.load(name)
+        }
+        fn save(&self, name: &str, _secret: &[u8]) -> Result<(), CoreError> {
+            self.0.save(name, b"damaged")
+        }
+        fn delete(&self, name: &str) -> Result<(), CoreError> {
+            self.0.delete(name)
+        }
+    }
+
+    #[test]
+    fn a_machine_key_that_was_not_stored_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = DamagingShelf::default();
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(dir.path().join("config.json")),
+        )
+        .with_shelf(Box::new(shelf.clone()));
+        let file = key_file_in(dir.path(), "id_work");
+        assert!(matches!(
+            drover.key_add(dir.path(), &file, None),
+            Err(CoreError::KeyStore(_))
+        ));
+        assert!(shelf.0 .0.lock().unwrap().is_empty());
+        assert!(drover.key_list().unwrap().is_empty());
     }
 
     #[test]

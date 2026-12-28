@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { backend } from '../backend'
 import { normalizeError } from '../shared/errors'
 import { IMPORT_KEY, keySource } from '../shared/keys'
+import { readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
 import { retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
 import { inOrder } from '../shared/order'
@@ -19,6 +20,8 @@ export const fleet = reactive({
   startupError: null,
   settings: DEFAULT_SETTINGS,
   key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false },
+  keyError: null,
+  keySkipped: false,
   machines: [],
   sessions: {},
   status: {},
@@ -197,12 +200,35 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     await refreshEveryMachine()
   }
 
+  function adoptKey(key) {
+    state.key = key
+    state.keyError = null
+    if (key.state !== 'missing') {
+      writeKeySkipped(false, storage)
+    }
+  }
+
+  async function readKey() {
+    try {
+      adoptKey(await api.keyStatus())
+    } catch (error) {
+      state.keyError = normalizeError(error)
+      throw error
+    }
+  }
+
+  function passesKeyGate() {
+    return state.key.state === 'ready' || state.keySkipped
+  }
+
   async function start() {
     state.startupError = null
+    state.keyError = null
     try {
       state.settings = await api.settingsGet()
-      state.key = await api.keyStatus()
-      if (state.key.state === 'ready') {
+      await readKey()
+      state.keySkipped = state.key.state === 'missing' && readKeySkipped(storage)
+      if (passesKeyGate()) {
         await listMachines()
         state.ready = true
         await refreshEveryMachine()
@@ -222,18 +248,34 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
-  async function createKey(passphrase) {
-    state.key = await api.keyCreate(passphrase)
+  async function skipKey() {
+    if (state.key.state === 'missing' && !state.keyError) {
+      writeKeySkipped(true, storage)
+    }
+    state.keySkipped = true
+    state.startupError = null
+    await reloadMachines()
+  }
+
+  async function refreshKey() {
+    await readKey()
+    if (state.key.state === 'ready') {
+      await reloadMachines()
+    }
+  }
+
+  async function createKey(passphrase, replaceUnreadable = false) {
+    adoptKey(await api.keyCreate(passphrase, replaceUnreadable))
     await reloadMachines()
   }
 
   async function unlockKey(passphrase) {
-    state.key = await api.keyUnlock(passphrase)
+    adoptKey(await api.keyUnlock(passphrase))
     await reloadMachines()
   }
 
   async function importKey(request) {
-    state.key = await api.keyImport(request)
+    adoptKey(await api.keyImport(request))
     state.status = {}
     await reloadMachines()
   }
@@ -538,6 +580,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   return {
     start,
+    skipKey,
+    refreshKey,
     createKey,
     unlockKey,
     importKey,

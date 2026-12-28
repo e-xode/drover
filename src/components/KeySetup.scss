@@ -1,0 +1,15 @@
+@use '../styles/variables' as *;
+
+.key-setup {
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-2;
+    margin-top: $space-3;
+  }
+
+  &__hint {
+    margin: $space-3 0 0;
+    font-size: $font-size-small;
+  }
+}

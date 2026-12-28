@@ -20,6 +20,13 @@
     padding: $space-5;
     text-align: center;
   }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: $space-2;
+  }
 }
 
 @media (max-width: $breakpoint-narrow) {

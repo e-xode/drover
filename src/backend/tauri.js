@@ -31,7 +31,7 @@ export function createTauriBackend() {
 
   return {
     keyStatus: () => invoke('key_status'),
-    keyCreate: (passphrase) => invoke('key_create', { passphrase: passphrase || null }),
+    keyCreate: (passphrase, replaceUnreadable) => invoke('key_create', { passphrase: passphrase || null, replaceUnreadable: Boolean(replaceUnreadable) }),
     keyUnlock: (passphrase) => invoke('key_unlock', { passphrase }),
     keyCandidates: () => invoke('key_candidates'),
     keyImport: ({ path, filePassphrase, passphrase, replace }) =>

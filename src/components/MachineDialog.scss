@@ -85,6 +85,10 @@
     font-size: $font-size-small;
   }
 
+  &__set-up {
+    margin-bottom: $space-3;
+  }
+
   &__confirm {
     display: flex;
     align-items: center;
