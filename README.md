@@ -6,7 +6,7 @@ Drover is for people who run coding agents on several machines, with several ses
 keeps them all in one list: every machine, every session, one click from the terminal where the
 agent is working.
 
-![Drover: machines and their sessions on the left, the tabs and terminal of the selected session on the right](docs/images/overview.png)
+![Drover: three machines and their sessions on the left, each marked as working, waiting or done; on the right, the Claude Code, OpenCode and Bash tabs of the selected session, with Claude Code at work in the terminal](docs/images/overview.png)
 
 ## Finding your way
 
