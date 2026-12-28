@@ -523,21 +523,22 @@ mod tests {
         let own = Identity::current().unwrap();
         let sid = &own.sid;
         let label = own.level.label();
-        let mut foreign = vec![
+        assert!(
+            own.level >= Level::High,
+            "this test gives a pipe to the administrators group: it needs an elevated run"
+        );
+        let foreign = [
             format!("O:{sid}D:P(A;;GA;;;{sid})(A;;GA;;;WD)S:(ML;;NWNR;;;{label})"),
             format!("O:{sid}D:P(A;;GA;;;WD)S:(ML;;NWNR;;;{label})"),
             format!("O:{sid}D:P(A;;GA;;;{sid})"),
             format!("O:{sid}D:P(A;;GA;;;{sid})S:(ML;;NR;;;{label})"),
-            format!("O:WDD:P(A;;GA;;;{sid})S:(ML;;NWNR;;;{label})"),
+            format!("O:BAD:P(A;;GA;;;{sid})S:(ML;;NWNR;;;{label})"),
+            format!("O:{sid}D:P(A;;GA;;;{sid})S:(ML;;NWNR;;;LW)"),
         ];
-        if own.level > Level::Low {
-            foreign.push(format!("O:{sid}D:P(A;;GA;;;{sid})S:(ML;;NWNR;;;LW)"));
-        }
         for (index, rules) in foreign.iter().enumerate() {
             let leaf = leaf(&format!("foreign-{index}"));
-            let Ok(listener) = Listener::unchecked(&leaf, rules) else {
-                continue;
-            };
+            let listener = Listener::unchecked(&leaf, rules)
+                .unwrap_or_else(|error| panic!("no pipe with the rules {rules}: {error}"));
             assert!(!listener.waiting.reserved_for(&own).unwrap(), "{rules}");
             let client = Pipe::connect(&leaf).unwrap().unwrap();
             assert!(!client.reserved_for(&own).unwrap(), "{rules}");

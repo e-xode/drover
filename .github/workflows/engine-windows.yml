@@ -30,7 +30,7 @@ jobs:
         run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
 
       - name: Test the Windows engine
-        run: cargo test --locked -p drover-winsys -p drover-engine -- --nocapture --test-threads=1
+        run: cargo test --locked --no-fail-fast -p drover-winsys -p drover-engine -- --nocapture --test-threads=1
 
       - name: Refuse other users and lower integrity levels
         shell: powershell
@@ -52,7 +52,7 @@ jobs:
         run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
 
       - name: Test the Windows engine
-        run: cargo test --locked -p drover-winsys -p drover-engine -- --nocapture --test-threads=1
+        run: cargo test --locked --no-fail-fast -p drover-winsys -p drover-engine -- --nocapture --test-threads=1
 
       - name: Refuse other users and lower integrity levels
         shell: powershell
