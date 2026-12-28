@@ -344,23 +344,32 @@ impl Driver {
             }
         };
         let wanted = sha256(&bytes);
+        let to_end = "$i.CopyTo($o)".to_string();
+        let counted = format!(
+            "$n={};$b=New-Object byte[] 65536;$r=0;while($r -lt $n){{$c=$i.Read($b,0,[Math]::Min($b.Length,$n-$r));if($c -le 0){{break}};$o.Write($b,0,$c);$r+=$c}}",
+            bytes.len()
+        );
         let copies = [
-            ("until the end of its input", "$i.CopyTo($o)".to_string()),
             (
-                "for the announced length",
-                format!(
-                    "$n={};$b=New-Object byte[] 65536;$r=0;while($r -lt $n){{$c=$i.Read($b,0,[Math]::Min($b.Length,$n-$r));if($c -le 0){{break}};$o.Write($b,0,$c);$r+=$c}}",
-                    bytes.len()
-                ),
+                "with -InputFormat None, until the end of its input",
+                " -InputFormat None",
+                to_end.clone(),
             ),
+            (
+                "with -InputFormat None, for the announced length",
+                " -InputFormat None",
+                counted.clone(),
+            ),
+            ("until the end of its input", "", to_end),
+            ("for the announced length", "", counted),
         ];
         let mut failures = Vec::new();
-        for (way, copy) in copies {
+        for (way, option, copy) in copies {
             let script = format!(
                 "$ErrorActionPreference='Stop';$d=Join-Path $env:LOCALAPPDATA '{FOLDER}';[void][IO.Directory]::CreateDirectory($d);$t=Join-Path $d '{target}.part';$i=[Console]::OpenStandardInput();$o=[IO.File]::Create($t);{copy};$o.Close();$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $t).Hash.ToLower();Move-Item -Force -LiteralPath $t -Destination (Join-Path $d '{target}');[Console]::Out.Write('uploaded '+$h)"
             );
             let remote = format!(
-                "powershell -NoProfile -NonInteractive -EncodedCommand {}",
+                "powershell -NoProfile -NonInteractive{option} -EncodedCommand {}",
                 encoded_script(&script)
             );
             let outcome = run_fed(
@@ -379,7 +388,26 @@ impl Driver {
                 );
                 return (true, text);
             }
-            failures.push(format!("reading {way}: {}", outcome.describe()));
+            let errors = String::from_utf8_lossy(&outcome.err).replace("_x000D__x000A_", " ");
+            let tail: String = errors
+                .chars()
+                .rev()
+                .take(500)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            failures.push(format!(
+                "reading {way}: exit {:?}{}, output \"{}\", end of the errors \"{}\"",
+                outcome.code,
+                if outcome.timed_out {
+                    " (stopped at the time limit)"
+                } else {
+                    ""
+                },
+                escape(outcome.text().as_bytes(), 120),
+                escape(tail.as_bytes(), 600)
+            ));
         }
         (
             false,
