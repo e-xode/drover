@@ -405,6 +405,48 @@ describe('errors', () => {
     }
   )
 
+  it('never shows an engine tab it can no longer refresh as active', async () => {
+    const api = createMockBackend('')
+    const listing = api.sessionsList
+    let refusal = null
+    api.sessionsList = async (machineId) => {
+      if (machineId !== 'm1' || !refusal) {
+        return listing(machineId)
+      }
+      const tmux = { tmuxName: 'drv_api_bash_3', kind: 'bash', index: 3, attached: false, idleSeconds: 5, title: '', directory: '/srv', engine: false }
+      return { sessions: [{ name: 'api', label: 'api', tabs: [tmux] }], engine: { code: refusal } }
+    }
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    const active = () => state.sessions.m1.flatMap((session) => session.tabs).filter((tab) => tab.idleSeconds < 60)
+    expect(active().some((tab) => tab.engine)).toBe(true)
+    refusal = 'engine_unreachable'
+    await actions.refreshSessions('m1')
+    expect(active().map((tab) => tab.tmuxName)).toEqual(['drv_api_bash_3'])
+  })
+
+  it('keeps polling a machine whose engine file cannot run, so that its tmux sessions stay current', async () => {
+    const api = createMockBackend('')
+    const listing = api.sessionsList
+    let tabs = null
+    api.sessionsList = async (machineId) => {
+      if (machineId !== 'm1' || !tabs) {
+        return listing(machineId)
+      }
+      return { sessions: tabs.length ? [{ name: 'api', label: 'api', tabs }] : [], engine: { code: 'engine_unusable' } }
+    }
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    tabs = [{ tmuxName: 'drv_api_bash_3', kind: 'bash', index: 3, attached: false, idleSeconds: 90, title: '', directory: '/srv', engine: false }]
+    await actions.refreshSessions('m1')
+    expect(state.status.m1).toMatchObject({ state: 'ok', error: null, needs: { code: 'engine_unusable' } })
+    tabs = []
+    await actions.pollOnce()
+    expect(state.sessions.m1).toEqual([])
+  })
+
   it.each(['engine_required', 'engine_unusable'])('lists only what the machine lists when it says %s, since no engine session runs', async (code) => {
     const api = createMockBackend('')
     const listing = api.sessionsList

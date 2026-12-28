@@ -142,7 +142,7 @@ function needsOf(machineId) {
 }
 
 function newSessionLabel(machineId) {
-  return needsOf(machineId) ? t('machines.engineFirst') : t('machines.newSession')
+  return needsOf(machineId)?.code === 'engine_required' ? t('machines.engineFirst') : t('machines.newSession')
 }
 
 function isConnecting(machineId) {
@@ -223,7 +223,7 @@ function isConnecting(machineId) {
         <div v-else-if="needsOf(machine.id) && !isCollapsed(machine.id)" class="machine__notice">
           <p class="muted">{{ t(errorKey(needsOf(machine.id))) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
-          <div class="machine__actions">
+          <div v-if="needsOf(machine.id).code === 'engine_required'" class="machine__actions">
             <button class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
               {{ engineOf(machine.id)?.installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
             </button>

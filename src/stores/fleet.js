@@ -66,14 +66,10 @@ export function createFleetActions(api = backend, state = fleet) {
 
   function showListing(machineId, { sessions, engine }) {
     const refusal = engine && normalizeError(engine)
-    const installable = refusal?.code === 'engine_required'
-    const complete = !refusal || installable || refusal.code === 'engine_unusable'
+    const complete = !refusal || ['engine_required', 'engine_unusable'].includes(refusal.code)
     const shown = complete ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
-    state.status[machineId] =
-      refusal && !installable
-        ? { state: 'error', error: refusal }
-        : { state: 'ok', error: null, needs: refusal }
+    state.status[machineId] = complete ? { state: 'ok', error: null, needs: refusal } : { state: 'error', error: refusal }
     if (!refusal) {
       forgetInstallError(machineId)
     }
