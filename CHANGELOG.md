@@ -47,10 +47,8 @@ All notable changes to Drover are documented here. The format follows
 - A tab keeps `SSH_AUTH_SOCK` when its engine was not started from an SSH connection, so that
   the tabs of this computer reach the agent of your desktop session. Started from a connection,
   the engine still forgets it, as before.
-- On Windows, the engine starts its background process only when no job of the starting program
-  still holds it, whatever the depth of the jobs, and refuses otherwise instead of opening
-  sessions that would be closed with that program. Writing to a client that no longer reads, and
-  waiting for it to read a reply, now end after a delay instead of holding the engine.
+- On Windows, writing to a client of the engine that no longer reads, and waiting for it to read
+  a reply, now end after a delay instead of holding the engine.
 - On Android, the interface keeps clear of the status and navigation bars, where the system
   WebView reports them (version 136 or later).
 - The Android package targets API level 36 instead of 37, so that machines of your own network

@@ -348,12 +348,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
         let store = ConfigStore::new(path.clone());
-        store.add(Machine::on_this_computer("Desk")).unwrap();
-        let again = store.add(Machine::on_this_computer("Again"));
+        store
+            .add(Machine::on_this_computer("Desk".to_string()))
+            .unwrap();
+        let again = store.add(Machine::on_this_computer("Again".to_string()));
         assert!(matches!(again, Err(CoreError::InvalidInput(_))));
         store.add(sample("a")).unwrap();
         assert_eq!(store.list().unwrap().len(), 2);
-        let twice = r#"{"machines":[{"label":"Desk","local":true},{"label":"Again","local":true}]}"#;
+        let twice =
+            r#"{"machines":[{"label":"Desk","local":true},{"label":"Again","local":true}]}"#;
         std::fs::write(&path, twice).unwrap();
         assert!(matches!(store.list(), Err(CoreError::ConfigInvalid(_))));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), twice);

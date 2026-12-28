@@ -51,10 +51,8 @@ fn start_daemon() -> Result<(), Failure> {
         .to_str()
         .and_then(|program| command_line(program, &[SERVE_COMMAND, GENERATION]))
         .ok_or(Failure::Io(ErrorKind::InvalidInput))?;
-    match start_detached(&command, place, breakaway)? {
-        Some(_) => Ok(()),
-        None => Err(Failure::Confined),
-    }
+    start_detached(&command, place, breakaway)?;
+    Ok(())
 }
 
 fn reach_started(runtime: &Runtime) -> Result<Pipe, Failure> {
