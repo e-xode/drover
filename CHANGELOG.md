@@ -4,6 +4,22 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **A Claude Code tab kept by tmux shows whether it is working, waiting for you or done.** tmux
+  passes no status report on, so these tabs showed nothing. While it lists the sessions of a
+  machine that has such a tab, and at most every 15 seconds, Drover now runs
+  `claude agents --json` on that machine, bounded to 3 seconds and with
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. Of the answer, only the process number, the
+  status and the kind of a wait leave the machine: no folder, no session name, no session
+  identifier. The limits: a state can be up to about 20 seconds late; done is shown only if
+  Drover was running and saw the work; a session that waits for a scheduled wake-up looks
+  finished; OpenCode shows nothing in a tmux tab; nothing either without `timeout` on the
+  machine (macOS by default) or without `claude` on the `PATH` or in `~/.local/bin`. A tab kept
+  by the engine is unchanged, and so is the engine. Not tried on a user's machine yet.
+
 ## [0.10.1] - 2026-12-28
 
 ### Fixed

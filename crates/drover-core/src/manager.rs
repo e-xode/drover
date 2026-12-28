@@ -23,6 +23,7 @@ use crate::ssh::{
     TerminalReader, TerminalWriter,
 };
 use crate::tmux::{self, Listing, Session, Tab};
+use crate::watch::Watch;
 use crate::windows_cli::{self, Remote, Shell};
 use russh::keys::{PrivateKey, PublicKey};
 use serde::Serialize;
@@ -310,6 +311,7 @@ pub struct Drover {
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
     refusals: Refusals,
+    watches: std::sync::Mutex<HashMap<String, Watch>>,
     offered: Option<&'static str>,
     local: Option<Arc<LocalEngine>>,
     carried: Vec<&'static str>,
@@ -325,6 +327,7 @@ impl Drover {
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
             refusals: Refusals::default(),
+            watches: std::sync::Mutex::new(HashMap::new()),
             offered: bundled_system(),
             local: None,
             carried: bundled_systems(),
@@ -935,9 +938,29 @@ impl Drover {
         if let Way::Asked(asker) = self.way(machine_id).await? {
             return self.asked_list(&asker).await;
         }
-        let command = tmux::list_command(self.offered);
+        let asked = self.watching(machine_id, |watch| watch.asks(Instant::now()))?;
+        let command = if asked {
+            tmux::list_command_asking_claude(self.offered)
+        } else {
+            tmux::list_command(self.offered)
+        };
         let output = self.run(machine_id, &command).await?;
-        tmux::parse_list(&output)
+        let (mut listing, glance) = tmux::read_list(&output)?;
+        let answer = asked.then_some(&glance);
+        self.watching(machine_id, |watch| watch.follow(&mut listing, answer))?;
+        Ok(listing)
+    }
+
+    fn watching<T>(
+        &self,
+        machine_id: &str,
+        look: impl FnOnce(&mut Watch) -> T,
+    ) -> Result<T, CoreError> {
+        let mut watches = self
+            .watches
+            .lock()
+            .map_err(|_| CoreError::Io("the states of the tabs are unavailable".to_string()))?;
+        Ok(look(watches.entry(machine_id.to_string()).or_default()))
     }
 
     pub async fn session_rename(
@@ -1095,6 +1118,7 @@ impl Drover {
                     directory: directory.unwrap_or_default().to_string(),
                     engine: true,
                     state: None,
+                    pid: None,
                 }),
             };
         }
@@ -1119,6 +1143,7 @@ impl Drover {
             directory: directory.unwrap_or_default().to_string(),
             engine: !tmux::started_in_tmux(&output),
             state: None,
+            pid: None,
         })
     }
 

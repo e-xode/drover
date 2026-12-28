@@ -16,6 +16,7 @@ pub mod ssh;
 #[cfg(test)]
 mod stub_machine;
 pub mod tmux;
+mod watch;
 pub mod windows_cli;
 
 pub use error::CoreError;
