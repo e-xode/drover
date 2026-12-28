@@ -19,7 +19,8 @@ for platform in linux android; do
   while read -r sum name; do
     name="${name#\*}"
     case "$name" in
-      *-testkey.apk) echo "skipped (test key): $name"; continue ;;
+      *-testkey.*) echo "skipped (test key): $name"; continue ;;
+      *.aab) echo "skipped (app bundle, for Google Play only): $name"; continue ;;
       *"$VERSION"*) ;;
       *) echo "skipped (not version $VERSION): $name"; continue ;;
     esac

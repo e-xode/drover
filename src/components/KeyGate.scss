@@ -2,8 +2,10 @@
 
 .key-gate {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: $space-3;
   min-height: 100%;
   padding: $space-4;
 

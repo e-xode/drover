@@ -28,9 +28,24 @@ export function isHardened(xml) {
   return Object.entries(BACKUP_ATTRIBUTES).every(([name, value]) => tag.includes(`${name}="${value}"`))
 }
 
+export function setTargetSdk(gradle, level) {
+  if (!/^[1-9]\d*$/.test(String(level))) {
+    throw new Error('the Android target API level is not a number')
+  }
+  const declared = /\btargetSdk\s*=\s*\d+/
+  if (!declared.test(gradle)) {
+    throw new Error('no targetSdk in the Android build file')
+  }
+  return gradle.replace(declared, `targetSdk = ${level}`)
+}
+
 function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const app = join(root, 'src-tauri', 'gen', 'android', 'app', 'src', 'main')
+  const module = join(root, 'src-tauri', 'gen', 'android', 'app')
+  const app = join(module, 'src', 'main')
+  const gradle = join(module, 'build.gradle.kts')
+  const targetSdk = process.argv[2]
+  writeFileSync(gradle, setTargetSdk(readFileSync(gradle, 'utf8'), targetSdk))
   const manifest = join(app, 'AndroidManifest.xml')
   const hardened = hardenManifest(readFileSync(manifest, 'utf8'))
   if (!isHardened(hardened)) {
@@ -39,7 +54,7 @@ function main() {
   writeFileSync(manifest, hardened)
   mkdirSync(join(app, 'res', 'xml'), { recursive: true })
   copyFileSync(join(root, 'src-tauri', 'android', 'data_extraction_rules.xml'), join(app, 'res', 'xml', 'data_extraction_rules.xml'))
-  process.stdout.write('Android manifest: system backup and device transfer disabled\n')
+  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled\n`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

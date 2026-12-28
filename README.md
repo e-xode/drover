@@ -194,8 +194,8 @@ Then open <http://localhost:1420>.
 | Linux, Android packages | `./scripts/build-linux.sh`, `./scripts/build-android.sh` |
 | Windows installer | GitHub Actions, workflow `installers` |
 
-More in [architecture](docs/architecture.md), [building](docs/building.md) and the
-[changelog](CHANGELOG.md).
+More in [architecture](docs/architecture.md), [building](docs/building.md), the
+[privacy policy](docs/privacy.md) and the [changelog](CHANGELOG.md).
 
 ## Contributing and licence
 

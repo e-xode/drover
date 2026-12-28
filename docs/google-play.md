@@ -1,0 +1,180 @@
+# Google Play
+
+What the repository holds for Google Play, and the steps that only the owner of the developer
+account can do. Nothing here publishes by itself: the workflow `play` is started by hand, does
+nothing until the Google identity below exists, and only asks Google to validate unless `commit` is
+ticked.
+
+## What is in the repository
+
+| What | Where |
+| --- | --- |
+| Android App Bundle, `drover-<version>-<abi>.aab`, beside the `.apk` | `./scripts/build-android.sh`, job `android` of the workflow `installers` |
+| Target API level (36) and the ban on system backup, applied to the generated project and checked on the package | `scripts/android-harden.mjs`, `scripts/build-android.sh` |
+| Store listing: title, descriptions, release notes, icon, feature graphic, per language | `store/google-play/listings/<language>/` |
+| Default language and public website of the listing | `store/google-play/details.json` |
+| Privacy policy, public page | `docs/privacy.md` |
+| Privacy policy, in the application | the first screen (creation or unlocking of the key), `src/components/PrivacyDialog.vue` |
+| Sending a bundle and the listing to the internal test track | `scripts/play-publish.mjs`, workflow `play` |
+
+The unit tests read `store/google-play` and fail when a text is longer than Google Play allows
+(title 30, short description 80, full description 4000, release notes 500 characters) or when an
+image is not what it asks for (icon: 512 x 512 PNG with transparency, 1024 KB at most; feature
+graphic: 1024 x 500 PNG without transparency). Phone screenshots are optional there: when a
+language has a folder `phone-screenshots/`, it must hold 2 to 8 PNG files, sent in the order of
+their names.
+
+A bundle whose name ends in `-testkey` was signed with a throw-away key: `play-publish.mjs`
+refuses it, and `release-upload.sh` never adds a bundle to a GitHub release.
+
+## Why API level 36
+
+Since 2026-08-31 Google Play asks new applications to target Android 16 (API level 36) or higher
+([target API level](https://developer.android.com/google/play/requirements/target-sdk)). An
+application that targets API level 37 loses access to the local network unless it declares and
+requests `ACCESS_LOCAL_NETWORK` at run time: a connection to a machine of the user's own network
+then ends in a timeout
+([local network permission](https://developer.android.com/privacy-and-security/local-network-permission)).
+Below 37 that access comes with the Internet permission. Tauri's template targets 37 and Drover
+asks for no such permission, so the build lowers the target to 36 and fails if the package says
+otherwise. Moving to 37 means adding the permission, its request and its explanation on screen.
+
+## System bars
+
+Tauri draws the application under the status and navigation bars. The interface keeps clear of them
+with the `safe-area-inset-*` values that the Android WebView gives to pages: from WebView 136 for a
+full-screen WebView, and from 139 the keyboard resizes the visible area
+([window insets in WebView](https://developer.android.com/develop/ui/views/layout/webapps/understand-window-insets)).
+On an older WebView these values are zero and the bars may cover the edges of the interface.
+
+## Steps only the owner can do
+
+In this order. Each is done once.
+
+**Create the protected environment `google-play` (step 6, first point) before setting any `PLAY_*`
+variable.** The variables are what switches the workflow on, and GitHub creates a missing
+environment by itself, without any protection: with the variables set and no protected
+environment, a run with `commit` would reach Google Play with nobody's approval. The workflow
+guards against it: before a commit it reads the environment and stops unless it has a required
+reviewer. That reading uses the read access to Actions the job already has; it has not been tried
+on a real run, and when it cannot read the environment it stops too.
+
+### 1. Create the application in Play Console
+
+All apps > Create app. Package name `dev.exode.drover`: it can never be changed. The Google Play
+Developer API cannot create an application.
+
+### 2. The upload key
+
+With Play App Signing, Google keeps the key that signs what phones receive; the bundle sent to
+Google is signed with an *upload key*, which Google can replace if it is lost
+([Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)).
+
+`./scripts/android-keystore.sh` creates that key at `~/.config/drover/android-release.jks` on the
+machine that builds (see [building](building.md), Android signing). From then on
+`./scripts/build-android.sh` signs `drover-<version>-<abi>.apk` and `.aab` with it. Keep a copy of
+the keystore and of its password file somewhere safe. They never enter the repository.
+
+The workflow `installers` has no access to that key: its bundle is signed with a test key and is
+not accepted by `play-publish.mjs`. Giving the key to a workflow is a separate decision.
+
+### 3. First upload, by hand
+
+The API only works on an application that already has a package
+([edits](https://developers.google.com/android-publisher/edits)). In Play Console: Test and
+release > Testing > Internal testing > Create new release, keep the signing key generated by
+Google, upload `artifacts/android/drover-<version>-aarch64.aab`, save. This upload also registers
+the upload key.
+
+### 4. A Google Cloud identity without a key file
+
+The workflow proves who it is with the identity token GitHub gives to the run (workload identity
+federation), and exchanges it for a short-lived token of a service account. No key is created,
+downloaded or stored.
+
+In a Google Cloud project of the organisation, with `gcloud` (replace `PROJECT_ID`; the pool,
+provider and account names are free):
+
+```bash
+gcloud services enable androidpublisher.googleapis.com iamcredentials.googleapis.com sts.googleapis.com --project PROJECT_ID
+
+gcloud iam service-accounts create drover-play --project PROJECT_ID --display-name "Drover, Google Play"
+
+gcloud iam workload-identity-pools create github --project PROJECT_ID --location global
+
+gcloud iam workload-identity-pools providers create-oidc drover --project PROJECT_ID \
+    --location global --workload-identity-pool github \
+    --issuer-uri "https://token.actions.githubusercontent.com/" \
+    --attribute-mapping "google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.workflow_ref=assertion.workflow_ref" \
+    --attribute-condition "assertion.repository_id=='1513361877' && assertion.ref=='refs/heads/main' && assertion.environment=='google-play' && assertion.workflow_ref=='e-xode/drover/.github/workflows/play.yml@refs/heads/main'"
+
+gcloud iam service-accounts add-iam-policy-binding drover-play@PROJECT_ID.iam.gserviceaccount.com --project PROJECT_ID \
+    --role roles/iam.workloadIdentityUser \
+    --member "principalSet://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/1513361877"
+```
+
+`1513361877` is the identifier of the repository `e-xode/drover`
+(`gh api repos/e-xode/drover -q .id`), `PROJECT_NUMBER` the number of the project
+(`gcloud projects describe PROJECT_ID --format 'value(projectNumber)'`). The condition accepts only
+the workflow `play` of the branch `main`, run in the environment `google-play`. The service account
+needs no role in the project
+([workload identity federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)).
+
+### 5. Invite the service account in Play Console
+
+Users and permissions > Invite new users, with the address
+`drover-play@PROJECT_ID.iam.gserviceaccount.com`. Give it access to Drover only, with the
+permissions to release to testing tracks and to manage the store presence; nothing on production,
+nothing financial ([getting started](https://developers.google.com/android-publisher/getting_started)).
+The exact labels are those of the console.
+
+### 6. In the GitHub repository
+
+- **First**, Settings > Environments > New environment `google-play`: deployment branch `main`
+  only, and yourself as required reviewer, so that each run waits for your approval.
+- **Only then**, Settings > Secrets and variables > Actions > Variables (not secrets, they are
+  identifiers):
+  - `PLAY_WORKLOAD_IDENTITY_PROVIDER`:
+    `projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/drover`
+  - `PLAY_SERVICE_ACCOUNT`: `drover-play@PROJECT_ID.iam.gserviceaccount.com`
+
+Without these two variables the job of the workflow `play` is skipped.
+
+## Sending
+
+From the machine that holds the upload key, after `./scripts/build-android.sh`, with a token that
+lasts an hour and is stored nowhere:
+
+```bash
+PLAY_ACCESS_TOKEN="$(gcloud auth print-access-token \
+    --impersonate-service-account drover-play@PROJECT_ID.iam.gserviceaccount.com \
+    --scopes https://www.googleapis.com/auth/androidpublisher)" \
+  node scripts/play-publish.mjs --aab artifacts/android/drover-<version>-aarch64.aab --listing
+```
+
+Your Google account needs the role *Service Account Token Creator* on that service account for
+this. `--listing` is not limited to the internal track: once committed, it replaces the store listing of
+the whole application (texts, icon, feature graphic, website), the one the public sees when the
+application is published. Without `--commit`, Google validates the change and it is discarded. With `--commit` it is
+kept: the release is created as a **draft** on the internal test track, to be rolled out from the
+console; `--status completed` rolls it out to the internal testers at once. Users of the API report
+that an application never published accepts draft releases only; Google's pages do not say.
+
+From GitHub, the workflow `play` does the same with the bundle of an `installers` run, once such a
+run produces a bundle signed with the upload key:
+
+```bash
+gh workflow run play -R e-xode/drover -f run_id=<run number> -f listing=true
+gh workflow run play -R e-xode/drover -f run_id=<run number> -f listing=true -f commit=true
+```
+
+Google's page on tracks names the track of internal tests `qa`
+([tracks](https://developers.google.com/android-publisher/tracks)); tools that use the API call it
+`internal`. The script asks for `internal` and takes `qa` when the application lists only that.
+
+## What stays in Play Console
+
+The script fills neither the declarations (privacy policy address, data safety, content rating,
+target audience, advertising), nor the contact e-mail address, nor the testers' list, and the API
+cannot publish an application the first time. The address to give for the privacy policy
+is the public page of `docs/privacy.md`, or the same text on the publisher's website.

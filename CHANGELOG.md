@@ -13,9 +13,19 @@ All notable changes to Drover are documented here. The format follows
   open. Nothing installs or uses it yet: the application still keeps its sessions on Linux
   machines only. Its system calls live in a new crate, `drover-winsys`, the only place with
   unsafe code.
+- A privacy policy, on the screen that creates or unlocks the key and as a public page
+  (`docs/privacy.md`).
+- The Android build also produces an App Bundle (`.aab`) beside the package, signed with the same
+  key, and a store listing for Google Play lives in `store/google-play`. A workflow started by
+  hand, `play`, can send both to the internal test track; it does nothing until the publisher has
+  set up its Google identity (`docs/google-play.md`). Nothing is published yet.
 
 ### Changed
 
+- On Android, the interface keeps clear of the status and navigation bars, where the system
+  WebView reports them (version 136 or later).
+- The Android package targets API level 36 instead of 37, so that machines of your own network
+  stay reachable on Android 17 without a new permission.
 - **Full screen** replaces the focus mode: the whole application takes the screen, with the list and
   the tabs where they were, and nothing floats over the terminal. Its button moves from the tabs to
   the end of the line of the application name, the same button leaves, and F11 still does both;

@@ -146,6 +146,23 @@
     "enter": "Plein écran (F11)",
     "leave": "Quitter le plein écran (F11)"
   },
+  "privacy": {
+    "open": "Politique de confidentialité",
+    "title": "Politique de confidentialité",
+    "publisher": "Drover est édité par E-XODE, que vous pouvez joindre par www.e-xode.net.",
+    "summary": "Drover n'a ni compte, ni publicité, ni mesure d'audience. E-XODE n'exploite aucun serveur pour Drover et ne reçoit aucune donnée de l'application. Drover se connecte directement, en SSH, aux machines que vous ajoutez.",
+    "deviceTitle": "Ce qui est gardé sur cet appareil",
+    "device": "La clé SSH de l'appareil, dans le trousseau du système ; là où Drover n'en a pas à sa disposition, sur Android et sur certains ordinateurs, dans le fichier device_key du dossier de données de l'application, chiffrée par votre phrase de passe, qui n'est jamais enregistrée. Sur un ordinateur, les clés que vous importez, dans le trousseau du système. La liste de vos machines : nom, adresse, port, utilisateur et clé d'hôte vérifiée. Les réglages, les machines repliées et les sessions terminées déjà consultées. Le contenu des terminaux n'est gardé qu'en mémoire. Sur Android, rien de cela n'entre dans la sauvegarde du système ni dans un transfert vers un autre appareil.",
+    "sentTitle": "Ce qui est envoyé, et à qui",
+    "sent": "Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte.",
+    "sharingTitle": "Partage",
+    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles.",
+    "permissionsTitle": "Autorisations",
+    "permissions": "Sur Android, Drover ne demande que l'accès à Internet, pour joindre vos machines.",
+    "deletionTitle": "Suppression",
+    "deletion": "Retirer une machine dans Drover efface son enregistrement sur cet appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur un ordinateur, les machines et les réglages sont dans le fichier ~/.drover/config.json, les clés dans le trousseau du système et, quand une phrase de passe protège la clé, dans le dossier de données de l'application dev.exode.drover (sous ~/.local/share sous Linux, %APPDATA% sous Windows). Ce qui est sur vos machines, vous le supprimez vous-même : la ligne de Drover dans ~/.ssh/authorized_keys, le dossier ~/.cache/drover et le moteur.",
+    "page": "Cette politique est publiée, avec sa date, à l'adresse :"
+  },
   "errors": {
     "key_missing": "Cet appareil n'a pas encore de clé.",
     "key_locked": "La clé de l'appareil est verrouillée.",

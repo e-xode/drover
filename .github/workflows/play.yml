@@ -1,0 +1,83 @@
+name: play
+run-name: play ${{ inputs.run_id }}${{ inputs.commit && ' (commit)' || ' (validation only)' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Number of the installers run whose Android app bundle is sent (empty to send no bundle)
+        type: string
+        default: ''
+      listing:
+        description: Send the store listing of store/google-play (with commit, it replaces the public listing of the whole application, not only the internal track)
+        type: boolean
+        default: false
+      status:
+        description: State of the release on the internal test track
+        type: choice
+        options: [draft, completed]
+        default: draft
+      commit:
+        description: Commit to Google Play (otherwise Google only validates and nothing changes)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play
+  cancel-in-progress: false
+
+jobs:
+  internal-test:
+    if: vars.PLAY_WORKLOAD_IDENTITY_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: google-play
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: A commit needs an environment that waits for a reviewer
+        if: inputs.commit
+        run: |
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/google-play" -q '[.protection_rules[].type] | join(" ")')"
+          case " $rules " in *" required_reviewers "*) ;; *) echo "the environment google-play has no required reviewer: nothing is committed"; exit 1 ;; esac
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Take the app bundle of the installers run
+        if: inputs.run_id != ''
+        run: |
+          case "$RUN_ID" in *[!0-9]*) echo "not a run number"; exit 1 ;; esac
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            -q '[.path, .conclusion, .event, .head_repository.full_name, .head_branch] | @tsv')"
+          IFS=$'\t' read -r path conclusion event repository ref <<< "$run"
+          [ "$path" = ".github/workflows/installers.yml" ] || { echo "not a run of installers"; exit 1; }
+          [ "$conclusion" = "success" ] || { echo "the run did not succeed"; exit 1; }
+          [ "$repository" = "$GITHUB_REPOSITORY" ] || { echo "the run is from another repository"; exit 1; }
+          case "$event" in workflow_dispatch|push) ;; *) echo "the run was started by $event"; exit 1 ;; esac
+          case "$ref" in main|v[0-9]*) ;; *) echo "the run is neither of main nor of a version tag"; exit 1 ;; esac
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'drover-android-*' -D "$RUNNER_TEMP/android"
+          bundles="$(find "$RUNNER_TEMP/android" -name '*.aab')"
+          [ "$(printf '%s\n' "$bundles" | grep -c .)" = 1 ] || { echo "expected one app bundle"; exit 1; }
+          echo "BUNDLE=$bundles" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+      - name: Send to the internal test track of Google Play, with the identity of this run and no stored key
+        run: node scripts/play-publish.mjs ${BUNDLE:+--aab "$BUNDLE"} ${LISTING:+--listing} ${COMMIT:+--commit} --track internal --status "$STATUS"
+        env:
+          PLAY_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          LISTING: ${{ inputs.listing && '1' || '' }}
+          COMMIT: ${{ inputs.commit && '1' || '' }}
+          STATUS: ${{ inputs.status }}

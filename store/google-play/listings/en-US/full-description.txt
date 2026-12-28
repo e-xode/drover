@@ -1,0 +1,32 @@
+Drover is an SSH client for people who run coding agents on their own servers. It keeps all your machines and all their sessions in one list, one tap from the terminal where the agent is working.
+
+You need an SSH server of your own, and the agents you want to run on it. Drover provides no server, no agent and no subscription.
+
+Your sessions go on without you
+Sessions live on the machine. Close Drover, lose the network, change device: the work goes on, and you find the same sessions when you come back. They end if the machine restarts.
+
+You know who is waiting for you
+When the agent reports it, each tab shows its state: working, waiting for you, finished or failed. A mark on the menu button tells you that a session is waiting. States need Drover's session engine and an agent that reports them; Drover sends no notification.
+
+Real terminals
+Each tab is a full terminal. A bar adds Ctrl, Esc, Tab and the arrows to the phone's keyboard. Run what you want in it: Claude Code, OpenCode or a plain shell.
+
+Your key stays on the device
+Drover creates an SSH key for this phone. It is stored encrypted with a passphrase you choose and type when the app starts. The private part is never sent. The identity of each server is checked at every connection; if it changes, nothing is sent until you decide.
+
+No account, no ads, no tracking
+Drover connects directly to your machines. No server in between, no analytics.
+
+What your machines need
+- Linux x86_64 server: Drover's session engine, a single file installed in your home folder, only when you ask for it, without administrator rights.
+- Linux on ARM and macOS: tmux, which you install yourself.
+- Windows: not supported yet.
+
+Good to know
+On Android, Drover uses a single key, created in the app; it does not import an existing key. Each device keeps its own list of machines.
+
+Drover is open source, under the MIT licence. Interface in English and French.
+
+Claude Code and OpenCode are products of their respective publishers. Drover is neither affiliated with nor endorsed by them.
+
+Drover is published by E-XODE, a software company that also takes on development work: www.e-xode.net
