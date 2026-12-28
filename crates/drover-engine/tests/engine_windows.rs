@@ -254,6 +254,14 @@ fn a_tab_outlives_its_clients_keeps_its_history_and_ends_with_its_daemon() {
     client.send("Write-Output (\"wide\" + $Host.UI.RawUI.WindowSize.Width)\r");
     client.wait_for("wide132");
 
+    client.send(&format!(
+        "$env:{BASE_VARIABLE} = '{}-inner'; & '{}' new drv_inner_bash_1; Write-Output (\"code\" + $LASTEXITCODE)\r",
+        engine.namespace,
+        engine.program().display()
+    ));
+    client.wait_for("drover-engine: confined");
+    client.wait_for("code1");
+
     engine.ok(&["title", TAB, "it's & $(id)"]);
     engine.ok(&["rename", TAB, "drv_web_bash_2"]);
     let row = engine.row("drv_web_bash_2");

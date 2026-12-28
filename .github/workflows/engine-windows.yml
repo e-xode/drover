@@ -29,23 +29,14 @@ jobs:
       - name: Lint the Windows engine
         run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
 
-      - name: Build the tests
-        run: cargo test --locked --no-run -p drover-winsys -p drover-engine
-
-      - name: Refuse to start a daemon that the job of the runner would end
+      - name: Test the Windows engine, each test program started outside cargo
         shell: powershell
-        run: |
-          $Answer = & cmd.exe /d /c 'target\debug\drover-engine.exe new drv_job_bash_1 2>&1'
-          Write-Host "exit ${LASTEXITCODE}: $Answer"
-          if ($LASTEXITCODE -ne 1 -or "$Answer" -notlike '*confined*') { throw 'the engine did not refuse to start inside a job that ends its processes' }
-
-      - name: Test the Windows engine outside the job of the runner
-        shell: powershell
-        run: ./tests/windows/outside-job.ps1 'cargo test --locked --no-fail-fast -p drover-winsys -p drover-engine -- --nocapture --test-threads=1'
+        run: ./tests/windows/run-tests.ps1
 
       - name: Refuse other users and lower integrity levels
+        if: ${{ !cancelled() }}
         shell: powershell
-        run: ./tests/windows/outside-job.ps1 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tests\windows\foreign-peers.ps1'
+        run: ./tests/windows/foreign-peers.ps1
 
   windows-2025:
     runs-on: windows-2025
@@ -62,20 +53,11 @@ jobs:
       - name: Lint the Windows engine
         run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
 
-      - name: Build the tests
-        run: cargo test --locked --no-run -p drover-winsys -p drover-engine
-
-      - name: Refuse to start a daemon that the job of the runner would end
+      - name: Test the Windows engine, each test program started outside cargo
         shell: powershell
-        run: |
-          $Answer = & cmd.exe /d /c 'target\debug\drover-engine.exe new drv_job_bash_1 2>&1'
-          Write-Host "exit ${LASTEXITCODE}: $Answer"
-          if ($LASTEXITCODE -ne 1 -or "$Answer" -notlike '*confined*') { throw 'the engine did not refuse to start inside a job that ends its processes' }
-
-      - name: Test the Windows engine outside the job of the runner
-        shell: powershell
-        run: ./tests/windows/outside-job.ps1 'cargo test --locked --no-fail-fast -p drover-winsys -p drover-engine -- --nocapture --test-threads=1'
+        run: ./tests/windows/run-tests.ps1
 
       - name: Refuse other users and lower integrity levels
+        if: ${{ !cancelled() }}
         shell: powershell
-        run: ./tests/windows/outside-job.ps1 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tests\windows\foreign-peers.ps1'
+        run: ./tests/windows/foreign-peers.ps1
