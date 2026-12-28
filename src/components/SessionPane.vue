@@ -137,38 +137,36 @@ async function stop(tab) {
         <AppIcon name="menu" />
         <span v-if="waiting > 0" class="session-pane__pip" aria-hidden="true"></span>
       </button>
-      <div class="session-pane__strip scroll-edge">
-        <div class="session-pane__tabs" role="tablist">
-          <div v-for="tab in session.tabs" :key="tab.tmuxName" class="tab" :class="{ 'tab--active': tab.tmuxName === activeTab }">
-            <InlineRename
-              v-if="renaming === tab.tmuxName"
-              class="tab__rename"
-              :value="label(tab)"
-              :label="t('sessions.renameTab')"
-              :maxlength="64"
-              allow-empty
-              @submit="(title) => rename(tab, title)"
-              @cancel="endRename()"
-            />
-            <button
-              v-else
-              class="tab__select"
-              type="button"
-              role="tab"
-              :title="label(tab)"
-              :aria-selected="tab.tmuxName === activeTab"
-              @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
-              @dblclick="renaming = tab.tmuxName"
-            >
-              <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" />
-              <span class="tab__title">{{ label(tab) }}</span>
-            </button>
-            <button class="tab__close" type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
-          </div>
+      <div class="session-pane__tabs scroll-edge" role="tablist">
+        <div v-for="tab in session.tabs" :key="tab.tmuxName" class="tab" :class="{ 'tab--active': tab.tmuxName === activeTab }">
+          <InlineRename
+            v-if="renaming === tab.tmuxName"
+            class="tab__rename"
+            :value="label(tab)"
+            :label="t('sessions.renameTab')"
+            :maxlength="64"
+            allow-empty
+            @submit="(title) => rename(tab, title)"
+            @cancel="endRename()"
+          />
+          <button
+            v-else
+            class="tab__select"
+            type="button"
+            role="tab"
+            :title="label(tab)"
+            :aria-selected="tab.tmuxName === activeTab"
+            @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
+            @dblclick="renaming = tab.tmuxName"
+          >
+            <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" />
+            <span class="tab__title">{{ label(tab) }}</span>
+          </button>
+          <button class="tab__close" type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
         </div>
-        <div class="session-pane__add">
-          <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
-        </div>
+      </div>
+      <div class="session-pane__add">
+        <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
       </div>
     </header>
 

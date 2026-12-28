@@ -1,7 +1,6 @@
 <script setup>
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { errorKey } from '../shared/errors'
 import { isOffline } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
@@ -22,7 +21,6 @@ const { t, te } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
 const creating = ref(null)
-const collapsed = ref(readCollapsed())
 const MACHINES = 'machines'
 const SESSIONS = 'sessions:'
 const { drag, press, forgetDrag, filterClick } = useDragOrder(drop)
@@ -38,13 +36,11 @@ function drop({ group, id, targetId, after }) {
 }
 
 function isCollapsed(machineId) {
-  return collapsed.value.includes(machineId)
+  return fleet.collapsed.includes(machineId)
 }
 
 function setCollapsed(machineId, value) {
-  const others = collapsed.value.filter((id) => id !== machineId)
-  collapsed.value = value ? [...others, machineId] : others
-  writeCollapsed(collapsed.value)
+  actions.fold(machineId, value)
 }
 
 function unfold(machineId) {

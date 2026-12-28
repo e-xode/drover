@@ -175,6 +175,7 @@
     "languageInText": { "en": "English", "fr": "French" },
     "autoHint": "Automatic: the language of the system, here {language}.",
     "shortcuts": "Keyboard shortcuts",
+    "or": "or",
     "shortcutsHint": "Every other key goes to the program in the terminal.",
     "shortcut": {
       "fullscreen": "Full screen",

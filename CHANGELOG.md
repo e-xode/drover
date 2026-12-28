@@ -32,7 +32,8 @@ All notable changes to Drover are documented here. The format follows
 - **State colours and their order.** Working is white, waiting amber, failed red. A finished tab
   keeps its sprout once seen, in grey, until the tab works again, instead of losing it; a failed
   tab that was opened stays red and still. A session and a machine show one state only, the
-  first of: failed, waiting, working, finished not seen, finished seen. Waiting came before
+  first of: failed, waiting, working, failed and seen, finished not seen, finished seen. A
+  failure already seen never hides a tab that waits for you or works. Waiting came before
   failed, and finished before working.
 - **The state of a machine sits before its name**, folded or not, in the place of the connection
   dot, which shows when the machine has no state. A machine that is offline shows a red dot and

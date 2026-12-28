@@ -11,7 +11,7 @@ function memory() {
 }
 
 function blank(storage) {
-  return reactive({ ready: false, startupError: null, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, selection: null, activeTab: {}, seen: readSeen(storage) })
+  return reactive({ ready: false, startupError: null, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, selection: null, activeTab: {}, seen: readSeen(storage), collapsed: [] })
 }
 
 async function setup(search = 'states', storage = memory(), api = createMockBackend(search)) {
@@ -31,9 +31,11 @@ function tabOf(state, machineId, tmuxName) {
 }
 
 describe('session states', () => {
-  it('orders states: failed, failed and seen, waiting, working, finished, finished and seen', () => {
+  it('orders states: failed, waiting, working, failed and seen, finished, finished and seen', () => {
     expect(mostUrgent(['working', 'done', null, 'failed', 'waiting'])).toBe('failed')
-    expect(mostUrgent(['working', 'failedSeen', 'waiting'])).toBe('failedSeen')
+    expect(mostUrgent(['working', 'failedSeen', 'waiting'])).toBe('waiting')
+    expect(mostUrgent(['working', 'failedSeen', 'done'])).toBe('working')
+    expect(mostUrgent(['seen', 'failedSeen', 'done'])).toBe('failedSeen')
     expect(mostUrgent(['working', 'done', 'waiting', 'seen'])).toBe('waiting')
     expect(mostUrgent(['working', 'done', 'seen'])).toBe('working')
     expect(mostUrgent(['seen', 'done'])).toBe('done')
@@ -68,6 +70,29 @@ describe('session states', () => {
     expect(movingStates((await setup('pulse=0,2')).state)).toEqual(['waiting'])
   })
 
+  it('follows the one mark of a folded machine, and the tabs of the session on screen', async () => {
+    const { state, actions } = await setup()
+    actions.markSeen('m1', tabOf(state, 'm1', 'drv_billing_claude_1'))
+    state.status.m2 = { state: 'error', error: { code: 'unreachable' } }
+    expect(movingStates(state)).toEqual(['working', 'waiting'])
+    actions.fold('m8', true)
+    expect(machineState(state, 'm8')).toBe('working')
+    expect(movingStates(state)).toEqual(['working', 'waiting'])
+    actions.fold('m1', true)
+    expect(machineState(state, 'm1')).toBe('waiting')
+    actions.fold('m8', false)
+    state.sessions.m8[0].tabs[0].state = { name: 'failed', kind: null, since: 9 }
+    actions.fold('m8', true)
+    expect(movingStates(state)).toEqual(['waiting', 'failed'])
+    actions.select('m8', 'bench')
+    expect(movingStates(state)).toEqual(['waiting', 'failed'])
+    state.sessions.m8[1].tabs[0].state = { name: 'working', kind: null, since: 9 }
+    expect(movingStates(state)).toEqual(['working', 'waiting', 'failed'])
+    actions.fold('m8', false)
+    actions.fold('m1', false)
+    expect(state.collapsed).toEqual([])
+  })
+
   it('names what a waiting tab waits for when the engine says it', () => {
     expect(stateLabelKey({ state: { name: 'waiting', kind: 'permission' } }, 'waiting')).toBe('states.waitingFor.permission')
     expect(stateLabelKey({ state: { name: 'waiting', kind: null } }, 'waiting')).toBe('states.waiting')
@@ -91,7 +116,7 @@ describe('session states', () => {
     expect(waitingCount(state)).toBe(waiting)
   })
 
-  it('counts a session that waits even when a seen failure outranks it', async () => {
+  it('shows a session that waits as waiting, and counts it, beside a seen failure', async () => {
     const { state } = await setup()
     const before = waitingCount(state)
     const tabs = sessionOf(state, 'm1', 'api').tabs
@@ -99,7 +124,7 @@ describe('session states', () => {
     failed.state = { name: 'failed', kind: null, since: 7 }
     waiting.state = { name: 'waiting', kind: 'permission', since: 7 }
     state.seen[seenKey('m1', failed.tmuxName)] = 7
-    expect(sessionState(state, 'm1', sessionOf(state, 'm1', 'api'))).toBe('failedSeen')
+    expect(sessionState(state, 'm1', sessionOf(state, 'm1', 'api'))).toBe('waiting')
     expect(waitingCount(state)).toBe(before)
   })
 
@@ -133,7 +158,7 @@ describe('a finished tab, once seen', () => {
     expect(sessionState(first.state, 'm1', billing())).toBe('failedSeen')
     await first.actions.pollOnce()
     expect(sessionState(first.state, 'm1', billing())).toBe('failedSeen')
-    expect(machineState(first.state, 'm1')).toBe('failedSeen')
+    expect(machineState(first.state, 'm1')).toBe('waiting')
     const second = await setup('states', first.storage)
     expect(sessionState(second.state, 'm1', sessionOf(second.state, 'm1', 'billing'))).toBe('failedSeen')
   })

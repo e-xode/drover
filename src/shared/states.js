@@ -1,6 +1,6 @@
 import { seenKey } from './seen'
 
-export const URGENCY = ['failed', 'failedSeen', 'waiting', 'working', 'done', 'seen']
+export const URGENCY = ['failed', 'waiting', 'working', 'failedSeen', 'done', 'seen']
 const REPORTED = ['working', 'waiting', 'done', 'failed']
 const ONCE_SEEN = { done: 'seen', failed: 'failedSeen' }
 const SHAPES = { seen: 'done', failedSeen: 'failed' }
@@ -28,12 +28,16 @@ export function stateShape(name) {
 export function movingStates(fleet) {
   const shown = new Set()
   for (const machine of fleet.machines) {
+    const marks = []
     for (const session of fleet.sessions[machine.id] || []) {
-      const selected = fleet.selection?.machineId === machine.id && fleet.selection.session === session.name
       const names = session.tabs.map((tab) => tabState(fleet, machine.id, tab))
-      const marks = selected ? names : [mostUrgent(names)]
-      marks.forEach((name) => shown.add(name))
+      marks.push(mostUrgent(names))
+      if (fleet.selection?.machineId === machine.id && fleet.selection.session === session.name) {
+        names.forEach((name) => shown.add(name))
+      }
     }
+    const visible = fleet.collapsed.includes(machine.id) ? [mostUrgent(marks)] : marks
+    visible.forEach((name) => shown.add(name))
   }
   return MOVING.filter((name) => shown.has(name))
 }

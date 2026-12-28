@@ -63,8 +63,13 @@ async function choose(language) {
       <ul class="settings__keys">
         <li v-for="shortcut in shortcuts" :key="shortcut.name" class="settings__shortcut">
           <span>{{ t(`settings.shortcut.${shortcut.name}`) }}</span>
-          <span class="settings__combo">
-            <kbd v-for="key in shortcut.keys" :key="key" class="settings__key">{{ keyLabel(key) }}</kbd>
+          <span class="settings__combos">
+            <template v-for="(combo, index) in shortcut.combos" :key="index">
+              <span v-if="index > 0" class="settings__or">{{ t('settings.or') }}</span>
+              <span class="settings__combo">
+                <kbd v-for="key in combo" :key="key" class="settings__key">{{ keyLabel(key) }}</kbd>
+              </span>
+            </template>
           </span>
         </li>
       </ul>

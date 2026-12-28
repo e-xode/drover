@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { backend } from '../backend'
+import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { normalizeError } from '../shared/errors'
 import { IMPORT_KEY, keySource } from '../shared/keys'
 import { readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
@@ -29,7 +30,8 @@ export const fleet = reactive({
   windows: {},
   selection: null,
   activeTab: {},
-  seen: readSeen()
+  seen: readSeen(),
+  collapsed: readCollapsed()
 })
 
 let pollTimer = null
@@ -215,6 +217,12 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       state.keyError = normalizeError(error)
       throw error
     }
+  }
+
+  function fold(machineId, folded) {
+    const others = state.collapsed.filter((id) => id !== machineId)
+    state.collapsed = folded ? [...others, machineId] : others
+    writeCollapsed(state.collapsed, storage)
   }
 
   async function setLanguage(language) {
@@ -605,6 +613,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     selectTab,
     markSeen,
     setLanguage,
+    fold,
     addSession,
     addTab,
     renameTab,

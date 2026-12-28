@@ -65,11 +65,26 @@
     justify-content: space-between;
     gap: $space-3;
     min-height: $touch-target;
+    padding: $space-1 0;
     border-bottom: 1px solid $color-border;
 
     &:last-child {
       border-bottom: 0;
     }
+  }
+
+  &__combos {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: $space-1 $space-2;
+  }
+
+  &__or {
+    color: $color-text-muted;
+    font-size: $font-size-small;
   }
 
   &__combo {

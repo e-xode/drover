@@ -11,12 +11,17 @@ describe('the shortcuts listed in the settings', () => {
     const answers = {
       fullscreen: isFullscreenShortcut({ ...none, key: 'F11' }),
       copy: isCopyShortcut({ ...none, key: 'C', ctrlKey: true, shiftKey: true }),
-      paste: isPasteShortcut({ ...none, key: 'v', ctrlKey: true }),
+      paste: isPasteShortcut({ ...none, key: 'v', ctrlKey: true }) && isPasteShortcut({ ...none, key: 'V', ctrlKey: true, shiftKey: true }),
       eraseWord: Boolean(wordEditSequence({ ...none, key: 'Backspace', ctrlKey: true }))
     }
     expect(answers).toEqual({ fullscreen: true, copy: true, paste: true, eraseWord: true })
     expect(SHORTCUTS.map((shortcut) => shortcut.name)).toEqual(['fullscreen', 'copy', 'paste', 'eraseWord', 'escape', 'enter'])
-    expect(SHORTCUTS.find((shortcut) => shortcut.name === 'copy').keys).toEqual(['ctrl', 'shift', 'C'])
+    expect(SHORTCUTS.find((shortcut) => shortcut.name === 'copy').combos).toEqual([['ctrl', 'shift', 'C']])
+    expect(SHORTCUTS.find((shortcut) => shortcut.name === 'paste').combos).toEqual([
+      ['ctrl', 'V'],
+      ['ctrl', 'shift', 'V']
+    ])
+    expect(isCopyShortcut({ ...none, key: 'c', ctrlKey: true })).toBe(false)
   })
 
   it('have a text each, and a name for each key that is not a letter', () => {
