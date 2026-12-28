@@ -10,14 +10,26 @@ import SessionPane from './components/SessionPane.vue'
 import SideBar from './components/SideBar.vue'
 import { resolveLocale } from './i18n'
 import { errorKey } from './shared/errors'
+import { keptSessions } from './shared/kept'
+import { selectionKey } from './shared/names'
 import { useFullscreen } from './shared/useFullscreen'
-import { actions, fleet, selectedSession, startPolling, stopPolling } from './stores/fleet'
+import { actions, fleet, findSession, startPolling, stopPolling } from './stores/fleet'
 
 const { t, locale } = useI18n()
 const dialog = ref(null)
 const menuOpen = ref(true)
 const sidebar = ref(null)
-const current = computed(selectedSession)
+const recent = ref([])
+const kept = computed(() =>
+  keptSessions({
+    shown: fleet.selection,
+    recent: recent.value,
+    find: ({ machineId, session }) => findSession(machineId, session),
+    keeps: keepsHidden
+  }).map((item) => ({ ...item, key: selectionKey(item.machineId, item.name) }))
+)
+const panes = computed(() => [...kept.value].sort((one, other) => one.key.localeCompare(other.key)))
+const current = computed(() => kept.value.find((item) => item.visible) || null)
 const {
   available: canFullscreen,
   fullscreen,
@@ -25,9 +37,20 @@ const {
   onKeyDown
 } = useFullscreen({ apply: backend.windowFullscreen, userAgent: navigator.userAgent })
 
+function keepsHidden(machineId) {
+  return fleet.status[machineId]?.state !== 'error' && (fleet.key.state === 'ready' || fleet.keySkipped)
+}
+
 function openDialog(name, machine) {
   dialog.value = { name, machine: machine || null }
 }
+
+watch(
+  () => kept.value.map((item) => item.key).join(' '),
+  () => {
+    recent.value = kept.value.map(({ machineId, name }) => ({ machineId, session: name }))
+  }
+)
 
 watch(
   () => fleet.settings.language,
@@ -82,15 +105,17 @@ onBeforeUnmount(() => {
     />
     <main class="app__main">
       <SessionPane
-        v-if="current"
-        :key="`${current.machine.id}/${current.session.name}`"
-        :machine="current.machine"
-        :session="current.session"
-        :active-tab="current.activeTab"
+        v-for="pane in panes"
+        v-show="pane.visible"
+        :key="pane.key"
+        :machine="pane.machine"
+        :session="pane.session"
+        :active-tab="pane.activeTab"
+        :visible="pane.visible"
         :fullscreen="fullscreen"
         @open-menu="menuOpen = true"
       />
-      <p v-else class="app__empty muted">{{ t('sessions.empty') }}</p>
+      <p v-if="!current" class="app__empty muted">{{ t('sessions.empty') }}</p>
     </main>
 
     <MachineDialog

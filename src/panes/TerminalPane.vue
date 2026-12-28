@@ -11,6 +11,7 @@ import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reatta
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
 import { createWriteQueue } from '../shared/writeQueue'
+import AppIcon from '../components/AppIcon.vue'
 import { actions, fleet } from '../stores/fleet'
 import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
@@ -26,6 +27,7 @@ const props = defineProps({
   tab: { type: Object, required: true },
   active: { type: Boolean, default: false }
 })
+const emit = defineEmits(['settled'])
 const { t } = useI18n()
 const host = ref(null)
 const veilBox = ref(null)
@@ -35,6 +37,7 @@ const veil = computed(() => veilOf(state.value, cause.value, fleet.status[props.
 const ctrlArmed = ref(false)
 const sendingImage = ref(false)
 const imageError = ref('')
+const received = ref(false)
 
 let terminal = null
 let fit = null
@@ -70,6 +73,17 @@ function onInput(text) {
   send(text)
 }
 
+function showContent() {
+  received.value = true
+  emit('settled')
+}
+
+function copyWhenShown(text) {
+  if (props.active) {
+    writeClipboard(text)
+  }
+}
+
 function isAttached() {
   return Boolean(connection)
 }
@@ -97,14 +111,16 @@ function onPaste(event) {
   if (file) {
     event.preventDefault()
     event.stopPropagation()
-    if (isAttached()) {
+    if (props.active && isAttached()) {
       sendImage(file)
     }
   }
 }
 
 function onPointerReleased() {
-  selection.released()
+  if (props.active) {
+    selection.released()
+  }
 }
 
 function mayWriteClipboard() {
@@ -170,6 +186,7 @@ async function onExit({ failure = null, lost = false } = {}) {
   if (disposed) {
     return
   }
+  emit('settled')
   attempts = attemptsAfter(attempts, attachedAt === null ? 0 : Date.now() - attachedAt)
   attachedAt = null
   cause.value = exitCause({ lost, failure })
@@ -208,6 +225,9 @@ async function connect() {
     opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, asked.cols, asked.rows, {
       onData(bytes) {
         terminal.write(bytes)
+        if (!received.value) {
+          showContent()
+        }
       },
       onExit(exit) {
         ended = true
@@ -273,7 +293,7 @@ onMounted(() => {
   terminal.open(host.value)
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
-  selection = selectionCopier(terminal, writeClipboard)
+  selection = selectionCopier(terminal, copyWhenShown)
   terminal.onSelectionChange(selection.changed)
   window.addEventListener('mouseup', onPointerReleased)
   terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
@@ -372,7 +392,11 @@ defineExpose({
         <button class="button" type="button" @click="imageError = ''">{{ t('common.close') }}</button>
       </template>
     </div>
-    <div v-if="state === 'connecting' || state === 'ended'" class="terminal-pane__status" role="status">
+    <div v-if="!received && !veil" class="terminal-pane__waiting" role="status">
+      <AppIcon name="drover" />
+      <span>{{ t('terminal.connecting') }}</span>
+    </div>
+    <div v-else-if="state === 'connecting' || state === 'ended'" class="terminal-pane__status" role="status">
       <span>{{ t('terminal.connecting') }}</span>
     </div>
     <div v-if="veil" ref="veilBox" class="terminal-pane__veil" tabindex="-1" role="alert">

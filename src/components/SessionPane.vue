@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
+import { openTabs } from '../shared/kept'
 import { tabLabel } from '../shared/names'
 import { stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { kindLabelKey } from '../shared/windows'
@@ -16,6 +17,7 @@ const props = defineProps({
   machine: { type: Object, required: true },
   session: { type: Object, required: true },
   activeTab: { type: String, default: '' },
+  visible: { type: Boolean, default: true },
   fullscreen: { type: Boolean, default: false }
 })
 const emit = defineEmits(['open-menu'])
@@ -24,10 +26,14 @@ const panes = ref({})
 const renaming = ref('')
 const busy = ref(false)
 const CLOSE_GUARD_MS = 500
+const SETTLE_BOUND_MS = 1000
 const closing = ref(false)
 const error = ref('')
+const settled = ref(false)
+let settleBound = null
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
+const opened = computed(() => openTabs(props.session.tabs, props.activeTab, { settled: settled.value }))
 const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
 const root = ref(null)
 const waiting = computed(() => waitingCount(fleet))
@@ -35,17 +41,27 @@ const menuLabel = computed(() => (waiting.value > 0 ? t('sessions.menuWaiting', 
 
 function seeActiveTab() {
   const tab = props.session.tabs.find((item) => item.tmuxName === props.activeTab)
-  if (tab && document.visibilityState === 'visible' && root.value?.offsetParent) {
+  if (tab && props.visible && document.visibilityState === 'visible' && root.value?.offsetParent) {
     actions.markSeen(props.machine.id, tab)
   }
 }
 
-watch(() => [props.session, props.activeTab], seeActiveTab)
+function settle() {
+  clearTimeout(settleBound)
+  settled.value = true
+}
+
+watch(() => [props.session, props.activeTab, props.visible], seeActiveTab, { flush: 'post' })
+watch(() => props.activeTab, settle)
 onMounted(() => {
   document.addEventListener('visibilitychange', seeActiveTab)
+  settleBound = setTimeout(settle, SETTLE_BOUND_MS)
   seeActiveTab()
 })
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', seeActiveTab))
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', seeActiveTab)
+  clearTimeout(settleBound)
+})
 
 function stateOf(tab) {
   return tabState(fleet, props.machine.id, tab)
@@ -55,7 +71,9 @@ watch(
   () => props.fullscreen,
   async () => {
     await nextTick()
-    activePane.value?.focus?.()
+    if (props.visible) {
+      activePane.value?.focus?.()
+    }
   }
 )
 
@@ -154,13 +172,14 @@ async function stop(tab) {
     <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
 
     <div class="session-pane__body">
-      <div v-for="tab in session.tabs" v-show="tab.tmuxName === activeTab" :key="tab.tmuxName" class="session-pane__view" role="tabpanel">
+      <div v-for="tab in opened" v-show="tab.tmuxName === activeTab" :key="tab.tmuxName" class="session-pane__view" role="tabpanel">
         <component
           :is="paneFor(tab)"
           :ref="(instance) => setPane(tab.tmuxName, instance)"
           :machine-id="machine.id"
           :tab="tab"
-          :active="tab.tmuxName === activeTab"
+          :active="visible && tab.tmuxName === activeTab"
+          @settled="settle"
         />
       </div>
     </div>
