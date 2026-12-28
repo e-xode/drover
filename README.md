@@ -34,8 +34,11 @@ Press **F11** and the whole of Drover takes the screen, on a computer. On a narr
 and the terminal take turns; on a touch screen, a small bar adds Ctrl, Esc, Tab and the arrows.
 
 Small things are taken care of too. Paste an image and it is copied to the machine, with its path
-typed for you. Ctrl+Backspace erases a word and Ctrl+Shift+C copies the selection. The interface speaks
-English and French.
+typed for you. Ctrl+Backspace erases a word. What you select is copied when you release the
+button, and what Claude Code or OpenCode copies arrives in the clipboard of your computer (hold
+Shift to select by yourself while a program uses the mouse); a machine can write to your
+clipboard from the tab you are looking at, never read it. The interface speaks English and
+French.
 
 ## What your machines need
 
@@ -176,6 +179,10 @@ A Vue 3 interface with xterm.js, in a Tauri 2 shell, around a Rust core that han
 the session engine or `tmux` (`crates/drover-engine`, a static Linux binary carried inside the
 application). A tab kept by `tmux` is a `tmux` session named `drv_<session>_<kind>_<n>`, which you
 can also attach to from any terminal; Drover leaves your other `tmux` sessions out of its list.
+So that a program can copy from such a tab, Drover turns `allow-passthrough` on for that tab when
+it opens it, and sets `set-clipboard on` for your `tmux` server when it finds the default
+`external`: that second option covers your other `tmux` sessions too, and a `set-clipboard off`
+of yours is left alone.
 
 To look around without a machine, run the interface with preview data (Node.js 24):
 

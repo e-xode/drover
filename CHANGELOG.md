@@ -28,6 +28,13 @@ All notable changes to Drover are documented here. The format follows
 
 ### Fixed
 
+- Copying works. What an agent copies (Claude Code, OpenCode: an OSC 52 sequence) now reaches the
+  clipboard of the computer that runs Drover, and a selection made in the terminal is copied when
+  the button is released, once, not during the drag. Only the tab you are looking at, in the
+  focused window, may write; a request to read the clipboard is never answered; a request over
+  1 MiB or naming only the primary selection is ignored. In a tab kept by `tmux`, Drover turns
+  `allow-passthrough` on for that tab and, when the `tmux` server still has the default
+  `set-clipboard external`, sets it to `on`, which also applies to your other `tmux` sessions.
 - F11 no longer moves the keyboard into the terminal while a dialog is open or a text field has
   it: what was being typed, a passphrase for instance, could reach the remote shell.
 - When the window refuses to change, the full screen button keeps showing the real state.
