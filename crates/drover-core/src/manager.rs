@@ -325,6 +325,25 @@ pub struct Drover {
     carried: Vec<&'static str>,
 }
 
+async fn copied_to_windows(
+    connection: &Connection,
+    script: impl Fn(windows_cli::Copy) -> Result<String, CoreError>,
+    binary: &[u8],
+) -> Result<ExecOutput, CoreError> {
+    let through_scp = windows_cli::Copy::Scp;
+    let command = windows_cli::encoded(&script(through_scp)?)?;
+    let answered = connection
+        .upload(&command, through_scp.sent(binary))
+        .await?;
+    let answered = windows_cli::without_scp_answers(answered);
+    if !windows_cli::lacks_scp(&answered) {
+        return Ok(answered);
+    }
+    let by_lines = windows_cli::Copy::Lines;
+    let command = windows_cli::encoded(&script(by_lines)?)?;
+    connection.upload(&command, by_lines.sent(binary)).await
+}
+
 impl Drover {
     pub fn new(vault: DeviceKeyVault, config: ConfigStore) -> Self {
         Self {
@@ -945,16 +964,15 @@ impl Drover {
             Survey::Replaceable(installed) => Some(installed),
         };
         for file in engine.console {
-            let script = windows_cli::console_script(file.name, file.sha256, replaced.is_some())?;
-            let command = windows_cli::encoded(&script)?;
-            let upload = windows_cli::upload_lines(file.binary);
-            let output = connection.upload(&command, upload).await?;
+            let script = |copy| {
+                windows_cli::console_script(file.name, file.sha256, replaced.is_some(), copy)
+            };
+            let output = copied_to_windows(connection, script, file.binary).await?;
             windows_cli::read_placed(&output, file.name)?;
         }
-        let script = windows_cli::install_script(engine.sha256, engine.version, replaced)?;
-        let command = windows_cli::encoded(&script)?;
-        let upload = windows_cli::upload_lines(engine.binary);
-        engine_cli::read_install(&connection.upload(&command, upload).await?)
+        let script =
+            |copy| windows_cli::install_script(engine.sha256, engine.version, replaced, copy);
+        engine_cli::read_install(&copied_to_windows(connection, script, engine.binary).await?)
     }
 
     async fn install_asked(

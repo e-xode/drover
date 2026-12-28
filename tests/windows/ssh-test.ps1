@@ -342,6 +342,8 @@ try {
   $WatchLog = Join-Path $Root 'watch.log'
   $Watch = Start-Job -ScriptBlock $Watcher -ArgumentList @(@($Users | ForEach-Object { $_.Name }), $WatchLog)
   $Failures = 0
+  Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName = 'scp.exe'" -SourceIdentifier DroverScp
+  Write-Host "scp.exe on the path of the system: $(@(where.exe scp.exe 2>$null) -join ', ')"
   foreach ($Round in 1..$Rounds) {
     foreach ($Server in $Servers) {
       foreach ($Shell in $Shells) {
@@ -352,11 +354,14 @@ try {
           $Started = Get-Date
           $Exit = Invoke-Test $Server.Port $User.Name
           $Seconds = [int]((Get-Date) - $Started).TotalSeconds
-          $Outcome = if ($Exit -eq 0) { 'passed' } else { $Failures++; "FAILED ($Exit)" }
+          Start-Sleep -Milliseconds 500
+        $Copies = @(Get-Event -SourceIdentifier DroverScp -ErrorAction SilentlyContinue)
+        $Copies | Remove-Event
+        $Outcome = if ($Exit -eq 0) { 'passed' } else { $Failures++; "FAILED ($Exit)" }
           if ($Exit -ne 0) { Show-WhatWasSeen; Show-ServerLog }
           Remove-Item -LiteralPath $WatchLog -Force -ErrorAction SilentlyContinue
           Write-Host "$Outcome in $Seconds s"
-          $Results += "| $Round | $Client | $($Server.Label) | $($Shell.Label) | $($User.Kind) | $Outcome | $Seconds s |"
+          $Results += "| $Round | $Client | $($Server.Label) | $($Shell.Label) | $($User.Kind) | $Outcome | $Seconds s | $($Copies.Count) |"
         }
       }
     }
@@ -365,12 +370,13 @@ try {
 } finally {
   if ($Results.Count -gt 0) {
     $Table = @("### Drover core over SSH to $($Version.ProductName) build $($Version.CurrentBuild)", '',
-      '| Round | Client | SSH server | Default shell | Account | Result | Time |', '| --- | --- | --- | --- | --- | --- | --- |') + $Results
+      '| Round | Client | SSH server | Default shell | Account | Result | Time | scp.exe started |', '| --- | --- | --- | --- | --- | --- | --- | --- |') + $Results
     $Table | ForEach-Object { Write-Host $_ }
     Write-Host "$Failures of $($Results.Count) cases failed"
     if ($env:GITHUB_STEP_SUMMARY) { $Table + '' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
   }
   Say 'Cleaning'
+  Unregister-Event -SourceIdentifier DroverScp -ErrorAction SilentlyContinue
   if ($Watch) { Stop-Job $Watch -ErrorAction SilentlyContinue; Remove-Job $Watch -Force -ErrorAction SilentlyContinue }
   Set-DefaultShell ''
   Stop-Engines

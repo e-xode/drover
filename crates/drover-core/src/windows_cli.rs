@@ -18,6 +18,49 @@ const UPLOAD_LINE: usize = 3000;
 const DIGEST_LENGTH: usize = 64;
 const PLACED_MARKER: &str = "__drover_engine_placed";
 const FILE_NAME_MAX: usize = 64;
+const NO_SCP: &str = "__drover_engine_refused|noscp";
+const READ_LINES: &str = "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{Refuse 'write'}";
+const RUN_SCP: &str = "$s=(Get-Command scp.exe -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1).Source;if(-not $s){Refuse 'noscp'};if(Test-Path -LiteralPath $t){Refuse 'write'};try{$i=New-Object Diagnostics.ProcessStartInfo;$i.FileName=$s;$i.Arguments='-t \"'+$t+'\"';$i.UseShellExecute=$false;$p=[Diagnostics.Process]::Start($i);$p.WaitForExit();if($p.ExitCode -ne 0){throw 'scp'}}catch{Refuse 'write'}";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copy {
+    Scp,
+    Lines,
+}
+
+impl Copy {
+    fn received(self) -> &'static str {
+        match self {
+            Copy::Scp => RUN_SCP,
+            Copy::Lines => READ_LINES,
+        }
+    }
+
+    pub fn sent(self, binary: &[u8]) -> Vec<u8> {
+        match self {
+            Copy::Scp => scp_record(binary),
+            Copy::Lines => upload_lines(binary),
+        }
+    }
+}
+
+fn scp_record(binary: &[u8]) -> Vec<u8> {
+    let mut record = format!("C0644 {} f\n", binary.len()).into_bytes();
+    record.extend_from_slice(binary);
+    record.push(0);
+    record
+}
+
+pub fn lacks_scp(output: &ExecOutput) -> bool {
+    output.stdout.lines().any(|line| line.trim() == NO_SCP)
+}
+
+pub fn without_scp_answers(output: ExecOutput) -> ExecOutput {
+    ExecOutput {
+        stdout: output.stdout.replace('\0', ""),
+        ..output
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shell {
@@ -127,6 +170,7 @@ pub fn install_script(
     sha256: &str,
     offered: &str,
     replaced: Option<Version>,
+    copy: Copy,
 ) -> Result<String, CoreError> {
     let digest = valid_digest(sha256)?;
     let brought = engine_cli::version_line(engine_cli::offered_version(offered)?);
@@ -145,7 +189,7 @@ pub fn install_script(
         "function Refuse($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
         "try{[void][IO.Directory]::CreateDirectory($d)}catch{Refuse 'directory'}".to_string(),
         "Get-ChildItem -LiteralPath $d -Force -Filter '.aside.*' -ErrorAction SilentlyContinue|Remove-Item -Force -ErrorAction SilentlyContinue".to_string(),
-        "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{Refuse 'write'}".to_string(),
+        copy.received().to_string(),
         format!("if((Get-FileHash -LiteralPath $t -Algorithm SHA256).Hash.ToLower() -ne '{digest}'){{Refuse 'digest'}}"),
         format!("{}Refuse 'run'}}", says("$t", &brought)),
         "$v=$n".to_string(),
@@ -167,7 +211,12 @@ fn valid_file_name(name: &str) -> Result<&str, CoreError> {
     }
 }
 
-pub fn console_script(name: &str, sha256: &str, replacing: bool) -> Result<String, CoreError> {
+pub fn console_script(
+    name: &str,
+    sha256: &str,
+    replacing: bool,
+    copy: Copy,
+) -> Result<String, CoreError> {
     let name = valid_file_name(name)?;
     let digest = valid_digest(sha256)?;
     let present = if replacing {
@@ -183,7 +232,7 @@ pub fn console_script(name: &str, sha256: &str, replacing: bool) -> Result<Strin
         "function Refuse($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
         format!("function Same($p){{try{{(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() -eq '{digest}'}}catch{{$false}}}}"),
         "try{[void][IO.Directory]::CreateDirectory($d)}catch{Refuse 'directory'}".to_string(),
-        "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{Refuse 'write'}".to_string(),
+        copy.received().to_string(),
         "if(-not(Same $t)){Refuse 'digest'}".to_string(),
         format!("if(Test-Path -LiteralPath $f){{{present}}}else{{try{{[IO.File]::Move($t,$f)}}catch{{Refuse 'place'}}}}"),
         format!("[Console]::Out.WriteLine('{PLACED_MARKER}|{name}')"),
@@ -225,6 +274,49 @@ mod tests {
             stdout: stdout.to_string(),
             stderr: String::new(),
         }
+    }
+
+    #[test]
+    fn a_file_goes_through_the_scp_of_the_machine_and_by_lines_where_there_is_none() {
+        let record = Copy::Scp.sent(b"abc");
+        assert_eq!(record, b"C0644 3 f\nabc\0");
+        assert_eq!(Copy::Lines.sent(b"foo"), b"Zm9v\n");
+        for script in [
+            install_script(DIGEST, "0.10.0", None, Copy::Scp).unwrap(),
+            install_script(DIGEST, "0.10.0", Some((0, 9, 0)), Copy::Scp).unwrap(),
+            console_script("conpty.dll", DIGEST, true, Copy::Scp).unwrap(),
+        ] {
+            let order = [
+                "Get-Command scp.exe -CommandType Application",
+                "Refuse 'noscp'",
+                "if(Test-Path -LiteralPath $t){Refuse 'write'}",
+                "$i.Arguments='-t \"'+$t+'\"'",
+                "$i.UseShellExecute=$false",
+                "if($p.ExitCode -ne 0){throw 'scp'}",
+                "Refuse 'digest'",
+                "[IO.File]::Move($t,$f)",
+            ];
+            assert!(script.contains(DIGEST));
+            let mut from = 0;
+            for step in order {
+                let found = script[from..].find(step);
+                assert!(found.is_some(), "{step} is missing or out of order");
+                from += found.unwrap_or_default();
+            }
+            assert!(!script.contains("ReadLine"));
+            assert!(encoded(&script).is_ok());
+        }
+        let absent = answer(Some(1), "__drover_engine_refused|noscp\r\n");
+        assert!(lacks_scp(&absent));
+        assert!(!lacks_scp(&answer(
+            Some(1),
+            "__drover_engine_refused|write\n"
+        )));
+        let placed = without_scp_answers(answer(
+            Some(0),
+            "\0\0\0__drover_engine_placed|conpty.dll\r\n",
+        ));
+        assert!(read_placed(&placed, "conpty.dll").is_ok());
     }
 
     #[test]
@@ -303,7 +395,7 @@ mod tests {
 
     #[test]
     fn the_install_checks_the_file_before_it_places_it_and_never_over_another() {
-        let script = install_script(DIGEST, "0.10.0", None).unwrap();
+        let script = install_script(DIGEST, "0.10.0", None, Copy::Lines).unwrap();
         let order = [
             "$ErrorActionPreference='Stop'",
             "$env:LOCALAPPDATA 'drover-engine'",
@@ -332,7 +424,7 @@ mod tests {
 
     #[test]
     fn a_replacement_keeps_the_engine_that_runs_aside_and_puts_it_back_on_failure() {
-        let script = install_script(DIGEST, "0.10.0", Some((0, 9, 0))).unwrap();
+        let script = install_script(DIGEST, "0.10.0", Some((0, 9, 0)), Copy::Lines).unwrap();
         let order = [
             "Get-FileHash",
             "& $t version",
@@ -358,7 +450,7 @@ mod tests {
 
     #[test]
     fn a_console_file_is_checked_before_it_is_placed_and_kept_where_one_is() {
-        let script = console_script("conpty.dll", DIGEST, false).unwrap();
+        let script = console_script("conpty.dll", DIGEST, false, Copy::Lines).unwrap();
         let order = [
             "$ErrorActionPreference='Stop'",
             "$f=Join-Path $d 'conpty.dll'",
@@ -377,7 +469,7 @@ mod tests {
         }
         assert!(script.contains(DIGEST));
         assert!(!script.contains(".aside.") && !script.contains('\n'));
-        let replacing = console_script("OpenConsole.exe", DIGEST, true).unwrap();
+        let replacing = console_script("OpenConsole.exe", DIGEST, true, Copy::Lines).unwrap();
         let order = [
             "if(-not(Same $t)){Refuse 'digest'}",
             "if(Test-Path -LiteralPath $f){if(Same $f){Remove-Item -LiteralPath $t -Force}",
@@ -413,12 +505,18 @@ mod tests {
             "conpty.dll\r\ncalc",
             &"a".repeat(FILE_NAME_MAX + 1),
         ] {
-            assert!(console_script(name, DIGEST, false).is_err(), "{name:?}");
-            assert!(console_script(name, DIGEST, true).is_err(), "{name:?}");
+            assert!(
+                console_script(name, DIGEST, false, Copy::Lines).is_err(),
+                "{name:?}"
+            );
+            assert!(
+                console_script(name, DIGEST, true, Copy::Lines).is_err(),
+                "{name:?}"
+            );
         }
         let quoted = format!("{}'", &DIGEST[1..]);
         for digest in ["", "abc", &quoted, &DIGEST.to_uppercase()] {
-            assert!(console_script("conpty.dll", digest, false).is_err());
+            assert!(console_script("conpty.dll", digest, false, Copy::Lines).is_err());
         }
     }
 
@@ -446,13 +544,16 @@ mod tests {
         let long = format!("{DIGEST}0");
         let quoted = format!("{}'", &DIGEST[1..]);
         for refused in ["", "abc", &long, &quoted, &DIGEST.to_uppercase()] {
-            assert!(install_script(refused, "0.10.0", None).is_err());
+            assert!(install_script(refused, "0.10.0", None, Copy::Lines).is_err());
         }
         for offered in ["", "0.10", "0.10.0'; calc; '", "$(calc)", "0.10.0 "] {
-            assert!(install_script(DIGEST, offered, None).is_err(), "{offered}");
+            assert!(
+                install_script(DIGEST, offered, None, Copy::Lines).is_err(),
+                "{offered}"
+            );
         }
         for replaced in [None, Some((0, 9, 0))] {
-            let script = install_script(DIGEST, "0.10.0", replaced).unwrap();
+            let script = install_script(DIGEST, "0.10.0", replaced, Copy::Lines).unwrap();
             let command = encoded(&script).unwrap();
             assert!(command.len() < COMMAND_MAX, "{}", command.len());
             let words: Vec<&str> = command.split(' ').collect();
