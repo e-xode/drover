@@ -186,6 +186,8 @@ Windows PC reached over SSH has not been tried on a real PC yet.
     start `node` by name, and `cmd` looks in the current folder first, so a file named `node` in
     a project you move to would run. There the script is still refused. Type `claude.cmd`
     yourself where you trust the folder, or install the agent as a program (`claude.exe`);
+  - an agent whose folder only your profile adds to `PATH`: Drover decides from the `PATH` it
+    was started with;
   - a `PATH` with a relative folder or a network share before the agent's folder, and a path
     that holds `[`, `]`, `*`, `?` or a backtick;
   - a tab that was already open, and a PowerShell you start inside the tab (`powershell`,
