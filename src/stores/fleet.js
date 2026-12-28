@@ -10,6 +10,8 @@ import { inOrder } from '../shared/order'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
+import { shippedAppearance } from '../shared/theme'
+import { DEFAULT_THEME } from '../shared/themes'
 
 const POLL_INTERVAL_MS = 5000
 const SEEN_ONCE = ['done', 'failed']
@@ -20,6 +22,7 @@ export const fleet = reactive({
   ready: false,
   startupError: null,
   settings: DEFAULT_SETTINGS,
+  appearance: shippedAppearance(DEFAULT_THEME),
   key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false },
   keyError: null,
   keySkipped: false,
@@ -229,6 +232,28 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.settings = await api.settingsLanguage(language)
   }
 
+  function showAppearance(appearance) {
+    if (JSON.stringify(appearance) !== JSON.stringify(state.appearance)) {
+      state.appearance = appearance
+    }
+  }
+
+  async function readAppearance() {
+    const [settings, appearance] = await Promise.all([api.settingsGet(), api.themeGet()])
+    state.settings = settings
+    showAppearance(appearance)
+  }
+
+  async function chooseTheme(name) {
+    showAppearance(await api.themeChoose(name))
+    state.settings = await api.settingsGet()
+  }
+
+  async function customizeTheme(custom) {
+    showAppearance(await api.themeCustomize(custom))
+    state.settings = await api.settingsGet()
+  }
+
   function passesKeyGate() {
     return state.key.state === 'ready' || state.keySkipped
   }
@@ -237,7 +262,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.startupError = null
     state.keyError = null
     try {
-      state.settings = await api.settingsGet()
+      await readAppearance()
       await readKey()
       state.keySkipped = state.key.state === 'missing' && readKeySkipped(storage)
       if (passesKeyGate()) {
@@ -630,6 +655,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     selectTab,
     markSeen,
     setLanguage,
+    readAppearance,
+    chooseTheme,
+    customizeTheme,
     fold,
     addSession,
     addTab,

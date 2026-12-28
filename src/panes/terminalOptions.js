@@ -1,11 +1,15 @@
-import theme from './terminalTheme.json'
+import { terminalTheme } from '../shared/theme'
 
-export function terminalOptions({ fontFamily, fontSize, scrollback, cursorBlink }) {
+export function themeOptions(appearance) {
+  return { theme: terminalTheme(appearance), minimumContrastRatio: appearance.minimumContrast }
+}
+
+export function terminalOptions({ fontFamily, fontSize, scrollback, cursorBlink }, appearance) {
   return {
     cursorBlink: Boolean(cursorBlink),
     fontFamily,
     fontSize,
     scrollback,
-    theme: theme.colors
+    ...themeOptions(appearance)
   }
 }

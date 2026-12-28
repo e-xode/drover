@@ -23,6 +23,7 @@ use crate::ssh::{
     parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe, TerminalOutput,
     TerminalReader, TerminalWriter,
 };
+use crate::theme::{Appearance, CustomTheme, ThemeName};
 use crate::tmux::{self, Listing, Session, Tab};
 use crate::watch::Watch;
 use crate::windows_cli::{self, Remote, Shell};
@@ -709,6 +710,18 @@ impl Drover {
 
     pub fn set_language(&self, language: Language) -> Result<Settings, CoreError> {
         self.config.set_language(language)
+    }
+
+    pub fn appearance(&self) -> Result<Appearance, CoreError> {
+        Ok(self.config.settings()?.appearance())
+    }
+
+    pub fn choose_theme(&self, name: ThemeName) -> Result<Appearance, CoreError> {
+        Ok(self.config.set_theme(name)?.appearance())
+    }
+
+    pub fn customize_theme(&self, custom: CustomTheme) -> Result<Appearance, CoreError> {
+        Ok(self.config.set_custom_theme(custom)?.appearance())
     }
 
     pub fn machines_list(&self) -> Result<Vec<Machine>, CoreError> {

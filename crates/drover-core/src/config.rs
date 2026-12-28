@@ -3,6 +3,7 @@ use crate::keys::write_private;
 use crate::machines::{Entry, Machine, MachineChange};
 use crate::settings::{Language, Settings};
 use crate::shelf::is_key_name;
+use crate::theme::{CustomTheme, ThemeName};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -59,10 +60,31 @@ impl ConfigStore {
     }
 
     pub fn set_language(&self, language: Language) -> Result<Settings, CoreError> {
+        self.change_settings(|settings| {
+            settings.language = language;
+            Ok(())
+        })
+    }
+
+    pub fn set_theme(&self, name: ThemeName) -> Result<Settings, CoreError> {
+        self.change_settings(|settings| {
+            settings.choose_theme(name);
+            Ok(())
+        })
+    }
+
+    pub fn set_custom_theme(&self, custom: CustomTheme) -> Result<Settings, CoreError> {
+        self.change_settings(|settings| settings.customize(custom))
+    }
+
+    fn change_settings(
+        &self,
+        change: impl FnOnce(&mut Settings) -> Result<(), CoreError>,
+    ) -> Result<Settings, CoreError> {
         let _guard = self.lock()?;
         let mut config = self.read()?;
         let settings = config.settings.get_or_insert_with(Settings::default);
-        settings.language = language;
+        change(settings)?;
         let updated = settings.clone();
         self.write(&config)?;
         Ok(updated)
@@ -574,5 +596,47 @@ mod tests {
 
         std::fs::write(&path, "{\"settings\": {\"terminal\": {\"fontSize\": 200}}}").unwrap();
         assert!(matches!(store.settings(), Err(CoreError::ConfigInvalid(_))));
+    }
+
+    #[test]
+    fn the_theme_is_changed_alone_and_a_refused_custom_theme_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let store = ConfigStore::new(path.clone());
+        std::fs::write(
+            &path,
+            "{\"settings\": {\"language\": \"fr\", \"theme\": \"sepia\", \"terminal\": {\"fontSize\": 16}}}",
+        )
+        .unwrap();
+        store.add(sample("a")).unwrap();
+        assert_eq!(store.settings().unwrap().theme, ThemeName::Night);
+
+        let chosen = store.set_theme(ThemeName::Day).unwrap();
+        assert_eq!(chosen.theme, ThemeName::Day);
+        assert_eq!(chosen.language, Language::Fr);
+        assert_eq!(chosen.terminal.font_size, 16);
+        assert_eq!(store.list().unwrap().len(), 1);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"theme\": \"day\"") && !text.contains("customTheme"));
+
+        let custom = store.set_theme(ThemeName::Custom).unwrap();
+        let written = custom.custom_theme.clone().unwrap();
+        assert_eq!(written.base, "day");
+        assert_eq!(store.settings().unwrap(), custom);
+
+        let mut broken = written.clone();
+        broken.base = "custom".to_string();
+        let before = std::fs::read_to_string(&path).unwrap();
+        assert!(matches!(
+            store.set_custom_theme(broken),
+            Err(CoreError::InvalidInput(_))
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+        let night = store.set_theme(ThemeName::Night).unwrap();
+        assert_eq!(night.custom_theme, Some(written.clone()));
+        let saved = store.set_custom_theme(written).unwrap();
+        assert_eq!(saved.theme, ThemeName::Custom);
+        assert_eq!(ConfigStore::new(path).settings().unwrap(), saved);
     }
 }

@@ -17,7 +17,7 @@ import { actions, fleet } from '../stores/fleet'
 import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
 import { createPaneGrid } from './paneGrid'
-import { terminalOptions } from './terminalOptions'
+import { terminalOptions, themeOptions } from './terminalOptions'
 
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
@@ -298,7 +298,7 @@ async function holdFocus() {
 }
 
 onMounted(() => {
-  terminal = new Terminal(terminalOptions(fleet.settings.terminal))
+  terminal = new Terminal(terminalOptions(fleet.settings.terminal, fleet.appearance))
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)
@@ -319,6 +319,15 @@ onMounted(() => {
     start()
   }
 })
+
+watch(
+  () => fleet.appearance,
+  (appearance) => {
+    if (terminal) {
+      Object.assign(terminal.options, themeOptions(appearance))
+    }
+  }
+)
 
 watch(
   () => props.active,
