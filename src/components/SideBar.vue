@@ -141,8 +141,12 @@ function needsOf(machineId) {
   return fleet.status[machineId]?.needs
 }
 
+function canInstall(machineId) {
+  return ['engine_required', 'engine_lost'].includes(needsOf(machineId)?.code)
+}
+
 function newSessionLabel(machineId) {
-  return needsOf(machineId)?.code === 'engine_required' ? t('machines.engineFirst') : t('machines.newSession')
+  return canInstall(machineId) ? t('machines.engineFirst') : t('machines.newSession')
 }
 
 function isConnecting(machineId) {
@@ -207,9 +211,6 @@ function isConnecting(machineId) {
               {{ t('machines.hostKeyReview') }}
             </button>
             <template v-else>
-              <button v-if="errorOf(machine.id).code === 'engine_lost'" class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
-                {{ engineOf(machine.id)?.installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
-              </button>
               <button v-if="['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                 {{ t('machines.fix') }}
               </button>
@@ -223,7 +224,7 @@ function isConnecting(machineId) {
         <div v-else-if="needsOf(machine.id) && !isCollapsed(machine.id)" class="machine__notice">
           <p class="muted">{{ t(errorKey(needsOf(machine.id))) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
-          <div v-if="needsOf(machine.id).code === 'engine_required'" class="machine__actions">
+          <div v-if="canInstall(machine.id)" class="machine__actions">
             <button class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
               {{ engineOf(machine.id)?.installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
             </button>

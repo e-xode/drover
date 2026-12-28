@@ -15,8 +15,13 @@ All notable changes to Drover are documented here. The format follows
   one click, **Install the Drover engine**, for that machine; nothing is installed without it.
   Sessions already open in `tmux` stay listed and usable, before and after. Linux on ARM and macOS
   work with `tmux` as before.
-- Adding an x86_64 Linux server without the engine opens a step that installs it. A saved machine
-  shows a notice with the same button, and editing it is not blocked.
+- Adding an x86_64 Linux server now requires installing the engine: a step offers it, and if you
+  refuse, the machine is not added, its `tmux` sessions included. A saved machine shows a notice
+  with the same button, and editing it is not blocked.
+- The connection test reports only a missing `tmux` or a required engine; the other states of the
+  engine show in the sidebar once the machine is saved.
+- An x86_64 server without `sha256sum`, or whose home folder forbids running programs (`noexec`),
+  cannot take the engine and so gets no new session.
 - When the engine cannot be driven (it does not answer, its folder in `/tmp` is refused, it is
   meant for another version of Drover, or its file is gone), the `tmux` sessions of the machine
   stay listed and usable, and the engine tabs already shown stay on screen.

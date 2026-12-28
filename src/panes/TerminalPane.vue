@@ -157,7 +157,8 @@ async function onExit(failure) {
   }
   state.value = 'disconnected'
   await actions.refreshSessions(props.machineId)
-  if (disposed || stopsRetrying(failure) || stopsTab(fleet.status[props.machineId]?.error, props.tab)) {
+  const status = fleet.status[props.machineId]
+  if (disposed || stopsRetrying(failure) || stopsTab(status?.error || status?.needs, props.tab)) {
     return
   }
   if (attempts < RETRY_DELAYS_MS.length) {

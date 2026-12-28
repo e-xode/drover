@@ -69,7 +69,7 @@ export function createFleetActions(api = backend, state = fleet) {
     const complete = !refusal || ['engine_required', 'engine_unusable'].includes(refusal.code)
     const shown = complete ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
-    state.status[machineId] = complete ? { state: 'ok', error: null, needs: refusal } : { state: 'error', error: refusal }
+    state.status[machineId] = { state: 'ok', error: null, needs: refusal }
     if (!refusal) {
       forgetInstallError(machineId)
     }

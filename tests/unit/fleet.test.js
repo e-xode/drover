@@ -373,34 +373,42 @@ describe('errors', () => {
   })
 
   it.each(['engine_lost', 'engine_version', 'engine_unreachable', 'engine_unsafe'])(
-    'never drops an engine tab it knows while the machine says %s',
+    'keeps polling a machine that says %s, without dropping an engine tab it knows',
     async (code) => {
       const api = createMockBackend('')
       const listing = api.sessionsList
       let refusal = null
+      let index = 3
       api.sessionsList = async (machineId) => {
         const listed = await listing(machineId)
         if (machineId !== 'm1' || !refusal) {
           return listed
         }
-        const tmux = { tmuxName: 'drv_api_bash_3', kind: 'bash', index: 3, attached: false, idleSeconds: 90, title: '', directory: '/srv', engine: false }
+        const tmux = { tmuxName: `drv_api_bash_${index}`, kind: 'bash', index, attached: false, idleSeconds: 90, title: '', directory: '/srv', engine: false }
         return { sessions: [{ name: 'api', label: 'api', tabs: [tmux] }], engine: { code: refusal } }
       }
       const state = setup().state
       const actions = createFleetActions(api, state)
       await actions.start()
       actions.select('m1', 'web-front')
+      const shown = () => state.sessions.m1.map((session) => [session.name, session.tabs.map((tab) => tab.index)])
       refusal = code
       await actions.refreshSessions('m1')
-      await actions.refreshSessions('m1')
-      expect(state.status.m1).toMatchObject({ state: 'error', error: { code } })
-      expect(state.sessions.m1.map((session) => [session.name, session.tabs.map((tab) => tab.index)])).toEqual([
+      expect(state.status.m1).toMatchObject({ state: 'ok', error: null, needs: { code } })
+      expect(shown()).toEqual([
         ['api', [1, 2, 3]],
+        ['web-front', [1]]
+      ])
+      index = 4
+      await actions.pollOnce()
+      expect(shown()).toEqual([
+        ['api', [1, 2, 4]],
         ['web-front', [1]]
       ])
       expect(state.selection).toEqual({ machineId: 'm1', session: 'web-front' })
       refusal = null
-      await actions.refreshSessions('m1')
+      await actions.pollOnce()
+      expect(state.status.m1.needs).toBeFalsy()
       expect(state.sessions.m1[0].tabs.map((tab) => tab.index)).toEqual([1, 2])
     }
   )
