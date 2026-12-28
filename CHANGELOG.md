@@ -78,11 +78,17 @@ All notable changes to Drover are documented here. The format follows
 - The configuration file gains a `local` field for this computer. An earlier version of Drover
   refuses a configuration file that holds it: remove this computer from the list before going
   back to 0.9.0.
-- On Linux, a tab keeps `SSH_AUTH_SOCK` only when the engine that runs was not started from an
-  SSH session, so that the tabs of this computer reach the agent of your desktop session. It
-  depends on how the running engine was started: while an engine started over SSH still holds
-  tabs on this computer, the tabs opened from the desktop do not have the agent. Started from a
-  connection, the engine still forgets it, as before.
+- On Linux, a tab gets the `SSH_AUTH_SOCK` that the running engine had when it started, and none
+  if that engine was started from an SSH session, as before. The tabs of this computer reach the
+  agent of your desktop session when the desktop started the engine. Opening Drover from the
+  desktop does not change an engine that is already running: while an engine started over SSH
+  still holds tabs on this computer, the tabs opened from the desktop do not have the agent.
+- **Releases**: a version tag now publishes the release by itself, with the Windows installer,
+  the Linux `.deb` and `.AppImage`, all built by GitHub Actions from the tagged commit, and their
+  SHA-256 lists; these notes are its text. Before, the tag left a draft with the Windows installer
+  alone, and the Linux packages were built on a server and added by a script, now removed. A
+  release holds no Android package. The README says where to download and how to check a file.
+  Not tried before this version: its tag is the first run of the job that publishes.
 - On Windows, writing to a client of the engine that no longer reads, and waiting for it to read
   a reply, now end after a delay instead of holding the engine.
 - On Android, the interface keeps clear of the status and navigation bars, where the system

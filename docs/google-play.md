@@ -25,7 +25,7 @@ language has a folder `phone-screenshots/`, it must hold 2 to 8 PNG files, sent 
 their names.
 
 A bundle whose name ends in `-testkey` was signed with a throw-away key: `play-publish.mjs`
-refuses it, and `release-upload.sh` never adds a bundle to a GitHub release.
+refuses it. No Android file goes to a GitHub release: a version tag builds none.
 
 ## Why API level 36
 
@@ -160,8 +160,9 @@ kept: the release is created as a **draft** on the internal test track, to be ro
 console; `--status completed` rolls it out to the internal testers at once. Users of the API report
 that an application never published accepts draft releases only; Google's pages do not say.
 
-From GitHub, the workflow `play` does the same with the bundle of an `installers` run, once such a
-run produces a bundle signed with the upload key:
+From GitHub, the workflow `play` does the same with the bundle of an `installers` run started by
+hand on `main` (a version tag builds no bundle, and `play` refuses any other run), once such a run
+produces a bundle signed with the upload key:
 
 ```bash
 gh workflow run play -R e-xode/drover -f run_id=<run number> -f listing=true
