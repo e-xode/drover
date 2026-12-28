@@ -30,7 +30,8 @@ All notable changes to Drover are documented here. The format follows
 
 - What an agent copies (Claude Code, OpenCode: an OSC 52 sequence) now reaches the
   clipboard of the computer that runs Drover, and a selection made in the terminal is copied when
-  the button is released, once, not during the drag. Only the tab you are looking at, in the
+  the button is released, once, not during the drag. Not tried yet on Windows nor in the Linux
+  webview, and with no real run of either agent. Only the tab you are looking at, in the
   focused window, may write; a request to read the clipboard is never answered; a request over
   1 MiB or naming only the primary selection is ignored, and control characters are taken out of
   the text, so that it cannot leave a bracketed paste. The tab must really be on screen: not the
