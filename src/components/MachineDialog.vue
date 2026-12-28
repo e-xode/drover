@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
-import { isKeySelectionComplete, isLastUseOfKey, newKeySelection } from '../shared/keys'
+import { isKeySelectionComplete, isLastUseOfKey, needsDeviceKey, newKeySelection } from '../shared/keys'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
@@ -75,10 +75,12 @@ const onlyName = computed(() => editing && (isLocal.value || sameConnection.valu
 const dropping = computed(
   () => editing && !isLocal.value && selection.value.choice !== current.value.key && status.value?.error?.code !== 'key_unknown' && isLastUseOfKey(fleet.machines, current.value)
 )
+const lacksDeviceKey = computed(() => !isLocal.value && needsDeviceKey(selection.value, fleet.key.state))
 const incomplete = computed(() => (isLocal.value ? editing && !values.value.label : remoteIncomplete.value))
 const remoteIncomplete = computed(
   () =>
     !isKeySelectionComplete(selection.value) ||
+    (lacksDeviceKey.value && !onlyName.value) ||
     !values.value.label ||
     !values.value.host ||
     !values.value.user ||
@@ -297,7 +299,10 @@ function remove() {
           </label>
         </div>
         <KeyChoice v-model="selection" :refusal="refusal" @change="chooseKey" />
-        <button v-if="editing && !selection.choice" class="button button--ghost machine-dialog__link" type="button" @click="showingKey = true">
+        <button v-if="lacksDeviceKey" class="button machine-dialog__set-up" type="button" @click="showingKey = true">
+          {{ t('key.setUp') }}
+        </button>
+        <button v-else-if="editing && !selection.choice" class="button button--ghost machine-dialog__link" type="button" @click="showingKey = true">
           {{ t('key.show') }}
         </button>
         <label v-if="dropping" class="machine-dialog__confirm">

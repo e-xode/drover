@@ -7,7 +7,7 @@ use crate::engine_cli::{self, Survey, Version};
 use crate::error::CoreError;
 use crate::images;
 use crate::key_file::{self, KeyCandidate};
-use crate::keys::{decode_stored, install_command, DeviceKeyVault, KeyStatus};
+use crate::keys::{decode_stored, encode_unprotected, install_command, DeviceKeyVault, KeyStatus};
 use crate::local::{LocalEngine, LocalTerminal};
 use crate::machines::{
     new_machine_id, validate_host, validate_port, validate_user, Machine, MachineChange,
@@ -450,15 +450,31 @@ impl Drover {
         let file_name = path.file_name().unwrap_or_default().to_string_lossy();
         let (name, already_shelved) = self.free_key_name(&file_name, &key)?;
         if !already_shelved {
-            self.shelf()?.save(&name, &key.to_bytes()?)?;
-            if self.shelved_key(&name)?.is_none() {
-                return Err(CoreError::KeyStore(
-                    "the key was not stored as written".to_string(),
-                ));
-            }
+            self.shelve(&name, &key)?;
         }
         self.config.add_key(&name)?;
         StoredKey::new(name, &key)
+    }
+
+    fn shelve(&self, name: &str, key: &PrivateKey) -> Result<(), CoreError> {
+        let saved = self.shelf()?.save(name, &encode_unprotected(key)?);
+        let kept = saved.is_ok()
+            && self
+                .shelved_key(name)
+                .ok()
+                .flatten()
+                .is_some_and(|shelved| {
+                    shelved.public_key().key_data() == key.public_key().key_data()
+                });
+        if kept {
+            return Ok(());
+        }
+        let removed = self.shelf()?.delete(name);
+        saved?;
+        removed?;
+        Err(CoreError::KeyStore(
+            "the key was not stored as written".to_string(),
+        ))
     }
 
     fn free_key_name(
@@ -631,8 +647,12 @@ impl Drover {
         self.vault.status()
     }
 
-    pub fn key_create(&self, passphrase: Option<&str>) -> Result<KeyStatus, CoreError> {
-        self.vault.create(passphrase)
+    pub fn key_create(
+        &self,
+        passphrase: Option<&str>,
+        replace_unreadable: bool,
+    ) -> Result<KeyStatus, CoreError> {
+        self.vault.create(passphrase, replace_unreadable)
     }
 
     pub fn key_unlock(&self, passphrase: &str) -> Result<KeyStatus, CoreError> {
@@ -1329,7 +1349,7 @@ mod tests {
             ConfigStore::new(dir.path().join("config.json")),
         ));
         let any_key = drover
-            .key_create(Some("a long passphrase"))
+            .key_create(Some("a long passphrase"), false)
             .unwrap()
             .public_key
             .unwrap();
@@ -1639,7 +1659,7 @@ mod tests {
             ConfigStore::new(dir.join("config.json")),
         );
         let public_key = drover
-            .key_create(Some("a long passphrase"))
+            .key_create(Some("a long passphrase"), false)
             .unwrap()
             .public_key
             .unwrap();
@@ -1890,6 +1910,74 @@ mod tests {
             .unwrap();
         assert!(drover.key_list().unwrap().is_empty());
         assert!(shelf.0.lock().unwrap().is_empty());
+    }
+
+    #[derive(Default, Clone)]
+    struct TextOnlyShelf(MemoryShelf);
+
+    impl KeyShelf for TextOnlyShelf {
+        fn load(&self, name: &str) -> Result<Option<crate::keys::Secret>, CoreError> {
+            self.0.load(name)
+        }
+        fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
+            self.0
+                .save(name, String::from_utf8_lossy(secret).as_bytes())
+        }
+        fn delete(&self, name: &str) -> Result<(), CoreError> {
+            self.0.delete(name)
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_machine_key_survives_a_keychain_that_only_keeps_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = TextOnlyShelf::default();
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(dir.path().join("config.json")),
+        )
+        .with_shelf(Box::new(shelf.clone()));
+        let added = drover
+            .key_add(dir.path(), &key_file_in(dir.path(), "id_work"), None)
+            .unwrap();
+        let listed = drover.key_list().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].public_key, added.public_key);
+        assert!(!added.public_key.is_empty());
+    }
+
+    #[derive(Default, Clone)]
+    struct DamagingShelf(MemoryShelf);
+
+    impl KeyShelf for DamagingShelf {
+        fn load(&self, name: &str) -> Result<Option<crate::keys::Secret>, CoreError> {
+            self.0.load(name)
+        }
+        fn save(&self, name: &str, _secret: &[u8]) -> Result<(), CoreError> {
+            self.0.save(name, b"damaged")
+        }
+        fn delete(&self, name: &str) -> Result<(), CoreError> {
+            self.0.delete(name)
+        }
+    }
+
+    #[test]
+    fn a_machine_key_that_was_not_stored_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = DamagingShelf::default();
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(dir.path().join("config.json")),
+        )
+        .with_shelf(Box::new(shelf.clone()));
+        let file = key_file_in(dir.path(), "id_work");
+        assert!(matches!(
+            drover.key_add(dir.path(), &file, None),
+            Err(CoreError::KeyStore(_))
+        ));
+        assert!(shelf.0 .0.lock().unwrap().is_empty());
+        assert!(drover.key_list().unwrap().is_empty());
     }
 
     #[test]

@@ -17,7 +17,7 @@ an existing Ed25519, ECDSA or RSA key imported from a file.
 
 | Where | Storage | At start |
 | --- | --- | --- |
-| Linux, Windows with a keychain | system keychain (Secret Service, Windows Credential Manager), binary OpenSSH form | ready |
+| Linux, Windows with a keychain | system keychain (Secret Service, Windows Credential Manager): OpenSSH text on Linux, binary OpenSSH form on Windows | ready |
 | Android, or no keychain | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
 
 The choice is made once, when the first key is saved: the keychain if it answers, the passphrase
@@ -25,10 +25,23 @@ file otherwise. It is recorded next to the application's data (`device_key.stora
 revisited: a keychain that stops answering is an error shown to the user, never a reason to create
 or look for another key. The interface only ever receives the public key.
 
+The key is optional at start: the first screen offers to create it or to skip the step, and the
+skip is remembered on the device (`drover.keySkipped`) while no key exists. Without the key, This
+computer works and a remote machine waits for it; the key is then set up from the machine dialog
+or from the machine's notice in the sidebar.
+
+On Linux the keychain receives text only, `encode_unprotected`: a Secret Service keeps the entry
+as `text/plain`, and KWallet does not give back bytes that are not UTF-8. Entries in binary form
+written by earlier versions are still read (`decode_stored`). A key that does not read back as
+written is rolled back at once: the previous entry is restored, or the new one deleted, so that a
+failed attempt leaves nothing behind. An entry that exists but cannot be decoded is the state
+`unreadable`: it is replaced by a new key only on the user's explicit request, and a key that
+decodes is never replaced by a new one.
+
 Import: Rust lists the private keys of `~/.ssh` and reads the chosen file; the interface sends a
 path and passphrases, never key material. The current key is replaced only on explicit request,
-and restored if the new one does not read back. The binary form keeps an RSA 4096 key within the
-2560 bytes Windows Credential Manager accepts. RSA keys sign with SHA-2 only.
+and restored if the new one does not read back. On Windows, the binary form keeps an RSA 4096 key
+within the 2560 bytes Windows Credential Manager accepts. RSA keys sign with SHA-2 only.
 
 Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
 under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).

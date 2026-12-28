@@ -17,7 +17,7 @@ defineProps({
   canFullscreen: { type: Boolean, default: false },
   fullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['add-machine', 'review-host-key', 'edit-machine', 'navigate', 'toggle-fullscreen'])
+const emit = defineEmits(['add-machine', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen'])
 const { t, te } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
@@ -140,6 +140,11 @@ function openNextWaiting() {
     setCollapsed(target.machineId, false)
     emit('navigate')
   }
+}
+
+function lacksDeviceKey(machineId) {
+  const code = errorOf(machineId)?.code
+  return ['key_missing', 'key_locked'].includes(code) || (code === 'key_store' && fleet.key.state !== 'ready')
 }
 
 function errorOf(machineId) {
@@ -284,6 +289,9 @@ function offlineLabel(machine) {
               {{ t('machines.hostKeyReview') }}
             </button>
             <template v-else>
+              <button v-if="!machine.local && lacksDeviceKey(machine.id)" class="button" type="button" @click="emit('set-up-key')">
+                {{ t('key.setUpDevice') }}
+              </button>
               <button v-if="!machine.local && ['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                 {{ t('machines.fix') }}
               </button>

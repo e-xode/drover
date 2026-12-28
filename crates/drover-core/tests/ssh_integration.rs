@@ -121,7 +121,9 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     };
     let dir = tempfile::tempdir().unwrap();
     let drover = tmux_only(dir.path());
-    let key = drover.key_create(Some("integration passphrase")).unwrap();
+    let key = drover
+        .key_create(Some("integration passphrase"), false)
+        .unwrap();
     std::fs::write(
         &target.authorized_keys,
         format!("{}\n", key.public_key.unwrap()),
@@ -473,7 +475,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let other_dir = tempfile::tempdir().unwrap();
     let stranger = drover_in(other_dir.path());
     let stranger_key = stranger
-        .key_create(Some("another passphrase"))
+        .key_create(Some("another passphrase"), false)
         .unwrap()
         .public_key
         .unwrap();
@@ -649,7 +651,7 @@ async fn bench(target: &Target, user: &str) -> Bench {
     let dir = tempfile::tempdir().unwrap();
     let drover = drover_in(dir.path());
     let public_key = drover
-        .key_create(Some(ENGINE_PASSPHRASE))
+        .key_create(Some(ENGINE_PASSPHRASE), false)
         .unwrap()
         .public_key
         .unwrap();
@@ -1274,7 +1276,7 @@ async fn a_server_that_hangs_up_at_the_first_refusal_is_counted(host: &str, port
     let dir = tempfile::tempdir().unwrap();
     let stranger = drover_in(dir.path());
     stranger
-        .key_create(Some("a passphrase nobody authorised"))
+        .key_create(Some("a passphrase nobody authorised"), false)
         .unwrap();
     let probe = stranger.machine_probe(host, port).await.unwrap();
     let test = || MachineTest {
@@ -1325,7 +1327,7 @@ async fn a_key_is_tried_before_anything_is_saved(
     let dir = tempfile::tempdir().unwrap();
     let drover = tmux_only(dir.path());
     let public_key = drover
-        .key_create(Some("a passphrase of its own"))
+        .key_create(Some("a passphrase of its own"), false)
         .unwrap()
         .public_key
         .unwrap();
@@ -1385,7 +1387,9 @@ async fn a_key_is_tried_before_anything_is_saved(
 
     let other = tempfile::tempdir().unwrap();
     let stranger = drover_in(other.path());
-    stranger.key_create(Some("yet another passphrase")).unwrap();
+    stranger
+        .key_create(Some("yet another passphrase"), false)
+        .unwrap();
     let machine = stranger
         .machine_add(NewMachine {
             label: "refused".to_string(),

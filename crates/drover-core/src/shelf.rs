@@ -41,6 +41,7 @@ impl KeyShelf for KeychainShelf {
     }
 
     fn delete(&self, name: &str) -> Result<(), CoreError> {
+        use crate::keys::SecretStore;
         self.entry(name).delete()
     }
 }

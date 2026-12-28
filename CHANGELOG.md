@@ -4,6 +4,29 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **On Linux, the first start no longer stops at "This device already has a key".** Drover handed
+  the key to the system keychain in a binary form; a keychain that keeps text only, as KWallet
+  does, gave back something else, the damaged entry stayed, and every new attempt to create or
+  import a key was refused. On Linux the key is now handed over as text, a key that does not read
+  back as written is removed at once, and the keys already stored by earlier versions still load.
+  The keys imported for a machine are stored the same way.
+- A stored key that cannot be read is said so, with the choice to replace it by a new key, after a
+  confirmation, or by a key you already have. A key that can be read is never replaced by a new
+  one.
+
+### Changed
+
+- **The key is no longer required to open Drover.** The first screen offers to create the key or
+  to skip this step; This computer works without it. A remote machine asks for it when you add
+  the machine, where you can create the key, import yours or pick a key for that machine alone,
+  and a machine that waits for the key says so in the sidebar with a button to set it up.
+- When the key is locked, unreadable or its storage does not answer, Drover can be opened without
+  it for this time.
+
 ## [0.10.1] - 2026-12-28
 
 ### Fixed

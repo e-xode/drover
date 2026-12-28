@@ -14,7 +14,7 @@
   },
   "key": {
     "createTitle": "Create this device's key",
-    "createIntro": "Drover connects to your machines with an SSH key. Create one for this device, or use a key you already have. The private part never leaves the device.",
+    "createIntro": "Drover connects to your machines with an SSH key. The private part never leaves the device.",
     "createKeyring": "It will be kept in the system keychain.",
     "createPassphrase": "This device has no system keychain available to Drover. The key will be stored encrypted with a passphrase that you type when the application starts.",
     "passphrase": "Passphrase",
@@ -49,7 +49,20 @@
     "choiceImport": "Another file…",
     "dropConfirm": "Delete this machine’s current key from Drover’s keychain. No other machine uses it; your key file is not changed.",
     "groupStored": "Already in Drover",
-    "groupFound": "On this computer (.ssh folder)"
+    "groupFound": "On this computer (.ssh folder)",
+    "skip": "Skip this step",
+    "skipHint": "You can create a key or import yours when you add a machine.",
+    "skipHintLater": "Remote machines will need this key; you can create it later.",
+    "unreadableTitle": "The stored key cannot be read",
+    "unreadableIntro": "Drover found this device's key where it is kept, but what is there is damaged and cannot be used.",
+    "replaceNew": "Replace with a new key",
+    "replaceNewConfirm": "Delete the unreadable key and create a new one. Machines that accepted the old key will refuse Drover until they have the new one.",
+    "replaceNewSubmit": "Replace the key",
+    "continueWithout": "Continue without the key",
+    "choiceDefaultMissing": "Drover's key (not created yet)",
+    "choiceDefaultUnavailable": "Drover's key (not available)",
+    "setUp": "Set up this key",
+    "setUpDevice": "Set up the key"
   },
   "machines": {
     "toggle": "Sessions of {label}",
