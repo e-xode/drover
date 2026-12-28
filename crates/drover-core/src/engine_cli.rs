@@ -1,10 +1,12 @@
 use crate::error::CoreError;
+use crate::hooks::{HookChange, NO_ENGINE_MARKER};
 use crate::names::{sh_quote, valid_title, validate_tmux_name};
 use crate::ssh::ExecOutput;
 
 pub const CONTRACT: u32 = 1;
 pub const NEEDED: Version = (0, 9, 0);
 pub const CONVERSING: Version = (0, 10, 0);
+pub const REPORTING: Version = (0, 12, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
@@ -91,6 +93,16 @@ pub fn attach_command(tab: &str, history: u32) -> Result<String, CoreError> {
     validate_tmux_name(tab)?;
     let history = history.min(HISTORY_MAX);
     Ok(format!(r#"exec "$e" attach {tab} --history {history}"#))
+}
+
+pub fn hooks_command(change: HookChange) -> String {
+    let changing = change.map_or_else(String::new, |(action, agent)| {
+        format!(r#""$e" hooks {} {}; "#, action.as_str(), agent.as_str())
+    });
+    format!(
+        r#"{}; if [ -z "$e" ]; then echo {NO_ENGINE_MARKER}; else {{ {changing}"$e" hooks status; }} 2>&1; fi; :"#,
+        locate()
+    )
 }
 
 pub type Version = (u32, u32, u32);
@@ -229,11 +241,20 @@ pub fn judge_needing(
 }
 
 pub fn read_survey(output: &str, system: &str, offered: &str) -> Result<Survey, CoreError> {
+    read_survey_needing(output, system, offered, NEEDED)
+}
+
+pub fn read_survey_needing(
+    output: &str,
+    system: &str,
+    offered: &str,
+    needed: Version,
+) -> Result<Survey, CoreError> {
     let found = marked(output, SYSTEM_MARKER).unwrap_or_default();
     if !SUPPORTED_SYSTEMS.contains(&found) || found != system {
         return Err(CoreError::EngineUnsupported);
     }
-    judge(marked(output, PRESENT_MARKER), offered)
+    judge_needing(marked(output, PRESENT_MARKER), offered, needed)
 }
 
 fn valid_digest(sha256: &str) -> Result<&str, CoreError> {

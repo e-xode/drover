@@ -1,5 +1,5 @@
 use crate::failure::{report, Failure};
-use crate::names::TabKind;
+use crate::names::{TabKind, TOKEN_VARIABLE};
 use crate::protocol::Size;
 use crate::windows_text::{
     command_line, command_line_running, session_aliases, word_past_scripts, words_behind_scripts,
@@ -14,7 +14,13 @@ use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const STALE_VARIABLES: [&str; 4] = ["SSH_AUTH_SOCK", "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
+const STALE_VARIABLES: [&str; 5] = [
+    "SSH_AUTH_SOCK",
+    "SSH_CLIENT",
+    "SSH_CONNECTION",
+    "SSH_TTY",
+    TOKEN_VARIABLE,
+];
 const SHELL_OPTIONS: [&str; 1] = ["-NoLogo"];
 const ALIASING_OPTIONS: [&str; 3] = ["-NoLogo", "-NoExit", "-Command"];
 const NEWER_SHELL: [&str; 3] = ["PowerShell", "7", "pwsh.exe"];
@@ -167,8 +173,14 @@ fn shell_aliasing(
     )?)
 }
 
-pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
-    shell_in(&shell_program()?, directory, &environment(), size)
+fn environment_of(token: &str) -> Vec<(OsString, OsString)> {
+    let mut kept = environment();
+    kept.push((TOKEN_VARIABLE.into(), token.into()));
+    kept
+}
+
+pub fn start_shell(directory: &Path, size: Size, token: &str) -> Result<Terminal, Failure> {
+    shell_in(&shell_program()?, directory, &environment_of(token), size)
 }
 
 #[cfg(test)]

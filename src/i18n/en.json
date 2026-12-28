@@ -131,6 +131,27 @@
     "offlineRetry": "{label} is offline: retry the connection",
     "slow": "slow to answer"
   },
+  "hooks": {
+    "open": "States of Copilot, Grok and Kimi",
+    "intro": "When one of these agents does not say by itself what it is doing, a hook in its own settings can. Drover writes it on this machine when you ask, for every tab of this account, and takes it back the same way.",
+    "asking": "Asking the machine…",
+    "engineAbsent": "This needs the Drover engine on this machine.",
+    "engineOutdated": "The engine on this machine is older than this feature.",
+    "install": "Install",
+    "noneHere": "None of these agents can be given a hook on this machine.",
+    "standing": {
+      "none": "Not found on this machine",
+      "absent": "No hook. It would be written in {file}",
+      "installed": "Hook in {file}",
+      "other": "{file} holds something Drover did not write: left as it is"
+    },
+    "refused": {
+      "hook_taken": "The agent's settings hold something Drover did not write or cannot read. Nothing was changed.",
+      "no_agent": "This agent was not found on this machine. Nothing was changed.",
+      "hook_unsupported": "A hook cannot be written for this agent on this machine. Nothing was changed.",
+      "failed": "The machine could not change the hook. Nothing else was touched."
+    }
+  },
   "sessions": {
     "count": "{count} session | {count} sessions",
     "tabs": "{count} tab | {count} tabs",

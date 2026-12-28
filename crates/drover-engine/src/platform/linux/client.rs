@@ -202,10 +202,10 @@ impl Daemons {
             Request::List | Request::Order { .. } | Request::Stop => self.ask_both(request),
             Request::Rename(pairs) => self.rename(pairs),
             Request::New { name, .. } => self.create(name, request),
-            Request::Has(_) | Request::Kill(_) | Request::Title { .. } => {
+            Request::Has(_) | Request::Kill(_) | Request::Title { .. } | Request::Report { .. } => {
                 self.ask_the_owner(request)
             }
-            Request::Attach { .. } => Err(Failure::Protocol),
+            Request::Attach { .. } | Request::Hooks { .. } => Err(Failure::Protocol),
         }
     }
 

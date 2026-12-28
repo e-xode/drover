@@ -1,4 +1,10 @@
+use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 pub const TAB_PREFIX: &str = "drv";
+pub const TOKEN_VARIABLE: &str = "DROVER_TAB";
+const TOKEN_MAX: usize = 64;
 pub const TITLE_MAX: usize = 64;
 const SESSION_NAME_MAX: usize = 32;
 pub const AGENT_WORDS: [(&str, &str); 20] = [
@@ -68,6 +74,21 @@ impl TabKind {
             TabKind::Bash => None,
         }
     }
+}
+
+static TOKENS: AtomicU64 = AtomicU64::new(0);
+
+pub fn new_token() -> String {
+    let moment = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let serial = TOKENS.fetch_add(1, Ordering::Relaxed);
+    format!("{moment:x}-{:x}-{serial:x}", process::id())
+}
+
+pub fn valid_token(value: &str) -> bool {
+    let plain = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f' | b'-');
+    !value.is_empty() && value.len() <= TOKEN_MAX && value.bytes().all(plain)
 }
 
 pub fn valid_session_name(name: &str) -> bool {
@@ -188,6 +209,26 @@ mod tests {
         ] {
             assert_eq!(agent_named(word), None, "{word:?}");
             assert_eq!(core::TabKind::running(word), None, "{word:?}");
+        }
+    }
+
+    #[test]
+    fn a_tab_token_is_plain_and_never_given_twice() {
+        let (first, second) = (new_token(), new_token());
+        assert_ne!(first, second);
+        assert!(valid_token(&first) && valid_token(&second));
+        for other in [
+            "",
+            "drv_api_bash_1",
+            "a b",
+            "a;id",
+            "$(id)",
+            "A1",
+            "a\n",
+            "../a",
+            &"a".repeat(65),
+        ] {
+            assert!(!valid_token(other), "{other:?}");
         }
     }
 

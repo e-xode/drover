@@ -1314,6 +1314,12 @@ mod tests {
                 (self, socket, Some(left))
             }
 
+            fn hooks(&self, change: crate::hooks::HookChange) -> crate::hooks::Hooks {
+                let (ran, said) = self.runs(&engine_cli::hooks_command(change));
+                assert!(ran, "{said}");
+                crate::hooks::read(&said)
+            }
+
             fn tmux_tabs(&self) -> Vec<String> {
                 let mut tabs: Vec<String> = fs::read_dir(self.0.path().join("sessions"))
                     .unwrap()
@@ -1929,6 +1935,36 @@ mod tests {
                 let options = fs::read_to_string(home.join("awk")).unwrap_or_default();
                 assert_eq!(options, told, "{awk}");
             }
+        }
+
+        #[test]
+        fn hooks_are_asked_of_the_engine_and_an_older_engine_or_none_is_told_apart() {
+            use crate::hooks::{HookAction, HookAgent, HookStanding, HooksEngine};
+
+            const HOOKING: &str = "case \"$1\" in version) echo 'drover-engine 0.12.0 contract 1';; hooks) shift; echo \"$*\" >> \"$HOME/asked\"; if [ \"$2\" = grok ]; then echo 'drover-engine: hook_taken' >&2; exit 1; fi; echo '//hook|copilot|installed';; esac";
+            const OLDER: &str = "case \"$1\" in version) echo 'drover-engine 0.9.0 contract 1';; *) echo 'drover-engine: usage' >&2; exit 2;; esac";
+            let machine = Machine::new(Some(HOOKING), false);
+            let listed = machine.hooks(None);
+            assert_eq!(listed.engine, HooksEngine::Ready);
+            assert_eq!(listed.hooks[0].standing, HookStanding::Installed);
+            let refused = machine.hooks(Some((HookAction::Install, HookAgent::Grok)));
+            assert_eq!(refused.refused, Some("hook_taken"));
+            assert_eq!(refused.hooks.len(), 1);
+            let removed = machine.hooks(Some((HookAction::Remove, HookAgent::Copilot)));
+            assert_eq!(removed.refused, None);
+            assert_eq!(
+                fs::read_to_string(machine.0.path().join("asked")).unwrap(),
+                "status\ninstall grok\nstatus\nremove copilot\nstatus\n"
+            );
+            let older = Machine::new(Some(OLDER), false).hooks(None);
+            assert_eq!(older.engine, HooksEngine::Outdated);
+            assert!(older.hooks.is_empty());
+            let none = Machine::new(None, false).hooks(None);
+            assert_eq!(none.engine, HooksEngine::Absent);
+            let command = engine_cli::hooks_command(Some((HookAction::Install, HookAgent::Kimi)));
+            assert!(command.ends_with(
+                r#"if [ -z "$e" ]; then echo __drover_hooks_no_engine; else { "$e" hooks install kimi; "$e" hooks status; } 2>&1; fi; :"#
+            ));
         }
     }
 }

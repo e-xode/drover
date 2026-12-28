@@ -1,6 +1,8 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use drover_core::config::ConfigStore;
+use drover_core::engine_cli::REPORTING;
+use drover_core::hooks::{HookAction, HookAgent, Hooks};
 use drover_core::key_file::KeyCandidate;
 use drover_core::keys::{DeviceKeyVault, KeyStatus, SecretStore, SelectedStore};
 use drover_core::machines::{Machine, MachineChange, MachineTest, NewMachine};
@@ -261,6 +263,31 @@ async fn engine_install(drover: Shared<'_>, machine_id: String) -> Result<(), Co
 }
 
 #[tauri::command]
+async fn engine_update(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
+    drover.engine_install_needing(&machine_id, REPORTING).await
+}
+
+#[tauri::command]
+async fn hooks_list(drover: Shared<'_>, machine_id: String) -> Result<Hooks, CoreError> {
+    drover.hooks(&machine_id, None).await
+}
+
+#[tauri::command]
+async fn hook_set(
+    drover: Shared<'_>,
+    machine_id: String,
+    agent: HookAgent,
+    installed: bool,
+) -> Result<Hooks, CoreError> {
+    let action = if installed {
+        HookAction::Install
+    } else {
+        HookAction::Remove
+    };
+    drover.hooks(&machine_id, Some((action, agent))).await
+}
+
+#[tauri::command]
 async fn sessions_list(drover: Shared<'_>, machine_id: String) -> Result<Listing, CoreError> {
     drover.sessions_list(&machine_id).await
 }
@@ -449,6 +476,9 @@ pub fn run() {
             machine_remove,
             machine_trust_host_key,
             engine_install,
+            engine_update,
+            hooks_list,
+            hook_set,
             sessions_list,
             machine_rename,
             machines_order,

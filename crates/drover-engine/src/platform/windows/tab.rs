@@ -1,9 +1,10 @@
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::mirror::Mirror;
+use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
 use crate::protocol::Size;
 use crate::shell::start_shell;
-use crate::status::{News, Records, QUERY_REPLY};
+use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use crate::windows_text::agent_program;
 use drover_winsys::{processes, Console, Feed, Process, Shell};
 use std::fs::File;
@@ -54,6 +55,7 @@ pub struct Tab {
     typing: Mutex<()>,
     output: Mutex<Option<File>>,
     shell: Shell,
+    token: String,
     created: u64,
     directory: String,
     mirror: Mutex<Mirror>,
@@ -72,8 +74,10 @@ struct Front {
 
 impl Tab {
     pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
-        let terminal = start_shell(directory, size)?;
+        let token = new_token();
+        let terminal = start_shell(directory, size, &token)?;
         Ok(Arc::new(Self {
+            token,
             packaged: terminal.console.packaged(),
             console: Mutex::new(Some(terminal.console)),
             input: Mutex::new(Some(Arc::new(terminal.input))),
@@ -144,6 +148,15 @@ impl Tab {
         if news.asked {
             self.answer_the_query(front.process);
         }
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub fn told(&self, state: Reported) {
+        let (front, at) = (self.front(&running()), now_in_milliseconds());
+        locked(&self.status).apply(Report::from_a_hook(state), Some(front.process as i32), at);
     }
 
     fn first_query_of(&self, front: u32) -> bool {
