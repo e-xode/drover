@@ -78,8 +78,9 @@ OUTPUT="$NAME.apk"
 BUNDLE="$NAME.aab"
 "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
   --ks-pass "file:$KEYSTORE_PASSWORD_FILE" --out "$OUTPUT" "$ALIGNED"
-"$JAVA_HOME/bin/jarsigner" -keystore "$KEYSTORE" -storepass:file "$KEYSTORE_PASSWORD_FILE" \
-  -sigalg SHA256withRSA -digestalg SHA-256 -signedjar "$BUNDLE" "$UNSIGNED_BUNDLE" "$KEY_ALIAS" >/dev/null
+SIGNING="$("$JAVA_HOME/bin/jarsigner" -keystore "$KEYSTORE" -storepass:file "$KEYSTORE_PASSWORD_FILE" \
+  -keypass:file "$KEYSTORE_PASSWORD_FILE" -sigalg SHA256withRSA -digestalg SHA-256 \
+  -signedjar "$BUNDLE" "$UNSIGNED_BUNDLE" "$KEY_ALIAS" 2>&1)" || { echo "$SIGNING" >&2; fail "jarsigner could not sign the app bundle."; }
 [ -z "$TEST_KEY_DIR" ] || rm -rf "$TEST_KEY_DIR"
 rm -f "$ALIGNED" "$OUTPUT.idsig"
 "$BUILD_TOOLS/apksigner" verify --print-certs "$OUTPUT" | head -3

@@ -9,6 +9,7 @@ const UPLOAD = 'https://androidpublisher.googleapis.com/upload/androidpublisher/
 const PUBLISHER_SCOPE = 'https://www.googleapis.com/auth/androidpublisher'
 const CLOUD_SCOPE = 'https://www.googleapis.com/auth/cloud-platform'
 const STATUSES = ['draft', 'completed']
+const TRACK = 'internal'
 const PNG_SIGNATURE = '89504e470d0a1a0a'
 const PNG_RGB = 2
 const PNG_RGBA = 6
@@ -175,6 +176,9 @@ async function sendListing({ request, headers, packageName, edit, listing }) {
 }
 
 export async function publish({ request, token, packageName, bundle, track, status, listing, withListing, commit }) {
+  if (track !== TRACK) {
+    throw new Error(`track ${track} refused: only the ${TRACK} test track is sent from here`)
+  }
   if (!STATUSES.includes(status)) {
     throw new Error(`unknown release status ${status}`)
   }

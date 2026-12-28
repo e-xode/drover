@@ -164,6 +164,13 @@ describe('publication', () => {
     expect(summary(calls).slice(-2)).toEqual(['POST /edits/7:validate', 'DELETE /edits/7'])
   })
 
+  it('refuses any track but the internal one before anything is sent', async () => {
+    const { calls, request } = recorder(answers)
+    await expect(publish(order({ request, track: 'production', commit: true }))).rejects.toThrow(/production refused/)
+    await expect(publish(order({ request, track: 'qa' }))).rejects.toThrow(/refused/)
+    expect(calls).toEqual([])
+  })
+
   it('refuses a release status it does not know before anything is sent', async () => {
     const { calls, request } = recorder(answers)
     await expect(publish(order({ request, status: 'inProgress' }))).rejects.toThrow(/status/)

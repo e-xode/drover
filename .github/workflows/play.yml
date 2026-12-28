@@ -51,6 +51,14 @@ jobs:
         if: inputs.run_id != ''
         run: |
           case "$RUN_ID" in *[!0-9]*) echo "not a run number"; exit 1 ;; esac
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            -q '[.path, .conclusion, .event, .head_repository.full_name, .head_branch] | @tsv')"
+          IFS=$'\t' read -r path conclusion event repository ref <<< "$run"
+          [ "$path" = ".github/workflows/installers.yml" ] || { echo "not a run of installers"; exit 1; }
+          [ "$conclusion" = "success" ] || { echo "the run did not succeed"; exit 1; }
+          [ "$repository" = "$GITHUB_REPOSITORY" ] || { echo "the run is from another repository"; exit 1; }
+          case "$event" in workflow_dispatch|push) ;; *) echo "the run was started by $event"; exit 1 ;; esac
+          case "$ref" in main|v[0-9]*) ;; *) echo "the run is neither of main nor of a version tag"; exit 1 ;; esac
           gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'drover-android-*' -D "$RUNNER_TEMP/android"
           bundles="$(find "$RUNNER_TEMP/android" -name '*.aab')"
           [ "$(printf '%s\n' "$bundles" | grep -c .)" = 1 ] || { echo "expected one app bundle"; exit 1; }
