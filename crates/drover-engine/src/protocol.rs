@@ -7,6 +7,7 @@ pub const NAMES_MAX: usize = 200;
 pub const HISTORY_MAX: u32 = 100_000;
 pub const INPUT_FRAME: u8 = 0;
 pub const RESIZE_FRAME: u8 = 1;
+#[cfg(not(windows))]
 const DIRECTORY_MAX: usize = 4096;
 const SEPARATOR: char = '\t';
 const ACCEPTED: &str = "ok";
@@ -90,11 +91,18 @@ pub fn history(value: &str) -> Result<u32, Failure> {
     number(value).map(|lines| lines.min(HISTORY_MAX))
 }
 
+#[cfg(not(windows))]
+fn absolute(value: &str) -> bool {
+    value.starts_with('/') && value.len() <= DIRECTORY_MAX && !value.chars().any(char::is_control)
+}
+
+#[cfg(windows)]
+fn absolute(value: &str) -> bool {
+    crate::windows_text::absolute_directory(value)
+}
+
 pub fn directory(value: &str) -> Result<String, Failure> {
-    let accepted = value.starts_with('/')
-        && value.len() <= DIRECTORY_MAX
-        && !value.chars().any(char::is_control);
-    accepted
+    absolute(value)
         .then(|| value.to_string())
         .ok_or(Failure::InvalidInput)
 }
@@ -280,6 +288,7 @@ pub fn read_frame(reader: &mut impl Read) -> Result<Option<Frame>, Failure> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     fn sample() -> Vec<Request> {
         vec![
             Request::List,
@@ -325,6 +334,7 @@ mod tests {
         ]
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn every_request_survives_the_wire() {
         for request in sample() {

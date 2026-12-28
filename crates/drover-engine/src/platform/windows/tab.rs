@@ -1,0 +1,274 @@
+use crate::failure::{report, report_unless_closed, Failure};
+use crate::mirror::Mirror;
+use crate::outbox::{locked, Outbox};
+use crate::protocol::Size;
+use crate::shell::start_shell;
+use crate::status::{News, Records};
+use crate::windows_text::agent_program;
+use drover_winsys::{processes, Console, Process, Shell};
+use std::fs::File;
+use std::io::{self, ErrorKind, Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const ROW_MARKER: &str = "//";
+const TERMINAL: &str = "conpty";
+const SETTLE_MAX: Duration = Duration::from_millis(100);
+const READ_SIZE: usize = 64 * 1024;
+const KILL_GRACE: Duration = Duration::from_secs(10);
+const MEMBERS_PAUSE: Duration = Duration::from_millis(250);
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+fn now_in_milliseconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+pub fn running() -> Vec<Process> {
+    processes().unwrap_or_else(|error| {
+        report(error);
+        Vec::new()
+    })
+}
+
+#[derive(Default)]
+struct Facts {
+    title: String,
+    order: Option<u32>,
+}
+
+pub struct Tab {
+    console: Mutex<Option<Console>>,
+    input: Mutex<Option<Arc<File>>>,
+    output: Mutex<Option<File>>,
+    shell: Shell,
+    created: u64,
+    directory: String,
+    mirror: Mutex<Mirror>,
+    settled: Condvar,
+    facts: Mutex<Facts>,
+    status: Mutex<Records>,
+    activity: AtomicU64,
+    attached: AtomicUsize,
+}
+
+struct Front {
+    process: u32,
+    agent: Option<&'static str>,
+}
+
+impl Tab {
+    pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
+        let terminal = start_shell(directory, size)?;
+        Ok(Arc::new(Self {
+            console: Mutex::new(Some(terminal.console)),
+            input: Mutex::new(Some(Arc::new(terminal.input))),
+            output: Mutex::new(Some(terminal.output)),
+            shell: terminal.shell,
+            created: now(),
+            directory: directory.to_string_lossy().into_owned(),
+            mirror: Mutex::new(Mirror::new(size)),
+            settled: Condvar::new(),
+            facts: Mutex::new(Facts {
+                title: String::new(),
+                order,
+            }),
+            status: Mutex::new(Records::default()),
+            activity: AtomicU64::new(now()),
+            attached: AtomicUsize::new(0),
+        }))
+    }
+
+    pub fn await_shell(&self) {
+        self.shell.wait(None);
+    }
+
+    pub fn relay(&self) {
+        let Some(mut output) = locked(&self.output).take() else {
+            return;
+        };
+        let mut buffer = vec![0u8; READ_SIZE];
+        loop {
+            match output.read(&mut buffer) {
+                Ok(0) => return,
+                Ok(read) => self.absorb(&buffer[..read]),
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return report_unless_closed(&error),
+            }
+        }
+    }
+
+    fn absorb(&self, bytes: &[u8]) {
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let mut mirror = locked(&self.mirror);
+            let used = mirror.absorb(rest);
+            let news = mirror.emulator.take_news();
+            let settled = !mirror.emulator.synchronized();
+            drop(mirror);
+            if settled {
+                self.settled.notify_all();
+            }
+            if !news.is_empty() {
+                self.take_note(news);
+            }
+            rest = &rest[used..];
+        }
+        self.activity.store(now(), Ordering::Relaxed);
+    }
+
+    fn take_note(&self, news: News) {
+        if news.reports.is_empty() {
+            return;
+        }
+        let (front, at) = (self.front(&running()), now_in_milliseconds());
+        let mut status = locked(&self.status);
+        for report in news.reports {
+            status.apply(report, Some(front.process as i32), at);
+        }
+    }
+
+    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        let input = locked(&self.input).clone().ok_or(ErrorKind::BrokenPipe)?;
+        (&*input).write_all(bytes)
+    }
+
+    pub fn resize(&self, size: Size) -> Result<(), Failure> {
+        let console = locked(&self.console);
+        let console = console.as_ref().ok_or(Failure::UnknownTab)?;
+        let mut mirror = locked(&self.mirror);
+        mirror.emulator.resize(size);
+        Ok(console.resize(size.cols, size.rows)?)
+    }
+
+    pub fn subscribe(&self, history: usize) -> Option<Arc<Outbox>> {
+        let mut mirror = locked(&self.mirror);
+        let outbox = mirror.subscribe(history)?;
+        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
+        Some(outbox)
+    }
+
+    pub fn unsubscribe(&self, outbox: &Arc<Outbox>) {
+        let mut mirror = locked(&self.mirror);
+        mirror.unsubscribe(outbox);
+        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
+    }
+
+    pub fn snapshot_for(&self, outbox: &Outbox) -> Vec<u8> {
+        let deadline = Instant::now() + SETTLE_MAX;
+        let mut mirror = locked(&self.mirror);
+        while mirror.emulator.synchronized() && !mirror.closed {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            mirror = self
+                .settled
+                .wait_timeout(mirror, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        mirror.snapshot_for(outbox)
+    }
+
+    pub fn release_console(&self) {
+        drop(locked(&self.input).take());
+        let Some(console) = locked(&self.console).take() else {
+            return;
+        };
+        if let Err(error) = thread::Builder::new().spawn(move || drop(console)) {
+            report(error);
+        }
+    }
+
+    pub fn close(&self) {
+        if !locked(&self.mirror).close() {
+            return;
+        }
+        self.attached.store(0, Ordering::Relaxed);
+        self.settled.notify_all();
+        self.release_console();
+    }
+
+    fn finish_off(&self) {
+        if let Err(error) = self.shell.end() {
+            report(error);
+        }
+    }
+
+    pub fn abandon(&self) {
+        self.close();
+        drop(locked(&self.output).take());
+        self.finish_off();
+    }
+
+    fn emptied(&self) -> bool {
+        self.shell.members().is_ok_and(|members| members.is_empty())
+    }
+
+    pub fn end_shell(&self) {
+        let deadline = Instant::now() + KILL_GRACE;
+        self.shell.wait(Some(KILL_GRACE));
+        while Instant::now() < deadline && !self.emptied() {
+            thread::sleep(MEMBERS_PAUSE);
+        }
+        self.finish_off();
+    }
+
+    pub fn set_title(&self, title: String) {
+        locked(&self.facts).title = title;
+    }
+
+    pub fn set_order(&self, position: u32) {
+        locked(&self.facts).order = Some(position);
+    }
+
+    fn front(&self, running: &[Process]) -> Front {
+        let members = self.shell.members().unwrap_or_default();
+        let program = |member: &u32| {
+            running
+                .iter()
+                .find(|process| process.id == *member)
+                .and_then(|process| agent_program(&process.program))
+        };
+        let others = || members.iter().filter(|member| **member != self.shell.id);
+        let agent = others().find_map(|member| Some((*member, program(member)?)));
+        match agent {
+            Some((process, agent)) => Front {
+                process,
+                agent: Some(agent),
+            },
+            None => Front {
+                process: others().next().copied().unwrap_or(self.shell.id),
+                agent: None,
+            },
+        }
+    }
+
+    pub fn row(&self, name: &str, running: &[Process]) -> String {
+        let front = self.front(running);
+        let state = locked(&self.status).line(name, Some(front.process as i32));
+        let facts = locked(&self.facts);
+        format!(
+            "{ROW_MARKER}|{name}|{}|{}|{}|{TERMINAL}|{}|{}|{}|{}\n{state}",
+            self.attached.load(Ordering::Relaxed),
+            self.activity.load(Ordering::Relaxed),
+            self.created,
+            front.agent.unwrap_or(""),
+            facts
+                .order
+                .map(|position| position.to_string())
+                .unwrap_or_default(),
+            facts.title,
+            self.directory.split(char::is_control).next().unwrap_or(""),
+        )
+    }
+}

@@ -1,0 +1,363 @@
+#![cfg(windows)]
+
+use drover_engine::protocol::{resize_payload, write_frame, Size, INPUT_FRAME, RESIZE_FRAME};
+use drover_engine::runtime::BASE_VARIABLE;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+const PATIENCE: Duration = Duration::from_secs(90);
+const TAB: &str = "drv_api_bash_1";
+static ENGINES: AtomicU32 = AtomicU32::new(0);
+
+fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        if let Some(found) = check() {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+struct Engine {
+    namespace: String,
+    home: TempDir,
+}
+
+impl Engine {
+    fn new() -> Self {
+        let engine = Self {
+            namespace: format!(
+                "test-{}-{}",
+                std::process::id(),
+                ENGINES.fetch_add(1, Ordering::Relaxed)
+            ),
+            home: tempfile::tempdir().unwrap(),
+        };
+        fs::copy(env!("CARGO_BIN_EXE_drover-engine"), engine.program()).unwrap();
+        engine
+    }
+
+    fn program(&self) -> PathBuf {
+        self.home.path().join("drover-engine.exe")
+    }
+
+    fn folder(&self) -> String {
+        self.home.path().to_str().unwrap().to_string()
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(self.program());
+        command
+            .args(arguments)
+            .env(BASE_VARIABLE, &self.namespace)
+            .env("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22");
+        command
+    }
+
+    fn run(&self, arguments: &[&str]) -> Output {
+        self.command(arguments).output().unwrap()
+    }
+
+    fn ok(&self, arguments: &[&str]) -> String {
+        let output = self.run(arguments);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{arguments:?}: {errors}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn refused(&self, arguments: &[&str]) -> (i32, String) {
+        let output = self.run(arguments);
+        let errors = String::from_utf8(output.stderr).unwrap();
+        (output.status.code().unwrap(), errors.trim().to_string())
+    }
+
+    fn rows(&self) -> Vec<Vec<String>> {
+        let listed = self.ok(&["list"]);
+        let rows = listed.lines().filter(|line| line.starts_with("//|"));
+        rows.map(|row| row.split('|').skip(1).map(String::from).collect())
+            .collect()
+    }
+
+    fn row(&self, tab: &str) -> Vec<String> {
+        let rows = self.rows();
+        rows.into_iter().find(|row| row[0] == tab).unwrap()
+    }
+
+    fn state(&self, tab: &str) -> Option<String> {
+        let listed = self.ok(&["list"]);
+        let marker = format!("//state|{tab}|");
+        let state = listed.lines().find_map(|line| line.strip_prefix(&marker));
+        state.map(|state| state.split('|').next().unwrap().to_string())
+    }
+
+    fn daemons(&self) -> Vec<u32> {
+        let script = format!(
+            "Get-Process -Name drover-engine -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{}' }} | ForEach-Object {{ $_.Id }}",
+            self.program().display()
+        );
+        let listed = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+            .unwrap();
+        let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+        listed
+            .lines()
+            .filter_map(|line| line.trim().parse().ok())
+            .collect()
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let stopped = self.run(&["stop"]);
+        if !stopped.status.success() {
+            eprintln!("stop: {}", String::from_utf8_lossy(&stopped.stderr));
+        }
+        let deadline = Instant::now() + PATIENCE;
+        while !self.daemons().is_empty() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
+struct Client {
+    process: Child,
+    input: ChildStdin,
+    output: Receiver<Vec<u8>>,
+    seen: Vec<u8>,
+}
+
+impl Client {
+    fn attach(engine: &Engine, tab: &str, size: Size) -> Self {
+        let (cols, rows) = (size.cols.to_string(), size.rows.to_string());
+        let mut process = engine
+            .command(&["attach", tab, "--frames", "--cols", &cols, "--rows", &rows])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap();
+        let input = process.stdin.take().unwrap();
+        let mut stream = process.stdout.take().unwrap();
+        let (sender, output) = channel();
+        thread::spawn(move || {
+            let mut buffer = vec![0u8; 64 * 1024];
+            while let Ok(read) = stream.read(&mut buffer) {
+                if read == 0 || sender.send(buffer[..read].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            process,
+            input,
+            output,
+            seen: Vec::new(),
+        }
+    }
+
+    fn send(&mut self, text: &str) {
+        write_frame(&mut self.input, INPUT_FRAME, text.as_bytes()).unwrap();
+        self.input.flush().unwrap();
+    }
+
+    fn resize(&mut self, size: Size) {
+        write_frame(&mut self.input, RESIZE_FRAME, &resize_payload(size)).unwrap();
+        self.input.flush().unwrap();
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.seen).into_owned()
+    }
+
+    fn wait_for(&mut self, wanted: &str) {
+        let deadline = Instant::now() + PATIENCE;
+        while !self.text().contains(wanted) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.output.recv_timeout(left) {
+                Ok(bytes) => self.seen.extend(bytes),
+                Err(_) => panic!("{wanted:?} never came: {:?}", self.text()),
+            }
+        }
+    }
+
+    fn wait_for_the_end(mut self) {
+        wait_for("the client to leave", || {
+            self.process.try_wait().unwrap().map(drop)
+        });
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        if let Ok(None) = self.process.try_wait() {
+            self.process.kill().unwrap_or_default();
+            self.process.wait().map(drop).unwrap_or_default();
+        }
+    }
+}
+
+const USUAL: Size = Size {
+    cols: 100,
+    rows: 30,
+};
+
+#[test]
+fn a_tab_outlives_its_clients_keeps_its_history_and_ends_with_its_daemon() {
+    let engine = Engine::new();
+    let version = engine.ok(&["version"]);
+    assert!(version.starts_with("drover-engine "), "{version}");
+    assert!(version.contains(" contract 1 build "), "{version}");
+    assert!(engine.rows().is_empty());
+    assert!(engine.daemons().is_empty());
+
+    engine.ok(&["new", TAB, "--directory", &engine.folder()]);
+    let row = engine.row(TAB);
+    assert_eq!(row[1], "0", "{row:?}");
+    assert_eq!(row[4], "conpty", "{row:?}");
+    assert_eq!(row[8], engine.folder(), "{row:?}");
+    assert_eq!(
+        engine.refused(&["new", TAB]),
+        (4, "drover-engine: name_taken".into())
+    );
+    let daemon = engine.daemons();
+    assert_eq!(daemon.len(), 1, "{daemon:?}");
+
+    let mut client = Client::attach(&engine, TAB, USUAL);
+    client.send("Write-Output (\"mark\" + (40 + 2))\r");
+    client.wait_for("mark42");
+    fs::write(engine.home.path().join("marker.txt"), "here").unwrap();
+    client.send("Write-Output (\"here-\" + (Test-Path .\\marker.txt) + \"-\" + [string]::IsNullOrEmpty($env:SSH_CONNECTION))\r");
+    client.wait_for("here-True-True");
+    assert_eq!(engine.row(TAB)[1], "1");
+    drop(client);
+    wait_for("the tab to be left", || {
+        (engine.row(TAB)[1] == "0").then_some(())
+    });
+    assert_eq!(engine.daemons(), daemon);
+
+    let mut client = Client::attach(&engine, TAB, USUAL);
+    client.wait_for("mark42");
+    client.resize(Size {
+        cols: 132,
+        rows: 43,
+    });
+    client.send("Write-Output (\"wide\" + $Host.UI.RawUI.WindowSize.Width)\r");
+    client.wait_for("wide132");
+
+    engine.ok(&["title", TAB, "it's & $(id)"]);
+    engine.ok(&["rename", TAB, "drv_web_bash_2"]);
+    let row = engine.row("drv_web_bash_2");
+    assert_eq!(row[7], "it's & $(id)", "{row:?}");
+    engine.ok(&["kill", "drv_web_bash_2"]);
+    client.wait_for_the_end();
+    assert!(engine.rows().is_empty());
+    wait_for("the daemon to leave", || {
+        engine.daemons().is_empty().then_some(())
+    });
+}
+
+#[test]
+fn a_flood_arrives_whole_and_a_program_reports_its_state() {
+    let engine = Engine::new();
+    engine.ok(&["new", TAB, "--directory", &engine.folder()]);
+    let mut client = Client::attach(&engine, TAB, USUAL);
+    client.send("1..4000 | ForEach-Object { \"line $_ of the flood\" }; Write-Output (\"flood\" + \"-done\")\r");
+    client.wait_for("flood-done");
+    drop(client);
+    let mut client = Client::attach(&engine, TAB, USUAL);
+    client.wait_for("flood-done");
+    assert!(client.text().contains("line 4000 of the flood"));
+    assert!(client.text().contains("line 3000 of the flood"));
+
+    assert_eq!(engine.state(TAB), None);
+    client.send("[Console]::Write(\"$([char]27)]7501;state=working:msg=c2VjcmV0$([char]7)\"); Write-Output (\"said\" + (40 + 2))\r");
+    client.wait_for("said42");
+    wait_for("the working state", || {
+        (engine.state(TAB).as_deref() == Some("working")).then_some(())
+    });
+    client.send("[Console]::Write(\"$([char]27)]7501;state=blocked:kind=permission$([char]27)\\\"); Write-Output (\"asked\" + (40 + 2))\r");
+    client.wait_for("asked42");
+    wait_for("the waiting state", || {
+        (engine.state(TAB).as_deref() == Some("waiting")).then_some(())
+    });
+    let listed = engine.ok(&["list"]);
+    assert!(!listed.contains("c2VjcmV0"), "{listed}");
+    client.send("exit\r");
+    client.wait_for_the_end();
+    wait_for("the tab to go", || engine.rows().is_empty().then_some(()));
+}
+
+#[test]
+fn a_conversation_answers_each_line_and_refuses_shell_text() {
+    let engine = Engine::new();
+    let mut process = engine
+        .command(&["ask"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = process.stdin.take().unwrap();
+    let directory = engine.folder();
+    let lines = format!(
+        "version\nlist\nhas\t{TAB}\nrun\tcmd /c calc\nnew\t{TAB}\trelative\t\t80\t24\nnew\t{TAB}\t{directory}\t\t80\t24\r\nhas\t{TAB}\nattach\t{TAB}\t80\t24\t10\n"
+    );
+    input.write_all(lines.as_bytes()).unwrap();
+    drop(input);
+    let output = process.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    let replies: Vec<&str> = text.split("//end\n").collect();
+    assert_eq!(replies.len(), 9, "{text}");
+    assert!(replies[0].starts_with("ok\ndrover-engine "), "{text}");
+    assert!(replies[1].starts_with("ok\n__drover_now|"), "{text}");
+    assert_eq!(replies[2], "no unknown_tab\n", "{text}");
+    assert_eq!(replies[3], "no protocol\n", "{text}");
+    assert_eq!(replies[4], "no invalid_input\n", "{text}");
+    assert_eq!(replies[5], "ok\n", "{text}");
+    assert_eq!(replies[6], "ok\n", "{text}");
+    assert_eq!(replies[7], "no protocol\n", "{text}");
+    assert_eq!(replies[8], "", "{text}");
+    assert_eq!(engine.row(TAB)[8], directory);
+}
+
+#[test]
+fn what_is_not_a_name_or_a_choice_is_refused() {
+    let engine = Engine::new();
+    let usage = (2, "drover-engine: usage".to_string());
+    assert_eq!(engine.refused(&["attach", TAB]), usage);
+    assert_eq!(engine.refused(&["shell"]), usage);
+    assert_eq!(engine.refused(&["new", TAB, "--shell", "cmd.exe"]), usage);
+    assert_eq!(
+        engine.refused(&["new", TAB, "--directory", "relative"]),
+        (2, "drover-engine: invalid_input".into())
+    );
+    assert_eq!(
+        engine.refused(&["new", TAB, "--directory", r"C:\nowhere\drover-missing"]),
+        (5, "drover-engine: no_directory".into())
+    );
+    assert_eq!(
+        engine.refused(&["attach", TAB, "--frames"]),
+        (3, "drover-engine: unknown_tab".into())
+    );
+    assert_eq!(
+        engine.refused(&["kill", TAB]),
+        (3, "drover-engine: unknown_tab".into())
+    );
+    let astray = engine
+        .command(&["list"])
+        .env(BASE_VARIABLE, r"a\..\b")
+        .output()
+        .unwrap();
+    assert_eq!(astray.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&astray.stderr).contains("unsafe_runtime"));
+}
