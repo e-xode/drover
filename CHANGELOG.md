@@ -35,6 +35,9 @@ All notable changes to Drover are documented here. The format follows
   1 MiB or naming only the primary selection is ignored. In a tab kept by `tmux`, Drover turns
   `allow-passthrough` on for that tab and, when the `tmux` server still has the default
   `set-clipboard external`, sets it to `on`, which also applies to your other `tmux` sessions.
+- A tab shows OpenCode when it was started by its other name, `opencode2`.
+- The README no longer says that every OpenCode 2 reports its state (2.1.0 or later, and a failed
+  run only from 2.6.0 with an option), nor that the wheel never goes through the machine.
 - F11 no longer moves the keyboard into the terminal while a dialog is open or a text field has
   it: what was being typed, a passphrase for instance, could reach the remote shell.
 - When the window refuses to change, the full screen button keeps showing the real state.

@@ -16,9 +16,10 @@ const STATE_MARKER: &str = "//state";
 const TMUX_ROWS_MARKER: &str = "__drover_tmux";
 const FOREGROUND_MARKER: &str = "__drover_foreground";
 const STARTING_SECONDS: u64 = 10;
-const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p }"#;
+const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "opencode2") p = "opencode"; if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p }"#;
 const HAS_TMUX: &str = "command -v tmux >/dev/null 2>&1";
 const SILENT_EXIT: &str = "exit 1";
+const OPENCODE_ALIAS: &str = "opencode2";
 const PROGRAMS_MAY_COPY: &str = r#"[ "$(tmux show-options -sv set-clipboard 2>/dev/null)" != external ] || tmux set-option -s set-clipboard on 2>/dev/null"#;
 
 fn guard() -> String {
@@ -183,7 +184,10 @@ fn program(word: &str) -> &str {
 }
 
 fn agent(word: &str) -> Option<TabKind> {
-    TabKind::parse(program(word)).filter(|kind| *kind != TabKind::Bash)
+    match program(word) {
+        OPENCODE_ALIAS => Some(TabKind::Opencode),
+        name => TabKind::parse(name).filter(|kind| *kind != TabKind::Bash),
+    }
 }
 
 fn running_kind(current: &str, foreground: &str) -> Option<TabKind> {
@@ -540,6 +544,9 @@ mod tests {
             ("claude", "", TabKind::Claude),
             ("2.1.358", "claude", TabKind::Claude),
             ("node", "opencode", TabKind::Opencode),
+            ("opencode2", "", TabKind::Opencode),
+            ("node", "opencode2", TabKind::Opencode),
+            ("opencode3", "", TabKind::Bash),
             ("bash", "claude", TabKind::Claude),
             ("vim", "", TabKind::Bash),
             ("bash", "", TabKind::Bash),
@@ -569,6 +576,9 @@ mod tests {
             "13 13 13 pts/4 node server.js claude",
             "14 14 14 pts/5 node --flag /x/claude",
             "15 14 14 pts/6 claude",
+            "16 16 16 pts/7 node /usr/local/bin/opencode2 --continue",
+            "17 17 17 pts/8 opencode2",
+            "18 18 18 pts/9 opencode3",
         ];
         let mut filter = Command::new("awk")
             .arg(FOREGROUND_FILTER)
@@ -585,7 +595,7 @@ mod tests {
         let output = filter.wait_with_output().unwrap();
         assert_eq!(
             String::from_utf8(output.stdout).unwrap(),
-            "__drover_foreground|pts/1|opencode\n__drover_foreground|pts/3|claude\n__drover_foreground|pts/5|claude\n"
+            "__drover_foreground|pts/1|opencode\n__drover_foreground|pts/3|claude\n__drover_foreground|pts/5|claude\n__drover_foreground|pts/7|opencode\n__drover_foreground|pts/8|opencode\n"
         );
     }
 

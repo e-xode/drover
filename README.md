@@ -68,8 +68,10 @@ it.
   socket only your account can reach, under `/tmp/drover-<uid>/`. It never listens on the network,
   writes no terminal content to disk, and exits when its last tab is closed. Sessions are lost when
   the machine restarts, as with `tmux`.
-- **Scrolling** in an engine tab is the terminal's own: the wheel does not make a round trip to the
-  machine.
+- **Scrolling** in an engine tab is the terminal's own while a program writes line after line, as
+  a shell or Claude Code do: the wheel does not make a round trip to the machine. A program that
+  draws the whole screen and takes the wheel (OpenCode, Claude Code in full-screen rendering)
+  scrolls by itself: each notch goes to the machine and comes back.
 - **Sessions already in `tmux`** stay listed and usable, before and after the engine is installed.
   New sessions and tabs open in the engine.
 - **Updates**: Drover never replaces or stops an engine by itself, so that an update of the
@@ -79,8 +81,11 @@ it.
   `drover-engine` process that ends with the last of them. With a home folder shared by several
   machines this holds only for the machine you update from: close the tabs of the others first,
   because replacing the file may stop their engine.
-- **What a tab says about its program**: Claude Code and OpenCode 2 report whether they are
-  working, waiting for you, finished or in error (Program Status Protocol, OSC 7501). The engine
+- **What a tab says about its program**: Claude Code, and OpenCode 2.1.0 or later, report whether
+  they are working, waiting for you, finished or in error (Program Status Protocol, OSC 7501).
+  OpenCode reports a failed run as failed only from 2.6.0 and with
+  `"experimental": {"terminal-results": true}` in its `cli.json`, and only for a session you were
+  not looking at; otherwise a failed run shows as finished, as does a cancelled one. The engine
   keeps that state, never the text that comes with it, and lists it with the tab. It is what the
   program wrote, not something Drover checked.
 - **If the file is gone while the engine still runs**, Drover says so and offers to install it
