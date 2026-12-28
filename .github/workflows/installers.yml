@@ -1,4 +1,5 @@
 name: installers
+run-name: installers ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
@@ -30,7 +31,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      number: ${{ steps.read.outputs.number }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Read the version of the tree, which names every artefact
+        id: read
+        run: |
+          node scripts/check-version.mjs
+          echo "number=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
   engine:
+    name: engine ${{ needs.version.outputs.number }}
+    needs: version
     if: github.event_name == 'push' || inputs.windows
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -49,14 +67,15 @@ jobs:
           DROVER_MIN_FREE_GB: '4'
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: drover-engine
+          name: drover-engine-${{ needs.version.outputs.number }}
           path: target/engine/*
           if-no-files-found: error
           retention-days: 1
 
   windows:
+    name: windows ${{ needs.version.outputs.number }}
     if: github.event_name == 'push' || inputs.windows
-    needs: engine
+    needs: [version, engine]
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -86,7 +105,7 @@ jobs:
         run: cargo metadata --locked --format-version 1 > /dev/null
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
-          name: drover-engine
+          name: drover-engine-${{ needs.version.outputs.number }}
           path: engine
       - name: The session engine is the one this run built
         shell: bash
@@ -108,21 +127,22 @@ jobs:
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: env.SIGN != 'true'
         with:
-          name: drover-windows-unsigned
+          name: drover-windows-${{ needs.version.outputs.number }}-unsigned
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: env.SIGN == 'true'
         with:
-          name: drover-windows-application
+          name: drover-windows-application-${{ needs.version.outputs.number }}
           path: target/release/drover.exe
           if-no-files-found: error
           retention-days: 1
 
   windows-sign:
+    name: windows-sign ${{ needs.version.outputs.number }}
     if: github.event_name == 'push' || (inputs.windows && inputs.sign)
-    needs: windows
+    needs: [version, windows]
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
@@ -139,7 +159,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
-          name: drover-windows-application
+          name: drover-windows-application-${{ needs.version.outputs.number }}
           path: target/release
       - name: Prepare the signing command
         shell: pwsh
@@ -201,12 +221,14 @@ jobs:
           }
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: drover-windows
+          name: drover-windows-${{ needs.version.outputs.number }}
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 7
 
   linux:
+    name: linux ${{ needs.version.outputs.number }}
+    needs: version
     if: github.event_name == 'workflow_dispatch' && inputs.linux
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -231,12 +253,14 @@ jobs:
           DROVER_MIN_FREE_GB: '4'
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: drover-linux
+          name: drover-linux-${{ needs.version.outputs.number }}
           path: artifacts/linux/*
           if-no-files-found: error
           retention-days: 7
 
   android:
+    name: android ${{ needs.version.outputs.number }}
+    needs: version
     if: github.event_name == 'workflow_dispatch' && inputs.android
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -261,14 +285,15 @@ jobs:
           DROVER_MIN_FREE_GB: '4'
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: drover-android-testkey
+          name: drover-android-${{ needs.version.outputs.number }}-testkey
           path: artifacts/android/*
           if-no-files-found: error
           retention-days: 7
 
   draft-release:
+    name: draft-release ${{ needs.version.outputs.number }}
     if: github.event_name == 'push'
-    needs: windows-sign
+    needs: [version, windows-sign]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -276,7 +301,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
-          name: drover-windows
+          name: drover-windows-${{ needs.version.outputs.number }}
           path: installers
       - name: Attach the Windows installer to a draft release, never to a published one
         run: |

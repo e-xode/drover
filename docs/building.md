@@ -134,7 +134,7 @@ Signing, through a short-lived GitHub identity: no signing secret is stored. Sig
 own: it takes the compiled application, and only it may ask for that identity. It fails unless the
 certificate names E-XODE. By hand, the `sign`
 switch does the same from a branch that Azure trusts; without it the artifact is named
-`drover-windows-unsigned`. SmartScreen may still warn until the signed application is known to it.
+`drover-windows-<version>-unsigned`. SmartScreen may still warn until the signed application is known to it.
 
 ## GitHub Actions
 
