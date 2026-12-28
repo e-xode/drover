@@ -131,6 +131,27 @@
     "offlineRetry": "{label} est hors ligne : réessayer la connexion",
     "slow": "lente à répondre"
   },
+  "hooks": {
+    "open": "États de Copilot, Grok et Kimi",
+    "intro": "Quand l'un de ces agents ne dit pas lui-même ce qu'il fait, un hook dans ses propres réglages peut le faire. Drover l'écrit sur cette machine quand vous le demandez, pour tous les onglets de ce compte, et le retire de la même façon.",
+    "asking": "Question posée à la machine…",
+    "engineAbsent": "Il faut le moteur Drover sur cette machine.",
+    "engineOutdated": "Le moteur de cette machine est plus ancien que cette fonction.",
+    "install": "Installer",
+    "noneHere": "Aucun de ces agents ne peut recevoir de hook sur cette machine.",
+    "standing": {
+      "none": "Introuvable sur cette machine",
+      "absent": "Pas de hook. Il serait écrit dans {file}",
+      "installed": "Hook dans {file}",
+      "other": "{file} contient autre chose que ce que Drover écrit : laissé tel quel"
+    },
+    "refused": {
+      "hook_taken": "Les réglages de l'agent contiennent quelque chose que Drover n'a pas écrit ou ne sait pas lire. Rien n'a été modifié.",
+      "no_agent": "Cet agent est introuvable sur cette machine. Rien n'a été modifié.",
+      "hook_unsupported": "Un hook ne peut pas être écrit pour cet agent sur cette machine. Rien n'a été modifié.",
+      "failed": "La machine n'a pas pu modifier le hook. Rien d'autre n'a été touché."
+    }
+  },
   "sessions": {
     "count": "{count} session | {count} sessions",
     "tabs": "{count} onglet | {count} onglets",

@@ -1,4 +1,5 @@
 use crate::failure::Failure;
+use crate::names::TOKEN_VARIABLE;
 use crate::protocol::Size;
 use crate::runtime::own_uid;
 use rustix::fs::{Mode, OFlags};
@@ -81,7 +82,7 @@ fn stale_variables(is_set: impl Fn(&str) -> bool) -> Vec<&'static str> {
     }
 }
 
-pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
+pub fn start_shell(directory: &Path, size: Size, token: &str) -> Result<Terminal, Failure> {
     let (master, slave, tty) = open_pair()?;
     set_size(&master, size)?;
     accept_utf8_input(&slave)?;
@@ -94,6 +95,7 @@ pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
         .current_dir(directory)
         .env("TERM", TERM)
         .env("COLORTERM", COLORTERM)
+        .env(TOKEN_VARIABLE, token)
         .stdin(Stdio::from(slave.try_clone()?))
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave))

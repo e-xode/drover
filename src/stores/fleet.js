@@ -461,6 +461,20 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     delete state.engine[machineId]
   }
 
+  function listHooks(machineId) {
+    return api.hooksList(machineId)
+  }
+
+  function setHook(machineId, agent, installed) {
+    return api.hookSet(machineId, agent, installed)
+  }
+
+  async function updateEngineForHooks(machineId) {
+    await api.engineUpdate(machineId)
+    await refreshSessions(machineId)
+    return api.hooksList(machineId)
+  }
+
   function installEngine(machineId) {
     installing[machineId] ||= installEngineOnce(machineId).finally(() => {
       delete installing[machineId]
@@ -596,6 +610,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     addMachineWithKey,
     saveMachine,
     installEngine,
+    listHooks,
+    setHook,
+    updateEngineForHooks,
     announcesWindows,
     reconnect,
     addMachine,

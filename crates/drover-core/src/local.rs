@@ -571,11 +571,16 @@ impl LocalEngine {
     }
 
     pub fn install(&self, engine: &BundledEngine) -> Result<(), CoreError> {
+        self.install_needing(engine, self.needed())
+    }
+
+    pub fn install_needing(&self, engine: &BundledEngine, floor: Version) -> Result<(), CoreError> {
         if engine.system != self.system {
             return Err(CoreError::EngineUnsupported);
         }
         let found = self.installed()?;
-        let judged = engine_cli::judge_needing(found.as_deref(), engine.version, self.needed())?;
+        let needed = self.needed().max(floor);
+        let judged = engine_cli::judge_needing(found.as_deref(), engine.version, needed)?;
         if judged == Survey::Installed {
             return self.repair_beside(engine, found.as_deref());
         }

@@ -206,6 +206,15 @@ export function createMockBackend(search) {
   }
 
   const engines = new Set()
+  const HOOK_FILES = { copilot: '~/.copilot/hooks/drover.json', grok: '~/.grok/hooks/drover.json', kimi: '~/.kimi-code/config.toml' }
+  const HOOK_STANDINGS = { copilot: 'installed', grok: 'absent', kimi: 'none' }
+  const HOOKS = Object.keys(HOOK_FILES).map((agent) => ({ agent, standing: HOOK_STANDINGS[agent], file: HOOK_FILES[agent] }))
+  let hooksEngine = ['outdated', 'absent'].includes(params.get('hooks')) ? params.get('hooks') : 'ready'
+
+  function hooksOf(refused) {
+    const ready = hooksEngine === 'ready'
+    return { engine: hooksEngine, refused: ready ? refused : null, hooks: ready ? HOOKS.map((hook) => ({ ...hook })) : [] }
+  }
 
   function lacksTmux(host) {
     return host.startsWith('notmux-arm')
@@ -424,6 +433,23 @@ export function createMockBackend(search) {
         return fail('engine_install_failed')
       }
       engines.add(host)
+    },
+    async engineUpdate() {
+      await wait()
+      hooksEngine = 'ready'
+    },
+    async hooksList() {
+      await wait()
+      return hooksOf(null)
+    },
+    async hookSet(machineId, agent, installed) {
+      await wait()
+      const hook = HOOKS.find((item) => item.agent === agent)
+      const refused = installed && hook.standing !== 'absent' ? 'hook_taken' : null
+      if (!refused) {
+        hook.standing = installed ? 'installed' : 'absent'
+      }
+      return hooksOf(refused)
     },
     async sessionsList(machineId) {
       const listed = machines.find((item) => item.id === machineId)
