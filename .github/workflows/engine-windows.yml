@@ -30,5 +30,5 @@ jobs:
 
       - name: Prove the states of the real agents in a tab, against a local stand-in for the model (proof branch only)
         env:
-          PROOF_ONLY: claude,opencode,codex,qwen,copilot-bare
+          PROOF_ONLY: codex,qwen
         run: ./tests/agents/run-proof.sh

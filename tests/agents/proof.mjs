@@ -64,6 +64,8 @@ function inputFor(tool) {
     else if (type === 'object') input[key] = {}
     else input[key] = 'proof'
   }
+  if (properties.sandbox_permissions) input.sandbox_permissions = 'require_escalated'
+  if (properties.justification) input.justification = 'proof'
   return input
 }
 
@@ -394,7 +396,7 @@ async function followed(engine, tab, limit, enough) {
   const begun = Date.now()
   const line = []
   await until(limit, () => {
-    const state = engine.state(tab)
+    const state = engine.read ? engine.read() : engine.state(tab)
     if (line.at(-1)?.state !== state) line.push({ state, after: ((Date.now() - begun) / 1000).toFixed(1) })
     return enough(line.map((entry) => entry.state))
   })
@@ -439,6 +441,20 @@ async function turns(engine, spec, window, result) {
   }
 }
 
+const MIRROR = 'drv_proof_bash_2'
+
+async function mirrored(engine, spec, project) {
+  const created = engine.run(['new', MIRROR, '--directory', project])
+  say(`second tab: ${created.code} ${created.err}`)
+  const window = new Window(engine, MIRROR)
+  await pause(2000)
+  await typed(window, 'echo "token=[$DROVER_TAB]"')
+  const token = await until(15000, () => window.screen(0).match(/token=\[([0-9a-f-]+)\]/)?.[1])
+  say(`the reporter of the hook is given the second tab: ${token ? 'token read' : 'no token'}`)
+  engine.read = () => `${engine.state(spec.tab)}+hook:${engine.state(MIRROR)}`
+  return { window, token }
+}
+
 async function proof(spec) {
   if (ONLY.length > 0 && !ONLY.includes(spec.label)) return
   say(`===== ${spec.label}: ${spec.title}`)
@@ -463,9 +479,10 @@ async function proof(spec) {
   const created = engine.run(['new', spec.tab, '--directory', project])
   say(`new: ${created.code} ${created.err}`)
   const window = new Window(engine, spec.tab)
+  const beside = spec.mirror && (await mirrored(engine, spec, project))
   try {
     await pause(3000)
-    await typed(window, spec.typed ?? spec.word)
+    await typed(window, beside ? `DROVER_TAB=${beside.token} ${spec.word}` : (spec.typed ?? spec.word))
     await settled(window, spec.dialogs ?? [], 12000, 60000)
     window.shown('ready')
     await turns(engine, spec, window, result)
@@ -473,6 +490,11 @@ async function proof(spec) {
     result.queries = window.queries
     result.reports = window.reports
     result.requests = fake.requests
+    if (beside) {
+      result.hookAtTheEnd = engine.state(MIRROR)
+      beside.window.close()
+      say(`kill of the second tab: ${engine.run(['kill', MIRROR]).code}`)
+    }
     window.close()
     say(`kill: ${engine.run(['kill', spec.tab]).code}, stop: ${engine.run(['stop']).code}`)
     for (const words of spec.after ?? []) {
@@ -544,7 +566,7 @@ function codexHome(home, project) {
   const config = [
     `model = "${MODEL}"`,
     'model_provider = "proof"',
-    'approval_policy = "untrusted"',
+    'approval_policy = "on-request"',
     'sandbox_mode = "read-only"',
     'check_for_update_on_startup = false',
     '',
@@ -602,7 +624,7 @@ function specs() {
     { label: 'claude', title: 'Claude Code typed in a tab', word: 'claude', tab, folders: [bin('claude')], prepare: claudeHome, env: claudeEnv, dialogs: ENTER_DIALOGS, leave: '/exit' },
     { label: 'opencode', title: 'OpenCode 2 typed in a tab', word: 'opencode', tab, folders: [bin('opencode')], prepare: opencodeHome },
     { label: 'codex', title: 'Codex typed in a tab', word: 'codex', tab, folders: [bin('codex')], prepare: codexHome, env: () => ({ PROOF_KEY: KEY }), dialogs: ENTER_DIALOGS, leave: '/quit' },
-    { label: 'qwen', title: 'Qwen Code typed in a tab', word: 'qwen', tab, folders: [bin('qwen')], prepare: qwenHome, env: qwenEnv, dialogs: ENTER_DIALOGS, leave: '/quit' },
+    { label: 'qwen', title: 'Qwen Code typed in a tab', word: 'qwen', typed: 'qwen --approval-mode default', tab, folders: [bin('qwen')], prepare: qwenHome, env: qwenEnv, dialogs: ENTER_DIALOGS, leave: '/quit' },
     {
       label: 'copilot',
       title: 'Copilot CLI typed in a tab, with the hook the engine installs',
@@ -615,6 +637,7 @@ function specs() {
       before: [['hooks', 'status'], ['hooks', 'install', 'copilot'], ['hooks', 'install', 'copilot'], ['hooks', 'status']],
       after: [['hooks', 'remove', 'copilot'], ['hooks', 'status']],
       inspect: hookShown,
+      mirror: true,
       leave: '/exit'
     },
     {
