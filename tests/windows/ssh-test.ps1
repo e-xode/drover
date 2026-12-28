@@ -24,6 +24,7 @@ $FromLinux = $RootFileSystem -ne ''
 $Services = @()
 $Results = @()
 $Imported = $false
+$Watch = $null
 $Code = 1
 
 function Say($Text) {
@@ -129,12 +130,52 @@ function Set-DefaultShell($Path) {
   Invoke-Tool reg.exe add $ShellKey /v DefaultShell /t REG_SZ /d $Path /f
 }
 
-function Stop-Engines {
-  foreach ($Name in @('drover-engine', 'OpenConsole')) {
-    Get-Process -Name $Name -ErrorAction SilentlyContinue |
-      Where-Object { $_.Path -and $_.Path.StartsWith('C:\Users\dv', [StringComparison]::OrdinalIgnoreCase) } |
-      Stop-Process -Force -ErrorAction SilentlyContinue
+function Get-TestProcesses {
+  $Names = @($Users | ForEach-Object { $_.Name })
+  Get-CimInstance Win32_Process | Where-Object {
+    $Owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue
+    $Owner -and $Names -contains $Owner.User
   }
+}
+
+$Watcher = {
+  param($Names, $Log)
+  function Show-Script($CommandLine) {
+    if ("$CommandLine" -notmatch '-EncodedCommand\s+(\S+)') { return "$CommandLine" }
+    $Script = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+    "powershell script of $($Script.Length) characters: $($Script.Substring(0, [Math]::Min(200, $Script.Length))) [...] $($Script.Substring([Math]::Max(0, $Script.Length - 100)))"
+  }
+  while ($true) {
+    $Now = Get-Date
+    $Lines = @()
+    Get-CimInstance Win32_Process | Where-Object {
+      $_.Name -match '^(powershell|cmd|bash|sh|drover-engine|OpenConsole)\.exe$|^\.' -and ($Now - $_.CreationDate).TotalSeconds -gt 15
+    } | ForEach-Object {
+      $Owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue
+      if ($Owner -and $Names -contains $Owner.User) {
+        $Lines += "$($Now.ToString('HH:mm:ss')) $($Owner.User) $($_.ProcessId) (parent $($_.ParentProcessId), $([int]($Now - $_.CreationDate).TotalSeconds) s old) $($_.Name): $(Show-Script $_.CommandLine)"
+      }
+    }
+    foreach ($Name in $Names) {
+      Get-ChildItem -LiteralPath "C:\Users\$Name\AppData\Local\drover-engine" -Force -ErrorAction SilentlyContinue |
+        ForEach-Object { $Lines += "$($Now.ToString('HH:mm:ss')) $Name file $($_.Name): $($_.Length) bytes" }
+    }
+    if ($Lines.Count -gt 0) { $Lines + '' | Add-Content -LiteralPath $Log -Encoding utf8 }
+    Start-Sleep -Seconds 4
+  }
+}
+
+function Show-WhatWasSeen {
+  Say 'What the test users ran for more than 15 seconds, and their engine folders, every few seconds'
+  if (Test-Path -LiteralPath $WatchLog) {
+    Get-Content -LiteralPath $WatchLog -Tail 120 | ForEach-Object { Write-Host $_ }
+  } else {
+    Write-Host 'nothing'
+  }
+}
+
+function Stop-Engines {
+  Get-TestProcesses | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
 function Remove-Engine($User) {
@@ -279,6 +320,8 @@ try {
   }
 
   $Client = if ($FromLinux) { 'Linux (WSL 1)' } else { 'Windows' }
+  $WatchLog = Join-Path $Root 'watch.log'
+  $Watch = Start-Job -ScriptBlock $Watcher -ArgumentList @(@($Users | ForEach-Object { $_.Name }), $WatchLog)
   $Failures = 0
   foreach ($Server in $Servers) {
     foreach ($Shell in $Shells) {
@@ -290,6 +333,8 @@ try {
         $Exit = Invoke-Test $Server.Port $User.Name
         $Seconds = [int]((Get-Date) - $Started).TotalSeconds
         $Outcome = if ($Exit -eq 0) { 'passed' } else { $Failures++; "FAILED ($Exit)" }
+        if ($Exit -ne 0) { Show-WhatWasSeen }
+        Remove-Item -LiteralPath $WatchLog -Force -ErrorAction SilentlyContinue
         Write-Host "$Outcome in $Seconds s"
         $Results += "| $Client | $($Server.Label) | $($Shell.Label) | $($User.Kind) | $Outcome | $Seconds s |"
       }
@@ -305,6 +350,7 @@ try {
   }
   if ($Code -ne 0) { Show-ServerLog }
   Say 'Cleaning'
+  if ($Watch) { Stop-Job $Watch -ErrorAction SilentlyContinue; Remove-Job $Watch -Force -ErrorAction SilentlyContinue }
   Set-DefaultShell ''
   Stop-Engines
   foreach ($Name in $Services) {

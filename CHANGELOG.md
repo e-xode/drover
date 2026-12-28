@@ -4,6 +4,42 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Sessions on a Windows PC from Drover for Linux and for Android.** Both now carry the engine
+  for Windows and the two files of Microsoft's console host that Drover for Windows carries
+  (about 0.9 MB more in each package), and open, leave and find again sessions on a Windows
+  x86_64 PC through its OpenSSH server: the engine is installed at your click, three files in
+  `%LOCALAPPDATA%\drover-engine` of the account you sign in with, each checked on the PC before
+  it takes its name. Nothing changes in what the application may do; the engine a PC needs is
+  still the one of 0.10.4.
+  - An administrator account has two lists of sessions: over SSH it gets its full rights, a
+    program started at the PC fewer, and the engine keeps the two apart. Sessions opened at the
+    PC in Drover for Windows are not listed over SSH, nor the other way round.
+  - An image cannot be pasted into a tab of a Windows machine yet.
+  - The install sends about 2.5 MB, the larger file within 90 seconds: not possible below about
+    130 kbit/s upwards.
+  - RESULTS
+- **The key file of a standard Windows account** is shown beside the one of an administrator
+  account when a Windows machine refuses the key: `%USERPROFILE%\.ssh\authorized_keys`.
+
+### Changed
+
+- **The command that shows the host key of a Windows machine** names the file of OpenSSH for
+  Windows, `C:\ProgramData\ssh\ssh_host_<type>_key.pub`, instead of the Linux path; in Drover
+  for Windows too.
+- **The texts about the engine name both systems**: one file in `~/.local/share/drover/` on
+  Linux, three in `%LOCALAPPDATA%\drover-engine` on Windows. A build that does not carry the
+  Windows engine says so where it refuses a Windows machine.
+- **Builds.** The Linux and Android packages are built with the Windows engine of the same run,
+  the signed one when the run signs, and the release is refused when the application of the
+  `.deb` does not carry it; a run of `installers` that does not sign names every artifact
+  `-unsigned`. The engine and the console files of a release run are kept seven days, for the
+  Android bundle that is built apart. The base image of the SSH test container is pinned by
+  its digest.
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

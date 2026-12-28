@@ -12,7 +12,7 @@ import DeviceKeyDialog from './DeviceKeyDialog.vue'
 import HostKeyCheck from './HostKeyCheck.vue'
 import KeyChoice from './KeyChoice.vue'
 
-const WINDOWS_ADMIN_KEYS = 'C:\\ProgramData\\ssh\\administrators_authorized_keys'
+const WINDOWS_KEYS = { path: 'C:\\ProgramData\\ssh\\administrators_authorized_keys', userPath: '%USERPROFILE%\\.ssh\\authorized_keys' }
 
 const props = defineProps({
   machine: { type: Object, default: null }
@@ -87,6 +87,7 @@ const remoteIncomplete = computed(
     !(values.value.port > 0 && values.value.port < 65536) ||
     (dropping.value && !confirmed.value)
 )
+const onWindows = computed(() => Boolean(probe.value?.windows || windowsServer.value))
 const different = computed(() => Boolean(probe.value) && compareFingerprint(pasted.value, probe.value.fingerprint) === 'different')
 const title = computed(() => {
   if (step.value === 'identity') {
@@ -322,7 +323,7 @@ function remove() {
       <p>{{ t('machines.authorizeIntro') }}</p>
       <p v-if="windowsServer === null" class="muted">{{ t('machines.authorizeUnknown') }}</p>
       <template v-if="windowsServer">
-        <p class="machine-dialog__step">{{ t('machines.authorizeWindows', { path: WINDOWS_ADMIN_KEYS }) }}</p>
+        <p class="machine-dialog__step">{{ t('machines.authorizeWindows', WINDOWS_KEYS) }}</p>
         <CopyField :value="machineKey.publicKey" />
       </template>
       <template v-else>
@@ -330,7 +331,7 @@ function remove() {
         <CopyField :value="machineKey.installCommand" />
         <p class="muted">{{ t('machines.authorizeExpect', { user: values.user }) }}</p>
         <template v-if="windowsServer === null">
-          <p class="machine-dialog__step">{{ t('machines.authorizeIfWindows', { path: WINDOWS_ADMIN_KEYS }) }}</p>
+          <p class="machine-dialog__step">{{ t('machines.authorizeIfWindows', WINDOWS_KEYS) }}</p>
           <CopyField :value="machineKey.publicKey" />
         </template>
       </template>
@@ -339,7 +340,7 @@ function remove() {
     </template>
     <template v-else>
       <p>{{ t(localId ? 'machines.engineIntroLocal' : 'machines.engineIntro') }}</p>
-      <p v-if="!localId" class="machine-dialog__step">{{ t('machines.engineKeeps') }}</p>
+      <p v-if="!localId && !onWindows" class="machine-dialog__step">{{ t('machines.engineKeeps') }}</p>
     </template>
     <p v-if="busy && step === 'form' && !removing && !onlyName && !isLocal" class="muted" role="status">{{ t('machines.checking') }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>

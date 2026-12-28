@@ -164,9 +164,11 @@ on_this_computer`): Linux x86_64 desktops, and the Windows application. It is li
 ## The session engine on a machine
 
 `crates/drover-engine` is a static Linux binary (x86_64, musl) carried inside the application
-(`engine_bundle.rs`, feature `bundled-engine`). The Windows application also carries the engine
-built for Windows (feature `bundled-windows-engine`): there the core offers this computer and
-drives a Windows SSH server through that engine (`windows_cli.rs`: it reads which shell the server
+(`engine_bundle.rs`, feature `bundled-engine`). Every released application also carries the engine
+built for Windows and its two console files (feature `bundled-windows-engine`; the Linux and
+Android builds are given them by `DROVER_WINDOWS_ENGINE_DIR`, see `docs/building.md`): with it the
+core drives a Windows SSH server through that engine, and the Windows application also offers this
+computer (`windows_cli.rs`: it reads which shell the server
 opens, cmd, PowerShell or Git Bash, and installs with one PowerShell script that checks the file
 before it places it); a build without it refuses a Windows machine. On Windows a tab runs
 PowerShell in a pseudoconsole and the daemon is reached through a named pipe that only the same

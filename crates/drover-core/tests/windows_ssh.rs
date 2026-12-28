@@ -5,8 +5,8 @@ use drover_core::machines::NewMachine;
 use drover_core::tmux::{Session, StateKind, StateName, TabState};
 use drover_core::{Drover, TerminalEvent, TerminalSink};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const PASSPHRASE: &str = "windows passphrase";
 const ENGINE_FILE: &str = "drover-engine.exe";
@@ -66,6 +66,15 @@ fn digest_on_disk(target: &Target, file: &str) -> String {
         Ok(bytes) => sha256_of(&bytes),
         Err(err) => panic!("{} cannot be read: {err}", path.display()),
     }
+}
+
+fn started() -> Instant {
+    static STARTED: OnceLock<Instant> = OnceLock::new();
+    *STARTED.get_or_init(Instant::now)
+}
+
+fn reached(step: &str) {
+    eprintln!("[{:>6.1} s] {step}", started().elapsed().as_secs_f32());
 }
 
 type Captured = Arc<Mutex<Vec<u8>>>;
@@ -138,6 +147,7 @@ async fn a_wrong_host_key_is_refused(drover: &Drover, target: &Target) {
             key: String::new(),
         })
         .unwrap();
+    reached("the wrong host key is offered");
     let refusal = drover.sessions_list(&machine.id).await.unwrap_err();
     assert_eq!(refusal.code(), "host_key_changed");
     let refusal = drover.engine_install(&machine.id).await.unwrap_err();
@@ -167,16 +177,21 @@ async fn an_older_engine_is_replaced_and_an_older_offer_changes_nothing(
         console: engine.console,
     };
     assert_ne!(older.sha256, engine.sha256);
+    reached("an older engine is being installed");
     drover.engine_install_from(machine, &older).await.unwrap();
     assert_eq!(digest_on_disk(target, ENGINE_FILE), older.sha256);
+    reached("the older engine is installed");
     let listed = drover.sessions_list(machine).await.unwrap();
     assert!(listed.outdated && listed.engine.is_none() && listed.sessions.is_empty());
 
+    reached("the older engine is listed as to update");
     drover.engine_install(machine).await.unwrap();
     assert_eq!(digest_on_disk(target, ENGINE_FILE), engine.sha256);
+    reached("the older engine is replaced");
     let listed = drover.sessions_list(machine).await.unwrap();
     assert!(!listed.outdated && listed.engine.is_none() && listed.sessions.is_empty());
 
+    reached("the older engine is offered again");
     drover.engine_install_from(machine, &older).await.unwrap();
     assert_eq!(digest_on_disk(target, ENGINE_FILE), engine.sha256);
     eprintln!("an engine {OLDER_VERSION} was replaced, and offering it again changed nothing");
@@ -302,10 +317,12 @@ async fn a_windows_machine_keeps_sessions_over_ssh() {
         .unwrap();
     let machine = machine.id.as_str();
 
+    reached("the machine is added");
     let listed = drover.sessions_list(machine).await.unwrap();
     let state = listed.engine.as_ref().map(|state| state.code());
     assert_eq!(state, Some("engine_required"));
     assert!(listed.sessions.is_empty() && !listed.outdated);
+    reached("the machine is listed without an engine");
     let refused = drover.session_create(machine, 80, 24).await.unwrap_err();
     assert_eq!(refused.code(), "engine_required");
     assert!(!target.engine_folder.exists());
@@ -315,9 +332,11 @@ async fn a_windows_machine_keeps_sessions_over_ssh() {
     )
     .await;
     the_three_files_are_the_carried_ones(&target, &engine);
+    reached("the three files were checked");
     drover.engine_install(machine).await.unwrap();
     the_three_files_are_the_carried_ones(&target, &engine);
 
+    reached("the engine is installed");
     let created = drover.session_create(machine, 80, 24).await.unwrap();
     let tab = created.tabs[0].tmux_name.clone();
     assert!(created.tabs[0].engine);
@@ -326,19 +345,25 @@ async fn a_windows_machine_keeps_sessions_over_ssh() {
         .terminal_open(machine, &tab, 80, 24, sink)
         .await
         .unwrap();
+    reached("a terminal is open");
     type_in(&drover, terminal, "\"mark-\" + (40 + 2)\r").await;
     assert!(wait_for(&bytes, "mark-42").await, "{:?}", shown(&bytes));
+    reached("the marker was read");
     the_size_follows(&drover, terminal, &bytes).await;
+    reached("the size followed");
     a_tab_tells_its_state(&drover, machine, terminal, &bytes).await;
+    reached("the tab told its states");
     type_in(&drover, terminal, "\"kept-\" + (50 + 5)\r").await;
     assert!(wait_for(&bytes, "kept-55").await, "{:?}", shown(&bytes));
 
+    reached("the session is being left");
     drover.terminal_close(terminal).await.unwrap();
     drover.reset_connections().await;
     drop(drover);
 
     let back = drover_in(dir.path());
     back.key_unlock(PASSPHRASE).unwrap();
+    reached("a new client is listing");
     let found = sessions_of(&back, machine).await;
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].name, created.name);
@@ -349,10 +374,12 @@ async fn a_windows_machine_keeps_sessions_over_ssh() {
         .await
         .unwrap();
     assert!(wait_for(&again, "kept-55").await, "{:?}", shown(&again));
+    reached("the session was found again with what it showed");
     type_in(&back, terminal, "\"back-\" + (60 + 6)\r").await;
     assert!(wait_for(&again, "back-66").await, "{:?}", shown(&again));
     back.terminal_close(terminal).await.unwrap();
 
+    reached("the terminal is closed");
     back.tab_kill(machine, &tab).await.unwrap();
     for _ in 0..50 {
         if sessions_of(&back, machine).await.is_empty() {

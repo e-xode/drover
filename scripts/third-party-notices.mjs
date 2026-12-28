@@ -37,7 +37,7 @@ const TEXT_MISSING_FROM_PACKAGE = {
 const BUNDLED_WITH_INSTALLERS = [
   { name: 'Rust standard library', licence: 'MIT OR Apache-2.0', source: 'https://github.com/rust-lang/rust', files: ['Apache-2.0'] },
   { name: 'musl libc (linked into the session engine for Linux servers)', licence: 'MIT', source: 'https://musl.libc.org', files: ['musl'] },
-  { name: 'Microsoft Windows console host, conpty.dll and OpenConsole.exe of the package Microsoft.Windows.Console.ConPTY 1.25.261218001, unmodified and signed by Microsoft (Windows)', licence: 'MIT', source: 'https://github.com/microsoft/terminal and https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261218001', files: ['conpty'] },
+  { name: 'Microsoft Windows console host, conpty.dll and OpenConsole.exe of the package Microsoft.Windows.Console.ConPTY 1.25.261218001, unmodified and signed by Microsoft (carried by every package, installed on Windows machines only)', licence: 'MIT', source: 'https://github.com/microsoft/terminal and https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261218001', files: ['conpty'] },
   { name: 'Microsoft WebView2 loader (Windows)', licence: 'BSD-3-Clause', source: 'https://www.nuget.org/packages/Microsoft.Web.WebView2', files: ['webview2-loader'] },
   { name: 'NSIS (Windows installer)', licence: 'Zlib AND bzip2-1.0.6 AND CPL-1.0', source: 'https://nsis.sourceforge.io', files: ['nsis'] },
   { name: 'AndroidX, Material Components and Kotlin libraries (Android)', licence: 'Apache-2.0', source: 'https://maven.google.com and https://github.com/JetBrains/kotlin', files: ['Apache-2.0'] },

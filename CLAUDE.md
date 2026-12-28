@@ -42,8 +42,8 @@ interface sends names and choices, never shell text.
 
 **The session engine runs on the user's machine** — `crates/drover-engine` is installed only after
 the user's click for that machine and an installed engine is never overwritten. Where the engine
-exists (Linux x86_64; Windows x86_64 from the Windows application only, not tried on a real
-machine yet), no new session or tab is started without it; elsewhere tmux keeps the sessions.
+exists (Linux x86_64; Windows x86_64 from every application that carries the Windows engine, not
+tried on a real machine yet), no new session or tab is started without it; elsewhere tmux keeps the sessions.
 This computer (`local.rs`; a desktop whose application carries the engine of its system) is a
 machine without a connection: the core writes the engine file and talks to it directly, and
 nothing of it goes through SSH or the network. Sessions already in tmux stay listed and usable everywhere, and a session that may still
