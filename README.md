@@ -74,7 +74,9 @@ it.
   application cannot end your sessions. When the engine of a machine is older than Drover needs,
   Drover says so and your click replaces the file, for that machine; everything keeps working
   until then. Tabs already open stay open, kept by the engine that started them, in a second
-  `drover-engine` process that ends with the last of them.
+  `drover-engine` process that ends with the last of them. With a home folder shared by several
+  machines this holds only for the machine you update from: close the tabs of the others first,
+  because replacing the file may stop their engine.
 - **What a tab says about its program**: Claude Code and OpenCode 2 report whether they are
   working, waiting for you, finished or in error (Program Status Protocol, OSC 7501). The engine
   keeps that state, never the text that comes with it, and lists it with the tab. It is what the

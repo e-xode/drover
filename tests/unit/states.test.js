@@ -179,7 +179,7 @@ describe('a finished tab, once seen', () => {
     expect(readSeen(storage)).toEqual({})
   })
 
-  it('reports the outdated engine and the Windows build of a listing', async () => {
+  it('reports the outdated engine of a listing', async () => {
     const { state, actions } = await setup()
     expect(state.status.m2).toMatchObject({ outdated: true })
     expect(state.status.m1.outdated).toBe(false)

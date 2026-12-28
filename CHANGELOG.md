@@ -32,6 +32,9 @@ All notable changes to Drover are documented here. The format follows
 - Tabs that were open before the update stay open, usable and kept by the engine that started
   them, so they show no state until they are closed; tabs opened afterwards are kept by the new
   one. Both are listed together.
+- Where several machines share one home folder (a network home), the update replaces the file all
+  of them run, and an engine running on another of them may stop with its tabs: close those tabs
+  before updating.
 
 ### Changed
 
@@ -39,7 +42,8 @@ All notable changes to Drover are documented here. The format follows
   when the connection failed. The green dot "active in the last minute" is replaced by the states.
 - The engine answers a program that asks whether it understands status reports, with the fixed
   reply of the protocol, on that program's input. It is the only thing the engine ever writes to a
-  program, and nothing is added to what the program displays.
+  program. The engine adds nothing to the stream it shows; a program that asks and then stops
+  without reading the reply can leave those bytes visible at the prompt that follows.
 - A running engine now keeps its socket in `/tmp/drover-<uid>/2/`. The folder
   `/tmp/drover-<uid>/` itself is still the one of an engine started by Drover 0.7.0 or 0.8.0.
 
