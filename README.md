@@ -128,7 +128,7 @@ home folder, installed by the same click; `tmux` is not used. It can be added on
 Drover says so and your click updates it. Machines you reach over SSH are not asked to update for
 this. Drover for Windows offers the same choice, with the Windows engine it carries (see
 [A Windows PC](#a-windows-pc)): there the engine file goes into your local application data and
-a tab runs PowerShell. On Windows it needs the engine of version 0.10.1 or later, updated by the
+a tab runs PowerShell. On Windows it needs the engine of version 0.10.2 or later, updated by the
 same click. The Android application does not offer this choice.
 
 What to know before you add it:
@@ -168,7 +168,39 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   Windows PowerShell. Drover labels it PowerShell. In a tab the execution policy of the PC is
   never changed or bypassed. Installing the engine on a Windows PC over SSH is another matter: its
   one script is given to PowerShell with `-ExecutionPolicy Bypass`, for that command only.
-- **How an agent is started.** The engine types `claude` or `opencode` into the tab. Where
+- **Typing `claude` or `opencode` in a tab.** `npm` installs an agent as `claude.ps1` beside
+  `claude.cmd`. PowerShell prefers the script, and the default execution policy of Windows
+  PowerShell refuses it: "running scripts is disabled on this system". Since 0.10.2 the engine
+  starts the PowerShell of a tab with a few lines that, for `claude`, `opencode` and `opencode2`,
+  make the word an alias of the `.cmd` file, in that tab only. What works: the word you type
+  starts the agent, with its arguments, in any folder you move to. The alias is made only when
+  all of this holds, checked by PowerShell itself after your profile has run:
+  - the word would reach a `.ps1` file, and no alias, function or program of yours comes first;
+  - the policy in force is `Restricted`, or `AllSigned` with a script that carries no valid
+    signature;
+  - the `.cmd` file and `node.exe` are both in the folder of that script.
+
+  What does not work, and is left as it is:
+  - **an install without `node.exe` beside `claude.cmd`** (`npm` with a prefix of its own, `nvm`
+    or `fnm` layouts where the global folder is not the one of `node.exe`): the `.cmd` file would
+    start `node` by name, and `cmd` looks in the current folder first, so a file named `node` in
+    a project you move to would run. There the script is still refused. Type `claude.cmd`
+    yourself where you trust the folder, or install the agent as a program (`claude.exe`);
+  - a `PATH` with a relative folder or a network share before the agent's folder, and a path
+    that holds `[`, `]`, `*`, `?` or a backtick;
+  - a tab that was already open, and a PowerShell you start inside the tab (`powershell`,
+    `pwsh`): the alias lives in the first shell only;
+  - a script refused for another reason (a downloaded file under `RemoteSigned`).
+
+  The execution policy is neither changed nor bypassed, for the tab or for anything else: scripts
+  stay refused, your profile and your files are not touched, and `Get-Alias claude` shows the
+  alias with the description `Drover`. `Remove-Item Alias:claude` removes it. Through the `.cmd`
+  file the arguments pass through `cmd`: quote `&`, `|`, `^` and `%` as you would there, and an
+  interrupted agent may leave the question "Terminate batch job (Y/N)?". Where the policy lets
+  scripts run (PowerShell 7 by default) nothing is aliased. The PowerShell of such a tab is
+  started with `-NoExit -Command`; a tab on a PC with no such install is started as before.
+- **A Claude or OpenCode tab made by the engine.** The interface opens PowerShell tabs only; for
+  a tab of the other kinds, the engine types `claude` or `opencode` into the tab. Where
   PowerShell would reach a script for that word (the `claude.ps1` that `npm` installs), which the
   default execution policy refuses, and a `claude.cmd` sits beside it, the engine types
   `claude.cmd` instead; likewise `opencode.cmd`. That file starts `node` by name unless
@@ -178,7 +210,7 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   plain word when a folder of `PATH` before the program is relative or on a network share. What
   your profile does is not followed when `claude.cmd` is typed: an alias or a function named
   `claude`, or another `claude` it puts first on `PATH`.
-- **This needs the engine of 0.10.1.** An engine of 0.10.0 is shown as to update, on this computer
+- **This needs the engine of 0.10.2.** An engine of 0.10.0 or 0.10.1 is shown as to update, on this computer
   and on a Windows PC over SSH, and your click replaces it. An engine that is running keeps what
   it was started as: close the tabs of that PC so that the new one takes over.
 - **No state on a tab yet**: see [what a tab says about its program](#the-drover-session-engine).

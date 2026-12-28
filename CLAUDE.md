@@ -53,7 +53,15 @@ tab's kind. The typed word is one of four constants (`claude`, `opencode`, `clau
 `opencode.cmd`); on Windows, `PATH`, `PATHEXT`, the files they lead to and the files of the opened folder
 only choose between the two of the tab's kind (`windows_text::word_past_scripts`), and nothing of them is typed. That choice
 is made from the engine's own environment: an alias, a function, or another `claude` that a
-PowerShell profile puts first on `PATH` is bypassed when the `.cmd` word is typed. The engine writes no terminal content to disk or logs; of a status report (OSC 7501)
+PowerShell profile puts first on `PATH` is bypassed when the `.cmd` word is typed. The shell of
+a Windows tab may be given session aliases: when the engine's own `PATH` leads `claude`,
+`opencode` or `opencode2` to a script with its `.cmd` and `node.exe` beside it
+(`windows_text::words_behind_scripts`), PowerShell is started with one fixed text
+(`windows_text::session_aliases`) that holds those words and nothing else of the machine. That
+text aliases a word to its `.cmd`, for the session only, when the shell itself, after the user's
+profile, still reaches that script, the policy in force refuses it and `node.exe` is beside it;
+it never replaces an alias, a function or a program the user put first, sets or bypasses no
+execution policy and writes no file. The engine writes no terminal content to disk or logs; of a status report (OSC 7501)
 it keeps the state, its kind and its identifier, never its text. It adds nothing to the live
 stream of a program; on attach it sends a reset, the history it holds and a redraw. Two
 exceptions, and no other:

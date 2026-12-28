@@ -1,7 +1,10 @@
 use crate::failure::Failure;
 use crate::names::TabKind;
 use crate::protocol::Size;
-use crate::windows_text::{command_line, word_past_scripts, Search};
+use crate::windows_text::{
+    command_line, command_line_running, session_aliases, word_past_scripts, words_behind_scripts,
+    Search,
+};
 use drover_winsys::{open, Terminal};
 use std::env;
 use std::ffi::OsString;
@@ -10,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 const STALE_VARIABLES: [&str; 4] = ["SSH_AUTH_SOCK", "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
 const SHELL_OPTIONS: [&str; 1] = ["-NoLogo"];
+const ALIASING_OPTIONS: [&str; 3] = ["-NoLogo", "-NoExit", "-Command"];
 const NEWER_SHELL: [&str; 3] = ["PowerShell", "7", "pwsh.exe"];
 const SEARCH_VARIABLE: &str = "PATH";
 const ENDINGS_VARIABLE: &str = "PATHEXT";
@@ -55,11 +59,24 @@ pub fn launch_word(kind: TabKind, directory: &Path) -> Option<&'static str> {
     Some(word_past_scripts(word, batch, &search, &is_file))
 }
 
+fn aliases() -> Option<String> {
+    let is_file = |file: &str| Path::new(file).is_file();
+    let (path, extensions) = (variable(SEARCH_VARIABLE), variable(ENDINGS_VARIABLE));
+    session_aliases(&words_behind_scripts(&path, &extensions, &is_file))
+}
+
+fn shell_command(program: &str, aliases: Option<&str>) -> Option<String> {
+    match aliases {
+        Some(script) => command_line_running(program, &ALIASING_OPTIONS, script),
+        None => command_line(program, &SHELL_OPTIONS),
+    }
+}
+
 pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
     let program = shell_program()?;
     let command = program
         .to_str()
-        .and_then(|program| command_line(program, &SHELL_OPTIONS))
+        .and_then(|program| shell_command(program, aliases().as_deref()))
         .ok_or(Failure::Io(ErrorKind::InvalidInput))?;
     Ok(open(
         &command,
@@ -84,6 +101,17 @@ mod tests {
             .to_string_lossy()
             .to_lowercase();
         assert!(name == "pwsh.exe" || name == "powershell.exe", "{name}");
+    }
+
+    #[test]
+    fn the_shell_is_given_a_script_only_when_a_word_is_to_alias() {
+        let plain = shell_command(r"C:\s\powershell.exe", None).unwrap();
+        assert_eq!(plain, r#""C:\s\powershell.exe" -NoLogo"#);
+        let script = session_aliases(&["claude"]).unwrap();
+        let aliasing = shell_command(r"C:\s\powershell.exe", Some(&script)).unwrap();
+        let start = r#""C:\s\powershell.exe" -NoLogo -NoExit -Command "& { "#;
+        assert!(aliasing.starts_with(start), "{aliasing}");
+        assert_eq!(shell_command(r"C:\s\powershell.exe", Some("a\"b")), None);
     }
 
     #[test]
