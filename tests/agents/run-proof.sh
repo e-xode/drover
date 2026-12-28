@@ -22,3 +22,7 @@ install copilot @github/copilot@1.0.129
 
 echo "== $(uname -sr), node $(node --version)"
 PROOF_ENGINE="$ENGINE" PROOF_WORK="$WORK" PROOF_PREFIXES="$PREFIXES" node tests/agents/proof.mjs
+
+echo "== Cost of twenty reports outside a tab, then with a token no tab has (debug build)"
+time (for _ in $(seq 20); do "$ENGINE" report working; done)
+time (for _ in $(seq 20); do DROVER_TAB=0-0-0 "$ENGINE" report working; done)
