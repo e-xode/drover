@@ -44,6 +44,25 @@ All notable changes to Drover are documented here. The format follows
   policy `Restricted`, with `.cmd` files of the shape `npm` writes that run a copy of `cmd.exe`
   as their program, not with the agents themselves; the parser is tested on Linux with the
   three real texts and hostile ones. Not tried on a Windows 10 or 11 desktop.
+- **Changing session no longer shows an empty screen.** Each change of session closed every
+  terminal of the session left and attached every terminal of the session opened again, so the
+  screen stayed empty for the time of that round trip. The five sessions shown last now stay
+  attached behind the one on screen: coming back to one of them shows its screen at once, as it
+  is, with what its programs wrote meanwhile. The least recently shown session is closed first,
+  and a machine never holds more than eight open terminals, the limit of ten of an SSH server
+  left aside for listing and for a new tab. A session kept behind is closed when it, its machine
+  or its connection goes away, when it is renamed, and when the key is locked. Only the session
+  on screen takes the keyboard, copies a selection, receives a pasted image, marks a finished tab
+  as seen and uses the graphics card. A terminal that is not on screen sends no size to its
+  machine: it is fitted, and the machine told, when it is shown.
+- **A session opened for the first time shows its tab first.** The tab on screen attaches alone;
+  the other tabs of the session attach once it has received its first screen, or after one
+  second.
+
+### Changed
+
+- **A terminal that has nothing to show yet** shows a small Drover mark and « Attaching… » in
+  its middle instead of a bar at the bottom, and only when the wait lasts more than 150 ms.
 
 ## [0.10.3] - 2026-12-28
 

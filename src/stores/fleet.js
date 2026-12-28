@@ -637,11 +637,7 @@ export function stopPolling() {
   }
 }
 
-export function selectedSession() {
-  if (!fleet.selection) {
-    return null
-  }
-  const { machineId, session } = fleet.selection
+export function findSession(machineId, session) {
   const machine = fleet.machines.find((item) => item.id === machineId)
   const found = (fleet.sessions[machineId] || []).find((item) => item.name === session)
   if (!machine || !found) {
