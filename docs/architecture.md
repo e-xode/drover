@@ -281,8 +281,11 @@ For an agent that reports nothing, the engine can be told by the agent's own hoo
   (`hook_taken`) and left as it is. The files are read and changed on the machine: nothing of
   them goes to the client, a log or an error. Grok and Kimi run a hook through a shell, so
   their hook is written on Linux only, and only when the engine's path is plain;
-- no hook is put on an event whose answer decides something: Copilot's `preToolUse` and
-  `permissionRequest` are not used; a wait is told by its `notification` event.
+- no hook is put on a tool about to run or on a permission whose answer is read from the
+  hook: Copilot's `preToolUse` and `permissionRequest` are not used, a wait is told by its
+  `notification` event. The end of a turn (`Stop`, `agentStop`) and its start for Copilot and
+  Grok are events these agents let a hook answer; the reporter prints nothing and ends with
+  0, which they read as no answer.
 
 The core sends the two words of a closed list (`hooks::HookAction`, `hooks::HookAgent`) through
 `engine_cli::hooks_command` or `ask::hooks`, and reads back only `//hook|agent|standing` lines.

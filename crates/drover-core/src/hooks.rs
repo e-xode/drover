@@ -146,7 +146,7 @@ pub fn read(output: &str) -> Hooks {
     let unknown = codes.iter().any(|code| UNKNOWN_WORDS.contains(code));
     let engine = if lines().any(|line| line == NO_ENGINE_MARKER) {
         HooksEngine::Absent
-    } else if unknown || hooks.is_empty() {
+    } else if unknown {
         HooksEngine::Outdated
     } else {
         HooksEngine::Ready
@@ -154,7 +154,8 @@ pub fn read(output: &str) -> Hooks {
     let refused = codes
         .iter()
         .find(|code| !UNKNOWN_WORDS.contains(code))
-        .map(|code| refusal(code));
+        .map(|code| refusal(code))
+        .or(hooks.is_empty().then_some(FAILED));
     Hooks {
         engine,
         refused: refused.filter(|_| engine == HooksEngine::Ready),
@@ -213,11 +214,15 @@ mod tests {
         for old in [
             "drover-engine: usage\ndrover-engine: usage\n",
             "drover-engine: protocol\n",
-            "",
         ] {
             let read_old = read(old);
             assert_eq!(read_old.engine, HooksEngine::Outdated, "{old:?}");
             assert!(read_old.hooks.is_empty() && read_old.refused.is_none());
+        }
+        for unreadable in ["", "drover-engine: io: PermissionDenied\n"] {
+            let failed = read(unreadable);
+            assert_eq!(failed.engine, HooksEngine::Ready, "{unreadable:?}");
+            assert_eq!(failed.refused, Some("failed"));
         }
         let none = read("__drover_hooks_no_engine\n");
         assert_eq!(none.engine, HooksEngine::Absent);

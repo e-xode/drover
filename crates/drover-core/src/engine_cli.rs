@@ -505,6 +505,35 @@ mod tests {
     }
 
     #[test]
+    fn a_floor_replaces_an_older_engine_and_never_by_an_older_or_another_one() {
+        let judged = |installed: &str, offered: &str| {
+            let line = format!("drover-engine {installed} contract 1");
+            judge_needing(Some(&line), offered, REPORTING).unwrap()
+        };
+        assert_eq!(judged("0.11.0", "0.12.0"), Survey::Replaceable((0, 11, 0)));
+        assert_eq!(judged("0.9.0", "0.12.1"), Survey::Replaceable((0, 9, 0)));
+        for (installed, offered) in [
+            ("0.12.0", "0.12.0"),
+            ("0.12.0", "0.12.1"),
+            ("0.13.0", "0.12.0"),
+            ("0.11.0", "0.11.0"),
+            ("0.11.0", "0.10.4"),
+        ] {
+            assert_eq!(
+                judged(installed, offered),
+                Survey::Installed,
+                "{installed} {offered}"
+            );
+        }
+        let other = judge_needing(Some("drover-engine 0.11.0 contract 2"), "0.12.0", REPORTING);
+        assert_eq!(other.unwrap_err().code(), "engine_version");
+        assert_eq!(
+            judge_needing(None, "0.12.0", REPORTING).unwrap(),
+            Survey::Absent
+        );
+    }
+
+    #[test]
     fn only_listed_systems_get_the_engine() {
         let seen = |system: &str| format!("Welcome\n__drover_system|{system}\n");
         assert_eq!(
