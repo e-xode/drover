@@ -59,9 +59,18 @@ pub fn launch_word(kind: TabKind, directory: &Path) -> Option<&'static str> {
     Some(word_past_scripts(word, batch, &search, &is_file))
 }
 
-fn aliases() -> Option<String> {
+fn held(environment: &[(OsString, OsString)], name: &str) -> String {
+    environment
+        .iter()
+        .find(|(held, _)| held.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn aliases(environment: &[(OsString, OsString)]) -> Option<String> {
     let is_file = |file: &str| Path::new(file).is_file();
-    let (path, extensions) = (variable(SEARCH_VARIABLE), variable(ENDINGS_VARIABLE));
+    let path = held(environment, SEARCH_VARIABLE);
+    let extensions = held(environment, ENDINGS_VARIABLE);
     session_aliases(&words_behind_scripts(&path, &extensions, &is_file))
 }
 
@@ -72,24 +81,178 @@ fn shell_command(program: &str, aliases: Option<&str>) -> Option<String> {
     }
 }
 
-pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
-    let program = shell_program()?;
+fn shell_in(
+    program: &Path,
+    directory: &Path,
+    environment: &[(OsString, OsString)],
+    size: Size,
+) -> Result<Terminal, Failure> {
     let command = program
         .to_str()
-        .and_then(|program| shell_command(program, aliases().as_deref()))
+        .and_then(|program| shell_command(program, aliases(environment).as_deref()))
         .ok_or(Failure::Io(ErrorKind::InvalidInput))?;
     Ok(open(
         &command,
         directory,
-        &environment(),
+        environment,
         size.cols,
         size.rows,
     )?)
 }
 
+pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
+    shell_in(&shell_program()?, directory, &environment(), size)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::io::{Read, Write};
+    use std::sync::mpsc::channel;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    const PATIENCE: Duration = Duration::from_secs(90);
+    const WIDE: Size = Size {
+        cols: 200,
+        rows: 50,
+    };
+    const TYPED_AGENTS: [&str; 3] = ["claude", "opencode", "opencode2"];
+    const POLICY_VARIABLE: &str = "PSExecutionPolicyPreference";
+    const REPLACED_VARIABLES: [&str; 3] = [SEARCH_VARIABLE, POLICY_VARIABLE, "PSModulePath"];
+    const EDITION: (&str, &str) = (
+        "Write-Output (\"shell-\" + $PSVersionTable.PSVersion.Major + \"-\" + $PSVersionTable.PSEdition)",
+        "shell-5-Desktop",
+    );
+    const NO_ALIAS: (&str, &str) = (
+        "Write-Output (\"aliases-\" + @(Get-Alias -Name claude, opencode, opencode2 -ErrorAction Ignore).Count)",
+        "aliases-0",
+    );
+
+    fn installed_as_scripts(folder: &Path, with_runtime: bool) {
+        fs::create_dir_all(folder).unwrap();
+        for word in TYPED_AGENTS {
+            let script = format!("Write-Output (\"{word}-script-\" + (40 + 2))\r\n");
+            fs::write(folder.join(format!("{word}.ps1")), script).unwrap();
+            let batch = format!("@echo off\r\nset /a sum=40+2\r\necho {word}-batch-%sum%-%~1\r\n");
+            fs::write(folder.join(format!("{word}.cmd")), batch).unwrap();
+        }
+        if with_runtime {
+            fs::write(folder.join("node.exe"), b"not a program").unwrap();
+        }
+    }
+
+    fn given(programs: &Path, policy: &str) -> Vec<(OsString, OsString)> {
+        let usual = env::var_os(SEARCH_VARIABLE).unwrap_or_default();
+        let folders = [programs.to_path_buf()]
+            .into_iter()
+            .chain(env::split_paths(&usual));
+        let replaced = |name: &OsString| {
+            REPLACED_VARIABLES
+                .iter()
+                .any(|replaced| name.eq_ignore_ascii_case(replaced))
+        };
+        environment()
+            .into_iter()
+            .filter(|(name, _)| !replaced(name))
+            .chain([
+                (
+                    OsString::from(SEARCH_VARIABLE),
+                    env::join_paths(folders).unwrap(),
+                ),
+                (OsString::from(POLICY_VARIABLE), OsString::from(policy)),
+            ])
+            .collect()
+    }
+
+    fn shown_by_windows_powershell(
+        programs: &Path,
+        policy: &str,
+        steps: &[(&str, &str)],
+    ) -> String {
+        let program = under("SystemRoot", &SYSTEM_SHELL).unwrap();
+        let place = env::temp_dir();
+        let terminal = shell_in(&program, &place, &given(programs, policy), WIDE).unwrap();
+        let Terminal {
+            console,
+            shell,
+            mut input,
+            mut output,
+        } = terminal;
+        let (sender, received) = channel();
+        let reading = thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            while let Ok(read) = output.read(&mut buffer) {
+                if read == 0 || sender.send(buffer[..read].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut text = String::new();
+        for (typed, wanted) in [EDITION].iter().chain(steps) {
+            input.write_all(format!("{typed}\r").as_bytes()).unwrap();
+            let deadline = Instant::now() + PATIENCE;
+            while !text.contains(*wanted) {
+                let left = deadline.saturating_duration_since(Instant::now());
+                match received.recv_timeout(left) {
+                    Ok(bytes) => text.push_str(&String::from_utf8_lossy(&bytes)),
+                    Err(_) => panic!("{wanted:?} never came: {text:?}"),
+                }
+            }
+        }
+        shell.end().unwrap();
+        drop(console);
+        reading.join().unwrap();
+        text
+    }
+
+    #[test]
+    fn windows_powershell_5_runs_the_batch_file_of_a_typed_agent_whose_script_is_refused() {
+        let home = tempfile::tempdir().unwrap();
+        let programs = home.path().join("it's here");
+        installed_as_scripts(&programs, true);
+        let text = shown_by_windows_powershell(
+            &programs,
+            "Restricted",
+            &[
+                (
+                    "Write-Output (\"kept-\" + ($null -eq $policy) + ($null -eq $word))",
+                    "kept-TrueTrue",
+                ),
+                ("claude given", "claude-batch-42-given"),
+                ("opencode given", "opencode-batch-42-given"),
+                ("opencode2 given", "opencode2-batch-42-given"),
+                (
+                    "Write-Output (\"by-\" + (Get-Alias -Name claude).Description)",
+                    "by-Drover",
+                ),
+                (
+                    "Write-Output (\"policy-\" + (Get-ExecutionPolicy))",
+                    "policy-Restricted",
+                ),
+            ],
+        );
+        assert!(!text.contains("-script-42"), "{text:?}");
+    }
+
+    #[test]
+    fn windows_powershell_5_is_given_no_alias_without_the_runtime_or_where_scripts_may_run() {
+        let refused = (
+            "Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)",
+            "refused-UnauthorizedAccess",
+        );
+        let home = tempfile::tempdir().unwrap();
+        installed_as_scripts(home.path(), false);
+        let alone = [NO_ALIAS, ("claude", ""), refused];
+        let text = shown_by_windows_powershell(home.path(), "Restricted", &alone);
+        assert!(!text.contains("claude-batch-42"), "{text:?}");
+        let home = tempfile::tempdir().unwrap();
+        installed_as_scripts(home.path(), true);
+        let allowed = [NO_ALIAS, ("claude", "claude-script-42")];
+        let text = shown_by_windows_powershell(home.path(), "Bypass", &allowed);
+        assert!(!text.contains("claude-batch-42"), "{text:?}");
+    }
 
     #[test]
     fn the_shell_is_a_powershell_of_this_system() {

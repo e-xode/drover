@@ -26,8 +26,9 @@ All notable changes to Drover are documented here. The format follows
   you trust. Covered: the agent's files in the folder of `node.exe`. Also refused: a `PATH` with a relative
   folder or a network share before the agent; a tab opened before the update; a shell started
   inside the tab. The README lists them with what to do.
-- Not tried on a user's computer yet. The `engine windows` workflow tests it in PowerShell 7 and
-  in Windows PowerShell 5.1; the `AllSigned` case is not tested.
+- Not tried on a user's computer yet. The `engine windows` workflow tests it in a tab of
+  PowerShell 7 and in a Windows PowerShell 5.1 started the way a tab starts it; the `AllSigned`
+  case is not tested.
 
 ### Changed
 
