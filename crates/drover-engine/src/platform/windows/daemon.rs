@@ -3,6 +3,7 @@ use crate::names::tab_kind;
 use crate::outbox::{locked, Batch, Outbox, Pace};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
 use crate::runtime::Runtime;
+use crate::shell::launch_word;
 use crate::tab::{running, Tab};
 use drover_winsys::{Listener, Pipe};
 use std::collections::BTreeMap;
@@ -220,7 +221,7 @@ impl Engine {
         let admitted = self
             .admit(&name)
             .map(|mut state| drop(state.tabs.insert(name, tab.clone())));
-        let launched = admitted.and_then(|()| self.launch(&tab, kind.launch_word()));
+        let launched = admitted.and_then(|()| self.launch(&tab, launch_word(kind, &directory)));
         if launched.is_err() {
             tab.abandon();
         }

@@ -2,6 +2,7 @@
 
 use drover_engine::protocol::{resize_payload, write_frame, Size, INPUT_FRAME, RESIZE_FRAME};
 use drover_engine::runtime::BASE_VARIABLE;
+use std::env;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -14,6 +15,11 @@ use tempfile::TempDir;
 
 const PATIENCE: Duration = Duration::from_secs(90);
 const TAB: &str = "drv_api_bash_1";
+const AGENT_TABS: [(&str, &str); 2] = [
+    ("claude", "drv_api_claude_2"),
+    ("opencode", "drv_api_opencode_3"),
+];
+const POLICY_VARIABLE: &str = "PSExecutionPolicyPreference";
 static ENGINES: AtomicU32 = AtomicU32::new(0);
 
 fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
@@ -368,4 +374,49 @@ fn what_is_not_a_name_or_a_choice_is_refused() {
         .unwrap();
     assert_eq!(astray.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&astray.stderr).contains("unsafe_runtime"));
+}
+
+#[test]
+fn an_agent_starts_where_the_policy_refuses_its_script() {
+    let engine = Engine::new();
+    let programs = tempfile::tempdir().unwrap();
+    for (word, _) in AGENT_TABS {
+        let script = format!("Write-Output (\"{word}-script-\" + (40 + 2))\r\n");
+        fs::write(programs.path().join(format!("{word}.ps1")), script).unwrap();
+        let batch = format!("@echo off\r\nset /a sum=40+2\r\necho {word}-batch-%sum%\r\n");
+        fs::write(programs.path().join(format!("{word}.cmd")), batch).unwrap();
+    }
+    let usual = env::var_os("PATH").unwrap_or_default();
+    let folders = [programs.path().to_path_buf()]
+        .into_iter()
+        .chain(env::split_paths(&usual));
+    let path = env::join_paths(folders).unwrap();
+    for (word, tab) in AGENT_TABS {
+        let created = engine
+            .command(&["new", tab, "--directory", &engine.folder()])
+            .env("PATH", &path)
+            .env(POLICY_VARIABLE, "Restricted")
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&created.stderr);
+        assert!(created.status.success(), "{tab}: {errors}");
+        let mut client = Client::attach(&engine, tab, USUAL);
+        client.wait_for(&format!("{word}-batch-42"));
+        client.send(&format!("{word}\r"));
+        client.send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
+        client.wait_for("refused-UnauthorizedAccess");
+        assert!(!client.text().contains(&format!("{word}-script-42")));
+    }
+    let planted = tempfile::tempdir().unwrap();
+    fs::write(
+        planted.path().join("node.cmd"),
+        "@echo planted-%RANDOM%\r\n",
+    )
+    .unwrap();
+    let tab = "drv_api_claude_4";
+    engine.ok(&["new", tab, "--directory", planted.path().to_str().unwrap()]);
+    let mut client = Client::attach(&engine, tab, USUAL);
+    client.send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
+    client.wait_for("refused-UnauthorizedAccess");
+    assert!(!client.text().contains("claude-batch-42"));
 }

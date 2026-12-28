@@ -1,6 +1,7 @@
 use crate::failure::Failure;
+use crate::names::TabKind;
 use crate::protocol::Size;
-use crate::windows_text::command_line;
+use crate::windows_text::{command_line, word_past_scripts, Search};
 use drover_winsys::{open, Terminal};
 use std::env;
 use std::ffi::OsString;
@@ -10,6 +11,8 @@ use std::path::{Path, PathBuf};
 const STALE_VARIABLES: [&str; 4] = ["SSH_AUTH_SOCK", "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
 const SHELL_OPTIONS: [&str; 1] = ["-NoLogo"];
 const NEWER_SHELL: [&str; 3] = ["PowerShell", "7", "pwsh.exe"];
+const SEARCH_VARIABLE: &str = "PATH";
+const ENDINGS_VARIABLE: &str = "PATHEXT";
 const SYSTEM_SHELL: [&str; 4] = ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"];
 
 fn under(variable: &str, parts: &[&str]) -> Option<PathBuf> {
@@ -32,6 +35,24 @@ fn stale(name: &OsString) -> bool {
 
 fn environment() -> Vec<(OsString, OsString)> {
     env::vars_os().filter(|(name, _)| !stale(name)).collect()
+}
+
+fn variable(name: &str) -> String {
+    env::var_os(name)
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+pub fn launch_word(kind: TabKind, directory: &Path) -> Option<&'static str> {
+    let (word, batch) = kind.launch_word().zip(kind.batch_word())?;
+    let is_file = |file: &str| Path::new(file).is_file();
+    let (path, extensions) = (variable(SEARCH_VARIABLE), variable(ENDINGS_VARIABLE));
+    let search = Search {
+        path: &path,
+        extensions: &extensions,
+        directory: directory.to_str().unwrap_or_default(),
+    };
+    Some(word_past_scripts(word, batch, &search, &is_file))
 }
 
 pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
@@ -63,6 +84,19 @@ mod tests {
             .to_string_lossy()
             .to_lowercase();
         assert!(name == "pwsh.exe" || name == "powershell.exe", "{name}");
+    }
+
+    #[test]
+    fn only_an_agent_is_started_by_a_word() {
+        let directory = env::temp_dir();
+        assert_eq!(launch_word(TabKind::Bash, &directory), None);
+        let claude = launch_word(TabKind::Claude, &directory).unwrap();
+        assert!(claude == "claude" || claude == "claude.cmd", "{claude}");
+        let opencode = launch_word(TabKind::Opencode, &directory).unwrap();
+        assert!(
+            opencode == "opencode" || opencode == "opencode.cmd",
+            "{opencode}"
+        );
     }
 
     #[test]

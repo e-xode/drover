@@ -134,7 +134,9 @@ the local application data on Windows), checks the file before it takes its plac
 as a child process. One conversation (`drover-engine ask`) stays open and answers the listing and
 every action; a terminal is a second process, `attach --frames`, whose input carries keys and
 sizes in frames. This needs the engine of 0.10.0 (`engine_cli::CONVERSING`): an older file is
-listed as to update, and each listing starts it once to ask its version. The core offers this
+listed as to update, and each listing starts it once to ask its version. A Windows engine, on this
+computer or over SSH, is to update below 0.10.1 (`windows_cli::NEEDED`), the first that starts an
+agent where a script would be refused. The core offers this
 computer only where the application carries the engine of the system it runs on (`Drover::
 on_this_computer`): Linux x86_64 desktops, and the Windows application. It is listed once at most.
 

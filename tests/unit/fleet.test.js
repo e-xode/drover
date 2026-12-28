@@ -13,6 +13,7 @@ function setup(search = '') {
     sessions: {},
     status: {},
     engine: {},
+    windows: {},
     selection: null,
     activeTab: {},
     seen: {}
@@ -60,6 +61,15 @@ describe('fleet store', () => {
     release()
     await starting
     expect(state.status.m2.state).toBe('ok')
+  })
+
+  it('knows from its listing that a machine is Windows', async () => {
+    const { state, actions } = setup('?windows')
+    await actions.start()
+    await actions.refreshSessions('m5')
+    await actions.refreshSessions('m1')
+    expect(state.windows.m5).toBe(true)
+    expect(state.windows.m1).toBe(false)
   })
 
   it('tells a Windows server from what it announces, and assumes nothing when it does not answer', async () => {

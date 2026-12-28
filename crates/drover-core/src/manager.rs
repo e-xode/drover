@@ -3,7 +3,7 @@ use crate::config::ConfigStore;
 use crate::engine_bundle::{
     bundled_engine, bundled_engine_for, bundled_system, bundled_systems, BundledEngine,
 };
-use crate::engine_cli::{self, Survey};
+use crate::engine_cli::{self, Survey, Version};
 use crate::error::CoreError;
 use crate::images;
 use crate::key_file::{self, KeyCandidate};
@@ -218,6 +218,21 @@ impl Asker {
             Asker::Local(engine) => engine.system(),
             Asker::Windows(..) => windows_cli::SYSTEM,
         }
+    }
+
+    fn needed(&self) -> Version {
+        match self {
+            Asker::Local(engine) => engine.needed(),
+            Asker::Windows(..) => windows_cli::NEEDED,
+        }
+    }
+
+    fn judged(&self, found: Option<&str>, offered: &str) -> Result<Survey, CoreError> {
+        engine_cli::judge_needing(found, offered, self.needed())
+    }
+
+    fn listed(&self, version: Reply, rows: Reply) -> Result<Listing, CoreError> {
+        ask::listing(version, rows, self.needed())
     }
 
     async fn without_engine(&self, state: CoreError) -> Listing {
@@ -850,7 +865,7 @@ impl Drover {
             Err(err) => return Err(err),
         };
         let found = installed.as_deref().map(str::trim);
-        let replaced = match engine_cli::judge(found, engine.version)? {
+        let replaced = match asker.judged(found, engine.version)? {
             Survey::Installed => return Ok(()),
             Survey::Absent => None,
             Survey::Replaceable(installed) => Some(installed),
@@ -905,7 +920,7 @@ impl Drover {
             Ok(replies) => {
                 let mut replies = replies.into_iter();
                 match (replies.next(), replies.next()) {
-                    (Some(version), Some(rows)) => ask::listing(version, rows),
+                    (Some(version), Some(rows)) => asker.listed(version, rows),
                     _ => Err(CoreError::EngineUnreachable),
                 }
             }
@@ -1372,6 +1387,43 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         exits.lock().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn a_windows_engine_over_ssh_is_to_update_below_the_one_that_starts_agents() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let connection = drover.connection(&machine.id).await.unwrap();
+        let asker = Asker::Windows(connection, Shell::Backslash);
+        let said = |version: &str| format!("drover-engine {version} contract 1 build 26100");
+        let rows = "//|drv_api_claude_1|0|5|1|||||C:\\work\n__drover_now|9\n";
+        let listed = |version: &str| {
+            asker
+                .listed(Ok(format!("{}\n", said(version))), Ok(rows.to_string()))
+                .unwrap()
+        };
+        assert!(listed("0.10.0").outdated);
+        assert!(!listed("0.10.1").outdated);
+        assert_eq!(
+            asker.judged(Some(&said("0.10.0")), "0.10.1").unwrap(),
+            Survey::Replaceable((0, 10, 0))
+        );
+        for (installed, offered) in [
+            ("0.10.1", "0.10.1"),
+            ("0.10.1", "0.10.0"),
+            ("0.10.0", "0.10.0"),
+        ] {
+            assert_eq!(
+                asker.judged(Some(&said(installed)), offered).unwrap(),
+                Survey::Installed,
+                "{installed} {offered}"
+            );
+        }
+        assert_eq!(asker.judged(None, "0.10.1").unwrap(), Survey::Absent);
     }
 
     #[tokio::test]
