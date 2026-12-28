@@ -36,8 +36,14 @@
   }
 
   &__body {
-    padding: $space-4;
-    overflow-y: auto;
+    margin-right: -$scroll-line;
+    padding: $space-4 ($space-4 - $scroll-grab + $scroll-line) $space-4 $space-4;
+    overflow-y: scroll;
+
+    &:last-child {
+      margin-bottom: $radius-medium;
+      padding-bottom: $space-4 - $radius-medium;
+    }
   }
 
   &__actions {

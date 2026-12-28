@@ -15,9 +15,9 @@ const props = defineProps({
   machine: { type: Object, required: true },
   session: { type: Object, required: true },
   activeTab: { type: String, default: '' },
-  focused: { type: Boolean, default: false }
+  fullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['open-menu', 'focus-mode'])
+const emit = defineEmits(['open-menu'])
 const { t } = useI18n()
 const panes = ref({})
 const renaming = ref('')
@@ -51,7 +51,7 @@ function stateOf(tab) {
 }
 
 watch(
-  () => props.focused,
+  () => props.fullscreen,
   async () => {
     await nextTick()
     activePane.value?.focus?.()
@@ -112,12 +112,12 @@ async function stop(tab) {
 
 <template>
   <section ref="root" class="session-pane">
-    <header v-show="!focused" class="session-pane__bar">
+    <header class="session-pane__bar">
       <button class="button button--ghost button--icon session-pane__menu" type="button" :title="menuLabel" :aria-label="menuLabel" @click="emit('open-menu')">
         <AppIcon name="menu" />
         <span v-if="waiting > 0" class="session-pane__pip" aria-hidden="true"></span>
       </button>
-      <div class="session-pane__tabs" role="tablist">
+      <div class="session-pane__tabs scroll-edge" role="tablist">
         <div v-for="tab in session.tabs" :key="tab.tmuxName" class="tab" :class="{ 'tab--active': tab.tmuxName === activeTab }">
           <InlineRename
             v-if="renaming === tab.tmuxName"
@@ -147,9 +147,6 @@ async function stop(tab) {
       </div>
       <div class="session-pane__add">
         <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
-        <button class="button button--ghost button--icon" type="button" :title="t('focus.enter')" :aria-label="t('focus.enter')" @click="emit('focus-mode')">
-          <AppIcon name="expand" />
-        </button>
       </div>
     </header>
 
