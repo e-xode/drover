@@ -81,7 +81,8 @@ exceptions, and no other:
   window's;
 - the user's click for a machine replaces its engine when that engine is older than the core needs
   (`engine_cli::NEEDED`; `windows_cli::NEEDED` on Windows; `engine_cli::CONVERSING` for this
-  Linux computer) and of the same contract: the new file is checked on the machine before
+  Linux computer; `engine_cli::REPORTING` when the click is the update offered with the hooks,
+  `engine_update`) and of the same contract: the new file is checked on the machine before
   it takes the place of the old one, and nothing replaces an engine by an older one or by one of
   another contract.
 

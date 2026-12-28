@@ -1531,7 +1531,7 @@ fn a_report_outside_a_tab_does_nothing_prints_nothing_and_succeeds() {
 #[test]
 fn a_hook_is_written_for_an_agent_that_is_there_and_taken_back() {
     let engine = Engine::new();
-    let absent = "//hook|copilot|none\n//hook|grok|none\n//hook|kimi|none\n";
+    let absent = "//hook|copilot|none\n//hook|grok|none\n";
     assert_eq!(engine.ok(&["hooks", "status"]), absent);
     assert_eq!(
         engine.refused(&["hooks", "install", "copilot"]),
@@ -1579,11 +1579,13 @@ fn a_hook_is_written_for_an_agent_that_is_there_and_taken_back() {
     let answered = helper.wait_with_output().unwrap();
     assert_eq!(
         String::from_utf8(answered.stdout).unwrap(),
-        "ok\n//hook|copilot|installed\n//hook|grok|none\n//hook|kimi|none\n//end\nok\n//hook|copilot|absent\n//end\nno invalid_input\n//end\n"
+        "ok\n//hook|copilot|installed\n//hook|grok|none\n//end\nok\n//hook|copilot|absent\n//end\nno invalid_input\n//end\n"
     );
     assert!(!file.exists());
     assert!(engine.daemons().is_empty());
+    assert!(!folder.join("hooks").exists());
 
+    fs::create_dir(folder.join("hooks")).unwrap();
     fs::write(&file, "{}").unwrap();
     assert_eq!(
         engine.ok(&["hooks", "status", "copilot"]),

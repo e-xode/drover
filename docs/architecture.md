@@ -273,19 +273,17 @@ For an agent that reports nothing, the engine can be told by the agent's own hoo
   prints nothing and always ends with 0, also without `DROVER_TAB`, without a daemon or with
   words it does not know. The state is kept like a reported one (`status::HOOK_ID`), ends with
   the program in front, and is dropped as soon as that program reports by itself;
-- `drover-engine hooks <status|install|remove> [copilot|grok|kimi]` runs on the machine, in the
+- `drover-engine hooks <status|install|remove> [copilot|grok]` runs on the machine, in the
   command itself and never in the daemon. Install writes `~/.copilot/hooks/drover.json` or
-  `~/.grok/hooks/drover.json` only when the agent's folder exists and that file does not, and
-  adds one marked block to `~/.kimi-code/config.toml`; remove deletes the file only when it is
-  byte for byte what install writes, or takes the marked block out. Kimi's file is parsed as
-  TOML (`toml`, parser only) before and after every change and left alone when either fails;
-  Drover's entries are known by their command (`…/drover-engine report …`) as well as by the
-  marks, and the file is read again just before it is renamed into place. Every written
+  `~/.grok/hooks/drover.json` only when the agent's folder exists and that file does not; remove deletes the file when it
+  is what install writes or when every command in it is the reporter (`hooks::is_of_the_reporter`,
+  so that a file written by another version stays removable), and the `hooks` folder when it
+  is then empty. Every written
   command ends so that it cannot fail (`>/dev/null 2>&1 || :`, or a PowerShell `try` and
   `exit 0`). Anything else is refused
   (`hook_taken`) and left as it is. The files are read and changed on the machine: nothing of
-  them goes to the client, a log or an error. Grok and Kimi run a hook through a shell, so
-  their hook is written on Linux only, and only when the engine's path is plain;
+  them goes to the client, a log or an error. Grok runs a hook through a shell, so
+  its hook is written on Linux only, and only when the engine's path is plain;
 - no hook is put on a tool about to run or on a permission whose answer is read from the
   hook: Copilot's `preToolUse` and `permissionRequest` are not used, a wait is told by its
   `notification` event. The end of a turn (`Stop`, `agentStop`) and its start for Copilot and

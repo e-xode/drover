@@ -214,8 +214,8 @@ mod tests {
             ["hooks\tinstall\tcopilot\n", "hooks\tstatus\t\n"]
         );
         assert_eq!(
-            hooks(Some((HookAction::Remove, HookAgent::Kimi)))[0],
-            "hooks\tremove\tkimi\n"
+            hooks(Some((HookAction::Remove, HookAgent::Grok)))[0],
+            "hooks\tremove\tgrok\n"
         );
     }
     use crate::windows_cli;

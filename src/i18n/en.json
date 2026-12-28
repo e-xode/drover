@@ -132,7 +132,7 @@
     "slow": "slow to answer"
   },
   "hooks": {
-    "open": "States of Copilot, Grok and Kimi",
+    "open": "States of Copilot and Grok",
     "intro": "When one of these agents does not say by itself what it is doing, a hook in its own settings can. Drover writes it on this machine when you ask, for every tab of this account, and takes it back the same way.",
     "asking": "Asking the machine…",
     "engineAbsent": "This needs the Drover engine on this machine.",

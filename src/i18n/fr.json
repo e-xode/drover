@@ -132,7 +132,7 @@
     "slow": "lente à répondre"
   },
   "hooks": {
-    "open": "États de Copilot, Grok et Kimi",
+    "open": "États de Copilot et Grok",
     "intro": "Quand l'un de ces agents ne dit pas lui-même ce qu'il fait, un hook dans ses propres réglages peut le faire. Drover l'écrit sur cette machine quand vous le demandez, pour tous les onglets de ce compte, et le retire de la même façon.",
     "asking": "Question posée à la machine…",
     "engineAbsent": "Il faut le moteur Drover sur cette machine.",

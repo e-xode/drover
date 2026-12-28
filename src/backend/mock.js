@@ -206,8 +206,8 @@ export function createMockBackend(search) {
   }
 
   const engines = new Set()
-  const HOOK_FILES = { copilot: '~/.copilot/hooks/drover.json', grok: '~/.grok/hooks/drover.json', kimi: '~/.kimi-code/config.toml' }
-  const HOOK_STANDINGS = { copilot: 'installed', grok: 'absent', kimi: 'none' }
+  const HOOK_FILES = { copilot: '~/.copilot/hooks/drover.json', grok: '~/.grok/hooks/drover.json' }
+  const HOOK_STANDINGS = { copilot: 'installed', grok: 'absent' }
   const HOOKS = Object.keys(HOOK_FILES).map((agent) => ({ agent, standing: HOOK_STANDINGS[agent], file: HOOK_FILES[agent] }))
   let hooksEngine = ['outdated', 'absent'].includes(params.get('hooks')) ? params.get('hooks') : 'ready'
 

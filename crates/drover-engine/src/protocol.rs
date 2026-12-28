@@ -394,7 +394,7 @@ mod tests {
             },
             Request::Hooks {
                 action: Action::Remove,
-                agent: Some(Agent::Kimi),
+                agent: Some(Agent::Grok),
             },
         ]
     }

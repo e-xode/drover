@@ -19,18 +19,18 @@ All notable changes to Drover are documented here. The format follows
   1.0.129 (working, waiting for a permission, done). Every other name is built and
   unit-tested, never seen with the real agent; none of the new names was tried on Windows.
   The table in the README says, per agent, what is proven, built or not supported.
-- **States of Copilot, Grok and Kimi by a hook, on your click.** The window of a machine lists
-  the three and writes, per agent and only when asked, a hook in the agent's own settings
+- **States of Copilot and Grok by a hook, on your click.** The window of a machine lists
+  the two and writes, per agent and only when asked, a hook in the agent's own settings
   that runs `drover-engine report`; « Remove » takes back exactly what was written. A file or
   settings Drover did not write are never replaced. Each tab's shell now has `DROVER_TAB`, a
   token the hook uses to tell the engine which tab it speaks for. This needs the engine of
   this version on the machine: the window offers the update. **After the update, close every
   tab of that machine and open new ones**: while a tab opened before it is left, the old
   engine keeps them all, and neither the hooks nor the new names work. The
-  command written cannot fail, even with an older or missing engine. Kimi's `config.toml` is
-  changed only when it parses as TOML before and after, and not if it changed meanwhile.
-  Proven on a Linux runner for Copilot CLI 1.0.129: the engine wrote the hook, the real agent ran it at each event, a second tab showed working, waiting for a permission and done, and the removal left nothing; that version also reports by itself, which wins in its own tab. Grok and Kimi
-  hooks are built from their documentation and were never run by the real agent; Grok cannot
+  command written cannot fail, even with an older or missing engine. Kimi gets
+  no hook: which of its versions accept one was not established.
+  Proven on a Linux runner for Copilot CLI 1.0.129: the engine wrote the hook, the real agent ran it at each event, a second tab showed working, waiting for a permission and done, and the removal left nothing; that version also reports by itself, which wins in its own tab. Grok's
+  hook is built from its documentation and was never run by the real agent; Grok cannot
   say that it waits. Nothing of this was tried in an installed application or on Windows.
 
 ## [0.11.0] - 2026-12-28

@@ -13,17 +13,15 @@ const FAILED: &str = "failed";
 pub enum HookAgent {
     Copilot,
     Grok,
-    Kimi,
 }
 
-pub const HOOK_AGENTS: [HookAgent; 3] = [HookAgent::Copilot, HookAgent::Grok, HookAgent::Kimi];
+pub const HOOK_AGENTS: [HookAgent; 2] = [HookAgent::Copilot, HookAgent::Grok];
 
 impl HookAgent {
     pub fn as_str(self) -> &'static str {
         match self {
             HookAgent::Copilot => "copilot",
             HookAgent::Grok => "grok",
-            HookAgent::Kimi => "kimi",
         }
     }
 
@@ -31,7 +29,6 @@ impl HookAgent {
         match self {
             HookAgent::Copilot => "~/.copilot/hooks/drover.json",
             HookAgent::Grok => "~/.grok/hooks/drover.json",
-            HookAgent::Kimi => "~/.kimi-code/config.toml",
         }
     }
 
@@ -171,7 +168,7 @@ pub fn read(output: &str) -> Hooks {
 mod tests {
     use super::*;
 
-    const LISTED: &str = "//hook|copilot|installed\n//hook|grok|none\n//hook|kimi|absent\n";
+    const LISTED: &str = "//hook|copilot|installed\n//hook|grok|absent\n";
 
     #[test]
     fn hooks_are_read_from_the_lines_of_the_engine_and_nothing_else() {
@@ -179,19 +176,12 @@ mod tests {
         assert_eq!(read_all.engine, HooksEngine::Ready);
         assert_eq!(read_all.refused, None);
         let standings: Vec<_> = read_all.hooks.iter().map(|hook| hook.standing).collect();
-        assert_eq!(
-            standings,
-            [
-                HookStanding::Installed,
-                HookStanding::None,
-                HookStanding::Absent
-            ]
-        );
+        assert_eq!(standings, [HookStanding::Installed, HookStanding::Absent]);
         assert_eq!(read_all.hooks[0].file, "~/.copilot/hooks/drover.json");
-        let hostile = "//hook|copilot|installed|more\n//hook|claude|installed\n//hook|grok|rooted\n//hook|kimi|other\n //hook|grok|installed\n";
+        let hostile = "//hook|copilot|installed|more\n//hook|claude|installed\n//hook|grok|rooted\n//hook|kimi|other\n//hook|grok|other\n //hook|grok|installed\n";
         let read_some = read(hostile);
         assert_eq!(read_some.hooks.len(), 1);
-        assert_eq!(read_some.hooks[0].agent, HookAgent::Kimi);
+        assert_eq!(read_some.hooks[0].agent, HookAgent::Grok);
         let written = serde_json::to_string(&read_all).unwrap();
         assert!(written.starts_with(r#"{"engine":"ready","refused":null,"hooks":[{"agent":"copilot","standing":"installed","file":"~/.copilot/hooks/drover.json"},"#));
     }
@@ -200,9 +190,9 @@ mod tests {
     fn a_change_that_is_refused_keeps_the_list_and_says_why() {
         let taken = read(&format!("drover-engine: hook_taken\n{LISTED}"));
         assert_eq!(taken.refused, Some("hook_taken"));
-        assert_eq!(taken.hooks.len(), 3);
-        let after = read(&format!("//hook|kimi|installed\n{LISTED}"));
-        assert_eq!(after.hooks[2].standing, HookStanding::Absent);
+        assert_eq!(taken.hooks.len(), 2);
+        let after = read(&format!("//hook|grok|installed\n{LISTED}"));
+        assert_eq!(after.hooks[1].standing, HookStanding::Absent);
         let odd = read(&format!("drover-engine: io: $(id)\n{LISTED}"));
         assert_eq!(odd.refused, Some("failed"));
         let replies = [Err("no_agent".to_string()), Ok(LISTED.to_string())];

@@ -1961,9 +1961,9 @@ mod tests {
             assert!(older.hooks.is_empty());
             let none = Machine::new(None, false).hooks(None);
             assert_eq!(none.engine, HooksEngine::Absent);
-            let command = engine_cli::hooks_command(Some((HookAction::Install, HookAgent::Kimi)));
+            let command = engine_cli::hooks_command(Some((HookAction::Install, HookAgent::Grok)));
             assert!(command.ends_with(
-                r#"if [ -z "$e" ]; then echo __drover_hooks_no_engine; else { "$e" hooks install kimi; "$e" hooks status; } 2>&1; fi; :"#
+                r#"if [ -z "$e" ]; then echo __drover_hooks_no_engine; else { "$e" hooks install grok; "$e" hooks status; } 2>&1; fi; :"#
             ));
         }
     }

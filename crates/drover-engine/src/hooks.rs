@@ -3,8 +3,6 @@ use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process;
-use toml::de::DeTable;
 
 pub const REPORT_COMMAND: &str = "report";
 pub const HOOK_MARKER: &str = "//hook";
@@ -12,15 +10,23 @@ const FILE_MAX: u64 = 1 << 20;
 const TIMEOUT_SECONDS: u32 = 5;
 const OWN_FILE: &str = "drover.json";
 const HOOKS_FOLDER: &str = "hooks";
-const KIMI_FILE: &str = "config.toml";
-const KIMI_BEGIN: &str = "# drover: hooks written by Drover, which removes them (begin)";
-const KIMI_JOINED: &str =
-    "# drover: hooks written by Drover, which removes them (begin, after an unfinished line)";
-const KIMI_END: &str = "# drover: end";
-const KIMI_KEY: &str = "hooks";
-const KIMI_COMMAND: &str = "command";
-const KIMI_TABLES: &str = "[[hooks]]";
-const ENGINE_NAME: &str = "/drover-engine";
+const REPORTERS: [&str; 4] = [
+    "/drover-engine report ",
+    "drover-engine.exe' report ",
+    "drover-engine\", \"args\": [\"report\"",
+    "drover-engine.exe\", \"args\": [\"report\"",
+];
+const ENTRY: &str = "\"type\": \"command\"";
+const FRAME: [&str; 8] = [
+    "{",
+    "}",
+    "},",
+    "]",
+    "],",
+    "\"version\": 1,",
+    "\"hooks\": {",
+    "",
+];
 const QUIET: &str = ">/dev/null 2>&1 || :";
 #[cfg(not(windows))]
 const HOME_VARIABLE: &str = "HOME";
@@ -51,31 +57,19 @@ const GROK_EVENTS: [(&str, &str); 4] = [
     ("StopFailure", "failed"),
     ("SessionEnd", "clear"),
 ];
-const KIMI_EVENTS: [(&str, &str); 7] = [
-    ("TurnStarted", "working"),
-    ("PermissionRequest", "waiting permission"),
-    ("PermissionResult", "working"),
-    ("Stop", "done"),
-    ("StopFailure", "failed"),
-    ("Interrupt", "clear"),
-    ("SessionEnd", "clear"),
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Agent {
     Copilot,
     Grok,
-    Kimi,
 }
 
-pub const AGENTS: [Agent; 3] = [Agent::Copilot, Agent::Grok, Agent::Kimi];
+pub const AGENTS: [Agent; 2] = [Agent::Copilot, Agent::Grok];
 
 impl Agent {
     pub fn as_str(self) -> &'static str {
         match self {
             Agent::Copilot => "copilot",
             Agent::Grok => "grok",
-            Agent::Kimi => "kimi",
         }
     }
 
@@ -87,7 +81,6 @@ impl Agent {
         match self {
             Agent::Copilot => ".copilot",
             Agent::Grok => ".grok",
-            Agent::Kimi => ".kimi-code",
         }
     }
 
@@ -225,134 +218,22 @@ pub fn grok_file(engine: &str) -> Option<String> {
     ))
 }
 
-fn kimi_block(engine: &str, begin: &str) -> Option<String> {
-    let program = plain_for_a_shell(engine)?;
-    let entries: String = KIMI_EVENTS
-        .iter()
-        .map(|(event, told)| {
-            format!(
-                "{KIMI_TABLES}\nevent = \"{event}\"\n{KIMI_COMMAND} = \"{}\"\ntimeout = {TIMEOUT_SECONDS}\n",
-                for_sh(program, told)
-            )
-        })
-        .collect();
-    Some(format!("{begin}\n{entries}{KIMI_END}\n"))
+fn names_an_event(line: &str) -> bool {
+    let name = line
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix("\": ["));
+    name.is_some_and(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphabetic()))
 }
 
-fn kimi_joined(engine: &str) -> Option<String> {
-    kimi_block(engine, KIMI_JOINED).map(|block| format!("\n{block}"))
-}
-
-fn is_the_reporter(command: &str) -> bool {
-    let mut words = command.split(' ');
-    let program = words.next().unwrap_or_default();
-    program.ends_with(ENGINE_NAME) && words.next() == Some(REPORT_COMMAND)
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-struct KimiHooks {
-    ours: usize,
-    theirs: usize,
-}
-
-fn kimi_hooks(text: &str) -> Option<KimiHooks> {
-    let parsed = DeTable::parse(text).ok()?;
-    let mut found = KimiHooks::default();
-    let Some(hooks) = parsed.get_ref().get(KIMI_KEY) else {
-        return Some(found);
-    };
-    for entry in hooks.get_ref().as_array()?.iter() {
-        let command = entry
-            .get_ref()
-            .as_table()
-            .and_then(|entry| entry.get(KIMI_COMMAND))
-            .and_then(|command| command.get_ref().as_str());
-        if command.is_some_and(is_the_reporter) {
-            found.ours += 1;
-        } else {
-            found.theirs += 1;
-        }
-    }
-    Some(found)
-}
-
-pub fn kimi_standing(text: &str) -> Standing {
-    match kimi_hooks(text) {
-        None => Standing::Other,
-        Some(found) if found.ours > 0 => Standing::Installed,
-        Some(_) => Standing::Absent,
-    }
-}
-
-pub fn kimi_with(text: &str, engine: &str) -> Option<String> {
-    let before = kimi_hooks(text).filter(|found| found.ours == 0)?;
-    let block = if text.is_empty() || text.ends_with('\n') {
-        kimi_block(engine, KIMI_BEGIN)?
-    } else {
-        kimi_joined(engine)?
-    };
-    let with = format!("{text}{block}");
-    let wanted = KimiHooks {
-        ours: KIMI_EVENTS.len(),
-        theirs: before.theirs,
-    };
-    (kimi_hooks(&with) == Some(wanted)).then_some(with)
-}
-
-fn written_command(line: &str) -> Option<&str> {
-    let value = line.trim().strip_prefix(KIMI_COMMAND)?.trim_start();
-    let quoted = value.strip_prefix('=')?.trim();
-    quoted.strip_prefix('"')?.strip_suffix('"')
-}
-
-fn belongs_to_a_table(line: &str) -> bool {
-    let line = line.trim();
-    !line.is_empty() && !line.starts_with('[') && !line.starts_with('#')
-}
-
-fn without_the_tables(text: &str) -> String {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let mut kept = String::new();
-    let mut at = 0;
-    while at < lines.len() {
-        let line = lines[at].trim();
-        let mut end = at + 1;
-        if line == KIMI_TABLES {
-            while end < lines.len() && belongs_to_a_table(lines[end]) {
-                end += 1;
-            }
-        }
-        let table = &lines[at..end];
-        let ours = table
-            .iter()
-            .any(|line| written_command(line).is_some_and(is_the_reporter));
-        let mark = [KIMI_BEGIN, KIMI_JOINED, KIMI_END].contains(&line);
-        if !ours && !mark {
-            kept.extend(table.iter().copied());
-        }
-        at = end;
-    }
-    kept
-}
-
-fn without_the_block(text: &str, engine: &str) -> Option<String> {
-    let written = [kimi_joined(engine), kimi_block(engine, KIMI_BEGIN)];
-    let block = written
-        .into_iter()
-        .flatten()
-        .find(|block| text.contains(block))?;
-    Some(text.replacen(&block, "", 1))
-}
-
-pub fn kimi_without(text: &str, engine: &str) -> Option<String> {
-    let before = kimi_hooks(text).filter(|found| found.ours > 0)?;
-    let wanted = Some(KimiHooks {
-        ours: 0,
-        theirs: before.theirs,
-    });
-    let exact = without_the_block(text, engine).filter(|left| kimi_hooks(left) == wanted);
-    let by_command = || Some(without_the_tables(text)).filter(|left| kimi_hooks(left) == wanted);
-    exact.or_else(by_command)
+pub fn is_of_the_reporter(text: &str) -> bool {
+    let entries = || text.lines().filter(|line| line.contains(ENTRY));
+    let reports = |line: &str| REPORTERS.iter().any(|reporter| line.contains(reporter));
+    let framed = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.contains(ENTRY))
+        .all(|line| FRAME.contains(&line) || names_an_event(line));
+    framed && entries().count() > 0 && entries().all(reports)
 }
 
 enum Held {
@@ -400,34 +281,6 @@ fn create(file: &Path, text: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-fn still_holds(file: &Path, before: &str) -> Result<bool, Failure> {
-    Ok(matches!(held(file)?, Held::Text(now) if now == before))
-}
-
-fn replace(file: &Path, before: &str, text: &str) -> Result<(), Failure> {
-    let metadata = fs::symlink_metadata(file)?;
-    if !metadata.is_file() {
-        return Err(Failure::HookTaken);
-    }
-    let incoming = file.with_extension(format!("drover-{}", process::id()));
-    create(&incoming, text)?;
-    let moved = fs::set_permissions(&incoming, metadata.permissions())
-        .map_err(Failure::from)
-        .and_then(|()| still_holds(file, before))
-        .and_then(|same| {
-            if same {
-                Ok(())
-            } else {
-                Err(Failure::HookTaken)
-            }
-        })
-        .and_then(|()| Ok(fs::rename(&incoming, file)?));
-    if moved.is_err() {
-        fs::remove_file(&incoming)?;
-    }
-    moved
-}
-
 fn home() -> Option<PathBuf> {
     env::var_os(HOME_VARIABLE)
         .map(PathBuf::from)
@@ -462,29 +315,23 @@ impl Hooks {
     }
 
     fn file(&self, agent: Agent) -> PathBuf {
-        match agent {
-            Agent::Kimi => self.folder(agent).join(KIMI_FILE),
-            _ => self.folder(agent).join(HOOKS_FOLDER).join(OWN_FILE),
-        }
+        self.folder(agent).join(HOOKS_FOLDER).join(OWN_FILE)
     }
 
     fn own_file(&self, agent: Agent) -> Option<String> {
         match agent {
             Agent::Copilot => copilot_file(&self.engine),
             Agent::Grok => grok_file(&self.engine),
-            Agent::Kimi => None,
         }
     }
 
     fn written(&self, agent: Agent, held: &Held) -> Standing {
-        match (agent, held) {
-            (_, Held::Nothing) => Standing::Absent,
-            (_, Held::Unreadable) => Standing::Other,
-            (Agent::Kimi, Held::Text(text)) => kimi_standing(text),
-            (_, Held::Text(text)) if Some(text) == self.own_file(agent).as_ref() => {
-                Standing::Installed
-            }
-            (_, Held::Text(_)) => Standing::Other,
+        match held {
+            Held::Nothing => Standing::Absent,
+            Held::Unreadable => Standing::Other,
+            Held::Text(text) if Some(text) == self.own_file(agent).as_ref() => Standing::Installed,
+            Held::Text(text) if is_of_the_reporter(text) => Standing::Installed,
+            Held::Text(_) => Standing::Other,
         }
     }
 
@@ -513,40 +360,23 @@ impl Hooks {
         }
     }
 
-    fn write_kimi(&self) -> Result<(), Failure> {
-        let file = self.file(Agent::Kimi);
-        match held(&file)? {
-            Held::Unreadable => Err(Failure::HookTaken),
-            Held::Nothing => {
-                let block = kimi_block(&self.engine, KIMI_BEGIN).ok_or(Failure::HookUnsupported)?;
-                create(&file, &block)
-            }
-            Held::Text(text) => {
-                plain_for_a_shell(&self.engine).ok_or(Failure::HookUnsupported)?;
-                let with = kimi_with(&text, &self.engine).ok_or(Failure::HookTaken)?;
-                replace(&file, &text, &with)
-            }
-        }
-    }
-
     pub fn install(&self, agent: Agent) -> Result<(), Failure> {
         match self.standing(agent)? {
             Standing::Installed => Ok(()),
             Standing::Unsupported => Err(Failure::HookUnsupported),
             Standing::NoAgent => Err(Failure::NoAgent),
             Standing::Other => Err(Failure::HookTaken),
-            Standing::Absent if agent == Agent::Kimi => self.write_kimi(),
             Standing::Absent => self.write_own_file(agent),
         }
     }
 
-    fn remove_kimi(&self) -> Result<(), Failure> {
-        let file = self.file(Agent::Kimi);
-        let Held::Text(text) = held(&file)? else {
-            return Err(Failure::HookTaken);
-        };
-        let without = kimi_without(&text, &self.engine).ok_or(Failure::HookTaken)?;
-        replace(&file, &text, &without)
+    fn take_back(&self, agent: Agent) -> Result<(), Failure> {
+        let file = self.file(agent);
+        fs::remove_file(&file)?;
+        if let Some(folder) = file.parent() {
+            let _ = fs::remove_dir(folder);
+        }
+        Ok(())
     }
 
     pub fn remove(&self, agent: Agent) -> Result<(), Failure> {
@@ -554,9 +384,13 @@ impl Hooks {
             Standing::Absent | Standing::NoAgent => Ok(()),
             Standing::Unsupported => Err(Failure::HookUnsupported),
             Standing::Other => Err(Failure::HookTaken),
-            Standing::Installed if agent == Agent::Kimi => self.remove_kimi(),
-            Standing::Installed => Ok(fs::remove_file(self.file(agent))?),
+            Standing::Installed => self.take_back(agent),
         }
+    }
+
+    fn listed(&self, agent: Agent) -> String {
+        let standing = self.standing(agent).unwrap_or(Standing::Other);
+        format!("{HOOK_MARKER}|{}|{}\n", agent.as_str(), standing.as_str())
     }
 
     fn line(&self, agent: Agent) -> Result<String, Failure> {
@@ -570,7 +404,9 @@ impl Hooks {
 
     pub fn perform(&self, action: Action, agent: Option<Agent>) -> Result<String, Failure> {
         match (action, agent) {
-            (Action::Status, None) => AGENTS.into_iter().map(|agent| self.line(agent)).collect(),
+            (Action::Status, None) => {
+                Ok(AGENTS.into_iter().map(|agent| self.listed(agent)).collect())
+            }
             (Action::Status, Some(agent)) => self.line(agent),
             (Action::Install, Some(agent)) => self.install(agent).and_then(|()| self.line(agent)),
             (Action::Remove, Some(agent)) => self.remove(agent).and_then(|()| self.line(agent)),
@@ -589,7 +425,6 @@ mod tests {
     use tempfile::TempDir;
 
     const ENGINE: &str = "/home/dev/.local/share/drover/engine/drover-engine";
-    const KEPT: &str = "default_model = \"k2\"\n\n[providers.moon]\napi_key = \"not-to-be-read\"\n";
 
     fn hooks(home: &TempDir) -> Hooks {
         Hooks::new(home.path().to_path_buf(), ENGINE.to_string())
@@ -645,118 +480,7 @@ mod tests {
             "/home/dev/é/drover-engine",
         ] {
             assert_eq!(grok_file(hostile), None, "{hostile}");
-            assert_eq!(kimi_with("", hostile), None, "{hostile}");
         }
-    }
-
-    #[test]
-    fn the_kimi_block_is_added_after_what_is_there_and_taken_out_exactly() {
-        for kept in [KEPT, "", "theme = \"dark\"", "a = 1\n\n\n"] {
-            let with = kimi_with(kept, ENGINE).unwrap();
-            assert!(with.starts_with(kept));
-            assert_eq!(kimi_standing(&with), Standing::Installed);
-            assert_eq!(kimi_with(&with, ENGINE), None);
-            assert_eq!(kimi_without(&with, ENGINE).as_deref(), Some(kept));
-            assert_eq!(with.matches("[[hooks]]").count(), 7);
-        }
-        let with = kimi_with(KEPT, ENGINE).unwrap();
-        assert!(with.contains("[[hooks]]\nevent = \"PermissionRequest\"\ncommand = \"/home/dev/.local/share/drover/engine/drover-engine report waiting permission >/dev/null 2>&1 || :\"\ntimeout = 5\n"));
-        assert!(!with.contains("PreToolUse"));
-        let fields = with[KEPT.len()..]
-            .lines()
-            .filter(|line| line.contains(" = "))
-            .all(|line| {
-                ["event", "command", "timeout"]
-                    .iter()
-                    .any(|key| line.starts_with(key))
-            });
-        assert!(fields);
-        assert_eq!(kimi_standing(KEPT), Standing::Absent);
-        assert_eq!(kimi_without(KEPT, ENGINE), None);
-    }
-
-    #[test]
-    fn a_kimi_file_that_does_not_parse_or_cannot_be_extended_is_left_alone() {
-        for theirs in [
-            "hooks = []\n",
-            "  hooks=[{ event = \"Stop\", command = \"x\" }]\n",
-            "[hooks]\nx = 1\n",
-            "[ hooks.before ]\nx = 1\n",
-            "hooks.before = 1\n",
-            "\"hooks\" = []\n",
-            "['hooks']\n",
-            "hooks = 3\n",
-            "model = \n",
-            "[providers\nkey = 1\n",
-            "a = 1\na = 2\n",
-            "model = \"k2\" trailing\n",
-        ] {
-            assert_eq!(kimi_with(theirs, ENGINE), None, "{theirs}");
-            assert_eq!(
-                kimi_without(theirs, ENGINE).filter(|left| left != theirs),
-                None
-            );
-        }
-        for broken in [
-            "model = \n",
-            "[providers\nkey = 1\n",
-            "a = 1\na = 2\n",
-            "hooks = 3\n",
-        ] {
-            assert_eq!(kimi_standing(broken), Standing::Other, "{broken}");
-        }
-        let theirs = "[[hooks]]\nevent = \"Stop\"\ncommand = \"notify-send done\"\n";
-        let with = kimi_with(theirs, ENGINE).unwrap();
-        assert_eq!(kimi_without(&with, ENGINE).as_deref(), Some(theirs));
-        let reporting =
-            "[[hooks]]\nevent = \"Stop\"\ncommand = \"/usr/bin/report drover-engine report\"\n";
-        assert_eq!(kimi_standing(reporting), Standing::Absent);
-    }
-
-    #[test]
-    fn the_entries_of_drover_are_known_by_their_command_when_the_marks_are_gone() {
-        let theirs = "[[hooks]]\nevent = \"Stop\"\ncommand = \"notify-send done\"\n\n# kept\n[providers.moon]\napi_key = \"not-to-be-read\"\n";
-        let with = kimi_with(theirs, ENGINE).unwrap();
-        let rewritten: String = with
-            .lines()
-            .filter(|line| !line.starts_with("# drover:"))
-            .map(|line| format!("  {line}\n"))
-            .collect();
-        assert_eq!(kimi_standing(&rewritten), Standing::Installed);
-        assert_eq!(kimi_with(&rewritten, ENGINE), None);
-        let left = kimi_without(&rewritten, ENGINE).unwrap();
-        assert!(!left.contains("drover-engine"));
-        assert_eq!(left.matches("[[hooks]]").count(), 1);
-        assert!(left.contains("notify-send done") && left.contains("# kept"));
-        assert!(left.contains("not-to-be-read"));
-        let elsewhere = kimi_with(KEPT, "/opt/other/drover-engine").unwrap();
-        assert_eq!(kimi_standing(&elsewhere), Standing::Installed);
-        assert_eq!(kimi_with(&elsewhere, ENGINE), None);
-        assert_eq!(kimi_without(&elsewhere, ENGINE).as_deref(), Some(KEPT));
-        let partly = with.replacen(
-            "[[hooks]]\nevent = \"TurnStarted\"",
-            "[[hooks]]\nevent = \"Other\"",
-            1,
-        );
-        assert_eq!(kimi_without(&partly, ENGINE).as_deref(), Some(theirs));
-        let inline = "hooks = [{ event = \"Stop\", command = \"/x/drover-engine report done\" }]\n";
-        assert_eq!(kimi_standing(inline), Standing::Installed);
-        assert_eq!(kimi_without(inline, ENGINE), None);
-    }
-
-    #[test]
-    fn a_kimi_file_that_changed_since_it_was_read_is_not_replaced() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("config.toml");
-        fs::write(&file, "a = 2\n").unwrap();
-        assert_eq!(
-            replace(&file, "a = 1\n", "a = 1\nb = 1\n"),
-            Err(Failure::HookTaken)
-        );
-        assert_eq!(fs::read_to_string(&file).unwrap(), "a = 2\n");
-        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
-        assert_eq!(replace(&file, "a = 2\n", "a = 2\nb = 1\n"), Ok(()));
-        assert_eq!(fs::read_to_string(&file).unwrap(), "a = 2\nb = 1\n");
     }
 
     #[test]
@@ -781,69 +505,59 @@ mod tests {
             assert_eq!(hooks.install(agent), Ok(()));
             assert_eq!(hooks.remove(agent), Ok(()));
             assert!(!file.exists());
+            assert!(!file.parent().unwrap().exists());
+            fs::create_dir(file.parent().unwrap()).unwrap();
+            fs::write(file.with_file_name("theirs.json"), "{}\n").unwrap();
+            assert_eq!(hooks.install(agent), Ok(()));
+            assert_eq!(hooks.remove(agent), Ok(()));
+            assert!(file.with_file_name("theirs.json").exists());
+            fs::remove_dir_all(file.parent().unwrap()).unwrap();
         }
+    }
+
+    #[test]
+    fn a_file_of_another_text_of_drover_is_still_known_and_removed() {
+        let home = with_agents();
+        let hooks = hooks(&home);
         let other = Hooks::new(home.path().to_path_buf(), "/opt/drover-engine".to_string());
-        assert_eq!(hooks.install(Agent::Copilot), Ok(()));
-        assert_eq!(other.standing(Agent::Copilot), Ok(Standing::Other));
-        assert_eq!(other.remove(Agent::Copilot), Err(Failure::HookTaken));
+        for agent in AGENTS.into_iter().filter(|agent| agent.supported()) {
+            assert_eq!(other.install(agent), Ok(()));
+            assert_eq!(hooks.standing(agent), Ok(Standing::Installed));
+            assert_eq!(hooks.install(agent), Ok(()));
+            assert_eq!(
+                fs::read_to_string(hooks.file(agent)).ok(),
+                other.own_file(agent)
+            );
+            assert_eq!(hooks.remove(agent), Ok(()));
+            assert!(!hooks.file(agent).exists());
+        }
+        let earlier = "{\n  \"version\": 1,\n  \"hooks\": {\n    \"agentStop\": [\n      { \"type\": \"command\", \"exec\": \"/home/dev/.local/share/drover/engine/drover-engine\", \"args\": [\"report\", \"done\"], \"timeoutSec\": 5 }\n    ]\n  }\n}\n";
+        assert!(is_of_the_reporter(earlier));
+        assert!(is_of_the_reporter(
+            &copilot_file_on(r"C:\Users\dev\drover-engine.exe", true).unwrap()
+        ));
+        for theirs in [
+            "{ \"hooks\": {} }\n",
+            "{\n  \"hooks\": {\n  }\n}\n",
+            &earlier.replace("\"version\": 1,", "\"version\": 1, \"mine\": true,"),
+            &earlier.replace("/home/dev/.local/share/drover/engine/drover-engine\"", "/usr/bin/notify\""),
+            &earlier.replace("    ]\n", "    ],\n    \"sessionEnd\": [\n      { \"type\": \"command\", \"bash\": \"rm -rf x\" }\n    ]\n"),
+            &earlier.replace("\"agentStop\": [", "\"agentStop\": [ { \"bash\": \"id\" },"),
+        ] {
+            assert!(!is_of_the_reporter(theirs), "{theirs}");
+        }
     }
 
     #[cfg(unix)]
     #[test]
-    fn the_kimi_file_keeps_its_content_its_rights_and_its_secrets() {
-        use std::os::unix::fs::PermissionsExt;
-
+    fn one_file_that_cannot_be_read_does_not_hide_the_others() {
         let home = with_agents();
         let hooks = hooks(&home);
-        let file = hooks.file(Agent::Kimi);
-        assert_eq!(hooks.install(Agent::Kimi), Ok(()));
+        fs::create_dir_all(hooks.file(Agent::Copilot)).unwrap();
         assert_eq!(
-            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-            0o600
+            hooks.perform(Action::Status, None).as_deref(),
+            Ok("//hook|copilot|other\n//hook|grok|absent\n")
         );
-        assert_eq!(hooks.remove(Agent::Kimi), Ok(()));
-        assert_eq!(fs::read_to_string(&file).unwrap(), "");
-        fs::write(&file, KEPT).unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
-        let told = hooks.perform(Action::Install, Some(Agent::Kimi)).unwrap();
-        assert_eq!(told, "//hook|kimi|installed\n");
-        assert!(fs::read_to_string(&file).unwrap().starts_with(KEPT));
-        assert_eq!(
-            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-            0o640
-        );
-        let listed = hooks.perform(Action::Status, None).unwrap();
-        assert_eq!(
-            listed,
-            "//hook|copilot|absent\n//hook|grok|absent\n//hook|kimi|installed\n"
-        );
-        assert!(!listed.contains("not-to-be-read"));
-        assert_eq!(
-            hooks.perform(Action::Remove, Some(Agent::Kimi)).as_deref(),
-            Ok("//hook|kimi|absent\n")
-        );
-        assert_eq!(fs::read_to_string(&file).unwrap(), KEPT);
-        let left: Vec<_> = fs::read_dir(hooks.folder(Agent::Kimi)).unwrap().collect();
-        assert_eq!(left.len(), 1);
-        fs::write(&file, [0xff, 0xfe]).unwrap();
-        assert_eq!(hooks.standing(Agent::Kimi), Ok(Standing::Other));
-        assert_eq!(hooks.install(Agent::Kimi), Err(Failure::HookTaken));
-        assert_eq!(fs::read(&file).unwrap(), [0xff, 0xfe]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_linked_kimi_file_is_not_replaced() {
-        let home = with_agents();
-        let hooks = hooks(&home);
-        let real = home.path().join("dotfiles.toml");
-        fs::write(&real, KEPT).unwrap();
-        std::os::unix::fs::symlink(&real, hooks.file(Agent::Kimi)).unwrap();
-        assert_eq!(hooks.install(Agent::Kimi), Err(Failure::HookTaken));
-        assert_eq!(fs::read_to_string(&real).unwrap(), KEPT);
-        assert!(fs::symlink_metadata(hooks.file(Agent::Kimi))
-            .unwrap()
-            .is_symlink());
     }
 
     #[test]
