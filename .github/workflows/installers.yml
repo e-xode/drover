@@ -30,6 +30,10 @@ concurrency:
   group: installers-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  SIGNING_CLIENT_VERSION: 1.0.151
+  SIGNING_CLIENT_SHA256: 35375a4bc4e1102da729fc3d8d9925f774c3baae6b8b7ff6398d948ca9ab0d8a
+
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -72,10 +76,144 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  engine-windows:
+    name: engine windows ${{ needs.version.outputs.number }}
+    needs: version
+    if: github.event_name == 'push' || inputs.windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      SIGN: ${{ github.event_name == 'push' || inputs.sign }}
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: env.SIGN != 'true'
+        with:
+          shared-key: engine-windows
+      - name: Build the session engine for Windows
+        id: build
+        shell: bash
+        run: |
+          cargo build --locked --release -p drover-engine
+          git diff --exit-code -- Cargo.lock
+          mkdir engine
+          cp target/release/drover-engine.exe engine/drover-engine-windows-x86_64.exe
+          cd engine
+          sha256sum -- drover-engine-windows-x86_64.exe > drover-engine-windows-x86_64.exe.sha256
+          cat drover-engine-windows-x86_64.exe.sha256
+          echo "$(stat -c %s drover-engine-windows-x86_64.exe) bytes"
+          echo "sha256=$(cut -d' ' -f1 drover-engine-windows-x86_64.exe.sha256)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: drover-engine-windows-${{ needs.version.outputs.number }}-unsigned
+          path: engine/*
+          if-no-files-found: error
+          retention-days: 1
+
+  engine-windows-sign:
+    name: engine windows signed ${{ needs.version.outputs.number }}
+    if: github.event_name == 'push' || (inputs.windows && inputs.sign)
+    needs: [version, engine-windows]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: drover-engine-windows-${{ needs.version.outputs.number }}-unsigned
+          path: engine
+      - name: The engine to sign is the one this run built
+        shell: bash
+        run: |
+          cd engine
+          sha256sum --check --strict drover-engine-windows-x86_64.exe.sha256
+          [ "$(cut -d' ' -f1 drover-engine-windows-x86_64.exe.sha256)" = "$BUILT_SHA256" ] || { echo "not the engine built by this run"; exit 1; }
+        env:
+          BUILT_SHA256: ${{ needs.engine-windows.outputs.sha256 }}
+      - name: Prepare the signing command
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\signing"
+          New-Item -ItemType Directory $dir | Out-Null
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$env:SIGNING_CLIENT_VERSION/microsoft.artifactsigning.client.$env:SIGNING_CLIENT_VERSION.nupkg" -OutFile "$dir\client.zip"
+          if ((Get-FileHash "$dir\client.zip" -Algorithm SHA256).Hash -ne $env:SIGNING_CLIENT_SHA256) { throw 'unexpected signing client package' }
+          Expand-Archive "$dir\client.zip" "$dir\client"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          @{
+            Endpoint = 'https://neu.codesigning.azure.net/'
+            CodeSigningAccountName = 'exode-signing'
+            CertificateProfileName = 'exode-public'
+            ExcludeCredentials = @(
+              'EnvironmentCredential', 'WorkloadIdentityCredential', 'ManagedIdentityCredential',
+              'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential',
+              'AzurePowerShellCredential', 'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
+          } | ConvertTo-Json | Set-Content "$dir\metadata.json"
+          "SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+      - name: Log in to Azure just before signing, the GitHub token lives a few minutes
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Get the signing token while the GitHub token is valid
+        shell: pwsh
+        run: az account get-access-token --scope https://codesigning.azure.net/.default --query expiresOn --output tsv
+      - name: Sign the engine
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\signing"
+          & $env:SIGNTOOL sign /v /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 `
+            /dlib "$dir\client\bin\x64\Azure.CodeSigning.Dlib.dll" /dmdf "$dir\metadata.json" `
+            engine\drover-engine-windows-x86_64.exe
+          if ($LASTEXITCODE -ne 0) { throw 'the engine was not signed' }
+      - name: The engine is signed by E-XODE and timestamped
+        shell: pwsh
+        run: |
+          az logout
+          az account clear
+          if ($LASTEXITCODE -ne 0) { throw 'Azure session not cleared' }
+          Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_TOKEN, Env:ACTIONS_ID_TOKEN_REQUEST_URL
+          $signature = Get-AuthenticodeSignature -LiteralPath engine\drover-engine-windows-x86_64.exe
+          $subject = $signature.SignerCertificate.Subject
+          "$($signature.Status) | $subject"
+          if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw 'the engine is not signed as expected' }
+          if ($subject -notmatch '(^|, )CN=E-XODE(,|$)') { throw 'the engine is signed by someone else' }
+      - name: Write the checksum of the signed engine, which is the one the application carries
+        id: digest
+        shell: bash
+        run: |
+          cd engine
+          sha256sum -- drover-engine-windows-x86_64.exe > drover-engine-windows-x86_64.exe.sha256
+          cat drover-engine-windows-x86_64.exe.sha256
+          echo "$(stat -c %s drover-engine-windows-x86_64.exe) bytes"
+          signed="$(cut -d' ' -f1 drover-engine-windows-x86_64.exe.sha256)"
+          [ "$signed" != "$BUILT_SHA256" ] || { echo "signing left the engine unchanged"; exit 1; }
+          echo "sha256=$signed" >> "$GITHUB_OUTPUT"
+        env:
+          BUILT_SHA256: ${{ needs.engine-windows.outputs.sha256 }}
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: drover-engine-windows-${{ needs.version.outputs.number }}
+          path: engine/*
+          if-no-files-found: error
+          retention-days: 7
+
   windows:
     name: windows ${{ needs.version.outputs.number }}
-    if: github.event_name == 'push' || inputs.windows
-    needs: [version, engine]
+    if: >-
+      ${{ !cancelled() && needs.engine.result == 'success' && needs.engine-windows.result == 'success'
+      && (needs.engine-windows-sign.result == 'success'
+      || (needs.engine-windows-sign.result == 'skipped' && github.event_name != 'push' && !inputs.sign)) }}
+    needs: [version, engine, engine-windows, engine-windows-sign]
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -107,15 +245,35 @@ jobs:
         with:
           name: drover-engine-${{ needs.version.outputs.number }}
           path: engine
-      - name: The session engine is the one this run built
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: drover-engine-windows-${{ needs.version.outputs.number }}${{ env.SIGN != 'true' && '-unsigned' || '' }}
+          path: engine
+      - name: The session engines are the ones this run built, the Windows one signed when the installer is
         shell: bash
         run: |
           cd engine
           sha256sum --check --strict drover-engine-linux-x86_64.sha256
           [ "$(cut -d' ' -f1 drover-engine-linux-x86_64.sha256)" = "$ENGINE_SHA256" ] || { echo "not the engine built by this run"; exit 1; }
+          sha256sum --check --strict drover-engine-windows-x86_64.exe.sha256
+          if [ "$SIGN" = "true" ]; then expected="$SIGNED_SHA256"; else expected="$UNSIGNED_SHA256"; fi
+          [ -n "$expected" ] || { echo "this run announced no Windows engine"; exit 1; }
+          [ "$(cut -d' ' -f1 drover-engine-windows-x86_64.exe.sha256)" = "$expected" ] || { echo "not the Windows engine of this run"; exit 1; }
+          echo "$(stat -c %s drover-engine-linux-x86_64) bytes for Linux, $(stat -c %s drover-engine-windows-x86_64.exe) bytes for Windows"
         env:
           ENGINE_SHA256: ${{ needs.engine.outputs.sha256 }}
-      - run: npx tauri build --no-bundle --features bundled-engine
+          SIGNED_SHA256: ${{ needs.engine-windows-sign.outputs.sha256 }}
+          UNSIGNED_SHA256: ${{ needs.engine-windows.outputs.sha256 }}
+      - name: An application to be signed carries only an engine signed by E-XODE
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -LiteralPath engine\drover-engine-windows-x86_64.exe
+          $subject = $signature.SignerCertificate.Subject
+          "$($signature.Status) | $subject"
+          if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw 'the engine is not signed as expected' }
+          if ($subject -notmatch '(^|, )CN=E-XODE(,|$)') { throw 'the engine is signed by someone else' }
+      - run: npx tauri build --no-bundle --features bundled-engine,bundled-windows-engine
         env:
           DROVER_ENGINE_DIR: ${{ github.workspace }}/engine
       - name: Bundle an unsigned installer
@@ -165,8 +323,8 @@ jobs:
         run: |
           $dir = "$env:RUNNER_TEMP\signing"
           New-Item -ItemType Directory $dir | Out-Null
-          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$env:CLIENT_VERSION/microsoft.artifactsigning.client.$env:CLIENT_VERSION.nupkg" -OutFile "$dir\client.zip"
-          if ((Get-FileHash "$dir\client.zip" -Algorithm SHA256).Hash -ne $env:CLIENT_SHA256) { throw 'unexpected signing client package' }
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$env:SIGNING_CLIENT_VERSION/microsoft.artifactsigning.client.$env:SIGNING_CLIENT_VERSION.nupkg" -OutFile "$dir\client.zip"
+          if ((Get-FileHash "$dir\client.zip" -Algorithm SHA256).Hash -ne $env:SIGNING_CLIENT_SHA256) { throw 'unexpected signing client package' }
           Expand-Archive "$dir\client.zip" "$dir\client"
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
             Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
@@ -184,9 +342,6 @@ jobs:
             '/dlib', "$dir\client\bin\x64\Azure.CodeSigning.Dlib.dll", '/dmdf', "$dir\metadata.json", '%1')
           @{ bundle = @{ windows = @{ signCommand = @{ cmd = $signtool.FullName; args = $arguments } } } } |
             ConvertTo-Json -Depth 5 | Set-Content "$dir\tauri.json"
-        env:
-          CLIENT_VERSION: 1.0.151
-          CLIENT_SHA256: 35375a4bc4e1102da729fc3d8d9925f774c3baae6b8b7ff6398d948ca9ab0d8a
       - name: Log in to Azure just before signing, the GitHub token lives a few minutes
         uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:

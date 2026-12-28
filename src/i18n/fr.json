@@ -63,7 +63,7 @@
     "user": "Utilisateur",
     "checking": "Contact de la machine…",
     "trust": "Faire confiance à cette machine",
-    "windowsAnnounced": "C’est une machine Windows. Drover ne sait pas encore ouvrir de sessions sous Windows, sauf si son serveur SSH ouvre un shell WSL (Linux). Sinon, ajoutez le Linux installé dessus avec WSL, sur son propre port.",
+    "windowsAnnounced": "C’est une machine Windows. Pour l’instant, seul Drover pour Windows ouvre des sessions sous Windows. Depuis cet appareil, elles ne fonctionnent que si son serveur SSH ouvre un shell WSL (Linux). Sinon, ajoutez le Linux installé dessus avec WSL, sur son propre port.",
     "continueAnyway": "Continuer quand même",
     "authorizeWindows": "1. Ajoutez cette clé publique là où son serveur SSH la lit. Pour un compte administrateur : {path}",
     "authorizeUnknown": "Drover n’a pas pu savoir si cette machine est sous Linux ou sous Windows. Suivez l’étape 1 qui lui correspond.",
@@ -212,7 +212,7 @@
     "engine_unusable_local": "Le fichier du moteur Drover sur cet ordinateur ne peut pas s’exécuter : aucune session ne peut être ouverte. Drover ne remplace jamais ce fichier : supprimez-le comme l’indique le README, puis installez le moteur.",
     "engine_confined": "Le moteur Drover ne peut pas rester en marche ici : le programme qui le lance fermerait ses sessions en se terminant. Aucune session n’a été ouverte.",
     "engine_lost": "Le moteur Drover tourne encore sur cette machine, mais son fichier a disparu. Réinstallez-le pour retrouver ses sessions.",
-    "windows_machine": "Drover ne sait pas encore ouvrir de sessions sur une machine Windows. Pour utiliser ce PC, installez-y Linux (WSL) avec un serveur SSH, puis ajoutez ce Linux avec son propre port.",
+    "windows_machine": "Pour l’instant, seul Drover pour Windows ouvre des sessions sur une machine Windows. Pour utiliser ce PC depuis cet appareil, installez-y Linux (WSL) avec un serveur SSH, puis ajoutez ce Linux avec son propre port.",
     "attempts_paused": "Trois refus de suite. Drover fait une pause pour que la machine ne vous bloque pas : réessayez dans 10 minutes."
   }
 }

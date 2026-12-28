@@ -1332,7 +1332,12 @@ async fn a_key_is_tried_before_anything_is_saved(
     let (proxy, accepted) = counting_proxy(host.to_string(), port).await;
     let probe = drover.machine_probe("127.0.0.1", proxy).await.unwrap();
     assert!(!probe.windows);
+    assert!(!probe.windows_engine);
     assert!(probe.check_command.starts_with("ssh-keygen -lf /etc/ssh/"));
+    let other = tempfile::tempdir().unwrap();
+    let carrying = tmux_only(other.path()).carrying_engine_for("Windows x86_64");
+    let probe_of_carrying = carrying.machine_probe("127.0.0.1", proxy).await.unwrap();
+    assert!(probe_of_carrying.windows_engine && !probe_of_carrying.windows);
     let test = |key_file: Option<&str>| MachineTest {
         host: "127.0.0.1".to_string(),
         port: proxy,

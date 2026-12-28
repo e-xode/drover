@@ -47,7 +47,7 @@ you already have. What keeps the sessions alive depends on the machine:
 | This computer (Linux x86_64 desktop) | Drover's own session engine, with no SSH server and no network |
 | Linux x86_64 server | Drover's own session engine, which Drover offers to install |
 | Linux on ARM, macOS | `tmux`, which you install yourself |
-| Windows | nothing yet: Drover cannot open sessions there |
+| Windows x86_64 | Drover's own session engine, from Drover for Windows only; from Linux and Android, nothing yet |
 
 ### The Drover session engine
 
@@ -122,10 +122,15 @@ for ten minutes, so that the machine does not block your device.
 
 ### A Windows PC
 
-Drover cannot open sessions on Windows yet. Before sending a key, it warns that sessions work on a
-Windows SSH server only if it opens a WSL (Linux) shell. A Linux installed in that PC with WSL can
-be added instead: give it an SSH server, on a port of its own such as 2222, then add it in Drover
-with that port. This path has not been tried yet.
+Drover for Windows carries the session engine for Windows. It offers **This computer**, and it
+accepts a Windows PC reached through its SSH server; in both cases nothing is installed until you
+click **Install the Drover engine**. The engine file is signed by E-XODE, like the installer. This
+path has not been tried on a real PC yet.
+
+Drover for Linux and Android cannot open sessions on Windows yet. Before sending a key, they warn
+that sessions work on a Windows SSH server only if it opens a WSL (Linux) shell. A Linux installed
+in that PC with WSL can be added instead: give it an SSH server, on a port of its own such as 2222,
+then add it in Drover with that port. This path has not been tried yet.
 
 ## Security
 

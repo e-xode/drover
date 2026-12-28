@@ -116,7 +116,9 @@ One SSH connection per machine carries all its channels; it is reopened when nee
 ## The session engine on a machine
 
 `crates/drover-engine` is a static Linux binary (x86_64, musl) carried inside the application
-(`engine_bundle.rs`, feature `bundled-engine`). On a machine it lives in one file,
+(`engine_bundle.rs`, feature `bundled-engine`). The Windows application also carries the engine
+built for Windows (feature `bundled-windows-engine`): there the core offers this computer and
+drives a Windows SSH server through that engine; a build without it refuses a Windows machine. On a machine it lives in one file,
 `~/.local/share/drover/engine/drover-engine`, and holds tabs in a daemon reached through a socket
 in `/tmp/drover-<uid>/2/`. It relays the bytes of a program as they come and adds none to that live stream;
 on attach it first sends a reset, the history it holds and a redraw. Scrolling belongs to xterm.js.

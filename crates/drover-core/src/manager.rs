@@ -1,6 +1,8 @@
 use crate::ask::{self, Reply};
 use crate::config::ConfigStore;
-use crate::engine_bundle::{bundled_engine, bundled_engine_for, bundled_system, BundledEngine};
+use crate::engine_bundle::{
+    bundled_engine, bundled_engine_for, bundled_system, bundled_systems, BundledEngine,
+};
 use crate::engine_cli::{self, Survey};
 use crate::error::CoreError;
 use crate::images;
@@ -311,7 +313,7 @@ impl Drover {
             refusals: Refusals::default(),
             offered: bundled_system(),
             local: None,
-            carried: bundled_system().into_iter().collect(),
+            carried: bundled_systems(),
         }
     }
 
@@ -668,7 +670,11 @@ impl Drover {
     pub async fn machine_probe(&self, host: &str, port: u16) -> Result<Probe, CoreError> {
         validate_host(host)?;
         validate_port(port)?;
-        probe_host_key(host, port).await
+        let probe = probe_host_key(host, port).await?;
+        Ok(Probe {
+            windows_engine: self.carries(windows_cli::SYSTEM),
+            ..probe
+        })
     }
 
     pub fn machine_add(&self, new: NewMachine) -> Result<Machine, CoreError> {

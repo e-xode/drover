@@ -48,6 +48,24 @@ from the same commit as a static binary (`x86_64-unknown-linux-musl`):
 - without the feature (`npm run tauri dev`, a plain `cargo build`), nothing is bundled and the
   application answers `engine_not_bundled` when asked for its engine.
 
+The Windows application also carries the session engine for Windows (`x86_64-pc-windows-msvc`),
+with a second Cargo feature, `bundled-windows-engine`, which reads
+`drover-engine-windows-x86_64.exe` and its checksum from the same `DROVER_ENGINE_DIR` and fails
+unless the file is a Windows x86_64 program. Only the `installers` workflow builds it:
+
+- `engine-windows` compiles it on a Windows runner and announces its SHA-256;
+- `engine-windows-sign`, when the installer is to be signed, takes that file, checks it against the
+  announced checksum, signs it as the application is signed (see Windows below), fails unless the
+  certificate names E-XODE, and announces the SHA-256 of the signed file. That artifact is kept
+  seven days;
+- `windows` takes the signed engine when the installer is to be signed and the unsigned one
+  otherwise, compares it with the checksum announced for it, checks the signature again before a
+  build that will be signed, and only then compiles the application around both engines. An
+  unsigned engine can only end in an artifact named `-unsigned`.
+
+The Linux and Android packages carry the Linux engine only: from them a Windows machine is
+refused as before.
+
 The Rust target is added with `rustup target add x86_64-unknown-linux-musl` when it is missing.
 
 ## Without a toolchain: the container route
@@ -134,10 +152,11 @@ fails if it targets another.
 
 ## Windows
 
-On a tag, `installers` signs the application, its uninstaller and the installer with Azure Artifact
-Signing, through a short-lived GitHub identity: no signing secret is stored. Signing is a job of its
-own: it takes the compiled application, and only it may ask for that identity. It fails unless the
-certificate names E-XODE. By hand, the `sign`
+On a tag, `installers` signs the session engine for Windows, then the application that carries it,
+its uninstaller and the installer with Azure Artifact Signing, through a short-lived GitHub
+identity: no signing secret is stored. Signing is done by two jobs of their own, one for the engine
+and one for the application: each takes a compiled file, compiles nothing, and only they may ask
+for that identity. Each fails unless the certificate names E-XODE. By hand, the `sign`
 switch does the same from a branch that Azure trusts; without it the artifact is named
 `drover-windows-<version>-unsigned`. SmartScreen may still warn until the signed application is known to it.
 

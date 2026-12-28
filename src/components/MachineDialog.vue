@@ -203,7 +203,7 @@ function submit() {
       return
     }
     const presented = await actions.probeMachine(values.value.host, values.value.port)
-    if (presented.windows && !warned) {
+    if (presented.windows && !presented.windowsEngine && !warned) {
       windows.value = 'announced'
       return
     }

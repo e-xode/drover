@@ -53,6 +53,7 @@ pub struct Probe {
     pub host_key: HostKeyInfo,
     pub check_command: &'static str,
     pub windows: bool,
+    pub windows_engine: bool,
 }
 
 fn check_command(algorithm: &Algorithm) -> &'static str {
@@ -195,6 +196,7 @@ pub async fn probe_host_key(host: &str, port: u16) -> Result<Probe, CoreError> {
             check_command: check_command(&key.algorithm()),
             host_key: HostKeyInfo::from_public_key(&key)?,
             windows,
+            windows_engine: false,
         }),
         None => Err(result
             .err()

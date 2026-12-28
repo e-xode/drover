@@ -10,8 +10,7 @@ All notable changes to Drover are documented here. The format follows
 
 - The session engine also builds for Windows, where a tab runs PowerShell in a pseudoconsole and
   is reached through a named pipe that only the same user, at the same integrity level, may
-  open. Nothing installs or uses it yet: the application still keeps its sessions on Linux
-  machines only. Its system calls live in a new crate, `drover-winsys`, the only place with
+  open. Its system calls live in a new crate, `drover-winsys`, the only place with
   unsafe code.
 - **This computer**: on an x86_64 Linux desktop, the dialog that adds a machine starts with a choice
   between a remote machine and this computer. This computer needs a name only, no address, key or
@@ -22,6 +21,7 @@ All notable changes to Drover are documented here. The format follows
   the engine of version 0.10.0: an older one already on the computer is shown as to update, and
   the click replaces it. A machine reached over SSH with the engine of 0.9.0 is not asked to
   update.
+  added once. The Windows application offers it too, with the Windows engine it carries (below).
 - The engine answers a conversation on its input (`ask`) and attaches without a terminal
   (`attach --frames`) on Linux as it does on Windows. The application uses them for this computer:
   with an engine of 0.10.0 one such conversation stays open, and listing the sessions every five
@@ -37,9 +37,20 @@ All notable changes to Drover are documented here. The format follows
   key, and a store listing for Google Play lives in `store/google-play`. A workflow started by
   hand, `play`, can send both to the internal test track; it does nothing until the publisher has
   set up its Google identity (`docs/google-play.md`). Nothing is published yet.
+  the file before it places it. Only an application that carries the Windows engine uses it.
+- **Drover for Windows carries the session engine for Windows.** It offers this computer, and it
+  accepts a Windows PC reached through its SSH server, whatever that server's default shell. In
+  both cases the engine is installed only after the click for that machine. The `installers`
+  workflow builds that engine on Windows, signs it with the identity that signs the installer
+  before the application is compiled around it, and refuses to build an application to be signed
+  around an engine that is not signed by E-XODE. Drover for Linux and Android carry the Linux
+  engine only and still refuse a Windows machine; their warning now says that Drover for Windows
+  can open sessions there.
 
 ### Changed
 
+- The application carries a list of engines (`bundled-engine` for Linux, `bundled-windows-engine`
+  for Windows), each checked at compile time for its file type and its checksum line.
 - The configuration file gains a `local` field for this computer. An earlier version of Drover
   refuses a configuration file that holds it: remove this computer from the list before going
   back to 0.9.0.

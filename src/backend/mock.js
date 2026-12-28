@@ -288,7 +288,7 @@ export function createMockBackend(search) {
       if (host.startsWith('down')) {
         return fail('unreachable')
       }
-      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: CHECK_COMMAND, windows: host.startsWith('windows') }
+      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: CHECK_COMMAND, windows: host.startsWith('windows'), windowsEngine: false }
     },
     localAvailable: async () => params.get('local') !== 'off' && !machines.some((machine) => machine.local),
     async machineAddLocal(label) {
