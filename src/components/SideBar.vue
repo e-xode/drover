@@ -50,6 +50,15 @@ function sessionsOf(machineId) {
   return fleet.sessions[machineId] || []
 }
 
+function sessionCount(machineId) {
+  const count = sessionsOf(machineId).length
+  return t('sessions.count', { count }, count)
+}
+
+function tabCount(session) {
+  return t('sessions.tabs', { count: session.tabs.length }, session.tabs.length)
+}
+
 function dragClasses(group, id) {
   if (drag.value?.group !== group) {
     return null
@@ -128,6 +137,18 @@ function engineOf(machineId) {
   return fleet.engine[machineId]
 }
 
+function needsOf(machineId) {
+  return fleet.status[machineId]?.needs
+}
+
+function canInstall(machineId) {
+  return ['engine_required', 'engine_lost'].includes(needsOf(machineId)?.code)
+}
+
+function newSessionLabel(machineId) {
+  return canInstall(machineId) ? t('machines.engineFirst') : t('machines.newSession')
+}
+
 function isConnecting(machineId) {
   return fleet.status[machineId]?.state === 'loading'
 }
@@ -152,6 +173,24 @@ function isConnecting(machineId) {
       >
         <header class="machine__header">
           <span v-if="!isRenaming(machine.id)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, MACHINES, machine.id)"><AppIcon name="grip" /></span>
+          <span class="machine__dot" :class="`machine__dot--${fleet.status[machine.id]?.state || 'idle'}`" aria-hidden="true"></span>
+          <InlineRename
+            v-if="isRenaming(machine.id)"
+            :value="machine.label"
+            :label="t('machines.rename')"
+            :maxlength="64"
+            @submit="(label) => renameMachine(machine.id, label)"
+            @cancel="renaming = null"
+          />
+          <span v-else class="machine__title" :title="`${machine.user}@${machine.host}`" @pointerdown="press($event, MACHINES, machine.id)" @dblclick="startRename(machine.id)">
+            <span class="machine__label">{{ machine.label }}</span>
+            <template v-if="isCollapsed(machine.id) && fleet.status[machine.id]?.state === 'ok'">
+              <span class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
+              <span v-if="sessionsOf(machine.id).some(isActive)" class="session__activity" role="img" :aria-label="t('sessions.active')" :title="t('sessions.active')"></span>
+            </template>
+          </span>
+          <button class="button button--ghost button--icon" type="button" :title="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
+          <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
           <button
             class="button button--ghost button--icon machine__toggle"
             type="button"
@@ -162,22 +201,6 @@ function isConnecting(machineId) {
           >
             <AppIcon name="chevron" />
           </button>
-          <span class="machine__dot" :class="`machine__dot--${fleet.status[machine.id]?.state || 'idle'}`" aria-hidden="true"></span>
-          <InlineRename
-            v-if="isRenaming(machine.id)"
-            :value="machine.label"
-            :label="t('machines.rename')"
-            :maxlength="64"
-            @submit="(label) => renameMachine(machine.id, label)"
-            @cancel="renaming = null"
-          />
-          <span v-else class="machine__label" :title="`${machine.user}@${machine.host}`" @pointerdown="press($event, MACHINES, machine.id)" @dblclick="startRename(machine.id)">{{ machine.label }}</span>
-          <template v-if="isCollapsed(machine.id) && fleet.status[machine.id]?.state === 'ok'">
-            <span v-if="sessionsOf(machine.id).some(isActive)" class="session__activity" role="img" :aria-label="t('sessions.active')" :title="t('sessions.active')"></span>
-            <span class="machine__count" :title="t('sessions.count', { count: sessionsOf(machine.id).length }, sessionsOf(machine.id).length)">{{ sessionsOf(machine.id).length }}</span>
-          </template>
-          <button class="button button--ghost button--icon" type="button" :title="t('machines.newSession')" :aria-label="t('machines.newSession')" :disabled="creating !== null" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
-          <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
         </header>
 
         <div v-if="errorOf(machine.id)" class="machine__notice" role="alert">
@@ -188,9 +211,6 @@ function isConnecting(machineId) {
               {{ t('machines.hostKeyReview') }}
             </button>
             <template v-else>
-              <button v-if="errorOf(machine.id).code === 'tmux_missing'" class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
-                {{ engineOf(machine.id)?.installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
-              </button>
               <button v-if="['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                 {{ t('machines.fix') }}
               </button>
@@ -201,6 +221,15 @@ function isConnecting(machineId) {
           </div>
         </div>
         <p v-else-if="isConnecting(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
+        <div v-else-if="needsOf(machine.id) && !isCollapsed(machine.id)" class="machine__notice">
+          <p class="muted">{{ t(errorKey(needsOf(machine.id))) }}</p>
+          <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
+          <div v-if="canInstall(machine.id)" class="machine__actions">
+            <button class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
+              {{ engineOf(machine.id)?.installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
+            </button>
+          </div>
+        </div>
         <p v-else-if="!isCollapsed(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
 
         <div v-if="failure?.machineId === machine.id" class="machine__notice" role="alert">
@@ -239,7 +268,7 @@ function isConnecting(machineId) {
             >
               <span class="session__name">{{ session.label }}</span>
               <span v-if="isActive(session)" class="session__activity" :title="t('sessions.active')"></span>
-              <span class="session__count">{{ t('sessions.tabs', { count: session.tabs.length }, session.tabs.length) }}</span>
+              <span class="session__count" role="img" :aria-label="tabCount(session)" :title="tabCount(session)">{{ session.tabs.length }}</span>
             </button>
           </li>
         </ul>

@@ -9,6 +9,10 @@ pub const FAILED_MARKER: &str = "__drover_engine_failed";
 pub const LOST: &str = "echo 'drover-engine: unreachable' >&2; exit 1";
 pub const UNUSABLE_MARKER: &str = "__drover_engine_unusable";
 pub const UNSAFE_MARKER: &str = "__drover_engine_unsafe";
+pub const REQUIRED_MARKER: &str = "__drover_engine_required";
+pub const LOST_MARKER: &str = "__drover_engine_lost";
+pub const OTHER_MARKER: &str = "__drover_engine_other";
+pub const PATH: &str = r#""$HOME/.local/share/drover/engine/drover-engine""#;
 pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ -z "$e" ] || if l="$("$e" list 2>&1)"; then printf '%s\n' "$l"; else case "$l" in *unsafe_runtime*) echo __drover_engine_unsafe;; *) echo __drover_engine_failed;; esac; fi"#;
 const UNREACHABLE: &str = "drover-engine: unreachable";
 const UNSAFE_RUNTIME: &str = "drover-engine: unsafe_runtime";
@@ -22,7 +26,7 @@ const PLACE: &str = r#"d="$HOME/.local/share/drover/engine"; f="$d/drover-engine
 
 pub fn locate() -> String {
     format!(
-        r#"e="$HOME/.local/share/drover/engine/drover-engine"; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; else e=; fi; held() {{ _s="${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}"; _s="${{_s%/}}/drover-$(id -u)"; [ -d "$_s" ] && [ -O "$_s" ] && [ -S "$_s/engine.sock" ] && [ -O "$_s/engine.sock" ] && [ -r /proc/net/unix ] || return 1; while read -r _a _b _c _f _t _g _i _p; do [ "$_f" != 00010000 ] || [ "$_p" != "$_s/engine.sock" ] || return 0; done < /proc/net/unix; return 1; }}; [ -n "$e" ] || [ "$x" = other ] || ! held || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
+        r#"e={PATH}; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e "$e" ]; then x=unusable; e=; else e=; fi; held() {{ _s="${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}"; _s="${{_s%/}}/drover-$(id -u)"; [ -d "$_s" ] && [ -O "$_s" ] && [ -S "$_s/engine.sock" ] && [ -O "$_s/engine.sock" ] && [ -r /proc/net/unix ] || return 1; while read -r _a _b _c _f _t _g _i _p; do [ "$_f" != 00010000 ] || [ "$_p" != "$_s/engine.sock" ] || return 0; done < /proc/net/unix; return 1; }}; [ -n "$e" ] || [ "$x" = other ] || ! held || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
     )
 }
 
@@ -113,9 +117,6 @@ pub fn refused(output: &ExecOutput) -> Result<(), CoreError> {
     if output.stderr.contains(UNREACHABLE) {
         return Err(CoreError::EngineUnreachable);
     }
-    if marks(&output.stdout, UNUSABLE_MARKER) {
-        return Err(CoreError::EngineUnusable);
-    }
     Ok(())
 }
 
@@ -129,13 +130,18 @@ pub fn check_listed(output: &str) -> Result<(), CoreError> {
         .filter_map(|line| line.strip_prefix(VERSION_MARKER))
         .filter_map(|rest| rest.strip_prefix('|'))
         .try_for_each(check_version)?;
-    if marks(output, UNSAFE_MARKER) {
-        return Err(CoreError::EngineUnsafe);
+    let states = [
+        (OTHER_MARKER, CoreError::EngineVersion),
+        (UNSAFE_MARKER, CoreError::EngineUnsafe),
+        (FAILED_MARKER, CoreError::EngineUnreachable),
+        (LOST_MARKER, CoreError::EngineLost),
+        (UNUSABLE_MARKER, CoreError::EngineUnusable),
+        (REQUIRED_MARKER, CoreError::EngineRequired),
+    ];
+    match states.into_iter().find(|(marker, _)| marks(output, marker)) {
+        Some((_, state)) => Err(state),
+        None => Ok(()),
     }
-    if marks(output, FAILED_MARKER) {
-        return Err(CoreError::EngineUnreachable);
-    }
-    Ok(())
 }
 
 fn marked<'a>(output: &'a str, marker: &str) -> Option<&'a str> {
@@ -455,12 +461,15 @@ mod tests {
             check_listed(unsafe_folder).unwrap_err().code(),
             "engine_unsafe"
         );
-        assert_eq!(
-            refused(&answer(0, "__drover_engine_unusable\n"))
-                .unwrap_err()
-                .code(),
-            "engine_unusable"
-        );
+        for (marker, code) in [
+            ("__drover_engine_other", "engine_version"),
+            ("__drover_engine_lost", "engine_lost"),
+            ("__drover_engine_unusable", "engine_unusable"),
+            ("__drover_engine_required", "engine_required"),
+        ] {
+            let listed = format!("{marker}\n");
+            assert_eq!(check_listed(&listed).unwrap_err().code(), code);
+        }
         for (said, code) in [
             ("drover-engine: unreachable\n", "engine_unreachable"),
             ("drover-engine: unsafe_runtime\n", "engine_unsafe"),

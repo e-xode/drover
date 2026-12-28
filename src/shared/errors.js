@@ -35,6 +35,8 @@ export const KNOWN = new Set([
   'engine_unreachable',
   'engine_unusable',
   'engine_unsafe',
+  'engine_required',
+  'engine_lost',
   'io',
   'ssh'
 ])
@@ -51,6 +53,11 @@ const STOPPING = new Set([
 
 export function stopsRetrying(error) {
   return Boolean(error) && STOPPING.has(normalizeError(error).code)
+}
+
+export function stopsTab(error, tab) {
+  const aboutTheEngineOnly = !tab.engine && normalizeError(error).code.startsWith('engine_')
+  return stopsRetrying(error) && !aboutTheEngineOnly
 }
 
 export function normalizeError(error) {

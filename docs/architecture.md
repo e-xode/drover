@@ -65,7 +65,12 @@ connections, stays `unreachable`. The user
 may paste the output of the command: the interface compares it, and trusting stays a click.
 
 `machine_test` then connects with the trusted host key and the chosen key, or a key file not yet
-imported, checks that the machine has the session engine or `tmux`, and stores nothing. The machine is saved only when it passes. A change of
+imported, checks that the machine can keep sessions, and stores nothing. It reports two things
+only: `engine_required`, a machine the engine is offered on that does not have it, and
+`tmux_missing`, a machine the engine does not exist for that has no `tmux`. The machine is saved
+when it passes. On `engine_required`, adding opens a step whose button saves the machine and
+installs the engine; editing saves and leaves the notice of the sidebar, so that changing a key is
+never blocked. A change of
 name alone is saved at once. `machine_update` keeps the id and the position: a new address or port
 is written only together with its host key, and replacing the host key of an unchanged address
 remains `machine_trust_host_key`.
@@ -117,45 +122,64 @@ in `/tmp/drover-<uid>/`. It relays the bytes of a program as they come and adds 
 on attach it first sends a reset, the history it holds and a redraw. Scrolling belongs to xterm.js.
 
 The core keeps no memory of which machine has it. Every script sent starts by looking for that
-file and asking its version (`engine_cli::locate`), and `tmux.rs` composes "the engine if it is
-there, tmux otherwise". Every script goes to the machine as one argument of `/bin/sh -c`
-(`names::through_sh`, called in `manager.rs`), written so that bash, zsh, dash and fish read the
-same words: the login shell only starts `sh`.
+file and asking its version (`engine_cli::locate`); the listing, the check and the creation scripts
+then give a verdict (`tmux.rs`), in the same run, so there is no extra round trip. The engine is
+offered on the system this build carries it for (`engine_bundle::bundled_system`, `uname -sm` on
+the machine, asked only when no usable engine is there). On such a system it is required: nothing
+new is started without it. Elsewhere, and in a build without an engine, `tmux` keeps the sessions.
+Every script goes to the machine as one argument of `/bin/sh -c` (`names::through_sh`, called in
+`manager.rs`), written so that bash, zsh, dash and fish read the same words: the login shell only
+starts `sh`.
 
-| Action | With the engine | Otherwise |
+| Machine | Tmux sessions | New session or tab | Listing says |
+| --- | --- | --- | --- |
+| Engine ready | listed, usable | engine | nothing |
+| Engine offered, file absent | listed, usable | refused | `engine_required`, offers to install |
+| Engine offered, file there but unable to run | listed, usable | refused | `engine_unusable` |
+| Daemon running, file gone | listed, usable | refused | `engine_lost`, offers to install |
+| Daemon running, file unable to run; or mute | listed, usable | refused | `engine_unreachable` |
+| Another contract | listed, usable | refused | `engine_version` |
+| Runtime directory refused | listed, usable | refused | `engine_unsafe` |
+| No engine for this system, `tmux` there | listed, usable | tmux | nothing |
+| No engine for this system, no `tmux` | none | refused | error `tmux_missing` |
+
+`sessions_list` returns `{ sessions, engine }`: what could be listed, and the refusal if there is
+one. `__drover_tmux` separates the engine's rows from those of `tmux`, and each tab says which one
+keeps it (`Tab.engine`). In the states where engine sessions may be hidden (`engine_lost`,
+`engine_unreachable`, `engine_version`, `engine_unsafe`) the interface keeps the engine tabs it
+already shows (`src/shared/sessions.js`), and renaming or ordering sessions is refused, because the
+list may be incomplete. The machine itself enforces the rule: the creation script ends before
+starting anything when the verdict refuses.
+
+| Action | On a tab of the engine | On a tab of `tmux` |
 | --- | --- | --- |
-| Guard | passes | passes with `tmux`; without either, `tmux_missing` |
-| List | `drover-engine version`, `drover-engine list`, then the tmux list when tmux is there: one list, read by `parse_list` | the tmux list |
+| List | `drover-engine version`, `drover-engine list` | `tmux list-sessions` |
 | New tab | `drover-engine new <tab> --cols --rows [--directory] [--order]` | `tmux new-session` |
 | Title, stop, attach | the engine when `drover-engine has <tab>` says the tab is its own (`attach` gets `--history` from the scrollback setting) | tmux |
 | Rename a session | every new name is checked in both; each tab is renamed where it lives | tmux |
-| Order | `drover-engine order <n> <tabs>` and the tmux option | the tmux option |
+| Order | `drover-engine order <n> <tabs>` | the tmux option `@drover_order` |
 
-So tabs already in tmux stay listed and usable, new tabs go to the engine, and names never collide
-because they are chosen from the one list. An engine that answers another contract number than the
-core's (`engine_cli::CONTRACT`) makes the listing fail with `engine_version`: it is neither driven
-nor replaced. The states of an engine that cannot be driven are kept apart, on one rule: whenever
-the engine may hold sessions, the listing fails instead of leaving them out.
+Names never collide because they are chosen from the one list. An engine that answers another
+contract number than the core's (`engine_cli::CONTRACT`) is neither driven nor replaced.
 
-- **It does not answer** (its code `unreachable`, or a failure of `list`): the listing fails with
-  `engine_unreachable`, never an empty list. For one tab (`has` failing other than "unknown tab"),
-  the script uses tmux only if tmux holds that very tab; otherwise it ends with a non-zero status.
-  `attach` then writes nothing: a pane receives no byte that a program did not write, so its
-  reconnection delays keep growing and stop after the last one.
-  Renaming a session stops before the first rename. A live daemon with no engine to ask is this state
-  too, whether the file is missing, not executable or prints no version: with or without tmux,
-  every guarded script fails and `attach` falls back to tmux only for a tab tmux holds. A daemon
-  counts as live only when `/tmp/drover-<uid>` and its `engine.sock` belong to the account
-  (`[ -O ]`) and `/proc/net/unix` lists that path as listening now (`engine_cli::locate`, function
-  `held`). A socket left by a killed daemon, one in a folder of another account, or a machine
-  without `/proc` changes nothing: a machine with tmux that never had the engine is driven as if
-  `/tmp` were empty.
-- **The file cannot run there** (`version` prints nothing and there is no socket: a home shared
-  with another architecture): no engine session can exist, so the machine is driven with tmux
-  exactly as if the file were absent. Without tmux, every guarded script answers `engine_unusable`.
-- **Its runtime directory is refused** (`unsafe_runtime`): the listing and every engine command
-  fail with `engine_unsafe`, with or without tmux, since a daemon may still hold sessions there.
-- **Another contract**: `engine_version`, as above; only `version` is ever asked of it.
+- **It does not answer** (its code `unreachable`, or a failure of `list`): `engine_unreachable`.
+  For one tab (`has` failing other than "unknown tab"), the script uses tmux only if tmux holds
+  that very tab; otherwise it ends with a non-zero status. `attach` then writes nothing: a pane
+  receives no byte that a program did not write, so its reconnection delays keep growing and stop
+  after the last one. A live daemon with no engine to ask never counts as "no engine": `engine_lost`
+  when the file is gone, `engine_unreachable` when it is there but unable to run. Titles, renaming
+  and ordering fail, and `attach` falls back to tmux only for a tab tmux holds. A daemon counts as
+  live only when `/tmp/drover-<uid>` and its `engine.sock` belong to the account (`[ -O ]`) and
+  `/proc/net/unix` lists that path as listening now (`engine_cli::locate`, function `held`). A
+  socket left by a killed daemon, one in a folder of another account, or a machine without `/proc`
+  changes nothing.
+- **The file cannot run there** (not executable, or `version` prints nothing, and there is no
+  daemon): no engine session can exist. Where the engine is offered it is `engine_unusable`: the
+  file is never written over, so nothing is offered until the user removes it. Elsewhere the file is
+  ignored.
+- **Its runtime directory is refused** (`unsafe_runtime`): every engine command fails with
+  `engine_unsafe`, since a daemon may still hold sessions there.
+- **Another contract**: `engine_version`; only `version` is ever asked of it.
 
 Installing is `Drover::engine_install`, called by the command `engine_install(machineId)` and by
 nothing else: no listing, test, reconnection or timer reaches it. It uses the machine's connection,
@@ -221,9 +245,12 @@ sessions on its own, and the five-second poll starts at that moment.
 
 In a browser (`npm run dev`), `src/backend/mock.js` stands in for the machine. Query parameters:
 `?key=missing`, `?key=locked`, `?storage=passphrase`, `?empty`, `?refused` (adds a machine that
-refuses the key), `?windows` (adds a Windows machine), `?notmux` (adds a machine without tmux, where
-the engine can be installed), `?latency=<ms>`. A new machine whose host starts with `windows`,
-`notmux` (`notmux-arm` refuses the engine), `refused` or `down` behaves accordingly. Visual checks use it.
+refuses the key), `?windows` (adds a Windows machine), `?notmux` (adds a bare x86_64 server, where
+the engine is to be installed), `?engine=<code>` (adds a machine with tmux sessions whose engine is
+in that state, for instance `engine_required` or `engine_lost`), `?install=fail` (installing the
+engine fails), `?latency=<ms>`. A new machine whose host starts with `windows`,
+`notmux` (`notmux-arm` stands for a system without the engine and without tmux), `refused` or
+`down` behaves accordingly. Visual checks use it.
 
 ## Tests
 
@@ -236,8 +263,10 @@ the engine can be installed), `?latency=<ms>`. A new machine whose host starts w
   SSH server in a container: key authorisation, host key check, session creation, output, detach,
   reattach from a fresh process, refusal of an unknown device key and of a wrong host key, a key
   tried without saving anything, missing `tmux`, a single authentication for a refused machine, and
-  a server that hangs up at the first refused key. With the engine, on a user without `tmux`: a
-  listing writes nothing, a wrong digest, a cut copy and another contract leave nothing behind, the
-  rights of the installed file, sessions that come back with their history, title, order, renaming,
-  a flood in one tab that is held back and does not delay another; on a user with `tmux`: tmux tabs
-  stay usable beside new engine tabs. Both end by the removal the README gives.
+  a server that hangs up at the first refused key. The `tmux` scenarios run through a `Drover`
+  that offers no engine, as on a system without one. With the engine, on a user without `tmux`: a
+  listing writes nothing and creation is refused, a wrong digest, a cut copy and another contract
+  leave nothing behind, the engine is installed on request and keeps sessions, a flood in one tab is
+  held back and does not delay another; on a user with `tmux`: tmux tabs stay usable before and
+  after the installation, nothing new starts without the engine, and a removed file, installed
+  again, gives its sessions back. Both end by the removal the README gives.

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
 import { tabLabel } from '../shared/names'
-import { actions } from '../stores/fleet'
+import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
 import KeyBar from './KeyBar.vue'
@@ -25,6 +25,7 @@ const closing = ref(false)
 const error = ref('')
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
+const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
 
 watch(
   () => props.focused,
@@ -118,7 +119,7 @@ async function stop(tab) {
         </div>
       </div>
       <div class="session-pane__add">
-        <button class="button button--ghost button--icon" type="button" :disabled="busy" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
+        <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
         <button class="button button--ghost button--icon" type="button" :title="t('focus.enter')" :aria-label="t('focus.enter')" @click="emit('focus-mode')">
           <AppIcon name="expand" />
         </button>

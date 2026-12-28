@@ -11,7 +11,6 @@ import DeviceKeyDialog from './DeviceKeyDialog.vue'
 import HostKeyCheck from './HostKeyCheck.vue'
 import KeyChoice from './KeyChoice.vue'
 
-const TMUX_INSTALL = 'sudo apt install tmux'
 const WINDOWS_ADMIN_KEYS = 'C:\\ProgramData\\ssh\\administrators_authorized_keys'
 
 const props = defineProps({
@@ -138,8 +137,8 @@ async function fail(err) {
     refusedAt.value = step.value === 'authorize' ? new Date().toLocaleTimeString(locale.value) : ''
     refused = true
     step.value = 'authorize'
-  } else if (code === 'tmux_missing') {
-    step.value = 'tmux'
+  } else if (code === 'engine_required') {
+    step.value = 'engine'
   } else if (code === 'windows_machine') {
     step.value = 'form'
     windows.value = 'shell'
@@ -282,9 +281,8 @@ function remove() {
       <p v-if="refusedAt" class="error-text" role="alert">{{ t('machines.stillRefused', { time: refusedAt, user: values.user }) }}</p>
     </template>
     <template v-else>
-      <p>{{ t('machines.tmuxIntro') }}</p>
-      <p class="machine-dialog__step">{{ t('machines.tmuxInstead') }}</p>
-      <CopyField :value="TMUX_INSTALL" />
+      <p>{{ t('machines.engineIntro') }}</p>
+      <p class="machine-dialog__step">{{ t('machines.engineKeeps') }}</p>
     </template>
     <p v-if="busy && step === 'form' && !removing && !onlyName" class="muted" role="status">{{ t('machines.checking') }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
@@ -308,14 +306,9 @@ function remove() {
         <button v-if="step === 'identity'" class="button button--primary" type="button" :disabled="busy || different" @click="test">
           {{ busy ? t('machines.testing') : t('machines.trust') }}
         </button>
-        <template v-else-if="step === 'tmux'">
-          <button class="button" type="button" :disabled="busy" @click="test">
-            {{ busy && !installing ? t('machines.testing') : t('machines.testAgain') }}
-          </button>
-          <button class="button button--primary" type="button" :disabled="busy" @click="installEngine">
-            {{ installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
-          </button>
-        </template>
+        <button v-else-if="step === 'engine'" class="button button--primary" type="button" :disabled="busy" @click="installEngine">
+          {{ installing ? t('machines.engineInstalling') : t('machines.engineInstall') }}
+        </button>
         <button v-else class="button button--primary" type="button" :disabled="busy" @click="test">
           {{ busy ? t('machines.testing') : t('machines.test') }}
         </button>

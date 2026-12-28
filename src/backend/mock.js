@@ -18,8 +18,15 @@ function fail(code, message) {
   return Promise.reject({ code, message: message || code })
 }
 
-function tab(session, kind, index, idleSeconds, directory = '/home/dev') {
-  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds, title: '', directory }
+function tab(session, kind, index, idleSeconds, directory = '/home/dev', engine = true) {
+  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds, title: '', directory, engine }
+}
+
+function tmuxSessions() {
+  return [
+    { name: 'api', label: 'api', tabs: [tab('api', 'claude', 1, 4, '/home/dev', false), tab('api', 'bash', 2, 300, '/home/dev', false)] },
+    { name: 'docs', label: 'docs', tabs: [tab('docs', 'bash', 1, 900, '/home/dev', false)] }
+  ]
 }
 
 function banner(tmuxName) {
@@ -70,6 +77,11 @@ export function createMockBackend(search) {
     sessions.m6 = []
   }
 
+  if (params.has('engine')) {
+    machines.push({ id: 'm7', label: 'Build', host: 'engine.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
+    sessions.m7 = tmuxSessions()
+  }
+
   if (params.has('windows')) {
     machines.push({ id: 'm5', label: 'Desk', host: 'windows.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
     sessions.m5 = []
@@ -86,7 +98,26 @@ export function createMockBackend(search) {
   const engines = new Set()
 
   function lacksTmux(host) {
-    return host.startsWith('notmux') && !engines.has(host)
+    return host.startsWith('notmux-arm')
+  }
+
+  function engineState(host) {
+    if (engines.has(host)) {
+      return null
+    }
+    if (host === 'engine.example.test') {
+      return params.get('engine')
+    }
+    return host.startsWith('notmux') && !lacksTmux(host) ? 'engine_required' : null
+  }
+
+  function stateOf(machineId) {
+    return engineState(machines.find((item) => item.id === machineId)?.host || '')
+  }
+
+  function hidesSessions(machineId) {
+    const code = stateOf(machineId)
+    return code && !['engine_required', 'engine_unusable'].includes(code) ? code : null
   }
 
   const storedKeys = []
@@ -193,6 +224,9 @@ export function createMockBackend(search) {
       if (lacksTmux(host)) {
         return fail('tmux_missing')
       }
+      if (engineState(host) === 'engine_required') {
+        return fail('engine_required')
+      }
       return refusesKey(host) ? fail('auth_failed') : undefined
     },
     async machineUpdate(machineId, { hostKey, ...change }) {
@@ -239,6 +273,9 @@ export function createMockBackend(search) {
       if (host.startsWith('notmux-arm')) {
         return fail('engine_unsupported')
       }
+      if (params.get('install') === 'fail') {
+        return fail('engine_install_failed')
+      }
       engines.add(host)
     },
     async sessionsList(machineId) {
@@ -252,13 +289,20 @@ export function createMockBackend(search) {
       if (sessions[machineId] === null) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
       }
-      return (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) }))
+      const code = engineState(host)
+      return {
+        sessions: (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) })),
+        engine: code ? { code, message: code } : null
+      }
     },
     async machinesOrder(ids) {
       machines.splice(0, machines.length, ...inOrder(machines, ids, 'id'))
       return machines.map((machine) => ({ ...machine }))
     },
     async sessionsOrder(machineId, names) {
+      if (hidesSessions(machineId)) {
+        return fail(hidesSessions(machineId))
+      }
       sessions[machineId] = inOrder(sessions[machineId] || [], names, 'name')
     },
     async machineRename(machineId, label) {
@@ -270,6 +314,9 @@ export function createMockBackend(search) {
       if (!isValidSessionName(name)) {
         return fail('invalid_name')
       }
+      if (hidesSessions(machineId)) {
+        return fail(hidesSessions(machineId))
+      }
       if (sessions[machineId].some((item) => item.name === name)) {
         return fail('session_exists')
       }
@@ -279,6 +326,9 @@ export function createMockBackend(search) {
       target.label = name
     },
     async sessionCreate(machineId) {
+      if (stateOf(machineId)) {
+        return fail(stateOf(machineId))
+      }
       const list = sessions[machineId]
       const numbers = list.map((item) => Number(/^auto--(\d+)$/.exec(item.name)?.[1] || 0))
       const name = `auto--${Math.max(0, ...numbers) + 1}`
@@ -292,6 +342,9 @@ export function createMockBackend(search) {
       return { ...created, tabs: created.tabs.map((item) => ({ ...item })) }
     },
     async tabCreate(machineId, session, kind, fromTab) {
+      if (stateOf(machineId)) {
+        return fail(stateOf(machineId))
+      }
       const target = sessions[machineId].find((item) => item.name === session)
       if (!target) {
         return fail('invalid_name')

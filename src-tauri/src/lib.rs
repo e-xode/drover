@@ -7,7 +7,7 @@ use drover_core::machines::{Machine, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
 use drover_core::settings::Settings;
 use drover_core::ssh::Probe;
-use drover_core::tmux::{Session, Tab};
+use drover_core::tmux::{Listing, Session, Tab};
 use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -233,7 +233,7 @@ async fn engine_install(drover: Shared<'_>, machine_id: String) -> Result<(), Co
 }
 
 #[tauri::command]
-async fn sessions_list(drover: Shared<'_>, machine_id: String) -> Result<Vec<Session>, CoreError> {
+async fn sessions_list(drover: Shared<'_>, machine_id: String) -> Result<Listing, CoreError> {
     drover.sessions_list(&machine_id).await
 }
 

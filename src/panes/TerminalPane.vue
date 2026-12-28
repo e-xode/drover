@@ -5,7 +5,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { isPasteShortcut, pastedImage } from '../shared/clipboard'
-import { errorKey, stopsRetrying } from '../shared/errors'
+import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
 import { createWriteQueue } from '../shared/writeQueue'
@@ -157,7 +157,8 @@ async function onExit(failure) {
   }
   state.value = 'disconnected'
   await actions.refreshSessions(props.machineId)
-  if (disposed || stopsRetrying(failure) || stopsRetrying(fleet.status[props.machineId]?.error)) {
+  const status = fleet.status[props.machineId]
+  if (disposed || stopsRetrying(failure) || stopsTab(status?.error || status?.needs, props.tab)) {
     return
   }
   if (attempts < RETRY_DELAYS_MS.length) {

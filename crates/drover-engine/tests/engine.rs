@@ -114,7 +114,7 @@ impl Engine {
     }
 
     fn sessions(&self) -> Vec<Session> {
-        parse_list(&self.ok(&["list"])).unwrap()
+        parse_list(&self.ok(&["list"])).unwrap().sessions
     }
 
     fn directory(&self) -> PathBuf {

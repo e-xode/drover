@@ -1,7 +1,7 @@
 # CLAUDE.md — Drover
 
-> Tauri 2 client (Linux, Windows, Android) for coding agents running in tmux on remote machines.
-> Vue 3 interface, Rust core. Public repository, MIT licence.
+> Tauri 2 client (Linux, Windows, Android) for coding agents running on remote machines, in
+> Drover's own session engine or in tmux. Vue 3 interface, Rust core. Public repository, MIT licence.
 
 ## Stack
 
@@ -39,7 +39,10 @@ user's explicit action.
 interface sends names and choices, never shell text.
 
 **The session engine runs on the user's machine** — `crates/drover-engine` is installed only after
-the user's click for that machine and an installed engine is never overwritten. A tab starts the
+the user's click for that machine and an installed engine is never overwritten. Where the engine
+exists (Linux x86_64), no new session or tab is started without it; elsewhere tmux keeps the
+sessions. Sessions already in tmux stay listed and usable everywhere, and a session that may still
+run is never shown as gone. A tab starts the
 user's login shell and, for an agent, types into it one word from a closed list, chosen by the
 tab's kind. The engine writes no terminal content to disk or logs. It adds nothing to the live
 stream of a program; on attach it sends a reset, the history it holds and a redraw.
