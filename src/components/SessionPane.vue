@@ -39,7 +39,8 @@ const root = ref(null)
 const waiting = computed(() => waitingCount(fleet))
 const menuLabel = computed(() => (waiting.value > 0 ? t('sessions.menuWaiting', { count: waiting.value }, waiting.value) : t('sessions.menu')))
 
-function seeActiveTab() {
+async function seeActiveTab() {
+  await nextTick()
   const tab = props.session.tabs.find((item) => item.tmuxName === props.activeTab)
   if (tab && props.visible && document.visibilityState === 'visible' && root.value?.offsetParent) {
     actions.markSeen(props.machine.id, tab)
@@ -51,7 +52,7 @@ function settle() {
   settled.value = true
 }
 
-watch(() => [props.session, props.activeTab, props.visible], seeActiveTab, { flush: 'post' })
+watch(() => [props.session, props.activeTab, props.visible], seeActiveTab)
 watch(() => props.activeTab, settle)
 onMounted(() => {
   document.addEventListener('visibilitychange', seeActiveTab)

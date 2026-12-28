@@ -313,6 +313,7 @@ watch(
   () => props.active,
   async (active) => {
     if (!active) {
+      terminal.blur()
       gpu.release()
       return
     }

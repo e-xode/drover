@@ -17,7 +17,8 @@ All notable changes to Drover are documented here. The format follows
   left aside for listing and for a new tab. A session kept behind is closed when it, its machine
   or its connection goes away, when it is renamed, and when the key is locked. Only the session
   on screen takes the keyboard, copies a selection, receives a pasted image, marks a finished tab
-  as seen and uses the graphics card.
+  as seen and uses the graphics card. A terminal that is not on screen sends no size to its
+  machine: it is fitted, and the machine told, when it is shown.
 - **A session opened for the first time shows its tab first.** The tab on screen attaches alone;
   the other tabs of the session attach once it has received its first screen, or after one
   second.

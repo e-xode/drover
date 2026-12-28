@@ -21,8 +21,9 @@ export function createPaneGrid({ terminal, fit, frame, remember }) {
       if (frame.cols === 0) {
         return false
       }
-      terminal.resize(frame.cols, frame.rows)
-      tell()
+      if (!told) {
+        terminal.resize(frame.cols, frame.rows)
+      }
       return true
     },
     attached(asked, send) {
