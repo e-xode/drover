@@ -52,6 +52,15 @@ const CASES: [Case; 5] = [
     },
 ];
 
+const FORMS: [(&str, &[u8]); 6] = [
+    ("plain text", b"plain-7501"),
+    ("cursor key sequence", b"\x1b[A"),
+    ("bracketed paste", b"\x1b[200~7501;reply\x1b[201~"),
+    ("private CSI report", b"\x1b[?7501;2$y"),
+    ("DCS string", b"\x1bP7501;reply\x1b\\"),
+    ("APC string", b"\x1b_7501;reply\x1b\\"),
+];
+
 fn body(kind: &str, index: usize) -> Vec<u8> {
     let mut text = format!("\x1b]7501;{kind}-{index};working;permission");
     if CASES[index].long {
@@ -149,6 +158,21 @@ pub fn child(mode: &str, result: &str) -> io::Result<()> {
         let hex: String = got.iter().map(|byte| format!("{byte:02x}")).collect();
         lines.push_str(&format!("{index} {hex}\n"));
     }
+    for (index, (_, form)) in FORMS.iter().enumerate() {
+        write!(output, "extra-{index}\r\n")?;
+        output.flush()?;
+        let mut got = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while find(&got, form).is_none() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match received.recv_timeout(left) {
+                Ok(bytes) => got.extend_from_slice(&bytes),
+                Err(_) => break,
+            }
+        }
+        let hex: String = got.iter().map(|byte| format!("{byte:02x}")).collect();
+        lines.push_str(&format!("x{index} {hex}\n"));
+    }
     fs::write(result, lines)
 }
 
@@ -188,7 +212,8 @@ pub fn run(mode: &str) -> Vec<Line> {
     let mut seen = Vec::new();
     let mut scanned = 0;
     let mut replied = [false; CASES.len()];
-    let deadline = Instant::now() + Duration::from_secs(45);
+    let mut offered = [false; FORMS.len()];
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut quiet_since_exit = None;
     while Instant::now() < deadline {
         match chunks.recv_timeout(Duration::from_millis(50)) {
@@ -207,6 +232,14 @@ pub fn run(mode: &str) -> Vec<Line> {
                 }
             }
         }
+        for (index, done) in offered.iter_mut().enumerate() {
+            if !*done && find(&seen, format!("extra-{index}").as_bytes()).is_some() {
+                *done = true;
+                if let Err(error) = console.input.write_all(FORMS[index].1) {
+                    eprintln!("form {index} not written: {error}");
+                }
+            }
+        }
         for (index, done) in replied.iter_mut().enumerate() {
             if !*done && find(&seen, format!("after-{index}").as_bytes()).is_some() {
                 *done = true;
@@ -217,6 +250,7 @@ pub fn run(mode: &str) -> Vec<Line> {
         }
     }
     let finished = console.wait(Duration::from_secs(1));
+    let forms_sent = offered;
     if !finished {
         console.kill();
     }
@@ -268,6 +302,23 @@ pub fn run(mode: &str) -> Vec<Line> {
             },
             back.map(|end| format!("the reply intact, then {end}"))
                 .unwrap_or_else(|| format!("no reply, only \"{}\"", escape(&got, 120))),
+        )));
+    }
+    for (index, (label, form)) in FORMS.iter().enumerate() {
+        let got = received
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("x{index} ")))
+            .map(unhex)
+            .unwrap_or_default();
+        lines.push(note(format!(
+            "other form {index} ({label}, \"{}\") written to the pseudoconsole input{}: program read {}",
+            escape(form, 60),
+            if forms_sent[index] { "" } else { " was never sent" },
+            if find(&got, form).is_some() {
+                "it intact".to_string()
+            } else {
+                format!("\"{}\"", escape(&got, 120))
+            }
         )));
     }
     if outward_count < CASES.len() {

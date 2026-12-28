@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -135,6 +135,47 @@ fn run(mut command: Command, input: Stdio, limit: Duration) -> Outcome {
     let err = drain(child.stderr.take());
     let (code, timed_out) = wait(&mut child, started, limit);
     let elapsed = started.elapsed();
+    Outcome {
+        code,
+        out: out.join().unwrap_or_default(),
+        err: err.join().unwrap_or_default(),
+        elapsed,
+        timed_out,
+    }
+}
+
+fn run_fed(mut command: Command, bytes: Vec<u8>, limit: Duration) -> Outcome {
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let started = Instant::now();
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            return Outcome {
+                code: None,
+                out: Vec::new(),
+                err: format!("not started: {error}").into_bytes(),
+                elapsed: Duration::ZERO,
+                timed_out: false,
+            }
+        }
+    };
+    let feeder = child.stdin.take().map(|mut pipe| {
+        thread::spawn(move || {
+            if let Err(error) = pipe.write_all(&bytes) {
+                eprintln!("input not written to its end: {error}");
+            }
+        })
+    });
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
+    let (code, timed_out) = wait(&mut child, started, limit);
+    let elapsed = started.elapsed();
+    if let Some(feeder) = feeder {
+        let _ = feeder.join();
+    }
     Outcome {
         code,
         out: out.join().unwrap_or_default(),
@@ -293,39 +334,59 @@ impl Driver {
     }
 
     fn upload(&self, port: &str, user: &str, target: &str) -> (bool, String) {
-        let script = format!(
-            "$ErrorActionPreference='Stop';$d=Join-Path $env:LOCALAPPDATA '{FOLDER}';[void][IO.Directory]::CreateDirectory($d);$t=Join-Path $d '{target}.part';$i=[Console]::OpenStandardInput();$o=[IO.File]::Create($t);$i.CopyTo($o);$o.Close();$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $t).Hash.ToLower();Move-Item -Force -LiteralPath $t -Destination (Join-Path $d '{target}');[Console]::Out.Write('uploaded '+$h)"
-        );
-        let remote = format!(
-            "powershell -NoProfile -NonInteractive -EncodedCommand {}",
-            encoded_script(&script)
-        );
-        let (bytes, input) = match (fs::read(&self.binary), File::open(&self.binary)) {
-            (Ok(bytes), Ok(input)) => (bytes, input),
-            _ => return (false, format!("{} not readable on the runner", self.binary)),
+        let bytes = match fs::read(&self.binary) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return (
+                    false,
+                    format!("{} not readable on the runner: {error}", self.binary),
+                )
+            }
         };
         let wanted = sha256(&bytes);
-        let outcome = run(
-            self.ssh(port, user, &remote),
-            Stdio::from(input),
-            Duration::from_secs(120),
-        );
-        if outcome.text().contains(&format!("uploaded {wanted}")) {
-            let text = format!(
-                "{} bytes sent on the input of an encoded script of {} characters arrived with SHA-256 {}... in {} ms",
-                bytes.len(),
-                remote.len(),
-                &wanted[..16],
-                outcome.elapsed.as_millis()
+        let copies = [
+            ("until the end of its input", "$i.CopyTo($o)".to_string()),
+            (
+                "for the announced length",
+                format!(
+                    "$n={};$b=New-Object byte[] 65536;$r=0;while($r -lt $n){{$c=$i.Read($b,0,[Math]::Min($b.Length,$n-$r));if($c -le 0){{break}};$o.Write($b,0,$c);$r+=$c}}",
+                    bytes.len()
+                ),
+            ),
+        ];
+        let mut failures = Vec::new();
+        for (way, copy) in copies {
+            let script = format!(
+                "$ErrorActionPreference='Stop';$d=Join-Path $env:LOCALAPPDATA '{FOLDER}';[void][IO.Directory]::CreateDirectory($d);$t=Join-Path $d '{target}.part';$i=[Console]::OpenStandardInput();$o=[IO.File]::Create($t);{copy};$o.Close();$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $t).Hash.ToLower();Move-Item -Force -LiteralPath $t -Destination (Join-Path $d '{target}');[Console]::Out.Write('uploaded '+$h)"
             );
-            return (true, text);
+            let remote = format!(
+                "powershell -NoProfile -NonInteractive -EncodedCommand {}",
+                encoded_script(&script)
+            );
+            let outcome = run_fed(
+                self.ssh(port, user, &remote),
+                bytes.clone(),
+                Duration::from_secs(60),
+            );
+            if outcome.text().contains(&format!("uploaded {wanted}")) {
+                let text = format!(
+                    "{} bytes piped to an encoded script of {} characters that reads {way} arrived with SHA-256 {}... in {} ms{}",
+                    bytes.len(),
+                    remote.len(),
+                    &wanted[..16],
+                    outcome.elapsed.as_millis(),
+                    if failures.is_empty() { String::new() } else { format!("; before that: {}", failures.join("; ")) }
+                );
+                return (true, text);
+            }
+            failures.push(format!("reading {way}: {}", outcome.describe()));
         }
         (
             false,
             format!(
-                "wanted SHA-256 {}..., {}",
+                "wanted SHA-256 {}...; {}",
                 &wanted[..16],
-                outcome.describe()
+                failures.join("; ")
             ),
         )
     }
