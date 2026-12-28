@@ -4,6 +4,16 @@ export function newKeySelection(choice = '') {
   return { choice, path: '', filePassphrase: '', listed: false }
 }
 
+const SETUP_TITLES = { missing: 'key.createTitle', locked: 'key.unlockTitle', unreadable: 'key.unreadableTitle' }
+
+export function keySetupTitle(state, mode) {
+  return mode === 'import' ? 'key.importTitle' : SETUP_TITLES[state] || 'key.dialogTitle'
+}
+
+export function needsDeviceKey(selection, keyState) {
+  return !selection.choice && keyState !== 'ready'
+}
+
 export function isKeySelectionComplete({ choice, path, missing }) {
   if (missing) {
     return false

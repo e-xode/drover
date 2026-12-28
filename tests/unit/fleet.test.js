@@ -4,7 +4,16 @@ import { createMockBackend } from '../../src/backend/mock'
 import { normalizeError } from '../../src/shared/errors'
 import { createFleetActions } from '../../src/stores/fleet'
 
-function setup(search = '') {
+function memory() {
+  const values = new Map()
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key)
+  }
+}
+
+function setup(search = '', storage = undefined) {
   const state = reactive({
     ready: false,
     startupError: null,
@@ -18,7 +27,8 @@ function setup(search = '') {
     activeTab: {},
     seen: {}
   })
-  return { state, actions: createFleetActions(createMockBackend(search), state) }
+  const api = createMockBackend(search)
+  return { state, api, actions: createFleetActions(api, state, storage) }
 }
 
 function formOf({ label, host, port, user }) {
@@ -103,6 +113,85 @@ describe('fleet store', () => {
     expect(state.machines).toHaveLength(0)
     await expect(actions.unlockKey('nope')).rejects.toMatchObject({ code: 'bad_passphrase' })
     await actions.unlockKey('preview-passphrase')
+    expect(state.machines).toHaveLength(3)
+  })
+
+  it('opens the application without a key once the step is skipped, and remembers it', async () => {
+    const storage = memory()
+    const first = setup('?key=missing', storage)
+    await first.actions.start()
+    expect(first.state.keySkipped).toBe(false)
+    expect(first.state.machines).toHaveLength(0)
+    await first.actions.skipKey()
+    expect(first.state.keySkipped).toBe(true)
+    expect(first.state.machines).toHaveLength(3)
+    expect(first.state.status.m1.error.code).toBe('key_missing')
+
+    const second = setup('?key=missing', storage)
+    await second.actions.start()
+    expect(second.state.keySkipped).toBe(true)
+    expect(second.state.machines).toHaveLength(3)
+  })
+
+  it('forgets the skip once a key exists', async () => {
+    const storage = memory()
+    const { state, actions } = setup('?key=missing', storage)
+    await actions.start()
+    await actions.skipKey()
+    await actions.createKey(null)
+    expect(state.key.state).toBe('ready')
+    expect(state.status.m1.error).toBeNull()
+    expect(storage.getItem('drover.keySkipped')).toBeNull()
+  })
+
+  it('skips a locked or unreadable key for this run only', async () => {
+    for (const search of ['?key=locked&storage=passphrase', '?key=unreadable']) {
+      const storage = memory()
+      storage.setItem('drover.keySkipped', '1')
+      const first = setup(search, storage)
+      await first.actions.start()
+      expect(first.state.keySkipped).toBe(false)
+      expect(first.state.machines).toHaveLength(0)
+      expect(storage.getItem('drover.keySkipped')).toBeNull()
+      await first.actions.skipKey()
+      expect(first.state.machines).toHaveLength(3)
+      expect(storage.getItem('drover.keySkipped')).toBeNull()
+    }
+  })
+
+  it('continues without the key when its storage does not answer, for this run only', async () => {
+    const storage = memory()
+    const { state, actions } = setup('?key=down', storage)
+    await actions.start()
+    expect(state.startupError.code).toBe('key_store')
+    expect(state.keyError.code).toBe('key_store')
+    await actions.skipKey()
+    expect(state.startupError).toBeNull()
+    expect(state.machines).toHaveLength(3)
+    expect(storage.getItem('drover.keySkipped')).toBeNull()
+    const silenced = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(actions.refreshKey()).rejects.toMatchObject({ code: 'key_store' })
+    silenced.mockRestore()
+    expect(state.keyError.code).toBe('key_store')
+  })
+
+  it('replaces an unreadable key only when asked, and never a key that works', async () => {
+    const { state, actions } = setup('?key=unreadable')
+    await actions.start()
+    expect(state.key.state).toBe('unreadable')
+    await expect(actions.createKey(null)).rejects.toMatchObject({ code: 'key_exists' })
+    await actions.createKey(null, true)
+    expect(state.key.state).toBe('ready')
+    expect(state.machines).toHaveLength(3)
+    await expect(actions.createKey(null, true)).rejects.toMatchObject({ code: 'key_exists' })
+  })
+
+  it('reads the key again and loads the machines when it turns out to be there', async () => {
+    const { state, api, actions } = setup('?key=missing')
+    await actions.start()
+    await api.keyCreate(null)
+    await actions.refreshKey()
+    expect(state.key.state).toBe('ready')
     expect(state.machines).toHaveLength(3)
   })
 

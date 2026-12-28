@@ -14,7 +14,7 @@
   },
   "key": {
     "createTitle": "Créer la clé de cet appareil",
-    "createIntro": "Drover se connecte à vos machines avec une clé SSH. Créez-en une pour cet appareil, ou utilisez une clé que vous avez déjà. La partie privée ne sort pas de l’appareil.",
+    "createIntro": "Drover se connecte à vos machines avec une clé SSH. La partie privée ne sort pas de l’appareil.",
     "createKeyring": "Elle sera conservée dans le trousseau du système.",
     "createPassphrase": "Cet appareil n'offre pas de trousseau système à Drover. La clé sera enregistrée chiffrée par une phrase de passe, à saisir au démarrage de l'application.",
     "passphrase": "Phrase de passe",
@@ -49,7 +49,20 @@
     "choiceImport": "Un autre fichier…",
     "dropConfirm": "Supprimer du trousseau de Drover la clé actuelle de cette machine. Aucune autre machine ne l’utilise ; votre fichier de clé n’est pas modifié.",
     "groupStored": "Déjà dans Drover",
-    "groupFound": "Sur cet ordinateur (dossier .ssh)"
+    "groupFound": "Sur cet ordinateur (dossier .ssh)",
+    "skip": "Passer cette étape",
+    "skipHint": "Vous pourrez créer une clé ou importer la vôtre en ajoutant une machine.",
+    "skipHintLater": "Les machines distantes auront besoin de cette clé ; vous pourrez la créer plus tard.",
+    "unreadableTitle": "La clé enregistrée est illisible",
+    "unreadableIntro": "Drover a trouvé la clé de cet appareil là où elle est conservée, mais ce qui s’y trouve est abîmé et inutilisable.",
+    "replaceNew": "Remplacer par une nouvelle clé",
+    "replaceNewConfirm": "Supprimer la clé illisible et en créer une nouvelle. Les machines qui acceptaient l’ancienne clé refuseront Drover tant qu’elles n’auront pas la nouvelle.",
+    "replaceNewSubmit": "Remplacer la clé",
+    "continueWithout": "Continuer sans la clé",
+    "choiceDefaultMissing": "Clé de Drover (pas encore créée)",
+    "choiceDefaultUnavailable": "Clé de Drover (indisponible)",
+    "setUp": "Configurer cette clé",
+    "setUpDevice": "Configurer la clé"
   },
   "machines": {
     "toggle": "Sessions de {label}",

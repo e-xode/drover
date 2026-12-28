@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from './backend'
+import DeviceKeyDialog from './components/DeviceKeyDialog.vue'
 import HostKeyDialog from './components/HostKeyDialog.vue'
 import KeyGate from './components/KeyGate.vue'
 import MachineDialog from './components/MachineDialog.vue'
@@ -60,9 +61,12 @@ onBeforeUnmount(() => {
     <p class="error-text">{{ t(errorKey(fleet.startupError)) }}</p>
     <code v-if="fleet.startupError.code === 'config_invalid'" class="code-block">{{ fleet.startupError.message }}</code>
     <p v-else class="muted">{{ t('key.storeUnavailable') }}</p>
-    <button class="button" type="button" @click="actions.start()">{{ t('common.retry') }}</button>
+    <div class="app__actions">
+      <button class="button" type="button" @click="actions.start()">{{ t('common.retry') }}</button>
+      <button v-if="fleet.keyError" class="button" type="button" @click="actions.skipKey()">{{ t('key.continueWithout') }}</button>
+    </div>
   </div>
-  <KeyGate v-else-if="fleet.key.state !== 'ready'" />
+  <KeyGate v-else-if="fleet.key.state !== 'ready' && !fleet.keySkipped" />
   <div v-else class="app" :class="{ 'app--menu-open': menuOpen || !current }">
     <SideBar
       ref="sidebar"
@@ -73,6 +77,7 @@ onBeforeUnmount(() => {
       @add-machine="openDialog('machine')"
       @review-host-key="(machine) => openDialog('host-key', machine)"
       @edit-machine="(machine) => openDialog('machine', machine)"
+      @set-up-key="openDialog('device-key')"
       @navigate="menuOpen = false"
     />
     <main class="app__main">
@@ -95,6 +100,7 @@ onBeforeUnmount(() => {
       @changed="(id) => sidebar?.unfold(id)"
       @review-host-key="(machine) => openDialog('host-key', machine)"
     />
+    <DeviceKeyDialog v-if="dialog?.name === 'device-key'" @close="dialog = null" />
     <HostKeyDialog v-if="dialog?.name === 'host-key'" :machine="dialog.machine" @close="dialog = null" />
   </div>
 </template>

@@ -22,8 +22,8 @@ you add.
 - The list of your machines: name, address, port, user, verified host key and, on a computer, the
   name of the key a machine uses.
 - The settings: language and terminal.
-- The state of the display: the machines you folded and the finished sessions you have already
-  looked at.
+- The state of the display: whether you skipped the creation of the key, the machines you folded
+  and the finished sessions you have already looked at.
 
 Terminal content is kept in memory only, while it is displayed. On Android, Drover keeps all of
 this out of the system backup and out of a transfer to another device.
@@ -112,7 +112,8 @@ aux machines que vous ajoutez.
 - La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et, sur un
   ordinateur, le nom de la clé qu'une machine utilise.
 - Les réglages : langue et terminal.
-- L'état de l'affichage : les machines repliées et les sessions terminées déjà consultées.
+- L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées et les
+  sessions terminées déjà consultées.
 
 Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage. Sur Android, Drover
 tient tout cela hors de la sauvegarde du système et hors d'un transfert vers un autre appareil.

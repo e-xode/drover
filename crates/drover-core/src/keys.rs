@@ -18,6 +18,7 @@ pub type Secret = Zeroizing<Vec<u8>>;
 pub trait SecretStore: Send + Sync {
     fn load(&self) -> Result<Option<Secret>, CoreError>;
     fn save(&self, secret: &[u8]) -> Result<(), CoreError>;
+    fn delete(&self) -> Result<(), CoreError>;
     fn protects_at_rest(&self) -> bool;
     fn label(&self) -> &'static str;
 }
@@ -76,6 +77,14 @@ impl SecretStore for PassphraseFileStore {
         write_private(&self.path, secret)
     }
 
+    fn delete(&self) -> Result<(), CoreError> {
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err.into()),
+        }
+    }
+
     fn protects_at_rest(&self) -> bool {
         false
     }
@@ -117,16 +126,6 @@ impl KeyringStore {
 }
 
 #[cfg(feature = "keyring-store")]
-impl KeyringStore {
-    pub fn delete(&self) -> Result<(), CoreError> {
-        self.on_plain_thread(|entry| match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(err) => Err(err),
-        })
-    }
-}
-
-#[cfg(feature = "keyring-store")]
 impl SecretStore for KeyringStore {
     fn load(&self) -> Result<Option<Secret>, CoreError> {
         self.on_plain_thread(|entry| match entry.get_secret() {
@@ -139,6 +138,13 @@ impl SecretStore for KeyringStore {
     fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
         let secret = Zeroizing::new(secret.to_vec());
         self.on_plain_thread(move |entry| entry.set_secret(&secret))
+    }
+
+    fn delete(&self) -> Result<(), CoreError> {
+        self.on_plain_thread(|entry| match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(err),
+        })
     }
 
     fn protects_at_rest(&self) -> bool {
@@ -259,6 +265,13 @@ impl SecretStore for SelectedStore {
         }
     }
 
+    fn delete(&self) -> Result<(), CoreError> {
+        match self.storage()? {
+            Storage::Keyring => self.keychain()?.delete(),
+            Storage::Passphrase => self.file.delete(),
+        }
+    }
+
     fn protects_at_rest(&self) -> bool {
         matches!(self.storage(), Ok(Storage::Keyring))
     }
@@ -273,6 +286,7 @@ impl SecretStore for SelectedStore {
 pub enum KeyState {
     Missing,
     Locked,
+    Unreadable,
     Ready,
 }
 
@@ -314,6 +328,21 @@ pub(crate) fn decode_stored(secret: &[u8]) -> Result<PrivateKey, CoreError> {
         return Ok(PrivateKey::from_openssh(text.as_bytes())?);
     }
     Ok(PrivateKey::from_bytes(secret)?)
+}
+
+#[cfg(windows)]
+pub(crate) fn encode_unprotected(key: &PrivateKey) -> Result<Secret, CoreError> {
+    Ok(Zeroizing::new(key.to_bytes()?.to_vec()))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn encode_unprotected(key: &PrivateKey) -> Result<Secret, CoreError> {
+    let text = key.to_openssh(LineEnding::LF)?;
+    Ok(Zeroizing::new(text.as_bytes().to_vec()))
+}
+
+fn same_key(one: &PrivateKey, other: &PrivateKey) -> bool {
+    one.public_key().key_data() == other.public_key().key_data()
 }
 
 pub struct DeviceKeyVault {
@@ -363,18 +392,31 @@ impl DeviceKeyVault {
         }
         match self.store.load()? {
             None => self.describe(KeyState::Missing, None),
-            Some(_) if !self.store.protects_at_rest() => self.describe(KeyState::Locked, None),
-            Some(secret) => {
-                let key = self.remember(decode_stored(&secret)?);
-                self.describe(KeyState::Ready, Some(&key))
-            }
+            Some(secret) => match decode_stored(&secret) {
+                Err(_) => self.describe(KeyState::Unreadable, None),
+                Ok(_) if !self.store.protects_at_rest() => self.describe(KeyState::Locked, None),
+                Ok(key) => {
+                    let key = self.remember(key);
+                    self.describe(KeyState::Ready, Some(&key))
+                }
+            },
         }
     }
 
-    pub fn create(&self, passphrase: Option<&str>) -> Result<KeyStatus, CoreError> {
-        if self.store.load()?.is_some() {
-            return Err(CoreError::KeyExists);
+    fn refuse_a_stored_key(&self, replace_unreadable: bool) -> Result<(), CoreError> {
+        match self.store.load()? {
+            None => Ok(()),
+            Some(secret) if replace_unreadable && decode_stored(&secret).is_err() => Ok(()),
+            Some(_) => Err(CoreError::KeyExists),
         }
+    }
+
+    pub fn create(
+        &self,
+        passphrase: Option<&str>,
+        replace_unreadable: bool,
+    ) -> Result<KeyStatus, CoreError> {
+        self.refuse_a_stored_key(replace_unreadable)?;
         let mut rng = rand::rng();
         let mut key = PrivateKey::random(&mut rng, Algorithm::Ed25519)?;
         key.set_comment(KEY_COMMENT);
@@ -389,8 +431,8 @@ impl DeviceKeyVault {
         passphrase: Option<&str>,
         replace: bool,
     ) -> Result<KeyStatus, CoreError> {
-        if !replace && self.store.load()?.is_some() {
-            return Err(CoreError::KeyExists);
+        if !replace {
+            self.refuse_a_stored_key(false)?;
         }
         self.persist(&key, passphrase)?;
         let key = self.remember(key);
@@ -399,7 +441,7 @@ impl DeviceKeyVault {
 
     fn encode(&self, key: &PrivateKey, passphrase: Option<&str>) -> Result<Secret, CoreError> {
         if self.store.protects_at_rest() {
-            return Ok(Zeroizing::new(key.to_bytes()?.to_vec()));
+            return encode_unprotected(key);
         }
         let passphrase = passphrase.unwrap_or_default();
         if passphrase.chars().count() < MIN_PASSPHRASE {
@@ -414,23 +456,32 @@ impl DeviceKeyVault {
     fn persist(&self, key: &PrivateKey, passphrase: Option<&str>) -> Result<(), CoreError> {
         let secret = self.encode(key, passphrase)?;
         let previous = self.store.load()?;
-        self.store.save(&secret)?;
-        let kept = self
-            .store
+        let saved = self.store.save(&secret);
+        if saved.is_ok() && self.holds(key) {
+            return Ok(());
+        }
+        let rolled_back = self.roll_back(previous);
+        saved?;
+        rolled_back?;
+        Err(CoreError::KeyStore(
+            "the key was not stored as written".to_string(),
+        ))
+    }
+
+    fn holds(&self, key: &PrivateKey) -> bool {
+        self.store
             .load()
             .ok()
             .flatten()
             .and_then(|stored| decode_stored(&stored).ok())
-            .is_some_and(|stored| stored.public_key().key_data() == key.public_key().key_data());
-        if kept {
-            return Ok(());
+            .is_some_and(|stored| same_key(&stored, key))
+    }
+
+    fn roll_back(&self, previous: Option<Secret>) -> Result<(), CoreError> {
+        match previous {
+            Some(previous) => self.store.save(&previous),
+            None => self.store.delete(),
         }
-        if let Some(previous) = previous {
-            self.store.save(&previous)?;
-        }
-        Err(CoreError::KeyStore(
-            "the key was not stored as written".to_string(),
-        ))
     }
 
     pub fn unlock(&self, passphrase: &str) -> Result<KeyStatus, CoreError> {
@@ -454,6 +505,9 @@ impl DeviceKeyVault {
         match self.status()?.state {
             KeyState::Missing => Err(CoreError::KeyMissing),
             KeyState::Locked => Err(CoreError::KeyLocked),
+            KeyState::Unreadable => Err(CoreError::KeyStore(
+                "the stored key is unreadable".to_string(),
+            )),
             KeyState::Ready => self.cached().ok_or(CoreError::KeyLocked),
         }
     }
@@ -480,6 +534,10 @@ mod tests {
             *self.value.lock().unwrap() = Some(secret.to_vec());
             Ok(())
         }
+        fn delete(&self) -> Result<(), CoreError> {
+            *self.value.lock().unwrap() = None;
+            Ok(())
+        }
         fn protects_at_rest(&self) -> bool {
             self.protects
         }
@@ -495,14 +553,14 @@ mod tests {
         let vault = DeviceKeyVault::new(Box::new(PassphraseFileStore::new(path.clone())));
         assert_eq!(vault.status().unwrap().state, KeyState::Missing);
         assert!(matches!(
-            vault.create(Some("short")),
+            vault.create(Some("short"), false),
             Err(CoreError::PassphraseTooShort(_))
         ));
         assert!(matches!(
-            vault.create(None),
+            vault.create(None, false),
             Err(CoreError::PassphraseTooShort(_))
         ));
-        let created = vault.create(Some("correct horse")).unwrap();
+        let created = vault.create(Some("correct horse"), false).unwrap();
         assert!(created.public_key.unwrap().starts_with("ssh-ed25519 "));
 
         let on_disk = std::fs::read_to_string(&path).unwrap();
@@ -522,7 +580,7 @@ mod tests {
         );
         assert!(reopened.private_key().is_ok());
         assert!(matches!(
-            reopened.create(Some("another one")),
+            reopened.create(Some("another one"), false),
             Err(CoreError::KeyExists)
         ));
     }
@@ -544,6 +602,13 @@ mod tests {
                 return Err(CoreError::KeyStore("keychain not answering".to_string()));
             }
             *self.value.lock().unwrap() = Some(secret.to_vec());
+            Ok(())
+        }
+        fn delete(&self) -> Result<(), CoreError> {
+            if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(CoreError::KeyStore("keychain not answering".to_string()));
+            }
+            *self.value.lock().unwrap() = None;
             Ok(())
         }
         fn protects_at_rest(&self) -> bool {
@@ -574,7 +639,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state: KeychainState = Default::default();
         let created = vault_with_keychain(dir.path(), &state)
-            .create(None)
+            .create(None, false)
             .unwrap();
         assert_eq!(created.storage, "keyring");
         assert!(!dir.path().join("device_key").exists());
@@ -586,7 +651,7 @@ mod tests {
             Err(CoreError::KeyStore(_))
         ));
         assert!(matches!(
-            during_outage.create(Some("a new passphrase")),
+            during_outage.create(Some("a new passphrase"), false),
             Err(CoreError::KeyStore(_))
         ));
         assert!(matches!(
@@ -605,7 +670,7 @@ mod tests {
     fn the_first_choice_is_kept_when_a_keychain_appears_later() {
         let dir = tempfile::tempdir().unwrap();
         let without = DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None)));
-        let created = without.create(Some("correct horse")).unwrap();
+        let created = without.create(Some("correct horse"), false).unwrap();
         assert_eq!(created.storage, "passphrase");
 
         let state: KeychainState = Default::default();
@@ -626,7 +691,7 @@ mod tests {
         assert_eq!(status.state, KeyState::Missing);
         assert!(status.needs_passphrase);
         assert!(matches!(
-            vault.create(None),
+            vault.create(None, false),
             Err(CoreError::PassphraseTooShort(_))
         ));
     }
@@ -637,7 +702,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let vault = DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None)));
-        vault.create(Some("correct horse")).unwrap();
+        vault.create(Some("correct horse"), false).unwrap();
         for name in ["device_key", "device_key.storage"] {
             let mode = std::fs::metadata(dir.path().join(name))
                 .unwrap()
@@ -659,7 +724,7 @@ mod tests {
             value: Mutex::new(None),
             protects: true,
         }));
-        let created = vault.create(None).unwrap();
+        let created = vault.create(None, false).unwrap();
         assert!(!created.needs_passphrase);
         assert_eq!(vault.status().unwrap().state, KeyState::Ready);
         assert!(vault.private_key().is_ok());
@@ -674,7 +739,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state: KeychainState = Default::default();
         let vault = vault_with_keychain(dir.path(), &state);
-        let created = vault.create(None).unwrap();
+        let created = vault.create(None, false).unwrap();
         let imported = generated();
         assert!(matches!(
             vault.import(imported.clone(), None, false),
@@ -709,6 +774,10 @@ mod tests {
             *self.value.lock().unwrap() = Some(secret.to_vec());
             Ok(())
         }
+        fn delete(&self) -> Result<(), CoreError> {
+            *self.value.lock().unwrap() = None;
+            Ok(())
+        }
         fn protects_at_rest(&self) -> bool {
             true
         }
@@ -740,6 +809,215 @@ mod tests {
             }));
             assert_eq!(vault.status().unwrap().state, KeyState::Ready);
         }
+    }
+
+    #[test]
+    fn keys_stored_in_binary_form_by_earlier_versions_still_load() {
+        let key = generated();
+        let vault = DeviceKeyVault::new(Box::new(MemoryStore {
+            value: Mutex::new(Some(key.to_bytes().unwrap().to_vec())),
+            protects: true,
+        }));
+        let status = vault.status().unwrap();
+        assert_eq!(status.state, KeyState::Ready);
+        assert_eq!(status.public_key.unwrap(), public_line(&key).unwrap());
+    }
+
+    #[derive(Default)]
+    struct Faults {
+        text_only: bool,
+        refuses: std::sync::atomic::AtomicBool,
+        damages: std::sync::atomic::AtomicBool,
+    }
+
+    struct FaultyKeychain {
+        value: Arc<Mutex<Option<Vec<u8>>>>,
+        faults: Arc<Faults>,
+    }
+
+    impl SecretStore for FaultyKeychain {
+        fn load(&self) -> Result<Option<Secret>, CoreError> {
+            Ok(self.value.lock().unwrap().clone().map(Zeroizing::new))
+        }
+        fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
+            use std::sync::atomic::Ordering::SeqCst;
+            let kept = if self.faults.damages.load(SeqCst) || self.faults.refuses.load(SeqCst) {
+                b"damaged".to_vec()
+            } else if self.faults.text_only {
+                String::from_utf8_lossy(secret).into_owned().into_bytes()
+            } else {
+                secret.to_vec()
+            };
+            *self.value.lock().unwrap() = Some(kept);
+            if self.faults.refuses.load(SeqCst) {
+                return Err(CoreError::KeyStore("keychain refused".to_string()));
+            }
+            Ok(())
+        }
+        fn delete(&self) -> Result<(), CoreError> {
+            *self.value.lock().unwrap() = None;
+            Ok(())
+        }
+        fn protects_at_rest(&self) -> bool {
+            true
+        }
+        fn label(&self) -> &'static str {
+            "keyring"
+        }
+    }
+
+    fn faulty_vault(value: &Arc<Mutex<Option<Vec<u8>>>>, faults: &Arc<Faults>) -> DeviceKeyVault {
+        DeviceKeyVault::new(Box::new(FaultyKeychain {
+            value: value.clone(),
+            faults: faults.clone(),
+        }))
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_keychain_that_only_keeps_text_gives_the_key_back() {
+        let value = Arc::new(Mutex::new(None));
+        let faults = Arc::new(Faults {
+            text_only: true,
+            ..Default::default()
+        });
+        let binary = generated().to_bytes().unwrap().to_vec();
+        assert_ne!(String::from_utf8_lossy(&binary).as_bytes(), binary);
+
+        let created = faulty_vault(&value, &faults).create(None, false).unwrap();
+        assert!(value
+            .lock()
+            .unwrap()
+            .as_deref()
+            .unwrap()
+            .starts_with(PEM_START));
+        let reopened = faulty_vault(&value, &faults).status().unwrap();
+        assert_eq!(reopened.state, KeyState::Ready);
+        assert_eq!(reopened.public_key, created.public_key);
+
+        let imported = generated();
+        let replaced = faulty_vault(&value, &faults)
+            .import(imported.clone(), None, true)
+            .unwrap();
+        assert_eq!(
+            replaced.public_key.unwrap(),
+            public_line(&imported).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_key_that_was_not_stored_leaves_nothing_and_the_next_try_works() {
+        use std::sync::atomic::Ordering::SeqCst;
+        for refused in [true, false] {
+            let value = Arc::new(Mutex::new(None));
+            let faults = Arc::new(Faults::default());
+            let vault = faulty_vault(&value, &faults);
+            let fault = if refused {
+                &faults.refuses
+            } else {
+                &faults.damages
+            };
+            fault.store(true, SeqCst);
+            assert!(matches!(
+                vault.create(None, false),
+                Err(CoreError::KeyStore(_))
+            ));
+            assert!(value.lock().unwrap().is_none());
+            assert_eq!(vault.status().unwrap().state, KeyState::Missing);
+            assert!(vault.import(generated(), None, false).is_err());
+            assert!(value.lock().unwrap().is_none());
+
+            fault.store(false, SeqCst);
+            assert_eq!(vault.create(None, false).unwrap().state, KeyState::Ready);
+            assert_eq!(
+                faulty_vault(&value, &faults).status().unwrap().state,
+                KeyState::Ready
+            );
+        }
+    }
+
+    #[test]
+    fn an_unreadable_key_is_replaced_only_on_request() {
+        let value = Arc::new(Mutex::new(Some(b"damaged".to_vec())));
+        let faults = Arc::new(Faults::default());
+        let vault = faulty_vault(&value, &faults);
+        let status = vault.status().unwrap();
+        assert_eq!(status.state, KeyState::Unreadable);
+        assert!(status.public_key.is_none());
+        assert!(matches!(vault.private_key(), Err(CoreError::KeyStore(_))));
+        assert!(matches!(
+            vault.create(None, false),
+            Err(CoreError::KeyExists)
+        ));
+        assert!(matches!(
+            vault.import(generated(), None, false),
+            Err(CoreError::KeyExists)
+        ));
+        assert_eq!(value.lock().unwrap().as_deref(), Some(&b"damaged"[..]));
+
+        let created = vault.create(None, true).unwrap();
+        assert_eq!(created.state, KeyState::Ready);
+        let reopened = faulty_vault(&value, &faults).status().unwrap();
+        assert_eq!(reopened.public_key, created.public_key);
+    }
+
+    #[test]
+    fn an_unreadable_key_gives_way_to_an_imported_one_on_request() {
+        let value = Arc::new(Mutex::new(Some(b"damaged".to_vec())));
+        let faults = Arc::new(Faults::default());
+        let imported = generated();
+        let status = faulty_vault(&value, &faults)
+            .import(imported.clone(), None, true)
+            .unwrap();
+        assert_eq!(status.public_key.unwrap(), public_line(&imported).unwrap());
+    }
+
+    #[test]
+    fn a_readable_key_is_never_replaced_by_a_new_one() {
+        let value = Arc::new(Mutex::new(None));
+        let faults = Arc::new(Faults::default());
+        let created = faulty_vault(&value, &faults).create(None, false).unwrap();
+        let kept = value.lock().unwrap().clone();
+        for vault in [faulty_vault(&value, &faults), {
+            let used = faulty_vault(&value, &faults);
+            used.status().unwrap();
+            used
+        }] {
+            assert!(matches!(
+                vault.create(None, true),
+                Err(CoreError::KeyExists)
+            ));
+        }
+        assert_eq!(*value.lock().unwrap(), kept);
+        assert_eq!(
+            faulty_vault(&value, &faults).status().unwrap().public_key,
+            created.public_key
+        );
+    }
+
+    #[test]
+    fn an_unreadable_key_file_is_replaced_only_on_request_and_stays_encrypted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device_key");
+        std::fs::write(&path, b"damaged").unwrap();
+        let vault = DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None)));
+        let status = vault.status().unwrap();
+        assert_eq!(status.state, KeyState::Unreadable);
+        assert!(status.needs_passphrase);
+        assert!(matches!(
+            vault.create(Some("correct horse"), false),
+            Err(CoreError::KeyExists)
+        ));
+        assert!(matches!(
+            vault.create(Some("short"), true),
+            Err(CoreError::PassphraseTooShort(_))
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), b"damaged");
+        vault.create(Some("correct horse"), true).unwrap();
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert!(PrivateKey::from_openssh(on_disk.as_bytes())
+            .unwrap()
+            .is_encrypted());
     }
 
     #[cfg(unix)]

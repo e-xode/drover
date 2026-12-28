@@ -222,6 +222,12 @@ export function createMockBackend(search) {
     return encrypted && filePassphrase !== FILE_PASSPHRASE ? 'bad_passphrase' : null
   }
 
+  const KEY_REFUSALS = { missing: 'key_missing', locked: 'key_locked', unreadable: 'key_store', down: 'key_store' }
+
+  function lacksDeviceKey(host, ownKey) {
+    return host !== '' && !ownKey && KEY_REFUSALS[key.state]
+  }
+
   function status() {
     const publicKey = key.state === 'ready' ? key.publicKey : null
     return {
@@ -235,8 +241,11 @@ export function createMockBackend(search) {
   }
 
   return {
-    keyStatus: async () => status(),
-    async keyCreate(passphrase) {
+    keyStatus: async () => (key.state === 'down' ? fail('key_store') : status()),
+    async keyCreate(passphrase, replaceUnreadable) {
+      if (key.state !== 'missing' && !(replaceUnreadable && key.state === 'unreadable')) {
+        return fail('key_exists')
+      }
       if (key.needsPassphrase && (passphrase || '').length < 8) {
         return fail('passphrase_too_short')
       }
@@ -290,11 +299,14 @@ export function createMockBackend(search) {
         storedKeys.splice(index, 1)
       }
     },
-    async machineTest({ host, file }) {
+    async machineTest({ host, file, key: ownKey }) {
       await wait()
       const refusal = file && readKeyFile(file.path, file.filePassphrase)
       if (refusal) {
         return fail(refusal)
+      }
+      if (lacksDeviceKey(host, file || ownKey)) {
+        return fail(lacksDeviceKey(host, file || ownKey))
       }
       tested.set(host, (tested.get(host) || 0) + 1)
       if (host.startsWith('down')) {
@@ -369,7 +381,11 @@ export function createMockBackend(search) {
       engines.add(host)
     },
     async sessionsList(machineId) {
-      const host = machines.find((item) => item.id === machineId)?.host || ''
+      const listed = machines.find((item) => item.id === machineId)
+      const host = listed?.host || ''
+      if (lacksDeviceKey(host, listed?.key)) {
+        return fail(lacksDeviceKey(host, listed?.key))
+      }
       if (refusesKey(host)) {
         return fail('auth_failed')
       }

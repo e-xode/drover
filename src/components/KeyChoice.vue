@@ -19,7 +19,9 @@ const error = ref('')
 
 const missing = computed(() => (selection.value.missing ? selection.value.choice : ''))
 const canPick = computed(() => fleet.key.canImport && !fleet.key.needsPassphrase)
-const shown = computed(() => canPick.value || keys.value.length > 0 || Boolean(missing.value))
+const DEVICE_KEY_LABELS = { ready: 'key.choiceDefault', missing: 'key.choiceDefaultMissing' }
+const deviceKeyLabel = computed(() => (!fleet.keyError && DEVICE_KEY_LABELS[fleet.key.state]) || 'key.choiceDefaultUnavailable')
+const shown = computed(() => canPick.value || keys.value.length > 0 || Boolean(missing.value) || fleet.key.state !== 'ready')
 
 const value = computed({
   get: () => (selection.value.listed ? `${FOUND}${selection.value.path}` : selection.value.choice),
@@ -57,7 +59,7 @@ onMounted(async () => {
     <span class="field__label">{{ t('key.choice') }}</span>
     <select v-model="value" class="field__input">
       <option v-if="missing" :value="missing" disabled>{{ t('key.missing', { name: missing }) }}</option>
-      <option value="">{{ t('key.choiceDefault') }}</option>
+      <option value="">{{ t(deviceKeyLabel) }}</option>
       <optgroup v-if="keys.length" :label="t('key.groupStored')">
         <option v-for="key in keys" :key="key.name" :value="key.name">{{ key.name }}</option>
       </optgroup>
