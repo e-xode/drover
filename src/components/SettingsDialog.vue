@@ -6,6 +6,7 @@ import { errorKey } from '../shared/errors'
 import { NAMED_KEYS, shortcutsFor } from '../shared/shortcuts'
 import { actions, fleet } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
+import ThemeChooser from './ThemeChooser.vue'
 
 const LANGUAGES = ['auto', 'en', 'fr']
 
@@ -41,6 +42,10 @@ async function choose(language) {
 
 <template>
   <BaseDialog :title="t('settings.title')" @close="emit('close')">
+    <section class="settings__field">
+      <h3 class="settings__label">{{ t('settings.theme.label') }}</h3>
+      <ThemeChooser />
+    </section>
     <section class="settings__field">
       <h3 class="settings__label">{{ t('settings.language') }}</h3>
       <div class="settings__choices" role="group" :aria-label="t('settings.language')">

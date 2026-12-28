@@ -1,11 +1,8 @@
+use crate::names::agent_named;
+
 const PIPE_WORD: &str = "drover-engine";
 const NAMESPACE_MAX: usize = 64;
 const DIRECTORY_MAX: usize = 4096;
-const AGENTS: [(&str, &str); 3] = [
-    ("claude", "claude"),
-    ("opencode", "opencode"),
-    ("opencode2", "opencode"),
-];
 pub const CONSOLE_LIBRARY: &str = "conpty.dll";
 pub const CONSOLE_FILES: [(&str, &str); 2] = [
     (
@@ -105,10 +102,7 @@ pub fn agent_program(file: &str) -> Option<&'static str> {
         .iter()
         .find_map(|ending| name.strip_suffix(ending))
         .unwrap_or(&name);
-    AGENTS
-        .into_iter()
-        .find(|(program, _)| *program == stem)
-        .map(|(_, agent)| agent)
+    agent_named(stem)
 }
 
 fn searched_folders(path: &str) -> impl Iterator<Item = &str> {
@@ -1067,7 +1061,17 @@ mod tests {
         assert_eq!(agent_program("opencode2.cmd"), Some("opencode"));
         assert_eq!(agent_program(r"C:\Tools\OpenCode2.exe"), Some("opencode"));
         assert_eq!(agent_program("claude"), Some("claude"));
+        assert_eq!(agent_program(r"C:\Tools\Codex.exe"), Some("codex"));
+        assert_eq!(agent_program("copilot.exe"), Some("copilot"));
+        assert_eq!(agent_program("cursor-agent.cmd"), Some("cursor"));
+        assert_eq!(agent_program("agy.exe"), Some("antigravity"));
+        assert_eq!(agent_program("grok.exe"), Some("grok"));
         for other in [
+            "cursor.exe",
+            "agent.exe",
+            "codex.ps1",
+            "copilot.exe.exe",
+            "grok-helper.exe",
             "pwsh.exe",
             "node.exe",
             "claude-helper.exe",

@@ -127,7 +127,10 @@ it.
 - **If Drover says the engine refuses its folder in `/tmp`**: `ls -ld /tmp/drover-$(id -u)` shows
   its owner and rights. If it is yours, `chmod 700 /tmp/drover-$(id -u)` corrects it; if it belongs
   to another account, ask the machine's administrator to remove it.
-- **To remove it**, on the machine (this ends the sessions it holds):
+- **To remove it**, on the machine (this ends the sessions it holds). Remove first the hooks
+  you asked for, from the window of the machine or by deleting `~/.copilot/hooks/drover.json`
+  and `~/.grok/hooks/drover.json`: a hook left behind keeps calling an engine that is gone,
+  which does nothing and reports no error.
 
   ```bash
   ~/.local/share/drover/engine/drover-engine stop &&
@@ -141,6 +144,70 @@ it.
 The engine needs `sha256sum` and a home folder where a file may be executed. Where one of them is
 missing, no new session can be opened on an x86_64 Linux server; those already in `tmux` stay
 usable.
+
+### Coding agents in a tab
+
+A new tab starts Claude Code, OpenCode or a shell. Any other agent is typed in a shell tab; the
+tab then carries its name for as long as it runs in front, recognised by its command word and by
+nothing else. Three labels, and no other: **proven** is what a throw-away GitHub runner showed
+with the real agent of the version named, installed from its official source and talking to a
+local stand-in for the model, in a tab of the engine; **built, not proven** is written and
+unit-tested but was never seen with the real agent; **not supported** is not there.
+
+| Agent | Typed | Name on the tab | States in an engine tab | Label |
+| --- | --- | --- | --- | --- |
+| Claude Code | `claude` | yes | its own reports | proven, Linux (2.1.358) and Windows |
+| OpenCode 2 | `opencode`, `opencode2` | yes | its own reports, from 2.1.0 | proven, Linux (2.6.7) and Windows |
+| Codex | `codex` | yes | its own reports | proven, Linux (0.180.0): working, waiting for a permission, done |
+| Qwen Code | `qwen` | yes | its own reports (npm install) | proven, Linux (0.33.1): working, waiting for a permission, done |
+| GitHub Copilot CLI | `copilot` | yes | its own reports; a hook for a version that reports nothing | proven, Linux (1.0.129): its own reports, and the hook run by the real agent told working, waiting for a permission and done to a second tab |
+| Grok Build | `grok` | yes | a hook: working, done, failed | built, not proven; waiting is not supported |
+| Kimi Code | `kimi` | yes | none | name built, not proven; states not supported |
+| Pi | `pi` | yes | its own reports, if it writes them here | built, not proven |
+| oh-my-pi | `omp` | yes | its own reports, if it writes them here | built, not proven |
+| Hermes Agent | `hermes` | yes | its own reports, if it writes them here | built, not proven |
+| Mastra Code | `mastracode` | yes | none | name built, not proven; states not supported |
+| Kilo Code | `kilo`, `kilocode` | yes | none | name built, not proven; states not supported |
+| Qoder | `qodercli`, `qoder` | yes | none | name built, not proven; states not supported |
+| Factory Droid | `droid` | yes | none | name built, not proven; states not supported |
+| Devin | `devin` | yes | none | name built, not proven; states not supported |
+| Cursor Agent | `cursor-agent` | yes | none | name built, not proven; states not supported |
+| Antigravity | `agy` | yes | none | name built, not proven; states not supported |
+
+Not supported for all of them but Claude Code: a state in a tab kept by `tmux`. Not supported
+either: OpenCode 1.x states, and on Windows the session alias that lets a word reach its npm
+script under a refusing execution policy, for the new names (type `codex.cmd`, `copilot.cmd`
+and so on there). On Windows only Claude Code and OpenCode were tried; the names of the others
+are built, not proven there.
+
+**The hook of Copilot and Grok.** These agents can run a command of yours when a turn
+starts, ends or waits. In the window of a machine, « States of Copilot and Grok » lists
+them and writes that command only on your click, per agent:
+
+- Copilot: the file `~/.copilot/hooks/drover.json`, on Linux and Windows;
+- Grok: the file `~/.grok/hooks/drover.json`, on Linux.
+
+`$COPILOT_HOME` is not read: a Copilot folder moved elsewhere is not found. Kimi has hooks too,
+but which of its versions accept an entry without refusing their whole settings file was not
+established, so Drover writes none.
+
+The command is the engine itself, `drover-engine report <state>`, written so that it cannot
+fail even if the engine is older or gone (`… >/dev/null 2>&1 || :` for `sh`, a `try` that ends
+with `exit 0` for PowerShell): it reads nothing the agent gives it, prints nothing, and does
+nothing outside a Drover tab. It is never
+put on a tool about to run or on a permission to answer; where an agent lets a hook answer
+the start or the end of a turn, printing nothing is no answer. A file that is
+already there and is not Drover's is left as it is and the install is refused.
+« Remove » deletes the file only if every command in it is still Drover's reporter, also when
+another version of Drover wrote it, and the `hooks` folder with it when nothing else is in
+it; you can also delete the file by hand, nothing else refers to it. The end of a turn also
+fires in a sub-agent of these agents: a tab can say done while the main agent still works. The hook is
+in the account's own settings: it applies to every tab of that account on the machine, and a
+home folder shared between machines shares it. A state told by a hook is dropped as soon as the
+agent reports by itself. It needs the engine of 0.13.0 on the machine: the same window offers
+the update. **After that update, close every tab of the machine and open new ones**: while one
+tab opened before it is left, the old engine keeps them all, without hooks and without the
+new names.
 
 ### This computer
 
@@ -278,7 +345,7 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   that is running keeps what it was started as: close the tabs of that PC so that the new one
   takes over.
 
-**From Linux and Android too, since 0.12.0.** Drover for Linux and for Android carry the same
+**From Linux and Android too.** Drover for Linux and for Android carry the same
 Windows engine and the same two console files as Drover for Windows, and open sessions on a
 Windows PC over SSH in the same way: the engine is installed at your click, in
 `%LOCALAPPDATA%\drover-engine` of the account you sign in with. What differs from sitting at
@@ -389,8 +456,17 @@ Close Drover, edit, start it again.
 }
 ```
 
-- `language` is `auto`, `en` or `fr`. It is the one setting the application writes itself, from
-  its settings window, while it runs.
+- `language` is `auto`, `en` or `fr`. With the theme, it is what the application writes itself,
+  from its settings window, while it runs.
+- `theme` is `night` (when the key is absent), `day`, `modernDark`, `modernLight`,
+  `solarizedLight` or `custom`; an unknown word means Night. `customTheme` holds the colours of
+  the custom theme: `base`, one of the five names above, then `ui` (15 colours) and `terminal`
+  (21 colours, the names xterm.js uses), written in full by the settings window the first time
+  « Custom » is chosen. A colour is `#rrggbb`, and `#rrggbbaa` for `overlay` only. One that is
+  missing or badly written takes the value of `base`, and the settings window lists it; such a
+  value, or an unknown theme word, is dropped at the next change Drover writes to the file. A
+  version before this one refuses a file that has `theme` or `customTheme`: choose Night and
+  remove `customTheme` before going back.
 - Two optional keys under `terminal`, absent until you add them: `"cursorBlink": true` makes the
   cursor blink (it keeps the processor awake while nothing happens), and `"renderer": "dom"` stops
   the graphics card from drawing the visible terminal, if it shows wrong on your machine. A version

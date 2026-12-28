@@ -1,6 +1,7 @@
 pub const RECORDS_MAX: usize = 64;
 pub const QUERY_REPLY: &[u8] = b"\x1b]7501;?\x1b\\";
 pub const STATE_MARKER: &str = "//state";
+pub const HOOK_ID: &str = "drover.hook";
 const NUMBER: &[u8] = b"7501";
 const QUERY: &[u8] = b"?";
 const SEQUENCE_MAX: usize = 4096;
@@ -49,6 +50,31 @@ pub enum Reported {
     Clear,
 }
 
+impl Reported {
+    pub fn told(state: &str, kind: &str) -> Option<Self> {
+        match (state, kind) {
+            ("working", "") => Some(Reported::Working),
+            ("waiting", "") => Some(Reported::Blocked(None)),
+            ("waiting", kind) => Kind::parse(kind).map(|kind| Reported::Blocked(Some(kind))),
+            ("done", "") => Some(Reported::Done),
+            ("failed", "") => Some(Reported::Error),
+            ("clear", "") => Some(Reported::Clear),
+            _ => None,
+        }
+    }
+
+    pub fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Reported::Idle => ("idle", ""),
+            Reported::Working => ("working", ""),
+            Reported::Blocked(kind) => ("waiting", kind.map_or("", Kind::as_str)),
+            Reported::Done => ("done", ""),
+            Reported::Error => ("failed", ""),
+            Reported::Clear => ("clear", ""),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     pub id: String,
@@ -56,6 +82,13 @@ pub struct Report {
 }
 
 impl Report {
+    pub fn from_a_hook(state: Reported) -> Self {
+        Self {
+            id: HOOK_ID.to_string(),
+            state,
+        }
+    }
+
     pub fn clear_everything() -> Self {
         Self {
             id: String::new(),
@@ -239,6 +272,7 @@ fn beneath(id: &str, root: &str) -> bool {
 #[derive(Default)]
 pub struct Records {
     kept: Vec<Record>,
+    telling: Option<i32>,
 }
 
 impl Records {
@@ -250,7 +284,21 @@ impl Records {
         self.kept.is_empty()
     }
 
+    fn hears_the_program_itself(&mut self, report: &Report, front: Option<i32>) -> bool {
+        let from_a_hook = report.id == HOOK_ID;
+        let a_reset = report.id.is_empty() && report.state == Reported::Clear;
+        let from_the_program = !from_a_hook && !a_reset;
+        if from_the_program {
+            self.telling = front;
+            self.kept.retain(|record| record.id != HOOK_ID);
+        }
+        from_a_hook && front.is_some() && self.telling == front
+    }
+
     pub fn apply(&mut self, report: Report, front: Option<i32>, at: u64) {
+        if self.hears_the_program_itself(&report, front) {
+            return;
+        }
         if report.state == Reported::Clear {
             return self.kept.retain(|record| !beneath(&record.id, &report.id));
         }
@@ -298,6 +346,110 @@ mod tests {
 
     const AGENT: Option<i32> = Some(700);
     const SHELL: Option<i32> = Some(600);
+
+    #[test]
+    fn a_hook_tells_one_of_five_words_and_a_known_kind() {
+        let told = [
+            ("working", "", Reported::Working),
+            ("waiting", "", Reported::Blocked(None)),
+            (
+                "waiting",
+                "permission",
+                Reported::Blocked(Some(Kind::Permission)),
+            ),
+            (
+                "waiting",
+                "question",
+                Reported::Blocked(Some(Kind::Question)),
+            ),
+            ("done", "", Reported::Done),
+            ("failed", "", Reported::Error),
+            ("clear", "", Reported::Clear),
+        ];
+        for (state, kind, expected) in told {
+            assert_eq!(Reported::told(state, kind), Some(expected));
+            assert_eq!(expected.words(), (state, kind));
+        }
+        for (state, kind) in [
+            ("idle", ""),
+            ("blocked", ""),
+            ("error", ""),
+            ("working", "permission"),
+            ("waiting", "later"),
+            ("done", "x"),
+            ("", ""),
+            ("working; id", ""),
+            ("Working", ""),
+        ] {
+            assert_eq!(Reported::told(state, kind), None, "{state:?} {kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_program_that_reports_by_itself_is_believed_over_its_hook() {
+        let mut records = Records::default();
+        records.apply(Report::from_a_hook(Reported::Working), AGENT, 1);
+        told(&mut records, "state=done", 2);
+        assert_eq!(
+            records.line("drv_a_bash_1", AGENT),
+            "//state|drv_a_bash_1|done||2\n"
+        );
+        records.apply(Report::from_a_hook(Reported::Working), AGENT, 3);
+        records.apply(Report::from_a_hook(Reported::Error), AGENT, 4);
+        assert_eq!(
+            records.line("drv_a_bash_1", AGENT),
+            "//state|drv_a_bash_1|done||2\n"
+        );
+        assert_eq!(records.len(), 1);
+        records.apply(Report::from_a_hook(Reported::Working), SHELL, 5);
+        assert_eq!(
+            records.line("drv_a_bash_1", SHELL),
+            "//state|drv_a_bash_1|working||5\n"
+        );
+    }
+
+    #[test]
+    fn a_reset_of_the_terminal_is_not_the_program_reporting_by_itself() {
+        let mut records = Records::default();
+        records.apply(Report::clear_everything(), AGENT, 1);
+        records.apply(Report::from_a_hook(Reported::Working), AGENT, 2);
+        assert_eq!(
+            records.line("drv_a_bash_1", AGENT),
+            "//state|drv_a_bash_1|working||2\n"
+        );
+        records.apply(Report::clear_everything(), AGENT, 3);
+        assert!(records.is_empty());
+        records.apply(Report::from_a_hook(Reported::Working), AGENT, 4);
+        assert_eq!(records.len(), 1);
+    }
+
+    #[test]
+    fn what_a_hook_tells_is_kept_like_a_report_and_ends_with_the_program() {
+        let mut records = Records::default();
+        records.apply(Report::from_a_hook(Reported::Working), AGENT, 5);
+        assert_eq!(
+            records.line("drv_a_bash_1", AGENT),
+            "//state|drv_a_bash_1|working||5\n"
+        );
+        records.apply(
+            Report::from_a_hook(Reported::Blocked(Some(Kind::Permission))),
+            AGENT,
+            6,
+        );
+        assert_eq!(
+            records.line("drv_a_bash_1", AGENT),
+            "//state|drv_a_bash_1|waiting|permission|6\n"
+        );
+        assert_eq!(records.len(), 1);
+        assert_eq!(records.line("drv_a_bash_1", SHELL), "");
+        records.apply(Report::from_a_hook(Reported::Done), AGENT, 7);
+        assert_eq!(
+            records.line("drv_a_bash_1", SHELL),
+            "//state|drv_a_bash_1|done||7\n"
+        );
+        records.apply(Report::from_a_hook(Reported::Clear), AGENT, 8);
+        assert!(records.is_empty());
+    }
 
     fn report(body: &str) -> Option<Report> {
         match read(&[b"7501", body.as_bytes()]) {

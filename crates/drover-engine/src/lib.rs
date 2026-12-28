@@ -6,6 +6,7 @@ pub mod conversation;
 pub mod emulator;
 pub mod failure;
 pub mod history;
+pub mod hooks;
 pub mod mirror;
 pub mod names;
 pub mod outbox;

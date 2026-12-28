@@ -1,6 +1,41 @@
+use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 pub const TAB_PREFIX: &str = "drv";
+pub const TOKEN_VARIABLE: &str = "DROVER_TAB";
+const TOKEN_MAX: usize = 64;
 pub const TITLE_MAX: usize = 64;
 const SESSION_NAME_MAX: usize = 32;
+pub const AGENT_WORDS: [(&str, &str); 20] = [
+    ("claude", "claude"),
+    ("opencode", "opencode"),
+    ("opencode2", "opencode"),
+    ("codex", "codex"),
+    ("copilot", "copilot"),
+    ("pi", "pi"),
+    ("omp", "omp"),
+    ("qwen", "qwen"),
+    ("hermes", "hermes"),
+    ("kimi", "kimi"),
+    ("grok", "grok"),
+    ("mastracode", "mastracode"),
+    ("kilo", "kilo"),
+    ("kilocode", "kilo"),
+    ("qodercli", "qodercli"),
+    ("qoder", "qodercli"),
+    ("droid", "droid"),
+    ("devin", "devin"),
+    ("cursor-agent", "cursor"),
+    ("agy", "antigravity"),
+];
+
+pub fn agent_named(word: &str) -> Option<&'static str> {
+    AGENT_WORDS
+        .into_iter()
+        .find(|(command, _)| *command == word)
+        .map(|(_, agent)| agent)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabKind {
@@ -39,6 +74,21 @@ impl TabKind {
             TabKind::Bash => None,
         }
     }
+}
+
+static TOKENS: AtomicU64 = AtomicU64::new(0);
+
+pub fn new_token() -> String {
+    let moment = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let serial = TOKENS.fetch_add(1, Ordering::Relaxed);
+    format!("{moment:x}-{:x}-{serial:x}", process::id())
+}
+
+pub fn valid_token(value: &str) -> bool {
+    let plain = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f' | b'-');
+    !value.is_empty() && value.len() <= TOKEN_MAX && value.bytes().all(plain)
 }
 
 pub fn valid_session_name(name: &str) -> bool {
@@ -131,6 +181,64 @@ mod tests {
                 core::valid_title(title).ok(),
                 "{title:?}"
             );
+        }
+    }
+
+    #[test]
+    fn the_engine_and_the_core_know_the_same_agents_by_the_same_words() {
+        for (word, agent) in AGENT_WORDS {
+            let known = core::TabKind::running(word).map(core::TabKind::as_str);
+            assert_eq!(known, Some(agent), "{word}");
+            assert_eq!(agent_named(word), Some(agent));
+        }
+        assert_eq!(core::AGENT_COMMANDS.len(), AGENT_WORDS.len());
+        for word in [
+            "",
+            "bash",
+            "agent",
+            "cursor",
+            "antigravity",
+            "Claude",
+            "claude ",
+            "codex2",
+            "pi.py",
+            "copilot-cli",
+            "grok;id",
+            "kilo code",
+            "opencode3",
+        ] {
+            assert_eq!(agent_named(word), None, "{word:?}");
+            assert_eq!(core::TabKind::running(word), None, "{word:?}");
+        }
+    }
+
+    #[test]
+    fn a_tab_token_is_plain_and_never_given_twice() {
+        let (first, second) = (new_token(), new_token());
+        assert_ne!(first, second);
+        assert!(valid_token(&first) && valid_token(&second));
+        for other in [
+            "",
+            "drv_api_bash_1",
+            "a b",
+            "a;id",
+            "$(id)",
+            "A1",
+            "a\n",
+            "../a",
+            &"a".repeat(65),
+        ] {
+            assert!(!valid_token(other), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn only_three_kinds_name_a_tab() {
+        for (_, agent) in AGENT_WORDS {
+            let name = format!("drv_api_{agent}_1");
+            let named = matches!(agent, "claude" | "opencode");
+            assert_eq!(tab_kind(&name).is_some(), named, "{name}");
+            assert_eq!(core::parse_tmux_name(&name).is_some(), named, "{name}");
         }
     }
 

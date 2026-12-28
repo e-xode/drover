@@ -3,6 +3,7 @@ use crate::names::tab_kind;
 use crate::outbox::{locked, Batch, Outbox, Pace};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
 use crate::runtime::{same_user, Identity, Runtime};
+use crate::status::Reported;
 use crate::tab::Tab;
 use rustix::fs::inotify;
 use rustix::io::read;
@@ -153,6 +154,15 @@ impl Engine {
             .ok_or(Failure::UnknownTab)
     }
 
+    fn told(&self, token: &str, state: Reported) -> Result<(), Failure> {
+        let found = locked(&self.state)
+            .tabs
+            .values()
+            .find(|tab| tab.token() == token)
+            .cloned();
+        found.map(|tab| tab.told(state)).ok_or(Failure::UnknownTab)
+    }
+
     fn list(&self) -> String {
         let tabs = locked(&self.state).tabs.clone();
         tabs.iter().map(|(name, tab)| tab.row(name)).collect()
@@ -270,7 +280,8 @@ impl Engine {
             Request::Order { position, names } => self.order(position, &names),
             Request::Rename(pairs) => self.rename(&pairs)?,
             Request::Stop => self.stop(),
-            Request::Attach { .. } => return Err(Failure::Protocol),
+            Request::Report { tab, state } => self.told(&tab, state)?,
+            Request::Attach { .. } | Request::Hooks { .. } => return Err(Failure::Protocol),
         }
         Ok(String::new())
     }

@@ -131,6 +131,28 @@
     "offlineRetry": "{label} est hors ligne : réessayer la connexion",
     "slow": "lente à répondre"
   },
+  "hooks": {
+    "open": "États de Copilot et Grok",
+    "intro": "Quand l'un de ces agents ne dit pas lui-même ce qu'il fait, un hook dans ses propres réglages peut le faire. Drover l'écrit sur cette machine quand vous le demandez, pour tous les onglets de ce compte, et le retire de la même façon.",
+    "asking": "Question posée à la machine…",
+    "engineAbsent": "Il faut le moteur Drover sur cette machine.",
+    "engineOutdated": "Le moteur de cette machine est plus ancien que cette fonction. Après la mise à jour, les onglets déjà ouverts sur cette machine restent avec l'ancien moteur : fermez-les tous, puis ouvrez-en de nouveaux.",
+    "afterUpdate": "Le moteur est à jour. Fermez tous les onglets de cette machine, puis ouvrez-en de nouveaux : ceux ouverts avant restent avec l'ancien moteur, sans les hooks ni les nouveaux noms.",
+    "install": "Installer",
+    "noneHere": "Aucun de ces agents ne peut recevoir de hook sur cette machine.",
+    "standing": {
+      "none": "Introuvable sur cette machine",
+      "absent": "Pas de hook. Il serait écrit dans {file}",
+      "installed": "Hook dans {file}",
+      "other": "{file} contient autre chose que ce que Drover écrit : laissé tel quel"
+    },
+    "refused": {
+      "hook_taken": "Les réglages de l'agent contiennent quelque chose que Drover n'a pas écrit ou ne sait pas lire. Rien n'a été modifié.",
+      "no_agent": "Cet agent est introuvable sur cette machine. Rien n'a été modifié.",
+      "hook_unsupported": "Un hook ne peut pas être écrit pour cet agent sur cette machine. Rien n'a été modifié.",
+      "failed": "La machine n'a pas pu modifier le hook. Rien d'autre n'a été touché."
+    }
+  },
   "sessions": {
     "count": "{count} session | {count} sessions",
     "tabs": "{count} onglet | {count} onglets",
@@ -155,7 +177,27 @@
       "auth": "Attend que vous vous connectiez"
     }
   },
-  "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash", "powershell": "PowerShell" },
+  "kinds": {
+    "claude": "Claude",
+    "opencode": "OpenCode",
+    "codex": "Codex",
+    "copilot": "Copilot",
+    "pi": "Pi",
+    "omp": "OMP",
+    "qwen": "Qwen",
+    "hermes": "Hermes",
+    "kimi": "Kimi",
+    "grok": "Grok",
+    "mastracode": "Mastra Code",
+    "kilo": "Kilo",
+    "qodercli": "Qoder",
+    "droid": "Droid",
+    "devin": "Devin",
+    "cursor": "Cursor",
+    "antigravity": "Antigravity",
+    "bash": "Bash",
+    "powershell": "PowerShell"
+  },
   "terminal": {
     "connecting": "Rattachement…",
     "reconnecting": "Reconnexion…",
@@ -170,6 +212,65 @@
   },
   "settings": {
     "title": "Réglages",
+    "theme": {
+      "label": "Apparence",
+      "names": {
+        "night": "Nuit",
+        "day": "Jour",
+        "modernDark": "Moderne sombre",
+        "modernLight": "Moderne clair",
+        "solarizedLight": "Solarized clair",
+        "custom": "Personnalisé"
+      },
+      "hint": "Le choix s'applique tout de suite, au terminal comme au reste.",
+      "customHint": "Chaque couleur se règle ci-dessous et s'applique tout de suite.",
+      "base": "Parti de",
+      "ignored": "{count} valeur ignorée dans le fichier de configuration : {list} | {count} valeurs ignorées dans le fichier de configuration : {list}",
+      "value": "{label}, valeur",
+      "groups": {
+        "ui": "Interface",
+        "terminal": "Terminal",
+        "ansi": "Seize couleurs des programmes"
+      },
+      "tokens": {
+        "bg": "Fond (champs, zones vides)",
+        "surface": "Colonne, barre d'onglets, dialogues",
+        "surfaceRaised": "Élément courant, boutons",
+        "border": "Trait",
+        "borderStrong": "Trait marqué",
+        "text": "Texte",
+        "textMuted": "Texte atténué",
+        "accent": "Accent (focus, action principale)",
+        "accentContrast": "Texte sur l'accent",
+        "success": "Réussite",
+        "warning": "Vous attend (ambre)",
+        "danger": "Échec, suppression",
+        "scroll": "Repère de défilement",
+        "scrollHover": "Repère survolé",
+        "overlay": "Voile (#rrggbbaa)",
+        "background": "Fond du terminal",
+        "foreground": "Texte du terminal",
+        "cursor": "Curseur",
+        "cursorAccent": "Caractère sous le curseur",
+        "selectionBackground": "Sélection",
+        "black": "Noir",
+        "red": "Rouge",
+        "green": "Vert",
+        "yellow": "Jaune",
+        "blue": "Bleu",
+        "magenta": "Magenta",
+        "cyan": "Cyan",
+        "white": "Blanc",
+        "brightBlack": "Noir vif",
+        "brightRed": "Rouge vif",
+        "brightGreen": "Vert vif",
+        "brightYellow": "Jaune vif",
+        "brightBlue": "Bleu vif",
+        "brightMagenta": "Magenta vif",
+        "brightCyan": "Cyan vif",
+        "brightWhite": "Blanc vif"
+      }
+    },
     "language": "Langue",
     "languages": { "auto": "Automatique", "en": "English", "fr": "Français" },
     "languageInText": { "en": "anglais", "fr": "français" },

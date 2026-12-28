@@ -5,6 +5,7 @@ use crate::engine_bundle::{
 };
 use crate::engine_cli::{self, Survey, Version};
 use crate::error::CoreError;
+use crate::hooks::{self, HookChange, Hooks};
 use crate::images;
 use crate::key_file::{self, KeyCandidate};
 use crate::keys::{decode_stored, encode_unprotected, install_command, DeviceKeyVault, KeyStatus};
@@ -22,6 +23,7 @@ use crate::ssh::{
     parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe, TerminalOutput,
     TerminalReader, TerminalWriter,
 };
+use crate::theme::{Appearance, CustomTheme, ThemeName};
 use crate::tmux::{self, Listing, Session, Tab};
 use crate::watch::Watch;
 use crate::windows_cli::{self, Remote, Shell};
@@ -35,6 +37,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify};
 
+const NO_FLOOR: Version = (0, 0, 0);
 const REFUSAL_LIMIT: usize = 3;
 const REFUSAL_WINDOW: Duration = Duration::from_secs(600);
 const LOCAL_PATIENCE: Duration = Duration::from_secs(20);
@@ -228,8 +231,13 @@ impl Asker {
         }
     }
 
-    fn judged(&self, found: Option<&str>, offered: &str) -> Result<Survey, CoreError> {
-        engine_cli::judge_needing(found, offered, self.needed())
+    fn judged(
+        &self,
+        found: Option<&str>,
+        offered: &str,
+        floor: Version,
+    ) -> Result<Survey, CoreError> {
+        engine_cli::judge_needing(found, offered, self.needed().max(floor))
     }
 
     fn listed(&self, version: Reply, rows: Reply) -> Result<Listing, CoreError> {
@@ -704,6 +712,18 @@ impl Drover {
         self.config.set_language(language)
     }
 
+    pub fn appearance(&self) -> Result<Appearance, CoreError> {
+        Ok(self.config.settings()?.appearance())
+    }
+
+    pub fn choose_theme(&self, name: ThemeName) -> Result<Appearance, CoreError> {
+        Ok(self.config.set_theme(name)?.appearance())
+    }
+
+    pub fn customize_theme(&self, custom: CustomTheme) -> Result<Appearance, CoreError> {
+        Ok(self.config.set_custom_theme(custom)?.appearance())
+    }
+
     pub fn machines_list(&self) -> Result<Vec<Machine>, CoreError> {
         self.config.list()
     }
@@ -873,11 +893,37 @@ impl Drover {
     }
 
     pub async fn engine_install(&self, machine_id: &str) -> Result<(), CoreError> {
+        self.engine_install_needing(machine_id, NO_FLOOR).await
+    }
+
+    pub async fn engine_install_needing(
+        &self,
+        machine_id: &str,
+        floor: Version,
+    ) -> Result<(), CoreError> {
         let engine = match self.way(machine_id).await? {
             Way::Sh => bundled_engine()?,
             Way::Asked(asker) => bundled_engine_for(asker.system())?,
         };
-        self.engine_install_from(machine_id, &engine).await
+        self.engine_install_from_needing(machine_id, &engine, floor)
+            .await
+    }
+
+    pub async fn hooks(&self, machine_id: &str, change: HookChange) -> Result<Hooks, CoreError> {
+        let told = match self.way(machine_id).await? {
+            Way::Sh => {
+                self.run(machine_id, &engine_cli::hooks_command(change))
+                    .await?
+            }
+            Way::Asked(asker) => match asker.ask(ask::hooks(change)).await {
+                Ok(replies) => hooks::told(&replies),
+                Err(CoreError::EngineRequired | CoreError::EngineUnusable) => {
+                    format!("{}\n", hooks::NO_ENGINE_MARKER)
+                }
+                Err(err) => return Err(err),
+            },
+        };
+        Ok(hooks::read(&told))
     }
 
     async fn install_on_windows(
@@ -885,6 +931,7 @@ impl Drover {
         asker: &Asker,
         connection: &Connection,
         engine: &BundledEngine,
+        floor: Version,
     ) -> Result<(), CoreError> {
         let installed = match asker.one(ask::version()).await {
             Ok(reply) => Some(ask::accepted(reply)?),
@@ -892,7 +939,7 @@ impl Drover {
             Err(err) => return Err(err),
         };
         let found = installed.as_deref().map(str::trim);
-        let replaced = match asker.judged(found, engine.version)? {
+        let replaced = match asker.judged(found, engine.version, floor)? {
             Survey::Installed => return Ok(()),
             Survey::Absent => None,
             Survey::Replaceable(installed) => Some(installed),
@@ -910,17 +957,26 @@ impl Drover {
         engine_cli::read_install(&connection.upload(&command, upload).await?)
     }
 
-    async fn install_asked(&self, asker: Asker, engine: &BundledEngine) -> Result<(), CoreError> {
+    async fn install_asked(
+        &self,
+        asker: Asker,
+        engine: &BundledEngine,
+        floor: Version,
+    ) -> Result<(), CoreError> {
         if engine.system != asker.system() {
             return Err(CoreError::EngineUnsupported);
         }
         match &asker {
             Asker::Windows(connection, _) => {
-                self.install_on_windows(&asker, connection, engine).await
+                self.install_on_windows(&asker, connection, engine, floor)
+                    .await
             }
             Asker::Local(local) => {
                 let engine = *engine;
-                locally(local, INSTALL_PATIENCE, move |local| local.install(&engine)).await
+                locally(local, INSTALL_PATIENCE, move |local| {
+                    local.install_needing(&engine, floor)
+                })
+                .await
             }
         }
     }
@@ -930,12 +986,25 @@ impl Drover {
         machine_id: &str,
         engine: &BundledEngine,
     ) -> Result<(), CoreError> {
+        self.engine_install_from_needing(machine_id, engine, NO_FLOOR)
+            .await
+    }
+
+    async fn engine_install_from_needing(
+        &self,
+        machine_id: &str,
+        engine: &BundledEngine,
+        floor: Version,
+    ) -> Result<(), CoreError> {
         if let Way::Asked(asker) = self.way(machine_id).await? {
-            return self.install_asked(asker, engine).await;
+            return self.install_asked(asker, engine, floor).await;
         }
         let install = engine_cli::install_command(engine.sha256)?;
         let survey = self.run(machine_id, &engine_cli::survey_command()).await?;
-        let command = match engine_cli::read_survey(&survey, engine.system, engine.version)? {
+        let needed = engine_cli::NEEDED.max(floor);
+        let surveyed =
+            engine_cli::read_survey_needing(&survey, engine.system, engine.version, needed)?;
+        let command = match surveyed {
             Survey::Installed => return Ok(()),
             Survey::Absent => install,
             Survey::Replaceable(installed) => {
@@ -1475,7 +1544,9 @@ mod tests {
         assert!(!listed("0.10.4").outdated);
         for (installed, version) in [("0.10.2", (0, 10, 2)), ("0.10.3", (0, 10, 3))] {
             assert_eq!(
-                asker.judged(Some(&said(installed)), "0.10.4").unwrap(),
+                asker
+                    .judged(Some(&said(installed)), "0.10.4", NO_FLOOR)
+                    .unwrap(),
                 Survey::Replaceable(version)
             );
         }
@@ -1486,12 +1557,17 @@ mod tests {
             ("0.10.2", "0.10.2"),
         ] {
             assert_eq!(
-                asker.judged(Some(&said(installed)), offered).unwrap(),
+                asker
+                    .judged(Some(&said(installed)), offered, NO_FLOOR)
+                    .unwrap(),
                 Survey::Installed,
                 "{installed} {offered}"
             );
         }
-        assert_eq!(asker.judged(None, "0.10.4").unwrap(), Survey::Absent);
+        assert_eq!(
+            asker.judged(None, "0.10.4", NO_FLOOR).unwrap(),
+            Survey::Absent
+        );
     }
 
     #[tokio::test]

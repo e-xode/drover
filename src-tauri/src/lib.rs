@@ -1,12 +1,15 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use drover_core::config::ConfigStore;
+use drover_core::engine_cli::REPORTING;
+use drover_core::hooks::{HookAction, HookAgent, Hooks};
 use drover_core::key_file::KeyCandidate;
 use drover_core::keys::{DeviceKeyVault, KeyStatus, SecretStore, SelectedStore};
 use drover_core::machines::{Machine, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
 use drover_core::settings::{Language, Settings};
 use drover_core::ssh::Probe;
+use drover_core::theme::{Appearance, CustomTheme, ThemeName};
 use drover_core::tmux::{Listing, Session, Tab};
 use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
 use serde::Serialize;
@@ -217,6 +220,21 @@ async fn settings_language(drover: Shared<'_>, language: Language) -> Result<Set
 }
 
 #[tauri::command]
+async fn theme_get(drover: Shared<'_>) -> Result<Appearance, CoreError> {
+    drover.appearance()
+}
+
+#[tauri::command]
+async fn theme_choose(drover: Shared<'_>, name: ThemeName) -> Result<Appearance, CoreError> {
+    drover.choose_theme(name)
+}
+
+#[tauri::command]
+async fn theme_customize(drover: Shared<'_>, custom: CustomTheme) -> Result<Appearance, CoreError> {
+    drover.customize_theme(custom)
+}
+
+#[tauri::command]
 async fn machines_list(drover: Shared<'_>) -> Result<Vec<Machine>, CoreError> {
     drover.machines_list()
 }
@@ -258,6 +276,31 @@ async fn machine_trust_host_key(
 #[tauri::command]
 async fn engine_install(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
     drover.engine_install(&machine_id).await
+}
+
+#[tauri::command]
+async fn engine_update(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
+    drover.engine_install_needing(&machine_id, REPORTING).await
+}
+
+#[tauri::command]
+async fn hooks_list(drover: Shared<'_>, machine_id: String) -> Result<Hooks, CoreError> {
+    drover.hooks(&machine_id, None).await
+}
+
+#[tauri::command]
+async fn hook_set(
+    drover: Shared<'_>,
+    machine_id: String,
+    agent: HookAgent,
+    installed: bool,
+) -> Result<Hooks, CoreError> {
+    let action = if installed {
+        HookAction::Install
+    } else {
+        HookAction::Remove
+    };
+    drover.hooks(&machine_id, Some((action, agent))).await
 }
 
 #[tauri::command]
@@ -441,6 +484,9 @@ pub fn run() {
             machine_test,
             settings_get,
             settings_language,
+            theme_get,
+            theme_choose,
+            theme_customize,
             machines_list,
             machine_probe,
             machine_add,
@@ -449,6 +495,9 @@ pub fn run() {
             machine_remove,
             machine_trust_host_key,
             engine_install,
+            engine_update,
+            hooks_list,
+            hook_set,
             sessions_list,
             machine_rename,
             machines_order,

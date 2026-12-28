@@ -2,7 +2,7 @@ use crate::engine_cli;
 use crate::error::CoreError;
 use crate::names::{
     automatic_name, automatic_number, parse_tmux_name, quote_directory, sh_quote, tmux_name,
-    valid_title, validate_tmux_name, TabKind,
+    valid_title, validate_tmux_name, TabKind, AGENT_COMMANDS,
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -16,14 +16,14 @@ const STATE_MARKER: &str = "//state";
 const TMUX_ROWS_MARKER: &str = "__drover_tmux";
 const FOREGROUND_MARKER: &str = "__drover_foreground";
 const STARTING_SECONDS: u64 = 10;
-const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "opencode2") p = "opencode"; if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p "|" $1 }"#;
+const FOREGROUND_LEADER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash|python|python3|python3[.][0-9]+)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } k = "";"#;
+const FOREGROUND_FOUND: &str = r#" if (k != "") print "__drover_foreground|" $4 "|" k "|" $1 }"#;
 const AGENT_MARKER: &str = "__drover_agent";
 const ANSWERED_MARKER: &str = "__drover_agents";
 const AGENT_FILTER: &str = r#"{ n = length($0); for (i = 1; i <= n; i++) { c = substr($0, i, 1); if (s) { if (c == "\\") i++; else if (c == "\"") { s = 0; if (d == 2 && o) { if (!a) k = t; else if (k == "status") u = t; else if (k == "waitingFor") w = t } } else if (length(t) < 32) t = t c; continue } if (c == "\"") { s = 1; t = ""; continue } if (c == "{" || c == "[") { d++; if (d == 1) l = (c == "["); if (d == 2) { o = (l && c == "{"); a = 0; k = ""; p = ""; u = ""; w = "" } continue } if (c == "}" || c == "]") { if (d == 2 && o && c == "}") { o = 0; m = ""; if (u == "waiting" && (w == "permission prompt" || w == "sandbox request")) m = "permission"; if (u == "waiting" && w == "input needed") m = "question"; if (p ~ /^[0-9]+$/ && length(p) < 10 && (u == "busy" || u == "waiting" || u == "idle")) print "__drover_agent|" p "|" u "|" m } d--; if (d == 0) { if (l) print "__drover_agents"; exit } continue } if (d != 2 || !o) continue; if (c == ":") a = 1; else if (c == ",") { a = 0; k = "" } else if (a && k == "pid" && c !~ /[ \t\r]/) p = p c } }"#;
 const CLAUDE_QUESTION: &str = r#"if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || { _mawk=; case "$(awk -W version 2>&1 </dev/null)" in mawk*) _mawk="-W interactive";; esac; (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk $_mawk"#;
 const HAS_TMUX: &str = "command -v tmux >/dev/null 2>&1";
 const SILENT_EXIT: &str = "exit 1";
-const OPENCODE_ALIAS: &str = "opencode2";
 
 fn guard() -> String {
     format!(
@@ -203,9 +203,18 @@ pub struct Glance {
     pub seen: HashMap<u32, Seen>,
 }
 
+fn foreground_filter() -> String {
+    let known: String = AGENT_COMMANDS
+        .iter()
+        .map(|(word, kind)| format!(r#" if (p == "{word}") k = "{}";"#, kind.as_str()))
+        .collect();
+    format!("{FOREGROUND_LEADER}{known}{FOREGROUND_FOUND}")
+}
+
 fn list_script(offered: Option<&str>, question: &str) -> String {
+    let foreground = foreground_filter();
     format!(
-        "{}; {}; ! {HAS_TMUX} || {{ echo {TMUX_ROWS_MARKER}; tmux -u list-sessions -F '{SESSION_MARKER}|#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{@drover_order}}|#{{@drover_title}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '{FOREGROUND_FILTER}'; {question}}}; echo \"{NOW_MARKER}|$(date +%s)\"",
+        "{}; {}; ! {HAS_TMUX} || {{ echo {TMUX_ROWS_MARKER}; tmux -u list-sessions -F '{SESSION_MARKER}|#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{@drover_order}}|#{{@drover_title}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '{foreground}'; {question}}}; echo \"{NOW_MARKER}|$(date +%s)\"",
         survey(offered),
         engine_cli::LIST
     )
@@ -250,14 +259,17 @@ fn program(word: &str) -> &str {
 }
 
 fn agent(word: &str) -> Option<TabKind> {
-    match program(word) {
-        OPENCODE_ALIAS => Some(TabKind::Opencode),
-        name => TabKind::parse(name).filter(|kind| *kind != TabKind::Bash),
-    }
+    let name = program(word);
+    TabKind::agent(name).or_else(|| TabKind::running(name))
 }
 
-fn running_kind(current: &str, foreground: &str) -> Option<TabKind> {
-    agent(current).or_else(|| agent(foreground.trim()))
+fn running_kind(current: &str, foreground: &str, from_engine: bool) -> Option<TabKind> {
+    let shown = if from_engine {
+        agent(current)
+    } else {
+        TabKind::running(program(current))
+    };
+    shown.or_else(|| agent(foreground.trim()))
 }
 
 fn folder_name(directory: &str) -> &str {
@@ -341,11 +353,12 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
             .copied()
             .unwrap_or(("", None));
         let age = now.saturating_sub(created.parse().unwrap_or(now));
-        let kind = running_kind(current, leader).unwrap_or(if age < STARTING_SECONDS {
-            tab_name.kind
-        } else {
-            TabKind::Bash
-        });
+        let kind =
+            running_kind(current, leader, from_engine).unwrap_or(if age < STARTING_SECONDS {
+                tab_name.kind
+            } else {
+                TabKind::Bash
+            });
         let tab = Tab {
             tmux_name: name.to_string(),
             kind,
@@ -630,7 +643,32 @@ mod tests {
             ("bash", "claude", TabKind::Claude),
             ("vim", "", TabKind::Bash),
             ("bash", "", TabKind::Bash),
+            ("codex", "", TabKind::Codex),
+            ("node", "copilot", TabKind::Copilot),
+            ("cursor", "", TabKind::Cursor),
+            ("python3", "hermes", TabKind::Hermes),
+            ("agy", "", TabKind::Antigravity),
+            ("antigravity", "", TabKind::Antigravity),
+            ("agent", "", TabKind::Bash),
+            ("codex2", "", TabKind::Bash),
+            ("node", "bash", TabKind::Bash),
         ];
+        let by_tmux = [
+            ("cursor-agent", "", TabKind::Cursor),
+            ("cursor", "", TabKind::Bash),
+            ("antigravity", "", TabKind::Bash),
+            ("node", "cursor", TabKind::Cursor),
+            ("grok", "", TabKind::Grok),
+            ("kilocode", "", TabKind::Kilo),
+            ("kilo;id", "", TabKind::Bash),
+        ];
+        for (current, leader, expected) in by_tmux {
+            let rows = row("drv_x_bash_1", 1, 4, current, "/srv");
+            let sessions = listing(&format!(
+                "__drover_tmux\n{rows}__drover_foreground|pts/4|{leader}\n"
+            ));
+            assert_eq!(sessions[0].tabs[0].kind, expected, "{current} / {leader}");
+        }
         for (current, leader, expected) in cases {
             let rows = row("drv_x_bash_1", 1, 4, current, "/srv");
             let sessions = listing(&format!("{rows}__drover_foreground|pts/4|{leader}   \n"));
@@ -659,9 +697,21 @@ mod tests {
             "16 16 16 pts/7 node /usr/local/bin/opencode2 --continue",
             "17 17 17 pts/8 opencode2",
             "18 18 18 pts/9 opencode3",
+            "19 19 19 pts/10 codex --model not-to-be-read",
+            "20 20 20 pts/11 /usr/bin/python3.14 /home/dev/.local/bin/hermes",
+            "21 21 21 pts/12 python3 -m kimi",
+            "22 22 22 pts/13 python3 pi.py",
+            "23 23 23 pts/14 cursor-agent",
+            "24 24 24 pts/15 cursor",
+            "25 25 25 pts/16 agy",
+            "26 26 26 pts/17 python3x /x/hermes",
+            "27 27 27 pts/18 node /x/kilocode",
+            "28 28 28 pts/19 agent",
+            "29 29 29 pts/20 vim copilot",
         ];
+        assert!(!foreground_filter().contains('\''));
         let mut filter = Command::new("awk")
-            .arg(FOREGROUND_FILTER)
+            .arg(foreground_filter())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -675,7 +725,7 @@ mod tests {
         let output = filter.wait_with_output().unwrap();
         assert_eq!(
             String::from_utf8(output.stdout).unwrap(),
-            "__drover_foreground|pts/1|opencode|10\n__drover_foreground|pts/3|claude|12\n__drover_foreground|pts/5|claude|14\n__drover_foreground|pts/7|opencode|16\n__drover_foreground|pts/8|opencode|17\n"
+            "__drover_foreground|pts/1|opencode|10\n__drover_foreground|pts/3|claude|12\n__drover_foreground|pts/5|claude|14\n__drover_foreground|pts/7|opencode|16\n__drover_foreground|pts/8|opencode|17\n__drover_foreground|pts/10|codex|19\n__drover_foreground|pts/11|hermes|20\n__drover_foreground|pts/12|kimi|21\n__drover_foreground|pts/14|cursor|23\n__drover_foreground|pts/16|antigravity|25\n__drover_foreground|pts/18|kilo|27\n"
         );
     }
 
@@ -1262,6 +1312,12 @@ mod tests {
                 let _ = fs::remove_file(&left);
                 let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
                 (self, socket, Some(left))
+            }
+
+            fn hooks(&self, change: crate::hooks::HookChange) -> crate::hooks::Hooks {
+                let (ran, said) = self.runs(&engine_cli::hooks_command(change));
+                assert!(ran, "{said}");
+                crate::hooks::read(&said)
             }
 
             fn tmux_tabs(&self) -> Vec<String> {
@@ -1879,6 +1935,36 @@ mod tests {
                 let options = fs::read_to_string(home.join("awk")).unwrap_or_default();
                 assert_eq!(options, told, "{awk}");
             }
+        }
+
+        #[test]
+        fn hooks_are_asked_of_the_engine_and_an_older_engine_or_none_is_told_apart() {
+            use crate::hooks::{HookAction, HookAgent, HookStanding, HooksEngine};
+
+            const HOOKING: &str = "case \"$1\" in version) echo 'drover-engine 0.12.0 contract 1';; hooks) shift; echo \"$*\" >> \"$HOME/asked\"; if [ \"$2\" = grok ]; then echo 'drover-engine: hook_taken' >&2; exit 1; fi; echo '//hook|copilot|installed';; esac";
+            const OLDER: &str = "case \"$1\" in version) echo 'drover-engine 0.9.0 contract 1';; *) echo 'drover-engine: usage' >&2; exit 2;; esac";
+            let machine = Machine::new(Some(HOOKING), false);
+            let listed = machine.hooks(None);
+            assert_eq!(listed.engine, HooksEngine::Ready);
+            assert_eq!(listed.hooks[0].standing, HookStanding::Installed);
+            let refused = machine.hooks(Some((HookAction::Install, HookAgent::Grok)));
+            assert_eq!(refused.refused, Some("hook_taken"));
+            assert_eq!(refused.hooks.len(), 1);
+            let removed = machine.hooks(Some((HookAction::Remove, HookAgent::Copilot)));
+            assert_eq!(removed.refused, None);
+            assert_eq!(
+                fs::read_to_string(machine.0.path().join("asked")).unwrap(),
+                "status\ninstall grok\nstatus\nremove copilot\nstatus\n"
+            );
+            let older = Machine::new(Some(OLDER), false).hooks(None);
+            assert_eq!(older.engine, HooksEngine::Outdated);
+            assert!(older.hooks.is_empty());
+            let none = Machine::new(None, false).hooks(None);
+            assert_eq!(none.engine, HooksEngine::Absent);
+            let command = engine_cli::hooks_command(Some((HookAction::Install, HookAgent::Grok)));
+            assert!(command.ends_with(
+                r#"if [ -z "$e" ]; then echo __drover_hooks_no_engine; else { "$e" hooks install grok; "$e" hooks status; } 2>&1; fi; :"#
+            ));
         }
     }
 }

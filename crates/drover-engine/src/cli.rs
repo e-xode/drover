@@ -4,13 +4,15 @@ use crate::client::{attach, converse, ensure_running, Daemons, SERVE_COMMAND};
 use crate::daemon::serve;
 use crate::failure::Failure;
 use crate::history::LINES_MAX;
+use crate::hooks::{self, REPORT_COMMAND};
+use crate::names::{valid_token, TOKEN_VARIABLE};
 use crate::protocol::{directory, history, number, position, tab_name, title, Request, Size};
 #[cfg(target_os = "linux")]
 use crate::pty::{become_shell, OWN_EXECUTABLE, SHELL_COMMAND};
 use crate::runtime::GENERATION;
+use crate::status::Reported;
 use crate::tab::now;
 use crate::CONTRACT;
-#[cfg(target_os = "linux")]
 use std::env;
 use std::process::ExitCode;
 
@@ -155,6 +157,8 @@ pub fn parse(arguments: &[&str]) -> Result<Command, Failure> {
                 .collect::<Result<_, _>>()?,
         },
         ["rename", names @ ..] => renaming(names)?,
+        ["hooks", "status"] => crate::protocol::hooks("status", "")?,
+        ["hooks", action, agent] => crate::protocol::hooks(action, agent)?,
         _ => return Err(Failure::Usage),
     };
     Ok(Command::Ask(request))
@@ -198,6 +202,7 @@ fn version() -> String {
 fn ask(request: Request) -> Result<String, Failure> {
     match request {
         Request::List => send(&Request::List).map(|rows| format!("{rows}{NOW_MARKER}|{}\n", now())),
+        Request::Hooks { action, agent } => hooks::perform(action, agent),
         request => send(&request),
     }
 }
@@ -246,8 +251,28 @@ fn run_daemon() -> ExitCode {
     }
 }
 
+pub fn told(words: &[&str], tab: Option<String>) -> Option<Request> {
+    let state = match words {
+        [state] => Reported::told(state, ""),
+        [state, kind] if !kind.is_empty() => Reported::told(state, kind),
+        _ => None,
+    };
+    let tab = tab.filter(|tab| valid_token(tab))?;
+    Some(Request::Report { tab, state: state? })
+}
+
+fn tell(words: &[&str]) {
+    if let Some(request) = told(words, env::var(TOKEN_VARIABLE).ok()) {
+        drop(Daemons::locate().and_then(|daemons| daemons.ask(&request)));
+    }
+}
+
 pub fn run(arguments: Vec<String>) -> ExitCode {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    if let [REPORT_COMMAND, said @ ..] = &words[..] {
+        tell(said);
+        return ExitCode::SUCCESS;
+    }
     let outcome = match parse(&words) {
         #[cfg(target_os = "linux")]
         Ok(Command::Daemon) if started_by_a_client() => return run_daemon(),
@@ -368,6 +393,65 @@ mod tests {
         ];
         for arguments in refused {
             assert!(parse(arguments).is_err(), "{arguments:?}");
+        }
+    }
+
+    #[test]
+    fn a_hook_is_asked_for_by_an_action_and_an_agent_of_the_list() {
+        use crate::hooks::{Action, Agent};
+
+        let installing = Request::Hooks {
+            action: Action::Install,
+            agent: Some(Agent::Copilot),
+        };
+        assert_eq!(
+            parse(&["hooks", "install", "copilot"]),
+            Ok(Command::Ask(installing))
+        );
+        let listing = Request::Hooks {
+            action: Action::Status,
+            agent: None,
+        };
+        assert_eq!(parse(&["hooks", "status"]), Ok(Command::Ask(listing)));
+        let refused: [&[&str]; 9] = [
+            &["hooks"],
+            &["hooks", "install"],
+            &["hooks", "remove", ""],
+            &["hooks", "install", "claude"],
+            &["hooks", "install", "copilot", "/tmp/file"],
+            &["hooks", "install", "../copilot"],
+            &["hooks", "write", "copilot"],
+            &["hooks", "status", "copilot; id"],
+            &["report", "working"],
+        ];
+        for arguments in refused {
+            assert!(parse(arguments).is_err(), "{arguments:?}");
+        }
+    }
+
+    #[test]
+    fn a_report_needs_a_tab_of_the_engine_and_a_word_of_the_list() {
+        let tab = || Some("18a5-3f-0".to_string());
+        let working = Request::Report {
+            tab: "18a5-3f-0".into(),
+            state: Reported::Working,
+        };
+        assert_eq!(told(&["working"], tab()), Some(working));
+        assert!(told(&["waiting", "permission"], tab()).is_some());
+        assert_eq!(told(&["working"], None), None);
+        assert_eq!(told(&["working"], Some("drv_a_bash_1; id".into())), None);
+        assert_eq!(told(&["working"], Some(String::new())), None);
+        let refused: [&[&str]; 7] = [
+            &[],
+            &["idle"],
+            &["working", ""],
+            &["working", "permission"],
+            &["waiting", "permission", "more"],
+            &["$(id)"],
+            &["--help"],
+        ];
+        for words in refused {
+            assert_eq!(told(words, tab()), None, "{words:?}");
         }
     }
 

@@ -2,6 +2,8 @@ import { textToBytes } from '../shared/bytes'
 import { isValidSessionName } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
+import { appearanceOf, customOf, customProblem, shippedAppearance } from '../shared/theme'
+import { CUSTOM, DEFAULT_THEME, THEME_NAMES } from '../shared/themes'
 
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
 const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewHostKeyPreviewHostKeyPreviewHostK'
@@ -27,6 +29,10 @@ function inState(name, kind, since, item) {
   return { ...item, state: { name, kind: kind || null, since } }
 }
 
+function running(kind, item) {
+  return { ...item, kind }
+}
+
 function machine(id, label, host, user) {
   return { id, label, host, port: 22, user, hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT, local: false }
 }
@@ -49,6 +55,19 @@ function everyState(machines, sessions) {
     { name: 'bench', label: 'bench', tabs: [inState('done', '', 1008, tab('bench', 'opencode', 1, 400))] }
   ]
   sessions.m9 = []
+}
+
+function otherAgents() {
+  return {
+    name: 'agents',
+    label: 'agents',
+    tabs: [
+      inState('working', '', 1009, running('codex', tab('agents', 'bash', 1, 3))),
+      inState('waiting', 'permission', 1010, running('copilot', tab('agents', 'bash', 2, 20))),
+      running('grok', tab('agents', 'bash', 3, 500)),
+      running('mastracode', tab('agents', 'bash', 4, 800))
+    ]
+  }
 }
 
 function only(name, count) {
@@ -87,6 +106,22 @@ function banner(tmuxName) {
   return lines[kind].join('\r\n')
 }
 
+function previewTheme(params) {
+  const theme = THEME_NAMES.includes(params.get('theme')) ? params.get('theme') : DEFAULT_THEME
+  if (!params.has('custom')) {
+    return { theme }
+  }
+  const customTheme = customOf(shippedAppearance(params.get('custom')))
+  if (params.has('typo')) {
+    customTheme.ui.accent = params.get('typo')
+  }
+  return { theme, customTheme }
+}
+
+function copyOf(custom) {
+  return { base: custom.base, ui: { ...custom.ui }, terminal: { ...custom.terminal } }
+}
+
 export function createMockBackend(search) {
   const params = new URLSearchParams(search)
   const key = {
@@ -95,7 +130,7 @@ export function createMockBackend(search) {
     needsPassphrase: params.get('storage') === 'passphrase',
     storage: params.get('storage') || 'keyring'
   }
-  const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }
+  const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params) }
   const canImport = params.get('import') !== 'off'
   const machines = params.has('empty')
     ? []
@@ -120,6 +155,9 @@ export function createMockBackend(search) {
     everyState(machines, sessions)
   }
 
+  if (params.has('agents') && machines.length) {
+    sessions.m1.unshift(otherAgents())
+  }
   if (params.has('pulse') && machines.length) {
     const [working, waiting] = params.get('pulse').split(',').map(Number)
     sessions.m1 = [...only('working', working || 0), ...only('waiting', waiting || 0)]
@@ -194,6 +232,16 @@ export function createMockBackend(search) {
 
   function carriesEngineFor(host) {
     return isWindows(host) && !host.startsWith('windows-bare')
+  }
+
+  const HOOK_FILES = { copilot: '~/.copilot/hooks/drover.json', grok: '~/.grok/hooks/drover.json' }
+  const HOOK_STANDINGS = { copilot: 'installed', grok: 'absent' }
+  const HOOKS = Object.keys(HOOK_FILES).map((agent) => ({ agent, standing: HOOK_STANDINGS[agent], file: HOOK_FILES[agent] }))
+  let hooksEngine = ['outdated', 'absent'].includes(params.get('hooks')) ? params.get('hooks') : 'ready'
+
+  function hooksOf(refused) {
+    const ready = hooksEngine === 'ready'
+    return { engine: hooksEngine, refused: ready ? refused : null, hooks: ready ? HOOKS.map((hook) => ({ ...hook })) : [] }
   }
 
   function lacksTmux(host) {
@@ -371,6 +419,26 @@ export function createMockBackend(search) {
       settings.language = language
       return { ...settings }
     },
+    themeGet: async () => appearanceOf(settings),
+    async themeChoose(name) {
+      if (!THEME_NAMES.includes(name)) {
+        return fail('invalid_input')
+      }
+      if (name === CUSTOM && !settings.customTheme) {
+        settings.customTheme = customOf(appearanceOf(settings))
+      }
+      settings.theme = name
+      return appearanceOf(settings)
+    },
+    async themeCustomize(custom) {
+      const problem = customProblem(custom)
+      if (problem) {
+        return fail('invalid_input', problem)
+      }
+      settings.customTheme = copyOf(custom)
+      settings.theme = CUSTOM
+      return appearanceOf(settings)
+    },
     machinesList: async () => machines.map((machine) => ({ ...machine })),
     async machineProbe(host) {
       await wait()
@@ -416,6 +484,23 @@ export function createMockBackend(search) {
         return fail('engine_install_failed')
       }
       engines.add(host)
+    },
+    async engineUpdate() {
+      await wait()
+      hooksEngine = 'ready'
+    },
+    async hooksList() {
+      await wait()
+      return hooksOf(null)
+    },
+    async hookSet(machineId, agent, installed) {
+      await wait()
+      const hook = HOOKS.find((item) => item.agent === agent)
+      const refused = installed && hook.standing !== 'absent' ? 'hook_taken' : null
+      if (!refused) {
+        hook.standing = installed ? 'installed' : 'absent'
+      }
+      return hooksOf(refused)
     },
     async sessionsList(machineId) {
       const listed = machines.find((item) => item.id === machineId)

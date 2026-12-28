@@ -1,5 +1,6 @@
 use crate::engine_cli::{self, Version, HISTORY_MAX};
 use crate::error::CoreError;
+use crate::hooks::HookChange;
 use crate::names::{valid_title, validate_tmux_name};
 use crate::tmux::{self, Listing};
 
@@ -88,6 +89,12 @@ pub fn rename(pairs: &[(String, String)]) -> Result<String, CoreError> {
         fields.extend([current.as_str(), renamed.as_str()]);
     }
     Ok(line(&fields))
+}
+
+pub fn hooks(change: HookChange) -> Vec<String> {
+    let changing = change.map(|(action, agent)| line(&["hooks", action.as_str(), agent.as_str()]));
+    let listing = line(&["hooks", "status", ""]);
+    changing.into_iter().chain([listing]).collect()
 }
 
 pub fn attach_words(
@@ -197,6 +204,20 @@ pub fn listing(version: Reply, rows: Reply, needed: Version) -> Result<Listing, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hooks::{HookAction, HookAgent};
+
+    #[test]
+    fn a_hook_is_asked_for_by_two_words_of_closed_lists() {
+        assert_eq!(hooks(None), ["hooks\tstatus\t\n"]);
+        assert_eq!(
+            hooks(Some((HookAction::Install, HookAgent::Copilot))),
+            ["hooks\tinstall\tcopilot\n", "hooks\tstatus\t\n"]
+        );
+        assert_eq!(
+            hooks(Some((HookAction::Remove, HookAgent::Grok)))[0],
+            "hooks\tremove\tgrok\n"
+        );
+    }
     use crate::windows_cli;
 
     const SHELL_TEXT: [&str; 7] = [

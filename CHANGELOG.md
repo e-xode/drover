@@ -54,6 +54,70 @@ All notable changes to Drover are documented here. The format follows
   Android bundle that is built apart. The base image of the SSH test container is pinned by
   its digest.
 
+## [0.14.0] - 2026-12-28
+
+### Added
+
+- **Themes.** The settings window has a new section, « Appearance », with six choices: Night
+  (the look Drover always had, unchanged), Day, Modern dark, Modern light, Solarized light and
+  Custom. A choice applies at once to the whole window, the terminals already open included,
+  and is kept in `~/.drover/config.json` (`"theme"`); nothing is written while it is Night.
+  Custom opens an editor under the list: the theme it starts from, then each of its 36 colours
+  with a picker and its hexadecimal value; every valid change is shown and written at once.
+  The same values are in `"customTheme"` of the configuration file and can be edited there: a
+  value that is missing or badly written takes the one of the starting theme, the editor says
+  which, and a typing error in a colour never stops Drover. Changing the starting theme
+  replaces the 36 values by its own. At start-up the last theme is put back before the
+  application loads, so the window does not show Night first.
+  Each theme is one file of `themes/`, read by the interface, by the terminal and by the core.
+  The interface pairs of every theme pass WCAG 2.1 (4.5 for text, 3 for an icon). In every
+  theme but Night, the terminal raises to 4.5 the contrast of a text colour that would be
+  under it on the background (xterm.js `minimumContrastRatio`); measured on the development
+  server with the terminal drawn without the graphics card, 121 columns by 49 lines,
+  scrolling coloured text: 7 to 9 ms of script for five lines instead of 6.6, the higher
+  figure for Solarized light where almost every colour is corrected; not measured with the
+  graphics card, nor on Windows. Night keeps the ratio 1 and costs what it did.
+  **A program already running keeps the colours it chose**: Claude Code and OpenCode ask the
+  terminal for its background when they start, so restart the agent, or use its own theme
+  command, after going from a dark theme to a light one. The 16 colours of the terminal and
+  its default text change at once.
+  Seen in the preview only, in a headless Chromium at 1280 and 390 pixels wide, in French and
+  English. Not tried: an installed application on Linux, Windows or Android; the colour
+  picker of WebKitGTK and of the Android WebView (the hexadecimal field does not need it);
+  Claude Code and OpenCode on a light background; the title bar of the window and the Android
+  system bars, which still follow the system and not the theme. A version before this one
+  refuses a configuration file that has `theme` or `customTheme`: choose Night and remove
+  `customTheme` before going back.
+
+## [0.13.0] - 2026-12-28
+
+### Added
+
+- **Seventeen coding agents are named on their tab.** Besides Claude Code and OpenCode, a tab
+  now carries the name of Codex, GitHub Copilot CLI, Pi, oh-my-pi, Qwen Code, Hermes Agent,
+  Kimi Code, Grok Build, Mastra Code, Kilo Code, Qoder, Factory Droid, Devin, Cursor Agent and
+  Antigravity while one of them runs in front, recognised by its command word alone, in the
+  engine and in `tmux`. A new tab still starts Claude Code, OpenCode or a shell: the others
+  are typed. Their states show when the agent reports them itself (Program Status Protocol).
+  Proven on a throw-away Linux runner with the real agents and a local stand-in for the
+  model: Claude Code 2.1.358, OpenCode 2.6.7, Codex 0.180.0, Qwen Code 0.33.1 and Copilot CLI
+  1.0.129 (working, waiting for a permission, done). Every other name is built and
+  unit-tested, never seen with the real agent; none of the new names was tried on Windows.
+  The table in the README says, per agent, what is proven, built or not supported.
+- **States of Copilot and Grok by a hook, on your click.** The window of a machine lists
+  the two and writes, per agent and only when asked, a hook in the agent's own settings
+  that runs `drover-engine report`; « Remove » takes back exactly what was written. A file or
+  settings Drover did not write are never replaced. Each tab's shell now has `DROVER_TAB`, a
+  token the hook uses to tell the engine which tab it speaks for. This needs the engine of
+  this version on the machine: the window offers the update. **After the update, close every
+  tab of that machine and open new ones**: while a tab opened before it is left, the old
+  engine keeps them all, and neither the hooks nor the new names work. The
+  command written cannot fail, even with an older or missing engine. Kimi gets
+  no hook: which of its versions accept one was not established.
+  Proven on a Linux runner for Copilot CLI 1.0.129: the engine wrote the hook, the real agent ran it at each event, a second tab showed working, waiting for a permission and done, and the removal left nothing; that version also reports by itself, which wins in its own tab. Grok's
+  hook is built from its documentation and was never run by the real agent; Grok cannot
+  say that it waits. Nothing of this was tried in an installed application or on Windows.
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

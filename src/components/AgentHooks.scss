@@ -1,0 +1,51 @@
+@use '../styles/variables' as *;
+
+.agent-hooks {
+  margin: 0 0 $space-3;
+  padding-top: $space-3;
+  border-top: 1px solid $color-border;
+
+  &__open {
+    margin-bottom: $space-3;
+    padding-left: 0;
+    font-size: $font-size-small;
+  }
+
+  &__intro {
+    margin-top: 0;
+  }
+
+  &__after {
+    margin: $space-3 0 0;
+    padding: $space-3;
+    border: 1px solid $color-warning;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+  }
+
+  &__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: $space-3;
+    min-height: $touch-target;
+    padding: $space-1 0;
+  }
+
+  &__what {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__standing {
+    font-size: $font-size-small;
+    overflow-wrap: anywhere;
+  }
+}

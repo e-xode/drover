@@ -3,6 +3,7 @@ pub mod config;
 pub mod engine_bundle;
 pub mod engine_cli;
 pub mod error;
+pub mod hooks;
 pub mod images;
 pub mod key_file;
 pub mod keys;
@@ -15,6 +16,7 @@ pub mod shelf;
 pub mod ssh;
 #[cfg(test)]
 mod stub_machine;
+pub mod theme;
 pub mod tmux;
 mod watch;
 pub mod windows_cli;
