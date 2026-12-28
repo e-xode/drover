@@ -10,6 +10,7 @@ vt100 = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 drover-winsys = { path = "../drover-winsys" }
+sha2 = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["event", "fs", "net", "process", "pty", "stdio", "termios"] }

@@ -1,10 +1,10 @@
 use crate::handle::{last, owned, raw, wide};
 use std::ffi::{c_void, OsString};
 use std::fs::File;
-use std::io;
-use std::mem::{size_of, zeroed};
+use std::io::{self, Write};
+use std::mem::{size_of, transmute, zeroed};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::OwnedHandle;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
@@ -18,7 +18,12 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
-use windows_sys::Win32::System::Pipes::CreatePipe;
+use windows_sys::Win32::System::LibraryLoader::{
+    GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
+};
+use windows_sys::Win32::System::Pipes::{
+    CreatePipe, SetNamedPipeHandleState, NAMED_PIPE_MODE, PIPE_NOWAIT, PIPE_WAIT,
+};
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList, ResumeThread,
     TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED,
@@ -31,25 +36,88 @@ const MEMBERS_MAX: usize = 1024;
 const ENDED: u32 = 1;
 const RESUME_FAILED: u32 = u32::MAX;
 
+type Entry = unsafe extern "system" fn() -> isize;
+type Create = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> i32;
+type Resize = unsafe extern "system" fn(HPCON, COORD) -> i32;
+type Close = unsafe extern "system" fn(HPCON);
+
+const CREATE: &[u8] = b"ConptyCreatePseudoConsole\0";
+const RESIZE: &[u8] = b"ConptyResizePseudoConsole\0";
+const CLOSE: &[u8] = b"ConptyClosePseudoConsole\0";
+
+#[derive(Clone, Copy)]
+pub struct Host {
+    create: Create,
+    resize: Resize,
+    close: Close,
+}
+
+impl Host {
+    pub fn load(library: &Path) -> io::Result<Self> {
+        if !library.is_absolute() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let name = wide(library)?;
+        let module =
+            unsafe { LoadLibraryExW(name.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+        if module.is_null() {
+            return Err(last());
+        }
+        let entry = |name: &[u8]| unsafe { GetProcAddress(module, name.as_ptr()) }.ok_or_else(last);
+        Ok(Self {
+            create: unsafe { transmute::<Entry, Create>(entry(CREATE)?) },
+            resize: unsafe { transmute::<Entry, Resize>(entry(RESIZE)?) },
+            close: unsafe { transmute::<Entry, Close>(entry(CLOSE)?) },
+        })
+    }
+}
+
 pub struct Console {
     handle: HPCON,
+    host: Option<Host>,
 }
 
 impl Console {
     pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
-        let code = unsafe { ResizePseudoConsole(self.handle, extent(cols, rows)) };
+        let size = extent(cols, rows);
+        let code = match self.host {
+            Some(host) => unsafe { (host.resize)(self.handle, size) },
+            None => unsafe { ResizePseudoConsole(self.handle, size) },
+        };
         if code == 0 {
             Ok(())
         } else {
             Err(io::Error::from_raw_os_error(code))
         }
     }
+
+    pub fn packaged(&self) -> bool {
+        self.host.is_some()
+    }
 }
 
 impl Drop for Console {
     fn drop(&mut self) {
-        unsafe { ClosePseudoConsole(self.handle) };
+        match self.host {
+            Some(host) => unsafe { (host.close)(self.handle) },
+            None => unsafe { ClosePseudoConsole(self.handle) },
+        }
     }
+}
+
+fn waits(pipe: &File, mode: NAMED_PIPE_MODE) -> io::Result<()> {
+    let set = unsafe { SetNamedPipeHandleState(pipe.as_raw_handle(), &mode, null(), null()) };
+    if set == 0 {
+        return Err(last());
+    }
+    Ok(())
+}
+
+pub fn write_without_waiting(mut pipe: &File, bytes: &[u8]) -> io::Result<usize> {
+    waits(pipe, PIPE_NOWAIT)?;
+    let written = pipe.write(bytes);
+    waits(pipe, PIPE_WAIT)?;
+    written
 }
 
 pub struct Shell {
@@ -119,24 +187,20 @@ fn channel() -> io::Result<(OwnedHandle, OwnedHandle)> {
     Ok((owned(read)?, owned(write)?))
 }
 
-fn console(cols: u16, rows: u16) -> io::Result<(Console, File, File)> {
+fn console(cols: u16, rows: u16, host: Option<Host>) -> io::Result<(Console, File, File)> {
     let (input_read, input_write) = channel()?;
     let (output_read, output_write) = channel()?;
     let mut handle: HPCON = 0;
-    let code = unsafe {
-        CreatePseudoConsole(
-            extent(cols, rows),
-            raw(&input_read),
-            raw(&output_write),
-            0,
-            &mut handle,
-        )
+    let (size, input, output) = (extent(cols, rows), raw(&input_read), raw(&output_write));
+    let code = match host {
+        Some(host) => unsafe { (host.create)(size, input, output, 0, &mut handle) },
+        None => unsafe { CreatePseudoConsole(size, input, output, 0, &mut handle) },
     };
     if code != 0 {
         return Err(io::Error::from_raw_os_error(code));
     }
     Ok((
-        Console { handle },
+        Console { handle, host },
         File::from(input_write),
         File::from(output_read),
     ))
@@ -288,8 +352,9 @@ pub fn open(
     environment: &[(OsString, OsString)],
     cols: u16,
     rows: u16,
+    host: Option<Host>,
 ) -> io::Result<Terminal> {
-    let (console, input, output) = console(cols, rows)?;
+    let (console, input, output) = console(cols, rows, host)?;
     let shell = start(&console, command, directory, environment)?;
     Ok(Terminal {
         console,
@@ -330,6 +395,46 @@ mod tests {
         assert!(block(&broken).is_err());
     }
 
+    fn filled(pipe: File) -> (File, usize) {
+        let line = [b'x'; 1000];
+        let mut held = 0;
+        loop {
+            let written = write_without_waiting(&pipe, &line).unwrap();
+            held += written;
+            if written < line.len() {
+                return (pipe, held);
+            }
+        }
+    }
+
+    #[test]
+    fn a_write_that_does_not_wait_returns_when_the_pipe_is_full() {
+        let (read, write) = channel().unwrap();
+        let (mut read, write) = (File::from(read), File::from(write));
+        let (sender, done) = std::sync::mpsc::channel();
+        thread::spawn(move || sender.send(filled(write)));
+        let (write, held) = done.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert!(held >= 1000, "{held}");
+        let mut taken = vec![0u8; held];
+        read.read_exact(&mut taken).unwrap();
+        assert!(taken.iter().all(|byte| *byte == b'x'));
+        (&write).write_all(b"after").unwrap();
+        let mut after = [0u8; 5];
+        read.read_exact(&mut after).unwrap();
+        assert_eq!(&after, b"after");
+    }
+
+    #[test]
+    fn a_library_is_loaded_by_its_whole_path_only() {
+        assert!(Host::load(Path::new("conpty.dll")).is_err());
+        assert!(Host::load(Path::new("kernel32.dll")).is_err());
+        let nowhere = env::temp_dir().join("drover-missing").join("conpty.dll");
+        assert!(Host::load(&nowhere).is_err());
+        let system = env::var_os("SystemRoot").unwrap();
+        let other = Path::new(&system).join("System32").join("kernel32.dll");
+        assert!(Host::load(&other).is_err());
+    }
+
     #[test]
     fn a_shell_runs_in_a_console_and_its_job_ends_it() {
         let system = env::var_os("SystemRoot").unwrap();
@@ -342,7 +447,7 @@ mod tests {
         );
         let environment: Vec<(OsString, OsString)> = env::vars_os().collect();
         let place = env::temp_dir();
-        let mut terminal = open(&command, &place, &environment, 100, 30).unwrap();
+        let mut terminal = open(&command, &place, &environment, 100, 30, None).unwrap();
         assert_eq!(terminal.shell.members().unwrap(), vec![terminal.shell.id]);
         terminal.input.write_all(b"set /a 700000+42\r").unwrap();
         let text = seen(&mut terminal.output, "700042");

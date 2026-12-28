@@ -870,6 +870,13 @@ impl Drover {
             Survey::Absent => None,
             Survey::Replaceable(installed) => Some(installed),
         };
+        for file in engine.console {
+            let script = windows_cli::console_script(file.name, file.sha256, replaced.is_some())?;
+            let command = windows_cli::encoded(&script)?;
+            let upload = windows_cli::upload_lines(file.binary);
+            let output = connection.upload(&command, upload).await?;
+            windows_cli::read_placed(&output, file.name)?;
+        }
         let script = windows_cli::install_script(engine.sha256, engine.version, replaced)?;
         let command = windows_cli::encoded(&script)?;
         let upload = windows_cli::upload_lines(engine.binary);
@@ -1390,7 +1397,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_windows_engine_over_ssh_is_to_update_below_the_one_that_starts_agents() {
+    async fn a_windows_engine_over_ssh_is_to_update_below_the_one_that_brings_its_console() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
         let stub = StubMachine::start().await;
@@ -1406,19 +1413,19 @@ mod tests {
                 .listed(Ok(format!("{}\n", said(version))), Ok(rows.to_string()))
                 .unwrap()
         };
-        assert!(listed("0.10.0").outdated && listed("0.10.1").outdated);
-        assert!(!listed("0.10.2").outdated);
-        for (installed, version) in [("0.10.0", (0, 10, 0)), ("0.10.1", (0, 10, 1))] {
+        assert!(listed("0.10.1").outdated && listed("0.10.2").outdated);
+        assert!(!listed("0.10.3").outdated);
+        for (installed, version) in [("0.10.1", (0, 10, 1)), ("0.10.2", (0, 10, 2))] {
             assert_eq!(
-                asker.judged(Some(&said(installed)), "0.10.2").unwrap(),
+                asker.judged(Some(&said(installed)), "0.10.3").unwrap(),
                 Survey::Replaceable(version)
             );
         }
         for (installed, offered) in [
+            ("0.10.3", "0.10.3"),
+            ("0.10.3", "0.10.2"),
             ("0.10.2", "0.10.2"),
-            ("0.10.2", "0.10.1"),
             ("0.10.1", "0.10.1"),
-            ("0.10.0", "0.10.0"),
         ] {
             assert_eq!(
                 asker.judged(Some(&said(installed)), offered).unwrap(),
@@ -1426,7 +1433,7 @@ mod tests {
                 "{installed} {offered}"
             );
         }
-        assert_eq!(asker.judged(None, "0.10.2").unwrap(), Survey::Absent);
+        assert_eq!(asker.judged(None, "0.10.3").unwrap(), Survey::Absent);
     }
 
     #[tokio::test]

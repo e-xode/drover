@@ -1434,3 +1434,11 @@ fn one_conversation_and_a_framed_attachment_drive_a_tab_without_a_terminal() {
     assert!(helper.wait().unwrap().success());
     engine.wait_until_gone();
 }
+
+#[test]
+fn the_engine_and_the_application_pin_the_same_console_files() {
+    assert_eq!(
+        drover_engine::windows_text::CONSOLE_FILES,
+        drover_core::engine_bundle::CONSOLE_FILES
+    );
+}

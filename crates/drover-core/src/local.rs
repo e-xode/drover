@@ -1,5 +1,5 @@
 use crate::ask::{self, Reply};
-use crate::engine_bundle::BundledEngine;
+use crate::engine_bundle::{BundledEngine, ConsoleFile};
 use crate::engine_cli::{self, Survey, Version, CONVERSING};
 use crate::error::CoreError;
 use crate::images;
@@ -217,7 +217,8 @@ fn swap(incoming: &Path, file: &Path, in_one_step: bool) -> io::Result<()> {
     if in_one_step {
         return fs::rename(incoming, file);
     }
-    let aside = file.with_file_name(format!("{ASIDE}.{}", process::id()));
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let aside = file.with_file_name(format!("{ASIDE}.{}.{name}", process::id()));
     fs::rename(file, &aside)?;
     if let Err(error) = fs::rename(incoming, file) {
         fs::rename(&aside, file)?;
@@ -492,6 +493,38 @@ impl LocalEngine {
         Ok(self.folder()?.join(name))
     }
 
+    fn reserved_folder(&self) -> Result<&Path, CoreError> {
+        let folder = self.folder()?;
+        fs::create_dir_all(folder)
+            .and_then(|()| reserve(folder, 0o700))
+            .map_err(|_| engine_cli::install_failure("directory"))?;
+        Ok(folder)
+    }
+
+    fn place_beside(&self, file: &ConsoleFile, replacing: bool) -> Result<(), CoreError> {
+        let folder = self.reserved_folder()?;
+        let path = folder.join(file.name);
+        let present = fs::symlink_metadata(&path).is_ok();
+        let same = fs::read(&path).is_ok_and(|found| found == file.binary);
+        if same || (present && !replacing) {
+            return Ok(());
+        }
+        let incoming = folder.join(format!("{INCOMING}.{}.{}", process::id(), file.name));
+        forget(&incoming)?;
+        let written =
+            write_new(&incoming, file.binary).map_err(|_| engine_cli::install_failure("write"));
+        let placed = written.and_then(|()| {
+            let moved = if present {
+                swap(&incoming, &path, !cfg!(windows))
+            } else {
+                fs::hard_link(&incoming, &path)
+            };
+            moved.map_err(|_| engine_cli::install_failure("place"))
+        });
+        let cleared = forget(&incoming);
+        placed.and(cleared)
+    }
+
     fn bring(
         &self,
         engine: &BundledEngine,
@@ -499,10 +532,7 @@ impl LocalEngine {
         found: Option<&str>,
     ) -> Result<(), CoreError> {
         let expected = engine_cli::version_line(engine_cli::offered_version(engine.version)?);
-        let folder = self.folder()?;
-        fs::create_dir_all(folder)
-            .and_then(|()| reserve(folder, 0o700))
-            .map_err(|_| engine_cli::install_failure("directory"))?;
+        self.reserved_folder()?;
         write_new(incoming, engine.binary).map_err(|_| engine_cli::install_failure("write"))?;
         if fs::read(incoming).ok().as_deref() != Some(engine.binary) {
             return Err(engine_cli::install_failure("digest"));
@@ -537,6 +567,9 @@ impl LocalEngine {
         }
         for left in entries_named(self.folder()?, ASIDE) {
             let _ = fs::remove_file(&left);
+        }
+        for file in engine.console {
+            self.place_beside(file, found.is_some())?;
         }
         let incoming = self.incoming()?;
         forget(&incoming)?;
@@ -670,6 +703,7 @@ mod tests {
                 version,
                 binary,
                 sha256: "",
+                console: &[],
             }
         }
 
@@ -752,7 +786,7 @@ mod tests {
 
         #[test]
         fn the_engine_of_a_windows_computer_is_updated_when_it_starts_agents_by_a_script() {
-            let fixed: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.10.2 contract 1'\n";
+            let fixed: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.10.3 contract 1'\n";
             let on_windows = |computer: Computer| Computer {
                 engine: LocalEngine::at(
                     WINDOWS,
@@ -765,19 +799,108 @@ mod tests {
             assert_eq!(linux.engine.needed(), (0, 10, 0));
             assert!(!linux.engine.needs_update());
             let kept = linux.identity();
-            linux.engine.install(&carried(fixed, "0.10.2")).unwrap();
+            linux.engine.install(&carried(fixed, "0.10.3")).unwrap();
             assert_eq!(linux.identity(), kept);
             let windows = on_windows(Computer::holding(LATEST));
-            assert_eq!(windows.engine.needed(), (0, 10, 2));
+            assert_eq!(windows.engine.needed(), (0, 10, 3));
             assert!(windows.engine.needs_update());
             let bundled = BundledEngine {
                 system: WINDOWS,
-                ..carried(fixed, "0.10.2")
+                ..carried(fixed, "0.10.3")
             };
             windows.engine.install(&bundled).unwrap();
             assert_eq!(fs::read(&windows.engine.file).unwrap(), fixed);
             assert!(!windows.engine.needs_update());
             assert_eq!(windows.folder(), ["drover-engine"]);
+        }
+
+        const CONSOLE: [ConsoleFile; 2] = [
+            ConsoleFile {
+                name: "conpty.dll",
+                binary: b"the library of the console",
+                sha256: "",
+            },
+            ConsoleFile {
+                name: "OpenConsole.exe",
+                binary: b"the program of the console",
+                sha256: "",
+            },
+        ];
+
+        fn with_its_console(binary: &'static [u8], version: &'static str) -> BundledEngine {
+            BundledEngine {
+                console: &CONSOLE,
+                ..carried(binary, version)
+            }
+        }
+
+        fn sorted(mut names: Vec<String>) -> Vec<String> {
+            names.sort();
+            names
+        }
+
+        #[test]
+        fn the_console_files_come_with_the_engine_and_one_in_place_is_kept() {
+            let whole = ["OpenConsole.exe", "conpty.dll", "drover-engine"];
+            let computer = empty();
+            let folder = computer.engine.file.parent().unwrap().to_path_buf();
+            computer
+                .engine
+                .install(&with_its_console(LATEST, "0.10.0"))
+                .unwrap();
+            assert_eq!(sorted(computer.folder()), whole);
+            for file in CONSOLE {
+                assert_eq!(fs::read(folder.join(file.name)).unwrap(), file.binary);
+            }
+
+            let other = empty();
+            let folder = other.engine.file.parent().unwrap().to_path_buf();
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("conpty.dll"), b"another library").unwrap();
+            other
+                .engine
+                .install(&with_its_console(LATEST, "0.10.0"))
+                .unwrap();
+            assert_eq!(sorted(other.folder()), whole);
+            assert_eq!(
+                fs::read(folder.join("conpty.dll")).unwrap(),
+                b"another library"
+            );
+            assert_eq!(
+                fs::read(folder.join("OpenConsole.exe")).unwrap(),
+                CONSOLE[1].binary
+            );
+        }
+
+        #[test]
+        fn only_the_update_of_the_engine_replaces_a_console_file_that_differs() {
+            let whole = ["OpenConsole.exe", "conpty.dll", "drover-engine"];
+            let computer = Computer::holding(NEWER);
+            let folder = computer.engine.file.parent().unwrap().to_path_buf();
+            fs::write(folder.join("conpty.dll"), b"another library").unwrap();
+            fs::write(folder.join("OpenConsole.exe"), CONSOLE[1].binary).unwrap();
+            let kept = fs::symlink_metadata(folder.join("OpenConsole.exe")).unwrap();
+            computer
+                .engine
+                .install(&with_its_console(LATEST, "0.10.0"))
+                .unwrap();
+            assert_eq!(fs::read(&computer.engine.file).unwrap(), LATEST);
+            for file in CONSOLE {
+                assert_eq!(fs::read(folder.join(file.name)).unwrap(), file.binary);
+            }
+            let after = fs::symlink_metadata(folder.join("OpenConsole.exe")).unwrap();
+            assert_eq!(after.modified().unwrap(), kept.modified().unwrap());
+            assert_eq!(sorted(computer.folder()), whole);
+
+            fs::write(folder.join("conpty.dll"), b"changed since").unwrap();
+            computer
+                .engine
+                .install(&with_its_console(LATEST, "0.10.0"))
+                .unwrap();
+            assert_eq!(
+                fs::read(folder.join("conpty.dll")).unwrap(),
+                b"changed since"
+            );
         }
 
         #[test]

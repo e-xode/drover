@@ -6,6 +6,17 @@ const AGENTS: [(&str, &str); 3] = [
     ("opencode", "opencode"),
     ("opencode2", "opencode"),
 ];
+pub const CONSOLE_LIBRARY: &str = "conpty.dll";
+pub const CONSOLE_FILES: [(&str, &str); 2] = [
+    (
+        CONSOLE_LIBRARY,
+        "0942fb3251d93a0da10fdb14a67addd841ed884fa2e3198edebcf11a226d6a12",
+    ),
+    (
+        "OpenConsole.exe",
+        "df8593637a0609b291633c5652bdf887b3d7375c2e68194f56a6593525744980",
+    ),
+];
 const PROGRAM_ENDINGS: [&str; 3] = [".exe", ".cmd", ".bat"];
 const SCRIPT_ENDING: &str = ".ps1";
 const BATCH_ENDING: &str = ".cmd";

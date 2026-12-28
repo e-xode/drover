@@ -3,13 +3,13 @@ use crate::mirror::Mirror;
 use crate::outbox::{locked, Outbox};
 use crate::protocol::Size;
 use crate::shell::start_shell;
-use crate::status::{News, Records};
+use crate::status::{News, Records, QUERY_REPLY};
 use crate::windows_text::agent_program;
-use drover_winsys::{processes, Console, Process, Shell};
+use drover_winsys::{processes, write_without_waiting, Console, Process, Shell};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,6 +20,7 @@ const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
 const KILL_GRACE: Duration = Duration::from_secs(10);
 const MEMBERS_PAUSE: Duration = Duration::from_millis(250);
+const NOBODY: u32 = 0;
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -48,7 +49,9 @@ struct Facts {
 
 pub struct Tab {
     console: Mutex<Option<Console>>,
+    packaged: bool,
     input: Mutex<Option<Arc<File>>>,
+    typing: Mutex<()>,
     output: Mutex<Option<File>>,
     shell: Shell,
     created: u64,
@@ -57,6 +60,7 @@ pub struct Tab {
     settled: Condvar,
     facts: Mutex<Facts>,
     status: Mutex<Records>,
+    answered: AtomicU32,
     activity: AtomicU64,
     attached: AtomicUsize,
 }
@@ -70,8 +74,10 @@ impl Tab {
     pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
         let terminal = start_shell(directory, size)?;
         Ok(Arc::new(Self {
+            packaged: terminal.console.packaged(),
             console: Mutex::new(Some(terminal.console)),
             input: Mutex::new(Some(Arc::new(terminal.input))),
+            typing: Mutex::new(()),
             output: Mutex::new(Some(terminal.output)),
             shell: terminal.shell,
             created: now(),
@@ -83,6 +89,7 @@ impl Tab {
                 order,
             }),
             status: Mutex::new(Records::default()),
+            answered: AtomicU32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
         }))
@@ -127,18 +134,43 @@ impl Tab {
     }
 
     fn take_note(&self, news: News) {
-        if news.reports.is_empty() {
+        let (front, at) = (self.front(&running()), now_in_milliseconds());
+        if !news.reports.is_empty() {
+            let mut status = locked(&self.status);
+            for report in news.reports {
+                status.apply(report, Some(front.process as i32), at);
+            }
+        }
+        if news.asked {
+            self.answer_the_query(front.process);
+        }
+    }
+
+    fn first_query_of(&self, front: u32) -> bool {
+        self.answered.swap(front, Ordering::Relaxed) != front
+    }
+
+    fn answer_the_query(&self, front: u32) {
+        if !self.packaged || front == self.shell.id || !self.first_query_of(front) {
             return;
         }
-        let (front, at) = (self.front(&running()), now_in_milliseconds());
-        let mut status = locked(&self.status);
-        for report in news.reports {
-            status.apply(report, Some(front.process as i32), at);
+        let Ok(_turn) = self.typing.try_lock() else {
+            return;
+        };
+        let Some(input) = locked(&self.input).clone() else {
+            return;
+        };
+        match write_without_waiting(&input, QUERY_REPLY) {
+            Ok(written) if written == QUERY_REPLY.len() => {}
+            Ok(_) => report(Failure::Io(ErrorKind::WriteZero)),
+            Err(error) => report_unless_closed(&error),
         }
     }
 
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
         let input = locked(&self.input).clone().ok_or(ErrorKind::BrokenPipe)?;
+        self.answered.store(NOBODY, Ordering::Relaxed);
+        let _turn = locked(&self.typing);
         (&*input).write_all(bytes)
     }
 

@@ -5,7 +5,7 @@ use crate::names::through_sh;
 use crate::ssh::ExecOutput;
 
 pub const SYSTEM: &str = "Windows x86_64";
-pub const NEEDED: Version = (0, 10, 2);
+pub const NEEDED: Version = (0, 10, 3);
 pub const COMMAND_MAX: usize = 8000;
 const PROBE_MARKER: &str = "__drover_system";
 const HOME_SYSTEMS: [&str; 3] = ["MINGW", "MSYS", "CYGWIN"];
@@ -16,6 +16,8 @@ const POWERSHELL: &str =
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const UPLOAD_LINE: usize = 3000;
 const DIGEST_LENGTH: usize = 64;
+const PLACED_MARKER: &str = "__drover_engine_placed";
+const FILE_NAME_MAX: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shell {
@@ -151,6 +153,55 @@ pub fn install_script(
         "[Console]::Out.WriteLine('__drover_engine_installed|'+$v)".to_string(),
     ];
     Ok(steps.join(";"))
+}
+
+fn valid_file_name(name: &str) -> Result<&str, CoreError> {
+    let plain = name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.');
+    let named = !name.is_empty() && !name.starts_with('.') && name.len() <= FILE_NAME_MAX;
+    if plain && named && name != FILE {
+        Ok(name)
+    } else {
+        Err(CoreError::InvalidInput("file".to_string()))
+    }
+}
+
+pub fn console_script(name: &str, sha256: &str, replacing: bool) -> Result<String, CoreError> {
+    let name = valid_file_name(name)?;
+    let digest = valid_digest(sha256)?;
+    let present = if replacing {
+        format!("if(Same $f){{Remove-Item -LiteralPath $t -Force}}else{{$a=\"$d\\.aside.$PID.{name}\";try{{[IO.File]::Move($f,$a)}}catch{{Refuse 'place'}};try{{[IO.File]::Move($t,$f)}}catch{{[IO.File]::Move($a,$f);Refuse 'place'}};try{{[IO.File]::Delete($a)}}catch{{}}}}")
+    } else {
+        "Remove-Item -LiteralPath $t -Force".to_string()
+    };
+    let steps = [
+        "$ErrorActionPreference='Stop'".to_string(),
+        "$d=Join-Path $env:LOCALAPPDATA 'drover-engine'".to_string(),
+        format!("$f=Join-Path $d '{name}'"),
+        format!("$t=Join-Path $d \".incoming.$PID.{name}\""),
+        "function Refuse($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
+        format!("function Same($p){{try{{(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() -eq '{digest}'}}catch{{$false}}}}"),
+        "try{[void][IO.Directory]::CreateDirectory($d)}catch{Refuse 'directory'}".to_string(),
+        "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{Refuse 'write'}".to_string(),
+        "if(-not(Same $t)){Refuse 'digest'}".to_string(),
+        format!("if(Test-Path -LiteralPath $f){{{present}}}else{{try{{[IO.File]::Move($t,$f)}}catch{{Refuse 'place'}}}}"),
+        format!("[Console]::Out.WriteLine('{PLACED_MARKER}|{name}')"),
+    ];
+    Ok(steps.join(";"))
+}
+
+pub fn read_placed(output: &ExecOutput, name: &str) -> Result<(), CoreError> {
+    let confirmed = format!("{PLACED_MARKER}|{name}");
+    let placed = output.stdout.lines().any(|line| line.trim() == confirmed);
+    if output.status == Some(0) && placed {
+        return Ok(());
+    }
+    let refused = output
+        .stdout
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("__drover_engine_refused|"));
+    Err(engine_cli::install_failure(refused.unwrap_or_default()))
 }
 
 pub fn encoded(script: &str) -> Result<String, CoreError> {
@@ -303,6 +354,91 @@ mod tests {
             from += found.unwrap();
         }
         assert!(!script.contains("Refuse 'present'"));
+    }
+
+    #[test]
+    fn a_console_file_is_checked_before_it_is_placed_and_kept_where_one_is() {
+        let script = console_script("conpty.dll", DIGEST, false).unwrap();
+        let order = [
+            "$ErrorActionPreference='Stop'",
+            "$f=Join-Path $d 'conpty.dll'",
+            "$t=Join-Path $d \".incoming.$PID.conpty.dll\"",
+            "[IO.File]::Open($t,'CreateNew')",
+            "if(-not(Same $t)){Refuse 'digest'}",
+            "if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $t -Force}",
+            "else{try{[IO.File]::Move($t,$f)}catch{Refuse 'place'}}",
+            "__drover_engine_placed|conpty.dll",
+        ];
+        let mut from = 0;
+        for step in order {
+            let found = script[from..].find(step);
+            assert!(found.is_some(), "{step} is missing or out of order");
+            from += found.unwrap();
+        }
+        assert!(script.contains(DIGEST));
+        assert!(!script.contains(".aside.") && !script.contains('\n'));
+        let replacing = console_script("OpenConsole.exe", DIGEST, true).unwrap();
+        let order = [
+            "if(-not(Same $t)){Refuse 'digest'}",
+            "if(Test-Path -LiteralPath $f){if(Same $f){Remove-Item -LiteralPath $t -Force}",
+            "$a=\"$d\\.aside.$PID.OpenConsole.exe\"",
+            "[IO.File]::Move($f,$a)",
+            "[IO.File]::Move($t,$f)",
+            "[IO.File]::Move($a,$f);Refuse 'place'",
+            "__drover_engine_placed|OpenConsole.exe",
+        ];
+        let mut from = 0;
+        for step in order {
+            let found = replacing[from..].find(step);
+            assert!(found.is_some(), "{step} is missing or out of order");
+            from += found.unwrap();
+        }
+        for script in [&script, &replacing] {
+            let command = encoded(script).unwrap();
+            assert!(command.len() < COMMAND_MAX, "{}", command.len());
+        }
+    }
+
+    #[test]
+    fn only_a_plain_file_name_and_a_digest_reach_the_console_script() {
+        for name in [
+            "",
+            ".hidden",
+            "drover-engine.exe",
+            "a b.dll",
+            "..\\conpty.dll",
+            "sub/conpty.dll",
+            "conpty.dll'; calc; '",
+            "$(calc).dll",
+            "conpty.dll\r\ncalc",
+            &"a".repeat(FILE_NAME_MAX + 1),
+        ] {
+            assert!(console_script(name, DIGEST, false).is_err(), "{name:?}");
+            assert!(console_script(name, DIGEST, true).is_err(), "{name:?}");
+        }
+        let quoted = format!("{}'", &DIGEST[1..]);
+        for digest in ["", "abc", &quoted, &DIGEST.to_uppercase()] {
+            assert!(console_script("conpty.dll", digest, false).is_err());
+        }
+    }
+
+    #[test]
+    fn a_console_file_counts_only_when_the_machine_confirms_its_name() {
+        let placed = answer(Some(0), "__drover_engine_placed|conpty.dll\r\n");
+        assert!(read_placed(&placed, "conpty.dll").is_ok());
+        assert!(read_placed(&placed, "OpenConsole.exe").is_err());
+        for unconfirmed in [
+            answer(Some(1), "__drover_engine_placed|conpty.dll\n"),
+            answer(None, "__drover_engine_placed|conpty.dll\n"),
+            answer(Some(0), ""),
+            answer(Some(0), "__drover_engine_placed|conpty.dll and more\n"),
+        ] {
+            let refused = read_placed(&unconfirmed, "conpty.dll").unwrap_err();
+            assert_eq!(refused.code(), "engine_install_failed");
+        }
+        let refused = answer(Some(1), "__drover_engine_refused|digest\r\n");
+        let reason = read_placed(&refused, "conpty.dll").unwrap_err().to_string();
+        assert!(reason.contains("differs"), "{reason}");
     }
 
     #[test]
