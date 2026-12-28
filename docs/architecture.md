@@ -113,12 +113,42 @@ character, no `|`). The order of machines is the order of the `machines` array o
 
 One SSH connection per machine carries all its channels; it is reopened when needed.
 
+### A lost or slow connection
+
+A command that gets no answer in 20 seconds is followed by one SSH ping of 10 seconds
+(`ssh.rs`). A machine that answers it, or whose terminals still receive bytes, keeps its
+connection and is listed as slow (`machine_busy`); otherwise the connection is closed and its
+terminals end with `terminal:exit` saying that the link was lost. The interface
+(`src/shared/link.js`) then keeps the last screen of each terminal of that machine under a veil,
+drops what is typed, and tries again: each terminal after 1.5, 3, 6 and 12 seconds, the machine
+after 5, 10, 20, 40 then every 60 seconds, on the listing that already runs every five seconds
+and never while an attempt is pending. A refused key or a changed host key is never retried by
+itself.
+
+## This computer
+
+`local.rs`, `ask.rs`. A machine with `local: true` has a name only and is never connected to:
+`LocalEngine` writes the engine carried by the application into the user's own folders
+(`~/.local/share/drover/engine/drover-engine` on Linux, `drover-engine\drover-engine.exe` under
+the local application data on Windows), checks the file before it takes its place, and drives it
+as a child process. One conversation (`drover-engine ask`) stays open and answers the listing and
+every action; a terminal is a second process, `attach --frames`, whose input carries keys and
+sizes in frames. This needs the engine of 0.10.0 (`engine_cli::CONVERSING`): an older file is
+listed as to update, and each listing starts it once to ask its version. The core offers this
+computer only where the application carries the engine of the system it runs on (`Drover::
+on_this_computer`): Linux x86_64 desktops, and the Windows application. It is listed once at most.
+
 ## The session engine on a machine
 
 `crates/drover-engine` is a static Linux binary (x86_64, musl) carried inside the application
 (`engine_bundle.rs`, feature `bundled-engine`). The Windows application also carries the engine
 built for Windows (feature `bundled-windows-engine`): there the core offers this computer and
-drives a Windows SSH server through that engine; a build without it refuses a Windows machine. On a machine it lives in one file,
+drives a Windows SSH server through that engine (`windows_cli.rs`: it reads which shell the server
+opens, cmd, PowerShell or Git Bash, and installs with one PowerShell script that checks the file
+before it places it); a build without it refuses a Windows machine. On Windows a tab runs
+PowerShell in a pseudoconsole and the daemon is reached through a named pipe that only the same
+user, at the same integrity level, may open (`crates/drover-winsys`, the only crate with unsafe
+code). None of the Windows paths has been tried on a real machine yet. On a Linux machine it lives in one file,
 `~/.local/share/drover/engine/drover-engine`, and holds tabs in a daemon reached through a socket
 in `/tmp/drover-<uid>/2/`. It relays the bytes of a program as they come and adds none to that live stream;
 on attach it first sends a reset, the history it holds and a redraw. Scrolling belongs to xterm.js.
@@ -316,7 +346,10 @@ In a browser (`npm run dev`), `src/backend/mock.js` stands in for the machine. Q
 refuses the key), `?windows` (adds a Windows machine), `?notmux` (adds a bare x86_64 server, where
 the engine is to be installed), `?engine=<code>` (adds a machine with tmux sessions whose engine is
 in that state, for instance `engine_required` or `engine_lost`), `?install=fail` (installing the
-engine fails), `?latency=<ms>`. A new machine whose host starts with `windows`,
+engine fails), `?lost` (adds a machine whose connection is lost after its first listing;
+`?lost=back` brings it back), `?busy` (adds a machine that is only slow), `?local=off` (this
+computer is not offered), `?local=engine` and `?local=outdated` (this computer, once added, needs
+its engine installed or updated), `?latency=<ms>`. A new machine whose host starts with `windows`,
 `notmux` (`notmux-arm` stands for a system without the engine and without tmux), `refused` or
 `down` behaves accordingly. Visual checks use it.
 

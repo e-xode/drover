@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
-import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, writeClipboard } from '../shared/clipboard'
+import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../shared/clipboard'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
@@ -50,6 +50,7 @@ let outgoing = null
 let grid = null
 let resizeTimer = null
 let gpu = null
+let selection = null
 
 function send(text) {
   if (connection) {
@@ -102,10 +103,8 @@ function onPaste(event) {
   }
 }
 
-function copySelection() {
-  if (terminal.hasSelection()) {
-    writeClipboard(terminal.getSelection())
-  }
+function onPointerReleased() {
+  selection.released()
 }
 
 function mayWriteClipboard() {
@@ -116,7 +115,7 @@ function onKey(event) {
   if (isCopyShortcut(event)) {
     event.preventDefault()
     if (event.type === 'keydown') {
-      copySelection()
+      selection.copy()
     }
     return false
   }
@@ -274,7 +273,9 @@ onMounted(() => {
   terminal.open(host.value)
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
-  terminal.onSelectionChange(copySelection)
+  selection = selectionCopier(terminal, writeClipboard)
+  terminal.onSelectionChange(selection.changed)
+  window.addEventListener('mouseup', onPointerReleased)
   terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
   grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize })
@@ -338,6 +339,7 @@ onBeforeUnmount(() => {
   clearTimeout(resizeTimer)
   observer?.disconnect()
   host.value?.removeEventListener('paste', onPaste, true)
+  window.removeEventListener('mouseup', onPointerReleased)
   if (connection) {
     const closing = connection
     outgoing

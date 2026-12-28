@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CLIPBOARD_REQUEST_MAX, clipboardRequestHandler, clipboardRequestText, clipboardWriteAllowed, isPasteShortcut, pastedImage, writeClipboard } from '../../src/shared/clipboard'
+import { CLIPBOARD_REQUEST_MAX, clipboardRequestHandler, clipboardRequestText, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../../src/shared/clipboard'
 
 const COPIED = 'caf\u00e9 \u{1F600} \u2192 done'
 const ENCODED = Buffer.from(COPIED).toString('base64')
@@ -18,6 +18,29 @@ function request(sequence) {
   return sequence.slice('\x1b]52;'.length, -ending)
 }
 
+
+function terminalLikeXterm() {
+  const listeners = []
+  let selected = ''
+  let announced = ''
+  const announce = () => listeners.forEach((listener) => listener())
+  return {
+    hasSelection: () => selected !== '',
+    getSelection: () => selected,
+    onSelectionChange: (listener) => listeners.push(listener),
+    selectWithPointer(text) {
+      selected = text
+      if (text !== announced) {
+        announced = text
+        announce()
+      }
+    },
+    clearOnInput() {
+      selected = ''
+      announce()
+    }
+  }
+}
 
 function clipboard(text, types) {
   return {
@@ -104,5 +127,32 @@ describe('clipboard', () => {
     expect(clipboardWriteAllowed(true, null, page(true, null))).toBe(false)
     expect(clipboardWriteAllowed(true, shown, page(false, null))).toBe(false)
     expect(clipboardWriteAllowed(true, shown, page(true, {}))).toBe(false)
+  })
+
+  it('copies the same range again once the selection was cleared', () => {
+    const written = []
+    const terminal = terminalLikeXterm()
+    const selection = selectionCopier(terminal, (text) => written.push(text))
+    terminal.onSelectionChange(selection.changed)
+    const selectAndRelease = (text) => {
+      terminal.selectWithPointer(text)
+      selection.released()
+    }
+    selectAndRelease('npm run validate')
+    expect(written).toEqual(['npm run validate'])
+    selection.released()
+    expect(written).toHaveLength(1)
+    terminal.clearOnInput()
+    selection.released()
+    expect(written).toHaveLength(1)
+    selectAndRelease('npm run validate')
+    expect(written).toEqual(['npm run validate', 'npm run validate'])
+    selectAndRelease('npm ci')
+    expect(written).toHaveLength(3)
+    selection.copy()
+    expect(written).toHaveLength(4)
+    terminal.clearOnInput()
+    selection.copy()
+    expect(written).toHaveLength(4)
   })
 })

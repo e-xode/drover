@@ -4,62 +4,58 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-28
 
 ### Added
 
+- **This computer**: on an x86_64 Linux desktop, and in Drover for Windows, the dialog that adds a
+  machine starts with a choice between a remote machine and this computer. This computer needs a
+  name only, no address, key or host key, then the usual click that installs the engine; editing
+  it offers its name and its removal. Its sessions are kept by the Drover engine on the computer
+  itself: nothing goes through SSH or the network, the application writes the engine file and
+  talks to it directly. It can be added once. It needs the engine of version 0.10.0: an older one
+  already on the computer is shown as to update, and the click replaces it. A machine reached over
+  SSH with the engine of 0.9.0 is not asked to update. Android does not offer it. Not tried yet on
+  a real Windows PC.
+- What this computer does not do, said plainly. Adding it and opening its tabs ask no confirmation
+  from the system: whatever drives the interface of Drover can open a terminal on this computer.
+  A machine can write to the clipboard from the tab you are looking at, and what you then paste
+  into a tab of this computer runs on this computer. On Windows, before it starts its background
+  process, the engine inspects only the job object it is directly in: sessions can still end with
+  a job further out.
+- **Drover for Windows carries the session engine for Windows.** It offers this computer, and it
+  accepts a Windows PC reached through its SSH server, whatever that server's default shell (cmd,
+  PowerShell, Git Bash). In both cases the engine is installed only after the click for that
+  machine, over SSH by one PowerShell script that checks the file before it places it. The
+  `installers` workflow builds that engine on Windows, signs it with the identity that signs the
+  installer before the application is compiled around it, and refuses to build an application to
+  be signed around an engine that is not signed by E-XODE. Drover for Linux and Android carry the
+  Linux engine only and still refuse a Windows machine; their warning now says that Drover for
+  Windows can open sessions there. Not tried yet on a real Windows PC.
 - The session engine also builds for Windows, where a tab runs PowerShell in a pseudoconsole and
   is reached through a named pipe that only the same user, at the same integrity level, may
   open. Its system calls live in a new crate, `drover-winsys`, the only place with
   unsafe code.
-- **This computer**: on an x86_64 Linux desktop, the dialog that adds a machine starts with a choice
-  between a remote machine and this computer. This computer needs a name only, no address, key or
-  host key, then the usual click that installs the engine; editing it offers its name and its
-  removal. Its sessions are kept by the Drover engine on the computer itself: nothing goes through
-  SSH or the network, the application writes the engine file and talks to it directly. It can be
-  added once. The Windows application will offer it once it carries the Windows engine. It needs
-  the engine of version 0.10.0: an older one already on the computer is shown as to update, and
-  the click replaces it. A machine reached over SSH with the engine of 0.9.0 is not asked to
-  update.
-  added once. The Windows application offers it too, with the Windows engine it carries (below).
 - The engine answers a conversation on its input (`ask`) and attaches without a terminal
   (`attach --frames`) on Linux as it does on Windows. The application uses them for this computer:
   with an engine of 0.10.0 one such conversation stays open, and listing the sessions every five
   seconds starts no program. While the engine is missing or older, each listing starts it once
   more to ask, until you install or update it.
-- The core knows how to drive the engine of a Windows machine over SSH, whatever its default shell
-  (cmd, PowerShell, Git Bash), and how to install it there with one PowerShell script that checks
-  the file before it places it. This stays unused until the application carries the Windows
-  engine: a Windows machine is refused as before.
+- **Lost connection**: when the link to a machine goes away, each of its terminals keeps its last
+  screen under a veil that says "Connection lost." or "The machine did not answer in time.", that
+  the screen is frozen and that what is typed is not sent, with a Retry button. A terminal that
+  cannot be opened again shows the same veil with its own reason, such as a refused key. Keys, the
+  key bar and a paste are dropped while it shows, never replayed. Sessions of other machines show
+  nothing. In the column the machine has its red dot and "offline" with a retry mark on its own
+  line, and its session names are dimmed.
+- A machine that is only slow to answer says so in the column, with a hollow dot and nothing red,
+  and its terminals stay as they are.
 - A privacy policy, on the screen that creates or unlocks the key and as a public page
   (`docs/privacy.md`).
 - The Android build also produces an App Bundle (`.aab`) beside the package, signed with the same
   key, and a store listing for Google Play lives in `store/google-play`. A workflow started by
   hand, `play`, can send both to the internal test track; it does nothing until the publisher has
   set up its Google identity (`docs/google-play.md`). Nothing is published yet.
-  the file before it places it. Only an application that carries the Windows engine uses it.
-- **Drover for Windows carries the session engine for Windows.** It offers this computer, and it
-  accepts a Windows PC reached through its SSH server, whatever that server's default shell. In
-  both cases the engine is installed only after the click for that machine. The `installers`
-  workflow builds that engine on Windows, signs it with the identity that signs the installer
-  before the application is compiled around it, and refuses to build an application to be signed
-  around an engine that is not signed by E-XODE. Drover for Linux and Android carry the Linux
-  engine only and still refuse a Windows machine; their warning now says that Drover for Windows
-  can open sessions there.
-
-### Changed
-
-- The application carries a list of engines (`bundled-engine` for Linux, `bundled-windows-engine`
-  for Windows), each checked at compile time for its file type and its checksum line.
-- **Lost connection**: when the link to a machine goes away, each of its terminals keeps its last
-  screen under a veil that says "Connection lost." or "The machine did not answer in time.", that
-  the screen is frozen and that what is typed is not sent, with a Retry button. A terminal that
-  cannot be opened again shows the same veil with its own reason, such as a refused key. Keys, the key bar
-  and a paste are dropped while it shows, never replayed. Sessions of other machines show nothing.
-  In the column the machine has its red dot and "offline" with a retry mark on its own line, and
-  its session names are dimmed.
-- A machine that is only slow to answer says so in the column, with a hollow dot and nothing red,
-  and its terminals stay as they are.
 
 ### Changed
 
@@ -77,14 +73,16 @@ All notable changes to Drover are documented here. The format follows
   was lost.
 - The box under a machine name, with its message and Retry, stays only where no session can carry
   the message: a first listing that failed, a refused key, a host key to check, the engine.
-
+- The application carries a list of engines (`bundled-engine` for Linux, `bundled-windows-engine`
+  for Windows), each checked at compile time for its file type and its checksum line.
 - The configuration file gains a `local` field for this computer. An earlier version of Drover
   refuses a configuration file that holds it: remove this computer from the list before going
   back to 0.9.0.
-- Version 0.10.0.
-- A tab keeps `SSH_AUTH_SOCK` when its engine was not started from an SSH connection, so that
-  the tabs of this computer reach the agent of your desktop session. Started from a connection,
-  the engine still forgets it, as before.
+- On Linux, a tab keeps `SSH_AUTH_SOCK` only when the engine that runs was not started from an
+  SSH session, so that the tabs of this computer reach the agent of your desktop session. It
+  depends on how the running engine was started: while an engine started over SSH still holds
+  tabs on this computer, the tabs opened from the desktop do not have the agent. Started from a
+  connection, the engine still forgets it, as before.
 - On Windows, writing to a client of the engine that no longer reads, and waiting for it to read
   a reply, now end after a delay instead of holding the engine.
 - On Android, the interface keeps clear of the status and navigation bars, where the system
@@ -105,8 +103,9 @@ All notable changes to Drover are documented here. The format follows
 
 - What an agent copies (Claude Code, OpenCode: an OSC 52 sequence) now reaches the
   clipboard of the computer that runs Drover, and a selection made in the terminal is copied when
-  the button is released, once, not during the drag. Not tried yet on Windows nor in the Linux
-  webview, and with no real run of either agent. Only the tab you are looking at, in the
+  the button is released, once, not during the drag; selecting the same text again after the
+  selection was cleared, by typing for instance, copies it again. Not tried yet on Windows nor in the
+  Linux webview, and with no real run of either agent. Only the tab you are looking at, in the
   focused window, may write; a request to read the clipboard is never answered; a request over
   1 MiB or naming only the primary selection is ignored, and control characters are taken out of
   the text, so that it cannot leave a bracketed paste. The tab must really be on screen: not the

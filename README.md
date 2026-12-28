@@ -11,8 +11,8 @@ agent is working.
 ## Finding your way
 
 - **On the left, everything.** Your machines, and under each one its sessions, with the number of
-  tabs they hold. A coloured dot tells you whether the machine answers; a green dot on a session
-  means something moved in it during the last minute.
+  tabs they hold. A dot tells you whether the machine answers, and each session shows what its
+  agent is doing: working, waiting for you, finished or failed.
 - **On the right, one session.** Its tabs are real terminals running Claude Code, OpenCode or a
   shell. **+** adds one; start in it whatever you need.
 - **Nothing to fill in.** **+** on a machine opens a shell. Go to your project and start your agent:
@@ -24,6 +24,13 @@ agent is working.
 Nothing stops when you leave. Sessions live on the machine, in Drover's own session engine or in
 `tmux`, so you can close Drover, lose the network or change device: the agents keep working, and
 you find the same sessions when you come back. Each device keeps its own list of machines.
+
+When the connection to a machine is lost, its terminals keep their last screen under a veil that
+says so, with **Retry**; nothing you type there is sent. Drover also tries again by itself, and the
+terminals come back when the machine does. The sessions of your other machines are not touched.
+
+The computer you sit at can be in the list too, with no SSH server: see
+[This computer](#this-computer).
 
 ## Restful by design
 
@@ -47,7 +54,7 @@ you already have. What keeps the sessions alive depends on the machine:
 
 | Machine | Sessions are kept by |
 | --- | --- |
-| This computer (Linux x86_64 desktop) | Drover's own session engine, with no SSH server and no network |
+| This computer (Linux x86_64 desktop; Windows x86_64 with Drover for Windows) | Drover's own session engine, with no SSH server and no network |
 | Linux x86_64 server | Drover's own session engine, which Drover offers to install |
 | Linux on ARM, macOS | `tmux`, which you install yourself |
 | Windows x86_64 | Drover's own session engine, from Drover for Windows only; from Linux and Android, nothing yet |
@@ -114,11 +121,30 @@ usable.
 On an x86_64 Linux desktop, the dialog that adds a machine starts with a choice: **Remote machine**
 or **This computer**. This computer needs a name only: no address, no key, no host key, and nothing
 goes through SSH or the network. Its sessions are kept by the same engine, in the same file of your
-home folder, installed by the same click; `tmux` is not used. It can be added once. Its tabs keep
-the SSH agent of your desktop session (`SSH_AUTH_SOCK`), unless the engine was started from an SSH
-connection. It needs the engine of version 0.10.0 or later: if an older one is already there,
+home folder, installed by the same click; `tmux` is not used. It can be added once. It needs the engine of version 0.10.0 or later: if an older one is already there,
 Drover says so and your click updates it. Machines you reach over SSH are not asked to update for
-this. The Windows and Android applications do not offer this choice yet.
+this. Drover for Windows offers the same choice, with the Windows engine it carries (see
+[A Windows PC](#a-windows-pc)): there the engine file goes into your local application data and
+a tab runs PowerShell. This has not been tried on a real PC yet. The Android application does not
+offer this choice.
+
+What to know before you add it:
+
+- **No confirmation from the system.** Adding this computer and opening its tabs ask for nothing
+  outside Drover's own window: no key, no host key, no system prompt. Whatever drives the
+  interface of Drover can therefore open a terminal on this computer, under your account.
+- **The SSH agent depends on how the engine was started.** On Linux a tab keeps the agent of your
+  desktop session (`SSH_AUTH_SOCK`) only when the engine that runs was not started from an SSH
+  session. If an engine started over SSH is still running on this computer, with tabs open, the
+  tabs you open from the desktop do not have the agent until that engine has ended. On Windows a
+  tab never keeps it.
+- **The clipboard reaches this computer.** A program on any machine can write to your clipboard
+  from the tab you are looking at. What you then paste into a tab of this computer runs on this
+  computer: look at what you paste.
+- **On Windows, only the nearest job is looked at.** Before it starts its background process, the
+  engine reads the limits of the job object it is directly in, and refuses to start where that
+  job would end the sessions with the program that started them. A job further out is not
+  inspected: sessions can still end with it.
 
 To add a remote machine, give its address and user. Drover shows one command to run on the machine: paste
 the line it prints and Drover compares it for you. It then tries the key, and only if the machine
@@ -154,7 +180,7 @@ then add it in Drover with that port. This path has not been tried yet.
 
 | | Package | State |
 | --- | --- | --- |
-| Windows | installer | Tried. Released installers are code-signed. |
+| Windows | installer | Tried, except what 0.10.0 adds there: this computer and a Windows PC over SSH. Released installers are code-signed. |
 | Linux | `.deb`, `.AppImage` | Built; little tried so far. |
 | Android | `.apk` (arm64) | An early version was built; not yet tried on a phone. Uses a single key, created in the application. |
 
