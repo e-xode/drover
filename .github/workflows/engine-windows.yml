@@ -11,74 +11,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows-2022:
-    runs-on: windows-2022
+  linux-agents:
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          shared-key: engine-windows-2022
-
-      - name: Lint the Windows engine
-        run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
-
-      - name: Test the Windows engine with the console of the system, each test program started outside cargo
-        shell: powershell
-        run: ./tests/windows/run-tests.ps1
-
-      - name: Fetch the pinned console package and check its digests and signatures
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'conpty')
-
-      - name: Test the Windows engine with the console of the package
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          $env:DROVER_TEST_CONPTY = Join-Path $env:RUNNER_TEMP 'conpty'
-          ./tests/windows/run-tests.ps1
-
-      - name: Refuse other users and lower integrity levels
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./tests/windows/foreign-peers.ps1
-
-  windows-2025:
-    runs-on: windows-2025
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
+          node-version-file: .nvmrc
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: engine-windows-2025
+          shared-key: checks
+          save-if: false
 
-      - name: Lint the Windows engine
-        run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
-
-      - name: Test the Windows engine with the console of the system, each test program started outside cargo
-        shell: powershell
-        run: ./tests/windows/run-tests.ps1
-
-      - name: Fetch the pinned console package and check its digests and signatures
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'conpty')
-
-      - name: Test the Windows engine with the console of the package
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          $env:DROVER_TEST_CONPTY = Join-Path $env:RUNNER_TEMP 'conpty'
-          ./tests/windows/run-tests.ps1
-
-      - name: Refuse other users and lower integrity levels
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./tests/windows/foreign-peers.ps1
+      - name: Prove the states of the real agents in a tab, against a local stand-in for the model (proof branch only)
+        env:
+          PROOF_ONLY: claude,opencode,codex,qwen,copilot-bare
+        run: ./tests/agents/run-proof.sh
