@@ -61,11 +61,9 @@ function New-TestUser($Name, $GroupSid) {
 }
 
 function New-HostKey($Keygen, $Path) {
-  $Made = Start-Process -FilePath $Keygen -ArgumentList "-q -t ed25519 -N `"`" -C drover-ssh-test -f `"$Path`"" -NoNewWindow -PassThru
-  $null = $Made.Handle
-  $Made.WaitForExit()
+  & $Keygen -q -t ed25519 -N '""' -C drover-ssh-test -f $Path | Out-Host
   $Written = (Test-Path -LiteralPath $Path) -and (Test-Path -LiteralPath "$Path.pub")
-  if ($Made.ExitCode -ne 0 -or -not $Written) { throw "the host key was not generated: $($Made.ExitCode)" }
+  if ($LASTEXITCODE -ne 0 -or -not $Written) { throw "the host key was not generated: exit $LASTEXITCODE, written $Written" }
 }
 
 function Test-Port($Port) {
@@ -98,7 +96,7 @@ function Start-TestServer($Label, $Daemon, $Port) {
     'StrictModes no',
     'Subsystem sftp sftp-server.exe',
     'SyslogFacility LOCAL0',
-    'LogLevel VERBOSE'
+    'LogLevel DEBUG3'
   )
   Set-Content -LiteralPath $Config -Value $Lines -Encoding ascii
   $Name = "dvtest-$Label"
@@ -120,8 +118,10 @@ function Start-TestServer($Label, $Daemon, $Port) {
 function Show-ServerLog {
   $Log = 'C:\ProgramData\ssh\logs\sshd.log'
   if (Test-Path -LiteralPath $Log) {
-    Say 'Last lines of the sshd log, without key fingerprints'
-    Get-Content -LiteralPath $Log -Tail 80 | Where-Object { $_ -notmatch 'SHA256:' } | ForEach-Object { Write-Host $_ }
+    Say 'What the SSH servers logged about their channels lately, without key fingerprints'
+    Get-Content -LiteralPath $Log -Tail 6000 |
+      Where-Object { $_ -notmatch 'SHA256:' -and $_ -match 'channel \d+: |Starting session|Close session|session_|Connection from|Disconnected|read_|write_|window|eof|EOF' } |
+      Select-Object -Last 220 | ForEach-Object { Write-Host $_ }
   }
 }
 
@@ -336,7 +336,7 @@ try {
         $Exit = Invoke-Test $Server.Port $User.Name
         $Seconds = [int]((Get-Date) - $Started).TotalSeconds
         $Outcome = if ($Exit -eq 0) { 'passed' } else { $Failures++; "FAILED ($Exit)" }
-        if ($Exit -ne 0) { Show-WhatWasSeen }
+        if ($Exit -ne 0) { Show-WhatWasSeen; Show-ServerLog }
         Remove-Item -LiteralPath $WatchLog -Force -ErrorAction SilentlyContinue
         Write-Host "$Outcome in $Seconds s"
         $Results += "| $Client | $($Server.Label) | $($Shell.Label) | $($User.Kind) | $Outcome | $Seconds s |"
@@ -351,7 +351,6 @@ try {
     $Table | ForEach-Object { Write-Host $_ }
     if ($env:GITHUB_STEP_SUMMARY) { $Table + '' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
   }
-  if ($Code -ne 0) { Show-ServerLog }
   Say 'Cleaning'
   if ($Watch) { Stop-Job $Watch -ErrorAction SilentlyContinue; Remove-Job $Watch -Force -ErrorAction SilentlyContinue }
   Set-DefaultShell ''
