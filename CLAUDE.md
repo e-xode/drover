@@ -68,11 +68,28 @@ exceptions, and no other:
 
 - a program that asks whether status reports are understood gets the protocol's fixed reply on its
   input (`status::QUERY_REPLY`), in one attempt that never waits, never where the terminal would
-  echo it as a new query, and once per foreground program until something is typed;
+  echo it as a new query, and once per foreground program until something is typed. On Windows
+  the reply is written only in the console host of the package below, and never when the tab's
+  own shell is the only program in the tab: the engine cannot read whether a Windows console
+  echoes, so a program other than the shell that asks without reading is not guarded. Nothing
+  else is answered: the device attributes request of that console host was measured not to
+  wait for an answer;
 - the user's click for a machine replaces its engine when that engine is older than the core needs
-  (`engine_cli::NEEDED`; `engine_cli::CONVERSING` for this computer) and of the same contract: the new file is checked on the machine before
+  (`engine_cli::NEEDED`; `windows_cli::NEEDED` on Windows; `engine_cli::CONVERSING` for this
+  Linux computer) and of the same contract: the new file is checked on the machine before
   it takes the place of the old one, and nothing replaces an engine by an older one or by one of
   another contract.
+
+**The Windows engine brings Microsoft's console host, pinned** — `conpty.dll` and
+`OpenConsole.exe` of Microsoft.Windows.Console.ConPTY are fetched at build time by
+`scripts/fetch-conpty.ps1` (one version, SHA-256 of the package and of both files, Microsoft's
+signature), never committed and never signed by us. The same two SHA-256 are in
+`engine_bundle::CONSOLE_FILES` and `windows_text::CONSOLE_FILES`. The core places the files beside
+the engine, checked before they take their name; a file already there is kept, and only the click
+that replaces an older engine replaces one that differs. The engine uses them only when both have
+the pinned SHA-256, loads the library by an absolute path with its imports from `System32`
+(`drover_winsys::Host`, the only unsafe code), and otherwise runs the tab in the console of the
+system, without states. Linux builds and `scripts/check.sh` need none of these files.
 
 **Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
 `src-tauri` only adapts it to commands and events.

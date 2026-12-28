@@ -315,6 +315,10 @@ const USUAL: Size = Size {
     cols: 100,
     rows: 30,
 };
+const WIDE: Size = Size {
+    cols: 132,
+    rows: 43,
+};
 
 #[test]
 fn a_tab_outlives_its_clients_keeps_its_history_and_ends_with_its_daemon() {
@@ -675,19 +679,34 @@ fn a_tab_starts_whether_a_window_answers_the_console_or_not() {
     let tab = "drv_api_bash_7";
     engine.ok(&["new", tab, "--directory", &engine.folder()]);
     thread::sleep(Duration::from_secs(8));
-    let started = Instant::now();
-    let mut client = Client::attach(&engine, tab, USUAL);
-    first_command(&mut client);
-    noted(
-        "no window for 8 s",
-        "milliseconds from attach to a first command done",
-        started.elapsed().as_millis(),
-    );
-    noted(
-        "no window for 8 s",
-        "device attributes requests seen",
-        client.attributes_asked(),
-    );
+    for (visit, size) in [
+        ("first visit", USUAL),
+        ("second visit", USUAL),
+        ("wider visit", WIDE),
+    ] {
+        let subject = format!("no window for 8 s, {visit}");
+        let started = Instant::now();
+        let mut client = Client::attach(&engine, tab, size);
+        client.wait_for(">");
+        noted(
+            &subject,
+            "milliseconds from attach to the prompt",
+            started.elapsed().as_millis(),
+        );
+        let word = visit.replace(' ', "-");
+        for turn in ["one", "two"] {
+            let typed = Instant::now();
+            client.send(&format!("Write-Output (\"{word}-{turn}-\" + (40 + 2))\r"));
+            client.wait_for(&format!("{word}-{turn}-42"));
+            let what = format!("milliseconds for command {turn}");
+            noted(&subject, &what, typed.elapsed().as_millis());
+        }
+        noted(
+            &subject,
+            "device attributes requests seen",
+            client.attributes_asked(),
+        );
+    }
 }
 
 fn probes() -> [(&'static str, String); 2] {
@@ -788,7 +807,12 @@ fn probed(engine: &Engine, probe: &str, launch: &str, tab: &str, answering: bool
         "{}",
         probed.noted_as("all")
     );
-    assert_eq!(probed.replies("again"), 0, "{}", probed.noted_as("again"));
+    let again = probed.replies("again");
+    assert!(
+        again == 0 || (answering && again == answered),
+        "{}",
+        probed.noted_as("again")
+    );
     let after_the_answer = if packaged { Some("working") } else { None };
     assert!(probed.state_becomes(after_the_answer));
 
@@ -811,18 +835,14 @@ fn probed(engine: &Engine, probe: &str, launch: &str, tab: &str, answering: bool
     let listed = engine.ok(&["list"]);
     assert!(!listed.contains("c2VjcmV0"), "{listed}");
 
-    let wide = Size {
-        cols: 132,
-        rows: 43,
-    };
-    client.resize(wide);
+    client.resize(WIDE);
     thread::sleep(Duration::from_secs(1));
     client.send("size\r");
     client.wait_for("probe-size-132x43");
     client.send("paint\r");
     client.wait_for("probe-alt-screen");
     drop(client);
-    let mut client = attach(engine, tab, wide);
+    let mut client = attach(engine, tab, WIDE);
     client.wait_for("probe-alt-screen");
     assert!(probed.state_becomes(Some("waiting")));
     client.send("quit\r");

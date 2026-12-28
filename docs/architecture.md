@@ -135,7 +135,8 @@ as a child process. One conversation (`drover-engine ask`) stays open and answer
 every action; a terminal is a second process, `attach --frames`, whose input carries keys and
 sizes in frames. This needs the engine of 0.10.0 (`engine_cli::CONVERSING`): an older file is
 listed as to update, and each listing starts it once to ask its version. A Windows engine, on this
-computer or over SSH, is to update below 0.10.2 (`windows_cli::NEEDED`), the first whose
+computer or over SSH, is to update below 0.10.3 (`windows_cli::NEEDED`), the first that brings
+its console host (see The session engine on a machine). Since 0.10.2 a
 PowerShell tab runs a typed `claude` where its script would be refused: the shell is started with
 `-NoExit -Command` and the fixed text of `windows_text::session_aliases` when
 `windows_text::words_behind_scripts` finds such an install, and with `-NoLogo` alone otherwise.
@@ -153,7 +154,39 @@ opens, cmd, PowerShell or Git Bash, and installs with one PowerShell script that
 before it places it); a build without it refuses a Windows machine. On Windows a tab runs
 PowerShell in a pseudoconsole and the daemon is reached through a named pipe that only the same
 user, at the same integrity level, may open (`crates/drover-winsys`, the only crate with unsafe
-code). None of the Windows paths has been tried on a real machine yet. On a Linux machine it lives in one file,
+code). None of the Windows paths has been tried on a real machine yet.
+
+The Windows engine does not use the console of Windows when two files of Microsoft are beside
+it: `conpty.dll` and `OpenConsole.exe` of the package Microsoft.Windows.Console.ConPTY, which the
+Windows application carries (`engine_bundle::CONSOLE_FILES`, fetched at build time by
+`scripts/fetch-conpty.ps1`, see `docs/building.md`). The console of Windows keeps a status query
+for itself and loses a reply typed to a program; this console host passes both.
+
+- **Placing them**: `LocalEngine::install` and `Drover::install_on_windows` place the two files
+  before the engine. A file is written under another name, compared (bytes on this computer,
+  SHA-256 in `windows_cli::console_script` on a machine), then given its name. A file already
+  there is kept, whatever it holds, unless the click replaces an older engine: then one that
+  differs is moved aside and replaced, and put back if that fails.
+- **Using them**: once per daemon, `shell::console_host` computes the SHA-256 of both files beside
+  its own program and compares them with `windows_text::CONSOLE_FILES`. Only then
+  `drover_winsys::Host::load` loads the library, by an absolute path and with
+  `LOAD_LIBRARY_SEARCH_SYSTEM32`, so that what it imports comes from `System32`. Anything else,
+  a load that fails included, leaves `CreatePseudoConsole` of the system: the tab works and shows
+  no state.
+- **The reply on Windows** (`platform/windows/tab.rs`): written only when the tab runs in that
+  console host, and only when the job of the tab holds a program other than its shell, which is
+  where PowerShell's line editor would show the reply as typed text; once per such program until
+  something is typed. The write takes the turn of the tab's input only if it is free, and is made
+  with the pipe in no-wait mode (`write_without_waiting`): a full pipe refuses it whole. The
+  engine cannot read the input mode of a console it is not attached to, so a program other than
+  the shell that asks without reading leaves the reply to the next reader; attaching to that
+  console would expose the daemon to its control events.
+- **Measured on GitHub's runners** (Windows Server 2022 and 2025): the console host asks the
+  window for its device attributes when a tab starts. A window that never answers does not slow
+  the start, so the engine answers nothing in its place. A device attributes request of a program
+  goes to the window, and stays unanswered with none attached, as on Linux.
+
+On a Linux machine it lives in one file,
 `~/.local/share/drover/engine/drover-engine`, and holds tabs in a daemon reached through a socket
 in `/tmp/drover-<uid>/2/`. It relays the bytes of a program as they come and adds none to that live stream;
 on attach it first sends a reset, the history it holds and a redraw. Scrolling belongs to xterm.js.
@@ -176,7 +209,8 @@ output for its history (`Capture::unhandled_osc`), and the bytes still reach the
   it was read. At a listing, `working` and `waiting` records whose group is no longer in front are
   dropped; `done` and `failed` stay until the program or a reset removes them. There is no timer.
 - **The reply**: a program that asks (`OSC 7501 ; ?`) gets `ESC ] 7501 ; ? ESC \` on its input,
-  from the engine, so that it works with no window attached. The thread that reads the terminal
+  from the engine, so that it works with no window attached (on Windows only in the console host
+  of the package, see above). The thread that reads the terminal
   makes one attempt that never waits, after it has released the screen; a full input drops the
   reply. At most one reply is written per piece of output read. It is the only thing the engine
   writes to a program. The reply is the query itself, so one that comes back must not be answered

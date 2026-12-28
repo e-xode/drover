@@ -8,7 +8,9 @@ use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{
+    ERROR_PIPE_BUSY, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+};
 use windows_sys::Win32::System::Console::{
     ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON,
 };
@@ -113,11 +115,18 @@ fn waits(pipe: &File, mode: NAMED_PIPE_MODE) -> io::Result<()> {
     Ok(())
 }
 
+fn full(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
+}
+
 pub fn write_without_waiting(mut pipe: &File, bytes: &[u8]) -> io::Result<usize> {
     waits(pipe, PIPE_NOWAIT)?;
     let written = pipe.write(bytes);
     waits(pipe, PIPE_WAIT)?;
-    written
+    match written {
+        Err(error) if full(&error) => Err(io::ErrorKind::WouldBlock.into()),
+        written => written,
+    }
 }
 
 pub struct Shell {
@@ -399,10 +408,13 @@ mod tests {
         let line = [b'x'; 1000];
         let mut held = 0;
         loop {
-            let written = write_without_waiting(&pipe, &line).unwrap();
-            held += written;
-            if written < line.len() {
-                return (pipe, held);
+            match write_without_waiting(&pipe, &line) {
+                Ok(written) if written == line.len() => held += written,
+                Ok(written) => return (pipe, held + written),
+                Err(error) => {
+                    assert_eq!(error.kind(), io::ErrorKind::WouldBlock, "{error}");
+                    return (pipe, held);
+                }
             }
         }
     }
@@ -415,6 +427,10 @@ mod tests {
         thread::spawn(move || sender.send(filled(write)));
         let (write, held) = done.recv_timeout(Duration::from_secs(20)).unwrap();
         assert!(held >= 1000, "{held}");
+        assert_eq!(
+            write_without_waiting(&write, &[b'x'; 1000]).map_err(|error| error.kind()),
+            Err(io::ErrorKind::WouldBlock)
+        );
         let mut taken = vec![0u8; held];
         read.read_exact(&mut taken).unwrap();
         assert!(taken.iter().all(|byte| *byte == b'x'));

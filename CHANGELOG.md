@@ -4,6 +4,54 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.3] - 2026-12-28
+
+### Added
+
+- **A tab on Windows shows the state of its program**: working, waiting for you, finished or
+  failed, as on Linux. Claude Code reports only once its question `ESC ] 7501 ; ?` got a reply,
+  and the console of Windows itself neither passes that question on nor lets a reply through.
+  The Windows engine now brings the console host that Microsoft publishes for this, `conpty.dll`
+  and `OpenConsole.exe` of the package Microsoft.Windows.Console.ConPTY 1.25.261218001 (MIT
+  licence, in the third-party notices), and runs its tabs in it. Two files are added beside
+  `drover-engine.exe`, on this computer and on a Windows PC over SSH, by the click that installs
+  or updates the engine. They are Microsoft's files, unchanged and signed by Microsoft; Drover
+  does not sign them again.
+- **What is checked.** The build downloads one named version of the package and refuses it
+  unless the SHA-256 of the package and of each of the two files are the ones written in the
+  repository and both files carry a valid signature of Microsoft Corporation. The application
+  carries the two files; where it places them, the copy is compared with what it carries, and
+  with the same SHA-256 on a Windows PC over SSH, before it takes its name. The engine computes
+  the SHA-256 of both files before its first tab, each time it starts, and uses them only when
+  both are the pinned ones; it loads the library by its whole path, and Windows looks for what that library needs
+  in `System32` only. A file that is missing or different is left alone and the tabs run in the
+  console of Windows as before, without states.
+- **A file already there is never overwritten** by an install. Only your click on the update of
+  an older engine replaces a console file that differs.
+- **The reply to a program is written only in that console host**, in one attempt that never
+  waits (a full input drops it), once per program until something is typed into the tab, and
+  never when the shell of the tab is the only program in it, which is where PowerShell would
+  show the reply as typed text.
+
+- **Not tried on a user's computer, nor with Claude Code or OpenCode themselves.** The
+  `engine windows` workflow runs every engine test twice, in the console of Windows and in the
+  console host of the package, on Windows Server 2022 and 2025, with two test programs (one
+  native, one on Node.js) that ask and report as the protocol says. Windows 10 and 11 desktops,
+  a Windows PC over SSH and an antivirus that would refuse the two files are not tried.
+- **What the engine cannot see on Windows**: whether the console echoes what is typed. A program
+  other than the shell that asks `ESC ] 7501 ; ?` and then does not read its input leaves the
+  reply to whatever reads next. On Linux the engine reads that from the terminal and stays
+  silent.
+- **With no window attached, a program that asks the terminal what it is** (`ESC [ c`) gets no
+  answer in the console host of the package, as on Linux: that question goes to the window.
+  The console of Windows answered it itself.
+
+### Changed
+
+- **On Windows the engine is to update below 0.10.3**, on this computer and on a Windows PC over
+  SSH: your click replaces it and adds the two files. Tabs already open stay in the engine that
+  started them and show no state until they are closed. Linux engines are not concerned.
+
 ## [0.10.2] - 2026-12-28
 
 ### Fixed

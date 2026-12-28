@@ -163,6 +163,7 @@ impl Tab {
         match write_without_waiting(&input, QUERY_REPLY) {
             Ok(written) if written == QUERY_REPLY.len() => {}
             Ok(_) => report(Failure::Io(ErrorKind::WriteZero)),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
             Err(error) => report_unless_closed(&error),
         }
     }
