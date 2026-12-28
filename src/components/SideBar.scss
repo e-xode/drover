@@ -152,6 +152,31 @@
     }
   }
 
+  &__offline {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: $space-1;
+    min-height: $space-6;
+    padding: 0;
+    border: 0;
+    border-radius: $radius-small;
+    background: transparent;
+    color: $color-danger;
+    font-size: $font-size-small;
+    white-space: nowrap;
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+      outline-offset: 2px;
+    }
+
+    &:disabled {
+      opacity: $opacity-lost;
+      cursor: default;
+    }
+  }
+
   &__label {
     min-width: 0;
     overflow: hidden;
@@ -347,6 +372,11 @@
   &:hover &__count,
   &--selected &__count {
     background: $color-border;
+  }
+
+  &--lost &__name,
+  &--lost &__count {
+    opacity: $opacity-lost;
   }
 }
 

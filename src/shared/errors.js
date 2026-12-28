@@ -19,6 +19,8 @@ export const KNOWN = new Set([
   'machine_not_found',
   'unreachable',
   'timeout',
+  'machine_busy',
+  'link_lost',
   'host_key_changed',
   'auth_failed',
   'tmux_missing',
@@ -37,12 +39,16 @@ export const KNOWN = new Set([
   'engine_unsafe',
   'engine_required',
   'engine_lost',
+  'engine_confined',
   'io',
   'ssh'
 ])
 
 const STOPPING = new Set([
   'auth_failed',
+  'host_key_changed',
+  'host_key_unknown',
+  'key_unknown',
   'attempts_paused',
   'windows_machine',
   'tmux_missing',

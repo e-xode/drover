@@ -96,7 +96,8 @@ impl Engine {
             .args(arguments)
             .env(BASE_VARIABLE, self.base.path())
             .env("HOME", self.home.path())
-            .env("SSH_AUTH_SOCK", "/run/agent.example.test");
+            .env("SSH_AUTH_SOCK", "/run/agent.example.test")
+            .env("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22");
         command
     }
 
@@ -782,6 +783,22 @@ fn a_tab_does_not_inherit_the_connection_that_started_the_daemon() {
 }
 
 #[test]
+fn a_tab_keeps_the_agent_of_a_daemon_started_outside_a_connection() {
+    let engine = Engine::new();
+    let started = engine
+        .command(&["new", "drv_desk_bash_1"])
+        .env_remove("SSH_CONNECTION")
+        .env_remove("SSH_CLIENT")
+        .env_remove("SSH_TTY")
+        .output()
+        .unwrap();
+    assert!(started.status.success());
+    let mut client = Client::attach(&engine, "drv_desk_bash_1", USUAL);
+    client.send("echo \"agent=[$SSH_AUTH_SOCK] from=[$SSH_CONNECTION]\"\r");
+    client.wait("agent=[/run/agent.example.test] from=[]");
+}
+
+#[test]
 fn a_client_that_leaves_before_its_answer_is_not_counted() {
     let engine = Engine::new();
     engine.ok(&["new", "drv_brief_bash_1"]);
@@ -1314,4 +1331,106 @@ fn tabs_of_an_earlier_daemon_are_driven_beside_those_of_this_one() {
     engine.ok(&["stop"]);
     assert!(earlier.tabs().is_empty());
     assert!(engine.sessions().is_empty());
+}
+
+fn watched(mut output: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (sender, received) = channel();
+    thread::spawn(move || {
+        let mut buffer = [0u8; 4096];
+        while let Ok(read) = output.read(&mut buffer) {
+            if read == 0 || sender.send(buffer[..read].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    received
+}
+
+fn read_until(output: &Receiver<Vec<u8>>, seen: &mut Vec<u8>, marker: &str) {
+    let deadline = Instant::now() + PATIENCE;
+    while !String::from_utf8_lossy(seen).contains(marker) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match output.recv_timeout(left) {
+            Ok(bytes) => seen.extend_from_slice(&bytes),
+            Err(_) => panic!("no {marker:?} in {:?}", String::from_utf8_lossy(seen)),
+        }
+    }
+}
+
+#[test]
+fn one_conversation_and_a_framed_attachment_drive_a_tab_without_a_terminal() {
+    let engine = Engine::new();
+    let place = tempfile::tempdir().unwrap();
+    let folder = place.path().join("it's here; $(id)");
+    fs::create_dir(&folder).unwrap();
+    let mut helper = engine
+        .command(&["ask"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut requests = helper.stdin.take().unwrap();
+    let replies = watched(helper.stdout.take().unwrap());
+    let mut answers = Vec::new();
+    let mut ask = |request: &str| {
+        requests.write_all(request.as_bytes()).unwrap();
+        let before = answers.len();
+        while !answers[before..].ends_with(b"//end\n") {
+            read_until(&replies, &mut answers, "//end\n");
+        }
+        String::from_utf8(answers.split_off(before)).unwrap()
+    };
+    let version = ask("version\n");
+    assert!(version.starts_with("ok\ndrover-engine "), "{version}");
+    assert!(version.ends_with(" contract 1\n//end\n"), "{version}");
+    assert_eq!(ask("list\n").lines().next(), Some("ok"));
+    let created = format!(
+        "new\tdrv_api_bash_1\t{}\t\t80\t24\n",
+        folder.to_str().unwrap()
+    );
+    assert_eq!(ask(&created), "ok\n//end\n");
+    assert_eq!(ask(&created), "no name_taken\n//end\n");
+    assert_eq!(ask("run\tsh -c id\n"), "no protocol\n//end\n");
+    assert_eq!(
+        ask("attach\tdrv_api_bash_1\t80\t24\t100\n"),
+        "no protocol\n//end\n"
+    );
+    assert_eq!(ask("title\tdrv_api_bash_1\tl'été; $(id)\n"), "ok\n//end\n");
+    let listed = ask("list\n");
+    let listing = parse_list(listed.strip_prefix("ok\n").unwrap()).unwrap();
+    assert_eq!(listing.sessions[0].tabs[0].title, "l'été; $(id)");
+    assert_eq!(
+        listing.sessions[0].tabs[0].directory,
+        folder.to_str().unwrap()
+    );
+
+    let mut attached = engine
+        .command(&[
+            "attach",
+            "drv_api_bash_1",
+            "--frames",
+            "--cols",
+            "100",
+            "--rows",
+            "30",
+            "--history",
+            "1000",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut keys = attached.stdin.take().unwrap();
+    let screen = watched(attached.stdout.take().unwrap());
+    let mut seen = Vec::new();
+    read_until(&screen, &mut seen, SNAPSHOT_ENDS);
+    write_frame(&mut keys, INPUT_FRAME, b"echo framed-$((6*7)); stty size\r").unwrap();
+    read_until(&screen, &mut seen, "framed-42");
+    read_until(&screen, &mut seen, "30 100");
+    drop(keys);
+    assert!(attached.wait().unwrap().success());
+    assert_eq!(ask("kill\tdrv_api_bash_1\n"), "ok\n//end\n");
+    drop(requests);
+    assert!(helper.wait().unwrap().success());
+    engine.wait_until_gone();
 }

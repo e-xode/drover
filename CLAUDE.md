@@ -1,7 +1,8 @@
 # CLAUDE.md — Drover
 
-> Tauri 2 client (Linux, Windows, Android) for coding agents running on remote machines, in
-> Drover's own session engine or in tmux. Vue 3 interface, Rust core. Public repository, MIT licence.
+> Tauri 2 client (Linux, Windows, Android) for coding agents running on remote machines or on this
+> computer, in Drover's own session engine or in tmux. Vue 3 interface, Rust core. Public
+> repository, MIT licence.
 
 ## Stack
 
@@ -34,16 +35,20 @@ message. The interface never receives the private key.
 `ssh::Connection::open`'s comparison, and no code accepts a new or changed host key without the
 user's explicit action.
 
-**Everything sent to a machine is built in `drover-core`** — commands come from `tmux.rs` and
-`engine_cli.rs` with names validated by `names.rs` and paths quoted by `quote_directory`. The
+**Everything sent to a machine is built in `drover-core`** — commands come from `tmux.rs`,
+`engine_cli.rs`, `ask.rs` and `windows_cli.rs` with names validated by `names.rs` and paths quoted
+by `quote_directory`. The
 interface sends names and choices, never shell text.
 
 **The session engine runs on the user's machine** — `crates/drover-engine` is installed only after
 the user's click for that machine and an installed engine is never overwritten. Where the engine
-exists (Linux x86_64), no new session or tab is started without it; elsewhere tmux keeps the
-sessions. Sessions already in tmux stay listed and usable everywhere, and a session that may still
+exists (Linux x86_64; Windows x86_64 from the Windows application only, not tried on a real
+machine yet), no new session or tab is started without it; elsewhere tmux keeps the sessions.
+This computer (`local.rs`; a desktop whose application carries the engine of its system) is a
+machine without a connection: the core writes the engine file and talks to it directly, and
+nothing of it goes through SSH or the network. Sessions already in tmux stay listed and usable everywhere, and a session that may still
 run is never shown as gone. A tab starts the
-user's login shell and, for an agent, types into it one word from a closed list, chosen by the
+user's login shell (PowerShell on Windows) and, for an agent, types into it one word from a closed list, chosen by the
 tab's kind. The engine writes no terminal content to disk or logs; of a status report (OSC 7501)
 it keeps the state, its kind and its identifier, never its text. It adds nothing to the live
 stream of a program; on attach it sends a reset, the history it holds and a redraw. Two
@@ -53,7 +58,7 @@ exceptions, and no other:
   input (`status::QUERY_REPLY`), in one attempt that never waits, never where the terminal would
   echo it as a new query, and once per foreground program until something is typed;
 - the user's click for a machine replaces its engine when that engine is older than the core needs
-  (`engine_cli::NEEDED`) and of the same contract: the new file is checked on the machine before
+  (`engine_cli::NEEDED`; `engine_cli::CONVERSING` for this computer) and of the same contract: the new file is checked on the machine before
   it takes the place of the old one, and nothing replaces an engine by an older one or by one of
   another contract.
 

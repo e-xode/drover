@@ -63,7 +63,7 @@
     "user": "User",
     "checking": "Contacting the machine…",
     "trust": "Trust this machine",
-    "windowsAnnounced": "This is a Windows machine. Drover cannot open sessions on Windows yet, unless its SSH server opens a WSL (Linux) shell. Otherwise, add the Linux installed in it with WSL, on its own port.",
+    "windowsAnnounced": "This is a Windows machine. For now, only Drover for Windows opens sessions on Windows. From this device they work only if its SSH server opens a WSL (Linux) shell. Otherwise, add the Linux installed in it with WSL, on its own port.",
     "continueAnyway": "Continue anyway",
     "authorizeWindows": "1. Add this public key where its SSH server reads it. For an administrator account: {path}",
     "authorizeUnknown": "Drover could not tell whether this machine runs Linux or Windows. Follow the step 1 that fits it.",
@@ -105,10 +105,18 @@
     "engineInstall": "Install the Drover engine",
     "engineInstalling": "Installing…",
     "engineFirst": "Install the Drover engine first",
+    "kind": "Where the machine is",
+    "remote": "Remote machine",
+    "thisComputer": "This computer",
+    "localNeeds": "Sessions run on this device, without a connection.",
+    "engineIntroLocal": "Drover now needs its session engine on this computer: it keeps your sessions running when you close Drover. It is one file in your user folder, without administrator rights, which runs only while sessions are open.",
     "engineUpdate": "Update the engine",
     "engineUpdating": "Updating…",
     "edit": "Edit {label}",
-    "fix": "Fix the connection"
+    "fix": "Fix the connection",
+    "offline": "offline",
+    "offlineRetry": "{label} is offline: retry the connection",
+    "slow": "slow to answer"
   },
   "sessions": {
     "count": "{count} session | {count} sessions",
@@ -136,9 +144,9 @@
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
     "connecting": "Attaching…",
-    "disconnected": "Connection lost. The session keeps running on the machine.",
     "reconnecting": "Reconnecting…",
-    "reconnect": "Reconnect now",
+    "ended": "This terminal stopped and could not be attached again.",
+    "frozen": "This screen is frozen. What you type is not sent.",
     "sendingImage": "Sending the image to the machine…"
   },
   "keys": { "esc": "Esc", "tab": "Tab", "ctrl": "Ctrl" },
@@ -175,6 +183,8 @@
     "machine_not_found": "This machine is no longer registered.",
     "unreachable": "The machine cannot be reached.",
     "timeout": "The machine did not answer in time.",
+    "link_lost": "Connection lost.",
+    "machine_busy": "The machine is slow to answer.",
     "host_key_changed": "The host key of the machine has changed. Nothing was sent.",
     "auth_failed": "The machine refused the key.",
     "tmux_missing": "The Drover engine does not exist for this system yet, and tmux is not installed on it. Install tmux on the machine, then try again.",
@@ -202,8 +212,12 @@
     "engine_unusable": "The Drover engine file on this machine cannot run there, so no new session can be opened. Those already open in tmux stay usable. Drover never replaces that file: remove it as the README says, then install the engine.",
     "engine_unsafe": "The Drover engine refuses its folder in /tmp on this machine, because it is not reserved to your account. Its sessions cannot be shown until that is corrected: the README says how.",
     "engine_required": "To open new sessions, install the Drover engine on this machine: one file in ~/.local/share/drover/, which runs while sessions are open. Those already open in tmux stay usable.",
+    "engine_required_local": "To open sessions here, install the Drover engine on this computer: one file in your user folder, which runs while sessions are open.",
+    "engine_outdated_local": "The Drover engine on this computer is older than this version of Drover needs. Update it to open sessions here.",
+    "engine_unusable_local": "The Drover engine file on this computer cannot run, so no session can be opened. Drover never replaces that file: remove it as the README says, then install the engine.",
+    "engine_confined": "The Drover engine cannot stay running here: the program that starts it would close its sessions when it ends. No session was opened.",
     "engine_lost": "The Drover engine still runs on this machine, but its file is gone. Install it again to get its sessions back.",
-    "windows_machine": "Drover cannot open sessions on a Windows machine yet. To use this PC, install Linux in it (WSL) with an SSH server, then add that Linux with its own port.",
+    "windows_machine": "For now, only Drover for Windows opens sessions on a Windows machine. To use this PC from this device, install Linux in it (WSL) with an SSH server, then add that Linux with its own port.",
     "attempts_paused": "Three refusals in a row. Drover is pausing so that the machine does not block you: try again in 10 minutes."
   }
 }

@@ -12,6 +12,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 bundled-engine = ["drover-core/bundled-engine"]
+bundled-windows-engine = ["drover-core/bundled-windows-engine"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

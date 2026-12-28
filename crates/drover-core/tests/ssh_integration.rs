@@ -1,6 +1,7 @@
 use drover_core::config::ConfigStore;
 use drover_core::engine_bundle::{bundled_engine, BundledEngine};
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore, Secret};
+use drover_core::local::LocalEngine;
 use drover_core::machines::{KeyFileChoice, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
 use drover_core::shelf::KeyShelf;
@@ -81,7 +82,7 @@ fn collector() -> (TerminalSink, Captured, Flag) {
     let (b, e) = (bytes.clone(), exited.clone());
     let sink: TerminalSink = Arc::new(move |_, event| match event {
         TerminalEvent::Data(data) => b.lock().unwrap().extend_from_slice(&data),
-        TerminalEvent::Exit => *e.lock().unwrap() = true,
+        TerminalEvent::Exit { .. } => *e.lock().unwrap() = true,
     });
     (sink, bytes, exited)
 }
@@ -1331,7 +1332,12 @@ async fn a_key_is_tried_before_anything_is_saved(
     let (proxy, accepted) = counting_proxy(host.to_string(), port).await;
     let probe = drover.machine_probe("127.0.0.1", proxy).await.unwrap();
     assert!(!probe.windows);
+    assert!(!probe.windows_engine);
     assert!(probe.check_command.starts_with("ssh-keygen -lf /etc/ssh/"));
+    let other = tempfile::tempdir().unwrap();
+    let carrying = tmux_only(other.path()).carrying_engine_for("Windows x86_64");
+    let probe_of_carrying = carrying.machine_probe("127.0.0.1", proxy).await.unwrap();
+    assert!(probe_of_carrying.windows_engine && !probe_of_carrying.windows);
     let test = |key_file: Option<&str>| MachineTest {
         host: "127.0.0.1".to_string(),
         port: proxy,
@@ -1425,4 +1431,172 @@ async fn a_key_is_tried_before_anything_is_saved(
         .count();
     assert_eq!(paused, 2);
     assert_eq!(accepted.load(Ordering::SeqCst), before + 3);
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really an image";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn this_computer_keeps_sessions_without_a_connection() {
+    let Ok(engine) = bundled_engine() else {
+        assert!(
+            std::env::var("DROVER_TEST_REQUIRED").is_err(),
+            "DROVER_TEST_REQUIRED is set but this build carries no engine"
+        );
+        eprintln!("skipped: built without the bundled-engine feature");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tempfile::tempdir().unwrap();
+    let file = dir.path().join("engine/drover-engine");
+    let images = dir.path().join("images");
+    let local = LocalEngine::at(engine.system, file.clone(), images.clone())
+        .keeping_its_runtime_in(runtime.path());
+    let drover = drover_in(dir.path()).with_local_engine(local);
+    let machine = drover.machine_add_local("This computer").unwrap();
+    assert!(machine.local && machine.host.is_empty() && machine.host_key.is_empty());
+
+    assert_eq!(
+        engine_state(&drover, &machine.id).await,
+        Some("engine_required")
+    );
+    assert!(matches!(
+        drover.session_create(&machine.id, 100, 30).await,
+        Err(CoreError::EngineRequired)
+    ));
+    assert!(!file.exists());
+    let older = BundledEngine {
+        version: "0.0.1",
+        ..engine
+    };
+    let refused = drover.engine_install_from(&machine.id, &older).await;
+    assert_eq!(refused.unwrap_err().code(), "engine_install_failed");
+    assert!(!file.exists());
+
+    drover
+        .engine_install_from(&machine.id, &engine)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), engine.binary);
+    assert_eq!(engine_state(&drover, &machine.id).await, None);
+    assert!(sessions_of(&drover, &machine.id).await.is_empty());
+
+    let folder = dir.path().join("it's here; $(id) & `x`");
+    std::fs::create_dir(&folder).unwrap();
+    let created = drover.session_create(&machine.id, 100, 30).await.unwrap();
+    let first = created.tabs[0].tmux_name.clone();
+    assert!(created.tabs[0].engine);
+    let (sink, bytes, exited) = collector();
+    let terminal = drover
+        .terminal_open(&machine.id, &first, 100, 30, sink)
+        .await
+        .unwrap();
+    type_in(
+        &drover,
+        terminal,
+        &format!(
+            "cd '{}' && echo moved-$((6*7))\r",
+            folder.display().to_string().replace('\'', "'\\''")
+        ),
+    )
+    .await;
+    assert!(wait_for(&bytes, "moved-42").await);
+    let there = wait_session(&drover, &machine.id, |session| {
+        session.tabs[0].directory == folder.to_str().unwrap()
+    })
+    .await;
+    assert!(there.tabs[0].attached);
+    let second = drover
+        .tab_create(
+            &machine.id,
+            &created.name,
+            TabKind::Bash,
+            Some(&first),
+            100,
+            30,
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.directory, folder.to_str().unwrap());
+    let third = drover
+        .tab_create(&machine.id, &created.name, TabKind::Bash, None, 100, 30)
+        .await
+        .unwrap();
+    assert_eq!(third.index, 3);
+
+    drover.terminal_resize(terminal, 132, 43).await.unwrap();
+    type_in(&drover, terminal, "stty size\r").await;
+    assert!(wait_for(&bytes, "43 132").await);
+
+    let title = "l'été; $(id) & `x`";
+    drover.tab_rename(&machine.id, &first, title).await.unwrap();
+    assert!(drover.tab_rename(&machine.id, &first, "a|b").await.is_err());
+    assert!(drover
+        .tab_rename(&machine.id, "drv_a_bash_1; id", "a")
+        .await
+        .is_err());
+    drover
+        .session_rename(&machine.id, &created.name, "desk")
+        .await
+        .unwrap();
+    let renamed = wait_session(&drover, &machine.id, |session| session.name == "desk").await;
+    assert_eq!(renamed.tabs.len(), 3);
+    assert_eq!(renamed.tabs[0].title, title);
+    let other = drover.session_create(&machine.id, 80, 24).await.unwrap();
+    assert!(matches!(
+        drover
+            .session_rename(&machine.id, &other.name, "desk")
+            .await,
+        Err(CoreError::SessionExists)
+    ));
+    drover
+        .sessions_order(&machine.id, &[other.name.clone(), "desk".to_string()])
+        .await
+        .unwrap();
+    let ordered: Vec<String> = sessions_of(&drover, &machine.id)
+        .await
+        .into_iter()
+        .map(|session| session.name)
+        .collect();
+    assert_eq!(ordered, [other.name.clone(), "desk".to_string()]);
+
+    let typed = drover
+        .image_upload(&machine.id, PNG.to_vec())
+        .await
+        .unwrap();
+    let saved = std::fs::read_dir(&images).unwrap().next().unwrap().unwrap();
+    assert!(typed.contains(saved.file_name().to_str().unwrap()));
+    assert_eq!(std::fs::read(saved.path()).unwrap(), PNG);
+
+    drover.terminal_close(terminal).await.unwrap();
+    for _ in 0..100 {
+        if *exited.lock().unwrap() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(*exited.lock().unwrap());
+    assert!(drover
+        .terminal_write(terminal, b"late".to_vec())
+        .await
+        .is_err());
+    let (again, replayed, _) = collector();
+    let reattached = drover
+        .terminal_open(&machine.id, "drv_desk_bash_1", 100, 30, again)
+        .await
+        .unwrap();
+    assert!(wait_for(&replayed, "moved-42").await);
+    drover.terminal_close(reattached).await.unwrap();
+
+    for session in sessions_of(&drover, &machine.id).await {
+        for tab in session.tabs {
+            drover.tab_kill(&machine.id, &tab.tmux_name).await.unwrap();
+        }
+    }
+    drover
+        .tab_kill(&machine.id, "drv_desk_bash_1")
+        .await
+        .unwrap();
+    assert!(sessions_of(&drover, &machine.id).await.is_empty());
+    drover.machine_remove(&machine.id).await.unwrap();
+    assert!(drover.machines_list().unwrap().is_empty());
 }

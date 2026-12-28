@@ -7,7 +7,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const OUTPUT = join(ROOT, 'THIRD_PARTY_NOTICES.txt')
 const SHIPPED = [
   { root: 'drover', targets: ['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-linux-android'] },
-  { root: 'drover-engine', targets: ['x86_64-unknown-linux-musl'] }
+  { root: 'drover-engine', targets: ['x86_64-unknown-linux-musl', 'x86_64-pc-windows-msvc'] }
 ]
 const LICENCE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense|thirdpartynotices)(?!.*\.(rs|js|ts|json)$)/i
 const NOT_SHIPPED = /\/node_modules\/|\/vendor\/dbus\//

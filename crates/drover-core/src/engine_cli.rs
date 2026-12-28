@@ -4,6 +4,7 @@ use crate::ssh::ExecOutput;
 
 pub const CONTRACT: u32 = 1;
 pub const NEEDED: Version = (0, 9, 0);
+pub const CONVERSING: Version = (0, 10, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
@@ -110,7 +111,10 @@ fn version(word: &str) -> Option<Version> {
 pub fn read_version(line: &str) -> Result<Version, CoreError> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let read = match words[..] {
-        ["drover-engine", word, "contract", contract] if contract == CONTRACT.to_string() => {
+        ["drover-engine", word, "contract", contract]
+        | ["drover-engine", word, "contract", contract, "build", _]
+            if contract == CONTRACT.to_string() =>
+        {
             version(word)
         }
         _ => None,
@@ -118,11 +122,19 @@ pub fn read_version(line: &str) -> Result<Version, CoreError> {
     read.ok_or(CoreError::EngineVersion)
 }
 
+pub fn read_build(line: &str) -> Option<u32> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    match words[..] {
+        ["drover-engine", _, "contract", _, "build", build] => number(build),
+        _ => None,
+    }
+}
+
 pub fn check_version(line: &str) -> Result<(), CoreError> {
     read_version(line).map(drop)
 }
 
-fn version_line((major, minor, patch): Version) -> String {
+pub fn version_line((major, minor, patch): Version) -> String {
     format!("drover-engine {major}.{minor}.{patch} contract {CONTRACT}")
 }
 
@@ -191,8 +203,29 @@ pub enum Survey {
     Absent,
 }
 
-fn offered_version(word: &str) -> Result<Version, CoreError> {
+pub fn offered_version(word: &str) -> Result<Version, CoreError> {
     version(word).ok_or_else(|| CoreError::InvalidInput("version".to_string()))
+}
+
+pub fn judge(installed: Option<&str>, offered: &str) -> Result<Survey, CoreError> {
+    judge_needing(installed, offered, NEEDED)
+}
+
+pub fn judge_needing(
+    installed: Option<&str>,
+    offered: &str,
+    needed: Version,
+) -> Result<Survey, CoreError> {
+    let offered = offered_version(offered)?;
+    let Some(line) = installed else {
+        return Ok(Survey::Absent);
+    };
+    let installed = read_version(line)?;
+    Ok(if installed < needed && installed < offered {
+        Survey::Replaceable(installed)
+    } else {
+        Survey::Installed
+    })
 }
 
 pub fn read_survey(output: &str, system: &str, offered: &str) -> Result<Survey, CoreError> {
@@ -200,16 +233,7 @@ pub fn read_survey(output: &str, system: &str, offered: &str) -> Result<Survey, 
     if !SUPPORTED_SYSTEMS.contains(&found) || found != system {
         return Err(CoreError::EngineUnsupported);
     }
-    let offered = offered_version(offered)?;
-    let Some(line) = marked(output, PRESENT_MARKER) else {
-        return Ok(Survey::Absent);
-    };
-    let installed = read_version(line)?;
-    Ok(if installed < NEEDED && installed < offered {
-        Survey::Replaceable(installed)
-    } else {
-        Survey::Installed
-    })
+    judge(marked(output, PRESENT_MARKER), offered)
 }
 
 fn valid_digest(sha256: &str) -> Result<&str, CoreError> {
@@ -313,12 +337,17 @@ fn refusal(reason: &str) -> &'static str {
     }
 }
 
+pub fn install_failure(reason: &str) -> CoreError {
+    CoreError::EngineInstallFailed(refusal(reason).to_string())
+}
+
 pub fn read_install(output: &ExecOutput) -> Result<(), CoreError> {
     if let (Some(0), Some(version)) = (output.status, marked(&output.stdout, INSTALLED_MARKER)) {
         return check_version(version);
     }
-    let reason = marked(&output.stdout, REFUSED_MARKER).unwrap_or_default();
-    Err(CoreError::EngineInstallFailed(refusal(reason).to_string()))
+    Err(install_failure(
+        marked(&output.stdout, REFUSED_MARKER).unwrap_or_default(),
+    ))
 }
 
 #[cfg(test)]
@@ -652,6 +681,21 @@ mod tests {
             let refused = read_install(&answer(status, stdout)).unwrap_err();
             assert_eq!(refused.code(), "engine_install_failed", "{stdout:?}");
         }
+        let windows = "__drover_engine_installed|drover-engine 0.9.0 contract 1 build 26100\n";
+        assert!(read_install(&answer(0, windows)).is_ok());
+        assert_eq!(
+            read_build("drover-engine 0.9.0 contract 1 build 26100"),
+            Some(26100)
+        );
+        for without in [
+            "drover-engine 0.9.0 contract 1",
+            "drover-engine 0.9.0 contract 1 build",
+            "drover-engine 0.9.0 contract 1 build -1",
+            "drover-engine 0.9.0 contract 1 build 1 2",
+        ] {
+            assert_eq!(read_build(without), None, "{without}");
+        }
+        assert!(read_version("drover-engine 0.9.0 contract 1 built 26100").is_err());
         let other = "__drover_engine_installed|drover-engine 0.9.0 contract 2\n";
         assert_eq!(
             read_install(&answer(0, other)).unwrap_err().code(),

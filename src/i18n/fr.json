@@ -63,7 +63,7 @@
     "user": "Utilisateur",
     "checking": "Contact de la machine…",
     "trust": "Faire confiance à cette machine",
-    "windowsAnnounced": "C’est une machine Windows. Drover ne sait pas encore ouvrir de sessions sous Windows, sauf si son serveur SSH ouvre un shell WSL (Linux). Sinon, ajoutez le Linux installé dessus avec WSL, sur son propre port.",
+    "windowsAnnounced": "C’est une machine Windows. Pour l’instant, seul Drover pour Windows ouvre des sessions sous Windows. Depuis cet appareil, elles ne fonctionnent que si son serveur SSH ouvre un shell WSL (Linux). Sinon, ajoutez le Linux installé dessus avec WSL, sur son propre port.",
     "continueAnyway": "Continuer quand même",
     "authorizeWindows": "1. Ajoutez cette clé publique là où son serveur SSH la lit. Pour un compte administrateur : {path}",
     "authorizeUnknown": "Drover n’a pas pu savoir si cette machine est sous Linux ou sous Windows. Suivez l’étape 1 qui lui correspond.",
@@ -105,10 +105,18 @@
     "engineInstall": "Installer le moteur Drover",
     "engineInstalling": "Installation…",
     "engineFirst": "Installez d’abord le moteur Drover",
+    "kind": "Où se trouve la machine",
+    "remote": "Machine distante",
+    "thisComputer": "Cet ordinateur",
+    "localNeeds": "Les sessions tournent sur cet appareil, sans connexion.",
+    "engineIntroLocal": "Drover a maintenant besoin de son moteur de sessions sur cet ordinateur : il garde vos sessions en marche quand vous fermez Drover. C’est un seul fichier dans votre dossier personnel, sans droits d’administrateur, qui ne tourne que tant que des sessions sont ouvertes.",
     "engineUpdate": "Mettre à jour le moteur",
     "engineUpdating": "Mise à jour…",
     "edit": "Modifier {label}",
-    "fix": "Corriger la connexion"
+    "fix": "Corriger la connexion",
+    "offline": "hors ligne",
+    "offlineRetry": "{label} est hors ligne : réessayer la connexion",
+    "slow": "lente à répondre"
   },
   "sessions": {
     "count": "{count} session | {count} sessions",
@@ -136,9 +144,9 @@
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
     "connecting": "Rattachement…",
-    "disconnected": "Connexion perdue. La session continue sur la machine.",
     "reconnecting": "Reconnexion…",
-    "reconnect": "Reconnecter maintenant",
+    "ended": "Ce terminal s’est arrêté et n’a pas pu être rattaché.",
+    "frozen": "Cet écran est figé. Ce que vous tapez n’est pas envoyé.",
     "sendingImage": "Envoi de l’image à la machine…"
   },
   "keys": { "esc": "Échap", "tab": "Tab", "ctrl": "Ctrl" },
@@ -175,6 +183,8 @@
     "machine_not_found": "Cette machine n'est plus enregistrée.",
     "unreachable": "La machine est injoignable.",
     "timeout": "La machine n'a pas répondu à temps.",
+    "link_lost": "Connexion perdue.",
+    "machine_busy": "La machine est lente à répondre.",
     "host_key_changed": "La clé d'hôte de la machine a changé. Rien n'a été envoyé.",
     "auth_failed": "La machine a refusé la clé.",
     "tmux_missing": "Le moteur de Drover n’existe pas encore pour ce système, et tmux n’y est pas installé. Installez tmux sur la machine, puis réessayez.",
@@ -202,8 +212,12 @@
     "engine_unusable": "Le fichier du moteur Drover présent sur cette machine ne peut pas s’y exécuter : aucune nouvelle session ne peut être ouverte. Celles déjà ouvertes dans tmux restent utilisables. Drover ne remplace jamais ce fichier : retirez-le comme l’indique le README, puis installez le moteur.",
     "engine_unsafe": "Le moteur Drover refuse son dossier dans /tmp sur cette machine, car il n’est pas réservé à votre compte. Ses sessions ne peuvent pas être affichées tant que ce n’est pas corrigé : le README indique comment.",
     "engine_required": "Pour ouvrir de nouvelles sessions, installez le moteur Drover sur cette machine : un fichier dans ~/.local/share/drover/, qui tourne tant que des sessions sont ouvertes. Celles déjà ouvertes dans tmux restent utilisables.",
+    "engine_required_local": "Pour ouvrir des sessions ici, installez le moteur Drover sur cet ordinateur : un fichier dans votre dossier personnel, qui tourne tant que des sessions sont ouvertes.",
+    "engine_outdated_local": "Le moteur Drover de cet ordinateur est plus ancien que ce dont cette version de Drover a besoin. Mettez-le à jour pour ouvrir des sessions ici.",
+    "engine_unusable_local": "Le fichier du moteur Drover sur cet ordinateur ne peut pas s’exécuter : aucune session ne peut être ouverte. Drover ne remplace jamais ce fichier : supprimez-le comme l’indique le README, puis installez le moteur.",
+    "engine_confined": "Le moteur Drover ne peut pas rester en marche ici : le programme qui le lance fermerait ses sessions en se terminant. Aucune session n’a été ouverte.",
     "engine_lost": "Le moteur Drover tourne encore sur cette machine, mais son fichier a disparu. Réinstallez-le pour retrouver ses sessions.",
-    "windows_machine": "Drover ne sait pas encore ouvrir de sessions sur une machine Windows. Pour utiliser ce PC, installez-y Linux (WSL) avec un serveur SSH, puis ajoutez ce Linux avec son propre port.",
+    "windows_machine": "Pour l’instant, seul Drover pour Windows ouvre des sessions sur une machine Windows. Pour utiliser ce PC depuis cet appareil, installez-y Linux (WSL) avec un serveur SSH, puis ajoutez ce Linux avec son propre port.",
     "attempts_paused": "Trois refus de suite. Drover fait une pause pour que la machine ne vous bloque pas : réessayez dans 10 minutes."
   }
 }

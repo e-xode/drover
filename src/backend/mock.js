@@ -50,6 +50,17 @@ function everyState(machines, sessions) {
   sessions.m9 = []
 }
 
+const LOST_AFTER_MS = 600
+const LOST_LISTINGS = 3
+
+function linkSessions() {
+  return [
+    { name: 'project-api', label: 'project-api', tabs: [tab('project-api', 'claude', 1, 4), tab('project-api', 'bash', 2, 300)] },
+    { name: 'project-web', label: 'project-web', tabs: [tab('project-web', 'bash', 1, 900)] },
+    { name: 'project-docs', label: 'project-docs', tabs: [tab('project-docs', 'claude', 1, 600)] }
+  ]
+}
+
 function tmuxSessions() {
   return [
     { name: 'api', label: 'api', tabs: [tab('api', 'claude', 1, 4, '/home/dev', false), tab('api', 'bash', 2, 300, '/home/dev', false)] },
@@ -114,6 +125,35 @@ export function createMockBackend(search) {
     sessions.m7 = tmuxSessions()
   }
 
+  if (params.has('lost')) {
+    machines.push(machine('m11', 'Archive', 'lost.example.test', 'me'))
+    sessions.m11 = linkSessions()
+  }
+
+  if (params.has('busy')) {
+    machines.push(machine('m12', 'Render', 'busy.example.test', 'me'))
+    sessions.m12 = linkSessions()
+  }
+
+  const listed = new Map()
+  const dropped = new Set()
+
+  function isBack(host) {
+    return params.get('lost') === 'back' && listed.get(host) > LOST_LISTINGS
+  }
+
+  function linkState(host) {
+    const before = listed.get(host) || 0
+    listed.set(host, before + 1)
+    if (before === 0) {
+      return null
+    }
+    if (host.startsWith('busy')) {
+      return 'machine_busy'
+    }
+    return host.startsWith('lost') && !isBack(host) ? 'timeout' : null
+  }
+
   if (params.has('windows')) {
     machines.push(machine('m5', 'Desk', 'windows.example.test', 'me'))
     sessions.m5 = []
@@ -137,6 +177,9 @@ export function createMockBackend(search) {
     if (engines.has(host)) {
       return null
     }
+    if (host === '') {
+      return ['engine', 'outdated'].includes(params.get('local')) ? 'engine_required' : null
+    }
     if (host === 'engine.example.test') {
       return params.get('engine')
     }
@@ -144,6 +187,9 @@ export function createMockBackend(search) {
   }
 
   function isOutdated(host) {
+    if (host === '') {
+      return params.get('local') === 'outdated' && !engines.has(host)
+    }
     return host.startsWith('staging') && (params.has('states') || params.has('outdated')) && !engines.has(host)
   }
 
@@ -282,7 +328,15 @@ export function createMockBackend(search) {
       if (host.startsWith('down')) {
         return fail('unreachable')
       }
-      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: CHECK_COMMAND, windows: host.startsWith('windows') }
+      return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: CHECK_COMMAND, windows: host.startsWith('windows'), windowsEngine: false }
+    },
+    localAvailable: async () => params.get('local') !== 'off' && !machines.some((machine) => machine.local),
+    async machineAddLocal(label) {
+      const added = { id: `m${nextMachine}`, label, host: '', port: 0, user: '', hostKey: '', hostKeyFingerprint: '', local: true }
+      nextMachine += 1
+      machines.push(added)
+      sessions[added.id] = []
+      return { ...added }
     },
     async machineAdd(form) {
       const added = { ...form, id: `m${nextMachine}`, hostKeyFingerprint: FINGERPRINT, local: false }
@@ -324,6 +378,11 @@ export function createMockBackend(search) {
       }
       if (host.startsWith('slow')) {
         return new Promise(() => {})
+      }
+      const link = linkState(host)
+      if (link) {
+        await wait()
+        return fail(link)
       }
       if (sessions[machineId] === null) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
@@ -414,7 +473,17 @@ export function createMockBackend(search) {
       sessions[machineId] = list.filter((session) => session.tabs.length > 0)
     },
     async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
+      const host = machines.find((item) => item.id === machineId)?.host || ''
+      const drops = host.startsWith('lost') && !isBack(host)
+      if (drops && dropped.has(tmuxName)) {
+        await wait()
+        return fail('timeout')
+      }
       setTimeout(() => handlers.onData(textToBytes(banner(tmuxName))), 30)
+      if (drops) {
+        dropped.add(tmuxName)
+        setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)
+      }
       return {
         async write(bytes) {
           const echoed = Array.from(bytes, (byte) => (byte === 13 ? '\r\n> ' : byte === 127 ? '\b \b' : String.fromCharCode(byte))).join('')

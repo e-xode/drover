@@ -9,6 +9,7 @@ license.workspace = true
 default = []
 keyring-store = ["dep:keyring"]
 bundled-engine = []
+bundled-windows-engine = []
 
 [dependencies]
 russh = { version = "0.67", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }

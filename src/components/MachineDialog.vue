@@ -1,9 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
 import { isKeySelectionComplete, isLastUseOfKey, newKeySelection } from '../shared/keys'
+import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
@@ -42,8 +43,17 @@ const installing = ref(false)
 const confirmed = ref(false)
 const removing = ref(false)
 const showingKey = ref(false)
+const canBeLocal = ref(false)
+const local = ref(false)
+const localId = ref('')
 let refused = false
 let closed = false
+
+onMounted(async () => {
+  if (!editing) {
+    canBeLocal.value = await actions.localAvailable()
+  }
+})
 
 onBeforeUnmount(() => {
   closed = true
@@ -53,18 +63,20 @@ const current = computed(() => (editing ? fleet.machines.find((machine) => machi
 const status = computed(() => (editing ? fleet.status[props.machine.id] : null))
 const values = computed(() => ({ label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim() }))
 const moved = computed(() => editing && (values.value.host !== current.value.host || values.value.port !== current.value.port))
-const onlyName = computed(
+const isLocal = computed(() => (editing ? Boolean(current.value.local) : local.value))
+const sameConnection = computed(
   () =>
-    editing &&
     !moved.value &&
     values.value.user === current.value.user &&
     selection.value.choice === current.value.key &&
     (status.value?.state !== 'error' || values.value.label !== current.value.label)
 )
+const onlyName = computed(() => editing && (isLocal.value || sameConnection.value))
 const dropping = computed(
-  () => editing && selection.value.choice !== current.value.key && status.value?.error?.code !== 'key_unknown' && isLastUseOfKey(fleet.machines, current.value)
+  () => editing && !isLocal.value && selection.value.choice !== current.value.key && status.value?.error?.code !== 'key_unknown' && isLastUseOfKey(fleet.machines, current.value)
 )
-const incomplete = computed(
+const incomplete = computed(() => (isLocal.value ? editing && !values.value.label : remoteIncomplete.value))
+const remoteIncomplete = computed(
   () =>
     !isKeySelectionComplete(selection.value) ||
     !values.value.label ||
@@ -177,6 +189,10 @@ function submit() {
     serverKindAsked = false
     pasted.value = ''
     refused = false
+    if (isLocal.value && !editing) {
+      await addLocal()
+      return
+    }
     if (onlyName.value) {
       await actions.renameMachine(current.value.id, values.value.label)
       finish(current.value.id)
@@ -188,7 +204,7 @@ function submit() {
       return
     }
     const presented = await actions.probeMachine(values.value.host, values.value.port)
-    if (presented.windows && !warned) {
+    if (warnsOfWindows(presented, warned)) {
       windows.value = 'announced'
       return
     }
@@ -197,13 +213,33 @@ function submit() {
   })
 }
 
+async function addLocal() {
+  const added = await actions.addLocalMachine(values.value.label || t('machines.thisComputer'))
+  emit('changed', added.id)
+  if (['engine_required', 'engine_lost'].includes(fleet.status[added.id]?.needs?.code)) {
+    localId.value = added.id
+    step.value = 'engine'
+    return
+  }
+  emit('close')
+}
+
+async function installLocalEngine() {
+  await actions.installEngine(localId.value)
+  const failure = fleet.engine[localId.value]?.error
+  if (failure) {
+    throw failure
+  }
+  emit('close')
+}
+
 function test() {
   return run(() => save())
 }
 
 async function installEngine() {
   installing.value = true
-  await run(() => save(true))
+  await run(() => (localId.value ? installLocalEngine() : save(true)))
   installing.value = false
 }
 
@@ -224,8 +260,24 @@ function remove() {
       <p v-if="isLastUseOfKey(fleet.machines, current)">{{ t('machines.removeKey') }}</p>
     </template>
     <form v-else-if="step === 'form'" id="machine-form" @submit.prevent="submit">
-      <p class="muted machine-dialog__needs">{{ t('machines.needs') }}</p>
-      <fieldset class="machine-dialog__fields" :disabled="busy">
+      <fieldset v-if="canBeLocal" class="machine-dialog__kinds" role="radiogroup" :aria-label="t('machines.kind')" :disabled="busy">
+        <label class="machine-dialog__kind">
+          <input v-model="local" type="radio" name="machine-kind" :value="false" @change="forget" />
+          <span>{{ t('machines.remote') }}</span>
+        </label>
+        <label class="machine-dialog__kind">
+          <input v-model="local" type="radio" name="machine-kind" :value="true" @change="forget" />
+          <span>{{ t('machines.thisComputer') }}</span>
+        </label>
+      </fieldset>
+      <p class="muted machine-dialog__needs">{{ t(isLocal ? 'machines.localNeeds' : 'machines.needs') }}</p>
+      <fieldset v-if="isLocal" class="machine-dialog__fields" :disabled="busy">
+        <label class="field">
+          <span class="field__label">{{ t('machines.label') }}</span>
+          <input v-model="form.label" class="field__input" :placeholder="t('machines.thisComputer')" maxlength="64" />
+        </label>
+      </fieldset>
+      <fieldset v-else class="machine-dialog__fields" :disabled="busy">
         <label class="field">
           <span class="field__label">{{ t('machines.label') }}</span>
           <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
@@ -254,8 +306,8 @@ function remove() {
         </label>
       </fieldset>
       <p v-if="windows" class="machine-dialog__notice" role="alert">
-          {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
-        </p>
+        {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
+      </p>
     </form>
     <template v-else-if="step === 'identity'">
       <p>{{ t('machines.identityIntro', { host: values.host }) }}</p>
@@ -281,10 +333,10 @@ function remove() {
       <p v-if="refusedAt" class="error-text" role="alert">{{ t('machines.stillRefused', { time: refusedAt, user: values.user }) }}</p>
     </template>
     <template v-else>
-      <p>{{ t('machines.engineIntro') }}</p>
-      <p class="machine-dialog__step">{{ t('machines.engineKeeps') }}</p>
+      <p>{{ t(localId ? 'machines.engineIntroLocal' : 'machines.engineIntro') }}</p>
+      <p v-if="!localId" class="machine-dialog__step">{{ t('machines.engineKeeps') }}</p>
     </template>
-    <p v-if="busy && step === 'form' && !removing && !onlyName" class="muted" role="status">{{ t('machines.checking') }}</p>
+    <p v-if="busy && step === 'form' && !removing && !onlyName && !isLocal" class="muted" role="status">{{ t('machines.checking') }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
 
     <template #actions>
@@ -302,7 +354,8 @@ function remove() {
         </button>
       </template>
       <template v-else>
-        <button class="button" type="button" :disabled="busy" @click="back">{{ t('common.back') }}</button>
+        <button v-if="localId" class="button" type="button" :disabled="busy" @click="emit('close')">{{ t('common.close') }}</button>
+        <button v-else class="button" type="button" :disabled="busy" @click="back">{{ t('common.back') }}</button>
         <button v-if="step === 'identity'" class="button button--primary" type="button" :disabled="busy || different" @click="test">
           {{ busy ? t('machines.testing') : t('machines.trust') }}
         </button>

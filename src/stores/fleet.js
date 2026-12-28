@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { backend } from '../backend'
 import { normalizeError } from '../shared/errors'
 import { IMPORT_KEY, keySource } from '../shared/keys'
+import { retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
@@ -29,7 +30,8 @@ export const fleet = reactive({
 
 let pollTimer = null
 
-export function createFleetActions(api = backend, state = fleet, storage = undefined) {
+export function createFleetActions(api = backend, state = fleet, storage = undefined, clock = Date.now) {
+  const retries = {}
   const pendingOrder = {}
   const listing = {}
   const listingNext = {}
@@ -61,10 +63,40 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     try {
       showListing(machineId, await api.sessionsList(machineId))
+      delete retries[machineId]
     } catch (error) {
-      state.status[machineId] = { state: 'error', error: normalizeError(error) }
+      showFailure(machineId, normalizeError(error))
+      waitLonger(machineId)
     }
     reconcileSelection()
+  }
+
+  function showFailure(machineId, failure) {
+    if (failure.code !== 'machine_busy') {
+      state.status[machineId] = { state: 'error', error: failure }
+      return
+    }
+    const { needs, outdated } = state.status[machineId] || {}
+    state.status[machineId] = { state: 'busy', error: null, needs, outdated: Boolean(outdated) }
+  }
+
+  function waitLonger(machineId) {
+    const failures = (retries[machineId]?.failures || 0) + 1
+    retries[machineId] = { failures, from: clock() + retryDelay(failures) - POLL_INTERVAL_MS / 2 }
+  }
+
+  function isDue(machineId, now) {
+    if (listing[machineId]) {
+      return false
+    }
+    const status = state.status[machineId]
+    return status?.state === 'ok' || (retriesAlone(status) && now >= (retries[machineId]?.from || 0))
+  }
+
+  function linkLost(machineId) {
+    if (['ok', 'busy'].includes(state.status[machineId]?.state)) {
+      state.status[machineId] = { state: 'error', error: { code: 'link_lost', message: '' } }
+    }
   }
 
   function showListing(machineId, { sessions, engine, outdated }) {
@@ -211,12 +243,29 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     return machine
   }
 
+  async function addLocalMachine(label) {
+    const machine = await api.machineAddLocal(label)
+    state.machines.push(machine)
+    await refreshSessions(machine.id)
+    return machine
+  }
+
+  async function localAvailable() {
+    try {
+      return await api.localAvailable()
+    } catch (error) {
+      console.error(error)
+      return false
+    }
+  }
+
   async function removeMachine(machineId) {
     await api.machineRemove(machineId)
     state.machines = state.machines.filter((machine) => machine.id !== machineId)
     delete state.sessions[machineId]
     delete state.status[machineId]
     delete state.engine[machineId]
+    delete retries[machineId]
     keepSeen((key) => !key.startsWith(seenKey(machineId, '')))
     reconcileSelection()
   }
@@ -232,6 +281,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   async function retry(machineId) {
     state.status[machineId] = { state: 'loading', error: state.status[machineId]?.error || null }
+    delete retries[machineId]
     try {
       await api.machineReconnect(machineId)
     } catch (error) {
@@ -480,11 +530,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   function pollOnce() {
-    return Promise.all(
-      state.machines
-        .filter((machine) => state.status[machine.id]?.state === 'ok')
-        .map((machine) => refreshSessions(machine.id))
-    )
+    const now = clock()
+    return Promise.all(state.machines.filter((machine) => isDue(machine.id, now)).map((machine) => refreshSessions(machine.id)))
   }
 
   return {
@@ -503,6 +550,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     announcesWindows,
     reconnect,
     addMachine,
+    addLocalMachine,
+    localAvailable,
     removeMachine,
     renameMachine,
     renameSession,
@@ -510,6 +559,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     orderSessions,
     trustHostKey,
     refreshSessions,
+    linkLost,
     select,
     selectTab,
     markSeen,

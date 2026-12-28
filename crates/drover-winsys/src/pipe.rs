@@ -8,7 +8,9 @@ use std::process;
 use std::ptr::{null, null_mut};
 use std::slice;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
+use std::thread;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     GetLastError, LocalFree, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND,
@@ -50,6 +52,8 @@ const NO_WRITE_UP: u32 = 1;
 const HELD: u32 =
     OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
 const WITHOUT_LIMIT: u32 = 0;
+const WRITE_LIMIT: u32 = 30_000;
+const FLUSH_PATIENCE: Duration = Duration::from_secs(10);
 
 fn path(leaf: &str) -> io::Result<Vec<u16>> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -263,7 +267,7 @@ impl Pipe {
         let signal = locked(&self.writing);
         let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
         let handle = raw(&self.handle);
-        self.transfer(&signal, INFINITE, |pending| unsafe {
+        self.transfer(&signal, WRITE_LIMIT, |pending| unsafe {
             WriteFile(handle, bytes.as_ptr(), length, null_mut(), pending)
         })
     }
@@ -284,11 +288,31 @@ impl Pipe {
         }
     }
 
-    pub fn finish(&self) -> io::Result<()> {
+    fn flush(&self) -> io::Result<()> {
         if unsafe { FlushFileBuffers(raw(&self.handle)) } == 0 {
             return Err(closed_or(unsafe { GetLastError() }));
         }
         Ok(())
+    }
+
+    fn cut_off_unless_flushed(&self, flushed: &Receiver<()>) {
+        if flushed.recv_timeout(FLUSH_PATIENCE) == Err(RecvTimeoutError::Timeout) {
+            unsafe { DisconnectNamedPipe(raw(&self.handle)) };
+        }
+    }
+
+    pub fn finish(&self) -> io::Result<()> {
+        if !self.serving {
+            return self.flush();
+        }
+        let (done, flushed) = channel::<()>();
+        thread::scope(|scope| {
+            thread::Builder::new()
+                .spawn_scoped(scope, move || self.cut_off_unless_flushed(&flushed))?;
+            let outcome = self.flush();
+            drop(done);
+            outcome
+        })
     }
 
     pub fn hang_up(&self) -> io::Result<()> {
@@ -481,7 +505,6 @@ impl Listener {
 mod tests {
     use super::*;
     use crate::identity::Level;
-    use std::thread;
 
     fn leaf(word: &str) -> String {
         format!("drover-winsys-test-{}-{word}", process::id())
@@ -570,7 +593,6 @@ mod tests {
         (&served).read_exact(&mut first).unwrap();
         assert_eq!(&first, b"hello");
         assert_eq!(served.client().unwrap(), own);
-        let second = listener.accept().unwrap();
         let (client, later, server) = calling.join().unwrap();
         assert!(own.trusts(&server));
         thread::scope(|scope| {
@@ -596,7 +618,14 @@ mod tests {
         assert_eq!(&last_words, b"last");
         served.hang_up().unwrap();
         assert_eq!((&client).read(&mut [0u8; 8]).unwrap(), 0);
+        let unread = listener.accept().unwrap();
+        let flood = vec![0u8; 4 * BUFFER as usize];
+        let started = std::time::Instant::now();
+        let stuck = (&unread).write_all(&flood).unwrap_err();
+        assert_eq!(stuck.kind(), io::ErrorKind::TimedOut);
+        let _ = unread.hang_up();
+        assert!(started.elapsed() < Duration::from_secs(60));
         assert!((&client).write_all(b"late").is_err());
-        drop((second, later));
+        drop(later);
     }
 }

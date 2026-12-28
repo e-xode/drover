@@ -73,6 +73,14 @@ describe('session states', () => {
     expect(waitingCount(state)).toBe(1)
   })
 
+  it('keeps the states and the waiting count of a machine that is only slow to answer', async () => {
+    const { state } = await setup()
+    const waiting = waitingCount(state)
+    state.status.m1 = { state: 'busy', error: null }
+    expect(machineState(state, 'm1')).toBe('waiting')
+    expect(waitingCount(state)).toBe(waiting)
+  })
+
   it('counts the sessions that wait, not their tabs', async () => {
     const { state } = await setup()
     expect(waitingCount(state)).toBe(3)
@@ -201,5 +209,42 @@ describe('a finished tab, once seen', () => {
     await actions.installEngine('m2')
     expect(state.engine.m2).toBeUndefined()
     expect(state.status.m2.outdated).toBe(false)
+  })
+
+  it('adds this computer with a name only, lists it, renames and removes it', async () => {
+    const { state, actions } = await setup('')
+    expect(await actions.localAvailable()).toBe(true)
+    const added = await actions.addLocalMachine('This computer')
+    expect(added).toMatchObject({ local: true, host: '', user: '', hostKey: '' })
+    expect(state.status[added.id]).toMatchObject({ state: 'ok', needs: null })
+    expect(await actions.localAvailable()).toBe(false)
+    await actions.addSession(added.id)
+    expect(state.selection.machineId).toBe(added.id)
+    await actions.renameMachine(added.id, 'Desk')
+    expect(state.machines.find((machine) => machine.id === added.id)).toMatchObject({ label: 'Desk', local: true })
+    await actions.removeMachine(added.id)
+    expect(state.machines).toHaveLength(3)
+    expect(await actions.localAvailable()).toBe(true)
+  })
+
+  it('offers this computer only where the application says it can, and asks for its engine when it lacks it', async () => {
+    expect(await (await setup('local=off')).actions.localAvailable()).toBe(false)
+    const { state, actions, api } = await setup('local=engine')
+    api.localAvailable = () => Promise.reject({ code: 'unknown' })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await actions.localAvailable()).toBe(false)
+    vi.restoreAllMocks()
+    const added = await actions.addLocalMachine('This computer')
+    expect(state.status[added.id].needs).toMatchObject({ code: 'engine_required' })
+    await actions.installEngine(added.id)
+    expect(state.status[added.id].needs).toBeFalsy()
+  })
+
+  it('tells an engine of this computer that is too old from one that is missing', async () => {
+    const { state, actions } = await setup('local=outdated')
+    const added = await actions.addLocalMachine('This computer')
+    expect(state.status[added.id]).toMatchObject({ needs: { code: 'engine_required' }, outdated: true })
+    await actions.installEngine(added.id)
+    expect(state.status[added.id]).toMatchObject({ needs: null, outdated: false })
   })
 })

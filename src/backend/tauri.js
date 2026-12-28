@@ -23,7 +23,7 @@ export function createTauriBackend() {
     if (!subscribed) {
       subscribed = Promise.all([
         listen('terminal:data', (event) => deliver(event.payload.id, 'onData', base64ToBytes(event.payload.data))),
-        listen('terminal:exit', (event) => deliver(event.payload.id, 'onExit', undefined))
+        listen('terminal:exit', (event) => deliver(event.payload.id, 'onExit', { lost: Boolean(event.payload.lost) }))
       ])
     }
     return subscribed
@@ -47,6 +47,8 @@ export function createTauriBackend() {
     machinesList: () => invoke('machines_list'),
     machineProbe: (host, port) => invoke('machine_probe', { host, port }),
     machineAdd: (machine) => invoke('machine_add', { machine }),
+    localAvailable: () => invoke('local_available'),
+    machineAddLocal: (label) => invoke('machine_add_local', { label }),
     machineRemove: (machineId) => invoke('machine_remove', { machineId }),
     machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),

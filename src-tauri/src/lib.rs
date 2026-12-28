@@ -28,6 +28,7 @@ struct TerminalData {
 #[derive(Clone, Serialize)]
 struct TerminalExit {
     id: u64,
+    lost: bool,
 }
 
 fn build_vault(data_dir: &Path) -> DeviceKeyVault {
@@ -67,6 +68,17 @@ fn with_machine_keys(drover: Drover) -> Drover {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 fn with_machine_keys(drover: Drover) -> Drover {
     drover
+}
+
+#[cfg(desktop)]
+fn with_this_computer(app: &tauri::App, drover: Drover) -> tauri::Result<Drover> {
+    let paths = app.path();
+    Ok(drover.on_this_computer(&paths.home_dir()?, &paths.local_data_dir()?))
+}
+
+#[cfg(mobile)]
+fn with_this_computer(_app: &tauri::App, drover: Drover) -> tauri::Result<Drover> {
+    Ok(drover)
 }
 
 async fn blocking<T: Send + 'static>(
@@ -214,6 +226,16 @@ async fn machine_add(drover: Shared<'_>, machine: NewMachine) -> Result<Machine,
 }
 
 #[tauri::command]
+async fn local_available(drover: Shared<'_>) -> Result<bool, CoreError> {
+    drover.local_available()
+}
+
+#[tauri::command]
+async fn machine_add_local(drover: Shared<'_>, label: String) -> Result<Machine, CoreError> {
+    drover.machine_add_local(&label)
+}
+
+#[tauri::command]
 async fn machine_remove(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
     drover.machine_remove(&machine_id).await
 }
@@ -332,7 +354,9 @@ async fn terminal_open(
                     data: STANDARD.encode(bytes),
                 },
             ),
-            TerminalEvent::Exit => app.emit(TERMINAL_EXIT_EVENT, TerminalExit { id }),
+            TerminalEvent::Exit { lost } => {
+                app.emit(TERMINAL_EXIT_EVENT, TerminalExit { id, lost })
+            }
         };
     });
     drover
@@ -392,6 +416,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let drover = Drover::new(build_vault(&data_dir), config_store(app, &data_dir)?);
+            let drover = with_this_computer(app, drover)?;
             app.manage(Arc::new(with_machine_keys(drover)));
             Ok(())
         })
@@ -412,6 +437,8 @@ pub fn run() {
             machines_list,
             machine_probe,
             machine_add,
+            local_available,
+            machine_add_local,
             machine_remove,
             machine_trust_host_key,
             engine_install,

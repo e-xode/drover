@@ -57,6 +57,33 @@ export async function writeClipboard(text, clipboard = navigator.clipboard) {
   }
 }
 
+export function selectionCopier(terminal, write) {
+  let cleared = true
+  function copy() {
+    cleared = false
+    write(terminal.getSelection())
+  }
+  return {
+    changed() {
+      if (terminal.hasSelection()) {
+        copy()
+      } else {
+        cleared = true
+      }
+    },
+    released() {
+      if (cleared && terminal.hasSelection()) {
+        copy()
+      }
+    },
+    copy() {
+      if (terminal.hasSelection()) {
+        copy()
+      }
+    }
+  }
+}
+
 export function pastedImage(clipboard) {
   if (!clipboard || clipboard.getData('text/plain')) {
     return null

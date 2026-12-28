@@ -168,6 +168,19 @@ pub struct Listing {
     pub sessions: Vec<Session>,
     pub engine: Option<CoreError>,
     pub outdated: bool,
+    #[serde(rename = "windowsBuild")]
+    pub windows_build: Option<u32>,
+}
+
+impl Listing {
+    pub fn needing(engine: CoreError) -> Self {
+        Self {
+            sessions: Vec::new(),
+            engine: Some(engine),
+            outdated: false,
+            windows_build: None,
+        }
+    }
 }
 
 pub fn list_command(offered: Option<&str>) -> String {
@@ -312,6 +325,7 @@ pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
         sessions,
         engine,
         outdated,
+        windows_build: None,
     })
 }
 

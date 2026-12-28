@@ -37,7 +37,11 @@ pub fn uploaded_path(output: &str, file_name: &str) -> Result<String, CoreError>
         })
 }
 
-fn typed(path: &str) -> String {
+pub fn typed_in_powershell(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "''"))
+}
+
+pub fn typed(path: &str) -> String {
     if path
         .chars()
         .all(|c| c.is_alphanumeric() || "/._-".contains(c))
@@ -69,6 +73,10 @@ mod tests {
         assert_eq!(
             uploaded_path("/home/de v's/paste-1.png", "paste-1.png").unwrap(),
             "'/home/de v'\\''s/paste-1.png'"
+        );
+        assert_eq!(
+            typed_in_powershell(r"C:\Users\de v's\paste-1.png"),
+            r"'C:\Users\de v''s\paste-1.png'"
         );
     }
 

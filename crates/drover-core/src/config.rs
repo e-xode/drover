@@ -116,6 +116,9 @@ impl ConfigStore {
             .iter_mut()
             .find(|m| m.id == id)
             .ok_or(CoreError::MachineNotFound)?;
+        if entry.local {
+            return Err(CoreError::InvalidInput("machine".to_string()));
+        }
         entry.label.clone_from(&change.label);
         entry.host.clone_from(&change.host);
         entry.port = change.port;
@@ -145,6 +148,9 @@ impl ConfigStore {
     pub fn add(&self, machine: Machine) -> Result<(), CoreError> {
         let _guard = self.lock()?;
         let mut config = self.read()?;
+        if machine.local && config.machines.iter().any(|entry| entry.local) {
+            return Err(CoreError::InvalidInput("local".to_string()));
+        }
         config.machines.push(Entry {
             id: machine.id,
             label: machine.label,
@@ -153,6 +159,7 @@ impl ConfigStore {
             user: machine.user,
             host_key: machine.host_key,
             key: machine.key,
+            local: machine.local,
         });
         self.write(&config)
     }
@@ -176,6 +183,9 @@ impl ConfigStore {
             .iter_mut()
             .find(|m| m.id == id)
             .ok_or(CoreError::MachineNotFound)?;
+        if entry.local {
+            return Err(CoreError::InvalidInput("machine".to_string()));
+        }
         entry.host_key = host_key.to_string();
         let updated = entry.to_machine()?;
         self.write(&config)?;
@@ -217,6 +227,9 @@ impl ConfigStore {
             return Err(self.invalid(format!("keys: invalid name {name}")));
         }
         self.machines_of(&config)?;
+        if config.machines.iter().filter(|entry| entry.local).count() > 1 {
+            return Err(self.invalid("machines: this computer is listed more than once"));
+        }
         if completed {
             self.write(&config)?;
         }
@@ -307,6 +320,7 @@ impl From<LegacyEntry> for Entry {
             user: old.user,
             host_key: old.host_key,
             key: String::new(),
+            local: false,
         }
     }
 }
@@ -325,7 +339,27 @@ mod tests {
             host_key: String::new(),
             host_key_fingerprint: String::new(),
             key: String::new(),
+            local: false,
         }
+    }
+
+    #[test]
+    fn this_computer_is_listed_once_at_most() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let store = ConfigStore::new(path.clone());
+        store
+            .add(Machine::on_this_computer("Desk".to_string()))
+            .unwrap();
+        let again = store.add(Machine::on_this_computer("Again".to_string()));
+        assert!(matches!(again, Err(CoreError::InvalidInput(_))));
+        store.add(sample("a")).unwrap();
+        assert_eq!(store.list().unwrap().len(), 2);
+        let twice =
+            r#"{"machines":[{"label":"Desk","local":true},{"label":"Again","local":true}]}"#;
+        std::fs::write(&path, twice).unwrap();
+        assert!(matches!(store.list(), Err(CoreError::ConfigInvalid(_))));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), twice);
     }
 
     #[test]

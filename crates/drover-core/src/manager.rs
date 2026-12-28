@@ -1,10 +1,14 @@
+use crate::ask::{self, Reply};
 use crate::config::ConfigStore;
-use crate::engine_bundle::{bundled_engine, bundled_system, BundledEngine};
+use crate::engine_bundle::{
+    bundled_engine, bundled_engine_for, bundled_system, bundled_systems, BundledEngine,
+};
 use crate::engine_cli::{self, Survey};
 use crate::error::CoreError;
 use crate::images;
 use crate::key_file::{self, KeyCandidate};
 use crate::keys::{decode_stored, install_command, DeviceKeyVault, KeyStatus};
+use crate::local::{LocalEngine, LocalTerminal};
 use crate::machines::{
     new_machine_id, validate_host, validate_port, validate_user, Machine, MachineChange,
     MachineTest, NewMachine, LABEL_MAX,
@@ -15,10 +19,11 @@ use crate::names::{
 use crate::settings::Settings;
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
-    next_output, parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe,
-    TerminalOutput, TerminalWriter,
+    parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe, TerminalOutput,
+    TerminalReader, TerminalWriter,
 };
 use crate::tmux::{self, Listing, Session, Tab};
+use crate::windows_cli::{self, Remote, Shell};
 use russh::keys::{PrivateKey, PublicKey};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -31,10 +36,12 @@ use tokio::sync::{Mutex, Notify};
 
 const REFUSAL_LIMIT: usize = 3;
 const REFUSAL_WINDOW: Duration = Duration::from_secs(600);
+const LOCAL_PATIENCE: Duration = Duration::from_secs(20);
+const INSTALL_PATIENCE: Duration = Duration::from_secs(90);
 
 pub enum TerminalEvent {
     Data(Vec<u8>),
-    Exit,
+    Exit { lost: bool },
 }
 
 pub type TerminalSink = Arc<dyn Fn(u64, TerminalEvent) + Send + Sync>;
@@ -45,6 +52,8 @@ type MachineLink = Arc<Mutex<LinkState>>;
 struct LinkState {
     connection: Option<Arc<Connection>>,
     refused: bool,
+    remote: Option<Remote>,
+    local: Option<bool>,
 }
 
 type PerEndpoint<T> = HashMap<(String, u16), T>;
@@ -109,9 +118,116 @@ impl Refusals {
     }
 }
 
+enum TerminalLink {
+    Remote(TerminalWriter),
+    Framed(TerminalWriter),
+    Local(LocalTerminal),
+}
+
 struct OpenTerminal {
-    writer: TerminalWriter,
+    link: TerminalLink,
     closing: Notify,
+}
+
+impl OpenTerminal {
+    async fn write(&self, data: Vec<u8>) -> Result<(), CoreError> {
+        match &self.link {
+            TerminalLink::Remote(writer) => writer.write(data).await,
+            TerminalLink::Framed(writer) => writer.write(ask::input_frames(&data)).await,
+            TerminalLink::Local(terminal) => terminal.write(&data),
+        }
+    }
+
+    async fn resize(&self, cols: u32, rows: u32) -> Result<(), CoreError> {
+        match &self.link {
+            TerminalLink::Remote(writer) => writer.resize(cols, rows).await,
+            TerminalLink::Framed(writer) => writer.write(ask::resize_frame(cols, rows)).await,
+            TerminalLink::Local(terminal) => terminal.resize(cols, rows),
+        }
+    }
+
+    async fn close(&self) {
+        match &self.link {
+            TerminalLink::Remote(writer) | TerminalLink::Framed(writer) => writer.close().await,
+            TerminalLink::Local(terminal) => terminal.close(),
+        }
+        self.closing.notify_one();
+    }
+}
+
+#[derive(Clone)]
+enum Asker {
+    Local(Arc<LocalEngine>),
+    Windows(Arc<Connection>, Shell),
+}
+
+enum Way {
+    Sh,
+    Asked(Asker),
+}
+
+async fn locally<T: Send + 'static>(
+    engine: &Arc<LocalEngine>,
+    patience: Duration,
+    job: impl FnOnce(&LocalEngine) -> Result<T, CoreError> + Send + 'static,
+) -> Result<T, CoreError> {
+    let worker = engine.clone();
+    let working = tokio::task::spawn_blocking(move || job(&worker));
+    match tokio::time::timeout(patience, working).await {
+        Ok(done) => done.map_err(|err| CoreError::Io(err.to_string()))?,
+        Err(_) => {
+            engine.stop();
+            Err(CoreError::EngineUnreachable)
+        }
+    }
+}
+
+impl Asker {
+    async fn ask(&self, requests: Vec<String>) -> Result<Vec<Reply>, CoreError> {
+        match self {
+            Asker::Local(engine) => {
+                locally(engine, LOCAL_PATIENCE, move |engine| engine.ask(&requests)).await
+            }
+            Asker::Windows(connection, shell) => {
+                let asked = requests.len();
+                let command = windows_cli::ask_command(*shell);
+                let output = connection
+                    .upload(&command, requests.concat().into_bytes())
+                    .await?;
+                let replies = ask::replies(&output.stdout);
+                match replies.len() {
+                    0 => Err(CoreError::EngineRequired),
+                    answered if answered == asked => Ok(replies),
+                    _ => Err(CoreError::EngineUnreachable),
+                }
+            }
+        }
+    }
+
+    async fn one(&self, request: String) -> Result<Reply, CoreError> {
+        let mut replies = self.ask(vec![request]).await?;
+        replies.pop().ok_or(CoreError::EngineUnreachable)
+    }
+
+    async fn done(&self, request: String) -> Result<(), CoreError> {
+        ask::accepted(self.one(request).await?).map(drop)
+    }
+
+    fn system(&self) -> &'static str {
+        match self {
+            Asker::Local(engine) => engine.system(),
+            Asker::Windows(..) => windows_cli::SYSTEM,
+        }
+    }
+
+    async fn without_engine(&self, state: CoreError) -> Listing {
+        let mut listing = Listing::needing(state);
+        if let Asker::Local(engine) = self {
+            let asked = locally(engine, LOCAL_PATIENCE, |engine| Ok(engine.needs_update()));
+            listing.outdated = asked.await.unwrap_or(false);
+        }
+        listing
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -180,6 +296,8 @@ pub struct Drover {
     next_terminal: AtomicU64,
     refusals: Refusals,
     offered: Option<&'static str>,
+    local: Option<Arc<LocalEngine>>,
+    carried: Vec<&'static str>,
 }
 
 impl Drover {
@@ -193,7 +311,54 @@ impl Drover {
             next_terminal: AtomicU64::new(1),
             refusals: Refusals::default(),
             offered: bundled_system(),
+            local: None,
+            carried: bundled_systems(),
         }
+    }
+
+    pub fn on_this_computer(self, home: &Path, local_data: &Path) -> Self {
+        match LocalEngine::of_this_computer(home, local_data) {
+            Some(engine) if self.carried.contains(&engine.system()) => {
+                self.with_local_engine(engine)
+            }
+            _ => self,
+        }
+    }
+
+    pub fn with_local_engine(mut self, engine: LocalEngine) -> Self {
+        self.carried.push(engine.system());
+        self.local = Some(Arc::new(engine));
+        self
+    }
+
+    pub fn carrying_engine_for(mut self, system: &'static str) -> Self {
+        self.carried.push(system);
+        self
+    }
+
+    fn local_machine(&self) -> Result<Option<Machine>, CoreError> {
+        Ok(self
+            .config
+            .list()?
+            .into_iter()
+            .find(|machine| machine.local))
+    }
+
+    pub fn local_available(&self) -> Result<bool, CoreError> {
+        Ok(self.local.is_some() && self.local_machine()?.is_none())
+    }
+
+    pub fn machine_add_local(&self, label: &str) -> Result<Machine, CoreError> {
+        let label = valid_label(label)?;
+        if self.local.is_none() {
+            return Err(CoreError::EngineUnsupported);
+        }
+        if self.local_machine()?.is_some() {
+            return Err(CoreError::InvalidInput("local".to_string()));
+        }
+        let machine = Machine::on_this_computer(label);
+        self.config.add(machine.clone())?;
+        Ok(machine)
     }
 
     pub fn offering_engine_for(mut self, system: Option<&'static str>) -> Self {
@@ -323,6 +488,9 @@ impl Drover {
         validate_port(change.port)?;
         self.require_known_key(&change.key)?;
         let previous = self.config.get(id)?;
+        if previous.local {
+            return Err(CoreError::InvalidInput("machine".to_string()));
+        }
         let moved = change.host != previous.host || change.port != previous.port;
         change.host_key = match (moved, change.host_key.as_deref()) {
             (true, Some(line)) => {
@@ -367,16 +535,70 @@ impl Drover {
             .refusals
             .open(&test.host, test.port, &test.user, &host_key, device_key)
             .await?;
-        let command = through_sh(&tmux::check_command(self.offered));
-        let checked = match connection.exec(&command).await {
-            Ok(output) => read_output(&connection, output),
-            Err(err) => Err(err),
-        };
+        let connection = Arc::new(connection);
+        let checked = self.check(&connection).await;
         connection.close().await;
-        match tmux::refusal(&checked?) {
+        checked
+    }
+
+    async fn check(&self, connection: &Arc<Connection>) -> Result<(), CoreError> {
+        if let Remote::Windows(shell) = self.remote_of(connection).await? {
+            let asker = Asker::Windows(connection.clone(), shell);
+            return asker.one(ask::version()).await.map(drop);
+        }
+        let command = through_sh(&tmux::check_command(self.offered));
+        let output = connection.exec(&command).await?;
+        match tmux::refusal(&read_output(connection, output)?) {
             Err(err @ (CoreError::TmuxMissing | CoreError::EngineRequired)) => Err(err),
             _ => Ok(()),
         }
+    }
+
+    fn carries(&self, system: &str) -> bool {
+        self.carried.contains(&system)
+    }
+
+    async fn remote_of(&self, connection: &Connection) -> Result<Remote, CoreError> {
+        if !connection.is_windows() || !self.carries(windows_cli::SYSTEM) {
+            return Ok(Remote::Sh);
+        }
+        let output = connection.exec(&windows_cli::probe_command()).await?;
+        Ok(windows_cli::read_probe(&output))
+    }
+
+    async fn is_local(&self, machine_id: &str) -> Result<bool, CoreError> {
+        let link = self.link(machine_id).await;
+        if let Some(known) = link.lock().await.local {
+            return Ok(known);
+        }
+        let local = self.config.get(machine_id)?.local;
+        link.lock().await.local = Some(local);
+        Ok(local)
+    }
+
+    async fn way(&self, machine_id: &str) -> Result<Way, CoreError> {
+        if self.is_local(machine_id).await? {
+            let engine = self.local.clone().ok_or(CoreError::EngineUnsupported)?;
+            return Ok(Way::Asked(Asker::Local(engine)));
+        }
+        let connection = self.connection(machine_id).await?;
+        if !connection.is_windows() || !self.carries(windows_cli::SYSTEM) {
+            return Ok(Way::Sh);
+        }
+        let link = self.link(machine_id).await;
+        let known = link.lock().await.remote;
+        let remote = match known {
+            Some(remote) => remote,
+            None => {
+                let probed = self.remote_of(&connection).await?;
+                link.lock().await.remote = Some(probed);
+                probed
+            }
+        };
+        Ok(match remote {
+            Remote::Sh => Way::Sh,
+            Remote::Windows(shell) => Way::Asked(Asker::Windows(connection, shell)),
+        })
     }
 
     pub fn key_release(&self, name: &str) -> Result<(), CoreError> {
@@ -447,7 +669,11 @@ impl Drover {
     pub async fn machine_probe(&self, host: &str, port: u16) -> Result<Probe, CoreError> {
         validate_host(host)?;
         validate_port(port)?;
-        probe_host_key(host, port).await
+        let probe = probe_host_key(host, port).await?;
+        Ok(Probe {
+            windows_engine: self.carries(windows_cli::SYSTEM),
+            ..probe
+        })
     }
 
     pub fn machine_add(&self, new: NewMachine) -> Result<Machine, CoreError> {
@@ -466,6 +692,7 @@ impl Drover {
             host_key: host_key.public_key,
             host_key_fingerprint: host_key.fingerprint,
             key: new.key,
+            local: false,
         };
         self.config.add(machine.clone())?;
         Ok(machine)
@@ -480,8 +707,12 @@ impl Drover {
     }
 
     pub async fn machine_remove(&self, id: &str) -> Result<(), CoreError> {
-        let key = self.config.get(id)?.key;
+        let removed = self.config.get(id)?;
+        let key = removed.key;
         self.config.remove(id)?;
+        if let (true, Some(engine)) = (removed.local, &self.local) {
+            engine.stop();
+        }
         self.drop_connection(id).await;
         self.connections.lock().await.remove(id);
         self.forget_unused_key(&key)?;
@@ -528,6 +759,9 @@ impl Drover {
             return Err(CoreError::AuthFailed);
         }
         let machine = self.config.get(machine_id)?;
+        if machine.local {
+            return Err(CoreError::InvalidInput("machine".to_string()));
+        }
         if machine.host_key.is_empty() {
             return Err(CoreError::HostKeyUnknown);
         }
@@ -551,6 +785,7 @@ impl Drover {
             }
         };
         current.connection = Some(connection.clone());
+        current.remote = None;
         Ok(connection)
     }
 
@@ -560,7 +795,7 @@ impl Drover {
         let mut connection = self.connection(machine_id).await?;
         let output = match connection.exec(command).await {
             Ok(output) => output,
-            Err(CoreError::Ssh(_)) => {
+            Err(CoreError::Ssh(_)) if connection.is_closed() || !connection.has_terminals() => {
                 self.drop_connection(machine_id).await;
                 connection = self.connection(machine_id).await?;
                 connection.exec(command).await?
@@ -572,6 +807,20 @@ impl Drover {
 
     pub async fn image_upload(&self, machine_id: &str, data: Vec<u8>) -> Result<String, CoreError> {
         let file_name = images::file_name(&data)?;
+        match self.way(machine_id).await? {
+            Way::Sh => {}
+            Way::Asked(Asker::Local(engine)) => {
+                return locally(&engine, LOCAL_PATIENCE, move |engine| {
+                    engine.save_image(&file_name, &data)
+                })
+                .await
+            }
+            Way::Asked(Asker::Windows(..)) => {
+                return Err(CoreError::RemoteCommand(
+                    "an image cannot be pasted to a Windows machine yet".to_string(),
+                ))
+            }
+        }
         let command = through_sh(&images::upload_command(&file_name));
         let connection = self.connection(machine_id).await?;
         let output = connection.upload(&command, data).await?;
@@ -582,8 +831,49 @@ impl Drover {
     }
 
     pub async fn engine_install(&self, machine_id: &str) -> Result<(), CoreError> {
-        let engine = bundled_engine()?;
+        let engine = match self.way(machine_id).await? {
+            Way::Sh => bundled_engine()?,
+            Way::Asked(asker) => bundled_engine_for(asker.system())?,
+        };
         self.engine_install_from(machine_id, &engine).await
+    }
+
+    async fn install_on_windows(
+        &self,
+        asker: &Asker,
+        connection: &Connection,
+        engine: &BundledEngine,
+    ) -> Result<(), CoreError> {
+        let installed = match asker.one(ask::version()).await {
+            Ok(reply) => Some(ask::accepted(reply)?),
+            Err(CoreError::EngineRequired) => None,
+            Err(err) => return Err(err),
+        };
+        let found = installed.as_deref().map(str::trim);
+        let replaced = match engine_cli::judge(found, engine.version)? {
+            Survey::Installed => return Ok(()),
+            Survey::Absent => None,
+            Survey::Replaceable(installed) => Some(installed),
+        };
+        let script = windows_cli::install_script(engine.sha256, engine.version, replaced)?;
+        let command = windows_cli::encoded(&script)?;
+        let upload = windows_cli::upload_lines(engine.binary);
+        engine_cli::read_install(&connection.upload(&command, upload).await?)
+    }
+
+    async fn install_asked(&self, asker: Asker, engine: &BundledEngine) -> Result<(), CoreError> {
+        if engine.system != asker.system() {
+            return Err(CoreError::EngineUnsupported);
+        }
+        match &asker {
+            Asker::Windows(connection, _) => {
+                self.install_on_windows(&asker, connection, engine).await
+            }
+            Asker::Local(local) => {
+                let engine = *engine;
+                locally(local, INSTALL_PATIENCE, move |local| local.install(&engine)).await
+            }
+        }
     }
 
     pub async fn engine_install_from(
@@ -591,6 +881,9 @@ impl Drover {
         machine_id: &str,
         engine: &BundledEngine,
     ) -> Result<(), CoreError> {
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            return self.install_asked(asker, engine).await;
+        }
         let install = engine_cli::install_command(engine.sha256)?;
         let survey = self.run(machine_id, &engine_cli::survey_command()).await?;
         let command = match engine_cli::read_survey(&survey, engine.system, engine.version)? {
@@ -607,7 +900,26 @@ impl Drover {
         engine_cli::read_install(&output)
     }
 
+    async fn asked_list(&self, asker: &Asker) -> Result<Listing, CoreError> {
+        match asker.ask(vec![ask::version(), ask::list()]).await {
+            Ok(replies) => {
+                let mut replies = replies.into_iter();
+                match (replies.next(), replies.next()) {
+                    (Some(version), Some(rows)) => ask::listing(version, rows),
+                    _ => Err(CoreError::EngineUnreachable),
+                }
+            }
+            Err(state @ (CoreError::EngineRequired | CoreError::EngineUnusable)) => {
+                Ok(asker.without_engine(state).await)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
     pub async fn sessions_list(&self, machine_id: &str) -> Result<Listing, CoreError> {
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            return self.asked_list(&asker).await;
+        }
         let command = tmux::list_command(self.offered);
         let output = self.run(machine_id, &command).await?;
         tmux::parse_list(&output)
@@ -633,6 +945,15 @@ impl Drover {
         let Some(current) = sessions.iter().find(|known| known.name == session) else {
             return Err(CoreError::InvalidInput("session".to_string()));
         };
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            let mut pairs = Vec::new();
+            for tab in &current.tabs {
+                let created = validate_tmux_name(&tab.tmux_name)?;
+                let renamed = tmux_name(name, created.kind, created.index)?;
+                pairs.push((tab.tmux_name.clone(), renamed));
+            }
+            return asker.done(ask::rename(&pairs)?).await;
+        }
         let command = tmux::rename_command(name, &current.tabs)?;
         let output = self.run(machine_id, &command).await?;
         if output
@@ -659,6 +980,21 @@ impl Drover {
                 .position(|name| *name == session.name)
                 .unwrap_or(names.len())
         });
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            let mut requests = Vec::new();
+            for (position, session) in (1..).zip(&sessions) {
+                let names: Vec<&str> = session
+                    .tabs
+                    .iter()
+                    .map(|tab| tab.tmux_name.as_str())
+                    .collect();
+                requests.push(ask::order(position, &names)?);
+            }
+            let replies = asker.ask(requests).await?;
+            return replies
+                .into_iter()
+                .try_for_each(|reply| ask::accepted(reply).map(drop));
+        }
         let command = tmux::order_command(&sessions)?;
         tmux::refusal(&self.run(machine_id, &command).await?)
     }
@@ -728,6 +1064,25 @@ impl Drover {
         rows: u32,
     ) -> Result<Tab, CoreError> {
         let created = validate_tmux_name(&name)?;
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            let request = ask::new_tab(&name, directory, order, cols, rows)?;
+            return match asker.one(request).await? {
+                Err(code) if code == ask::DIRECTORY_MISSING => Err(CoreError::DirectoryMissing(
+                    directory.unwrap_or_default().to_string(),
+                )),
+                reply => ask::accepted(reply).map(|_| Tab {
+                    tmux_name: name,
+                    kind: created.kind,
+                    index: created.index,
+                    attached: false,
+                    idle_seconds: 0,
+                    title: String::new(),
+                    directory: directory.unwrap_or_default().to_string(),
+                    engine: true,
+                    state: None,
+                }),
+            };
+        }
         let command = tmux::create_command(&name, directory, order, cols, rows, self.offered)?;
         let output = self.run(machine_id, &command).await?;
         tmux::refusal(&output)?;
@@ -758,13 +1113,100 @@ impl Drover {
         tmux_name: &str,
         title: &str,
     ) -> Result<(), CoreError> {
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            return asker.done(ask::title(tmux_name, title)?).await;
+        }
         let command = tmux::title_command(tmux_name, title)?;
         tmux::refusal(&self.run(machine_id, &command).await?)
     }
 
     pub async fn tab_kill(&self, machine_id: &str, tmux_name: &str) -> Result<(), CoreError> {
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            return match asker.one(ask::kill(tmux_name)?).await? {
+                Err(code) if code == ask::UNKNOWN_TAB => Ok(()),
+                reply => ask::accepted(reply).map(drop),
+            };
+        }
         self.run(machine_id, &tmux::kill_command(tmux_name)?)
             .await?;
+        Ok(())
+    }
+
+    async fn open_remote(
+        &self,
+        machine_id: &str,
+        tmux_name: &str,
+        cols: u32,
+        rows: u32,
+        history: u32,
+    ) -> Result<(TerminalLink, TerminalReader), CoreError> {
+        let command = through_sh(&tmux::attach_command(tmux_name, history)?);
+        let connection = self.connection(machine_id).await?;
+        let (writer, reader) = match connection.open_terminal(&command, cols, rows).await {
+            Ok(pair) => pair,
+            Err(CoreError::Ssh(_)) if connection.is_closed() || !connection.has_terminals() => {
+                self.drop_connection(machine_id).await;
+                self.connection(machine_id)
+                    .await?
+                    .open_terminal(&command, cols, rows)
+                    .await?
+            }
+            Err(err) => return Err(err),
+        };
+        Ok((TerminalLink::Remote(writer), reader))
+    }
+
+    async fn follow(
+        &self,
+        id: u64,
+        link: TerminalLink,
+        mut reader: TerminalReader,
+        sink: TerminalSink,
+    ) {
+        let open = Arc::new(OpenTerminal {
+            link,
+            closing: Notify::new(),
+        });
+        self.terminals.lock().await.insert(id, open.clone());
+        let terminals = self.terminals.clone();
+        tokio::spawn(async move {
+            let lost = loop {
+                tokio::select! {
+                    _ = open.closing.notified() => break false,
+                    output = reader.output() => match output {
+                        TerminalOutput::Data(data) => sink(id, TerminalEvent::Data(data)),
+                        TerminalOutput::Closed => break false,
+                        TerminalOutput::Lost => break true,
+                    },
+                }
+            };
+            terminals.lock().await.remove(&id);
+            sink(id, TerminalEvent::Exit { lost });
+        });
+    }
+
+    async fn open_local(
+        &self,
+        id: u64,
+        engine: Arc<LocalEngine>,
+        words: Vec<String>,
+        sink: TerminalSink,
+    ) -> Result<(), CoreError> {
+        let terminals = self.terminals.clone();
+        let mut known = self.terminals.lock().await;
+        let output = move |bytes: Option<Vec<u8>>| match bytes {
+            Some(data) => sink(id, TerminalEvent::Data(data)),
+            None => {
+                terminals.blocking_lock().remove(&id);
+                sink(id, TerminalEvent::Exit { lost: false });
+            }
+        };
+        let link = TerminalLink::Local(engine.open_terminal(&words, output)?);
+        let open = OpenTerminal {
+            link,
+            closing: Notify::new(),
+        };
+        known.insert(id, Arc::new(open));
         Ok(())
     }
 
@@ -777,39 +1219,26 @@ impl Drover {
         sink: TerminalSink,
     ) -> Result<u64, CoreError> {
         let history = self.config.settings()?.terminal.scrollback;
-        let command = through_sh(&tmux::attach_command(tmux_name, history)?);
-        let connection = self.connection(machine_id).await?;
-        let (writer, mut reader) = match connection.open_terminal(&command, cols, rows).await {
-            Ok(pair) => pair,
-            Err(CoreError::Ssh(_)) => {
-                self.drop_connection(machine_id).await;
-                self.connection(machine_id)
-                    .await?
-                    .open_terminal(&command, cols, rows)
-                    .await?
-            }
-            Err(err) => return Err(err),
-        };
+        let way = self.way(machine_id).await?;
         let id = self.next_terminal.fetch_add(1, Ordering::Relaxed);
-        let open = Arc::new(OpenTerminal {
-            writer,
-            closing: Notify::new(),
-        });
-        self.terminals.lock().await.insert(id, open.clone());
-        let terminals = self.terminals.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = open.closing.notified() => break,
-                    output = next_output(&mut reader) => match output {
-                        TerminalOutput::Data(data) => sink(id, TerminalEvent::Data(data)),
-                        TerminalOutput::Closed => break,
-                    },
-                }
+        match way {
+            Way::Sh => {
+                let (link, reader) = self
+                    .open_remote(machine_id, tmux_name, cols, rows, history)
+                    .await?;
+                self.follow(id, link, reader, sink).await;
             }
-            terminals.lock().await.remove(&id);
-            sink(id, TerminalEvent::Exit);
-        });
+            Way::Asked(Asker::Windows(connection, shell)) => {
+                let command = windows_cli::attach_command(shell, tmux_name, cols, rows, history)?;
+                let (writer, reader) = connection.open_stream(&command).await?;
+                self.follow(id, TerminalLink::Framed(writer), reader, sink)
+                    .await;
+            }
+            Way::Asked(Asker::Local(engine)) => {
+                let words = ask::attach_words(tmux_name, cols, rows, history)?;
+                self.open_local(id, engine, words, sink).await?;
+            }
+        }
         Ok(id)
     }
 
@@ -823,18 +1252,19 @@ impl Drover {
     }
 
     pub async fn terminal_write(&self, id: u64, data: Vec<u8>) -> Result<(), CoreError> {
-        self.terminal(id).await?.writer.write(data).await
+        self.terminal(id).await?.write(data).await
     }
 
     pub async fn terminal_resize(&self, id: u64, cols: u32, rows: u32) -> Result<(), CoreError> {
-        self.terminal(id).await?.writer.resize(cols, rows).await
+        self.terminal(id).await?.resize(cols, rows).await
     }
 
     pub async fn terminal_close(&self, id: u64) -> Result<(), CoreError> {
-        close_entry(&self.terminals, id, |open| async move {
-            open.writer.close().await;
-            open.closing.notify_one();
-        })
+        close_entry(
+            &self.terminals,
+            id,
+            |open| async move { open.close().await },
+        )
         .await;
         Ok(())
     }
@@ -855,6 +1285,7 @@ async fn close_entry<T, Closing: Future<Output = ()>>(
 mod tests {
     use super::*;
     use crate::keys::SelectedStore;
+    use crate::stub_machine::StubMachine;
     use std::time::{Duration, Instant};
     use tokio::net::TcpListener;
 
@@ -920,6 +1351,112 @@ mod tests {
         waiting.abort();
     }
 
+    type Exits = Arc<std::sync::Mutex<Vec<bool>>>;
+
+    fn exit_collector() -> (TerminalSink, Exits) {
+        let exits = Exits::default();
+        let seen = exits.clone();
+        let sink: TerminalSink = Arc::new(move |_, event| {
+            if let TerminalEvent::Exit { lost } = event {
+                seen.lock().unwrap().push(lost);
+            }
+        });
+        (sink, exits)
+    }
+
+    async fn exits_after(exits: &Exits, expected: usize) -> Vec<bool> {
+        for _ in 0..500 {
+            if exits.lock().unwrap().len() >= expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        exits.lock().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn a_refused_channel_keeps_the_connection_and_its_terminals() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let (sink, exits) = exit_collector();
+        let terminal = drover
+            .terminal_open(&machine.id, "drv_a_bash_1", 80, 24, sink.clone())
+            .await
+            .unwrap();
+
+        stub.refuse_channels();
+        assert!(matches!(
+            drover.sessions_list(&machine.id).await,
+            Err(CoreError::Ssh(_))
+        ));
+        assert!(matches!(
+            drover
+                .terminal_open(&machine.id, "drv_a_bash_2", 80, 24, sink)
+                .await,
+            Err(CoreError::Ssh(_))
+        ));
+
+        assert_eq!(stub.connections(), 1);
+        assert!(drover.terminal_write(terminal, b"x".to_vec()).await.is_ok());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(exits.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_channel_drops_a_connection_that_holds_no_terminal() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let _ = drover.sessions_list(&machine.id).await;
+        assert_eq!(stub.connections(), 1);
+
+        stub.refuse_channels();
+        assert!(matches!(
+            drover.sessions_list(&machine.id).await,
+            Err(CoreError::Ssh(_))
+        ));
+        assert_eq!(stub.connections(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_exit_is_lost_only_when_the_link_went_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let (sink, exits) = exit_collector();
+
+        drover
+            .terminal_open(&machine.id, "drv_a_bash_1", 80, 24, sink.clone())
+            .await
+            .unwrap();
+        stub.end_terminals(1).await;
+        assert_eq!(exits_after(&exits, 1).await, [false]);
+
+        let closed = drover
+            .terminal_open(&machine.id, "drv_a_bash_2", 80, 24, sink.clone())
+            .await
+            .unwrap();
+        drover.terminal_close(closed).await.unwrap();
+        assert_eq!(exits_after(&exits, 2).await, [false, false]);
+
+        drover
+            .terminal_open(&machine.id, "drv_a_bash_3", 80, 24, sink)
+            .await
+            .unwrap();
+        stub.cut();
+        assert_eq!(exits_after(&exits, 3).await, [false, false, true]);
+    }
+
     #[tokio::test]
     async fn a_terminal_that_is_slow_to_close_does_not_hold_the_others() {
         let entries = Arc::new(Mutex::new(HashMap::from([
@@ -939,6 +1476,76 @@ mod tests {
         };
         assert_eq!(others.keys().copied().collect::<Vec<u64>>(), [2]);
         closing.abort();
+    }
+
+    #[tokio::test]
+    async fn this_computer_is_added_once_with_a_name_only_and_is_never_connected_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bare, host_key) = plain_drover(dir.path());
+        assert!(!bare.local_available().unwrap());
+        assert!(matches!(
+            bare.machine_add_local("Desk"),
+            Err(CoreError::EngineUnsupported)
+        ));
+        let engine = LocalEngine::at(
+            crate::local::LINUX,
+            dir.path().join("engine/drover-engine"),
+            dir.path().join("images"),
+        );
+        let drover = bare.with_local_engine(engine);
+        assert!(drover.local_available().unwrap());
+        assert!(drover.machine_add_local(" ").is_err());
+        let added = drover.machine_add_local(" Desk ").unwrap();
+        assert_eq!(added.label, "Desk");
+        assert!(added.local && added.host.is_empty() && added.host_key.is_empty());
+        assert!(!drover.local_available().unwrap());
+        assert!(matches!(
+            drover.machine_add_local("Again"),
+            Err(CoreError::InvalidInput(_))
+        ));
+        assert_eq!(
+            drover.machines_list().unwrap(),
+            std::slice::from_ref(&added)
+        );
+
+        let listing = drover.sessions_list(&added.id).await.unwrap();
+        assert_eq!(
+            listing.engine.map(|state| state.code()),
+            Some("engine_required")
+        );
+        assert!(listing.sessions.is_empty());
+        assert!(matches!(
+            drover.session_create(&added.id, 80, 24).await,
+            Err(CoreError::EngineRequired)
+        ));
+        assert!(matches!(
+            drover.engine_install(&added.id).await,
+            Err(CoreError::EngineNotBundled)
+        ));
+        assert!(!dir.path().join("engine").exists());
+
+        assert!(matches!(
+            drover.connection(&added.id).await,
+            Err(CoreError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            drover.machine_trust_host_key(&added.id, &host_key).await,
+            Err(CoreError::InvalidInput(_))
+        ));
+        let mut moved = change_of(&added, |change| {
+            change.host = "dev.example.test".to_string();
+            change.port = 22;
+            change.user = "dev".to_string();
+        });
+        moved.host_key = Some(host_key);
+        assert!(matches!(
+            drover.machine_update(&added.id, moved).await,
+            Err(CoreError::InvalidInput(_))
+        ));
+        let renamed = drover.machine_rename(&added.id, "Laptop").unwrap();
+        assert!(renamed.local && renamed.label == "Laptop");
+        drover.machine_remove(&added.id).await.unwrap();
+        assert!(drover.local_available().unwrap());
     }
 
     #[derive(Default, Clone)]

@@ -43,6 +43,8 @@ pub enum CoreError {
     Unreachable(String),
     #[error("the machine did not answer in time")]
     Timeout,
+    #[error("the machine is slow to answer")]
+    MachineBusy,
     #[error("the host key of the machine has changed (now {0})")]
     HostKeyChanged(String),
     #[error("the machine refused the device key")]
@@ -77,6 +79,8 @@ pub enum CoreError {
     EngineRequired,
     #[error("the session engine runs on the machine but its file is gone")]
     EngineLost,
+    #[error("the session engine cannot outlive the program that starts it on this machine")]
+    EngineConfined,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -108,6 +112,7 @@ impl CoreError {
             CoreError::MachineNotFound => "machine_not_found",
             CoreError::Unreachable(_) => "unreachable",
             CoreError::Timeout => "timeout",
+            CoreError::MachineBusy => "machine_busy",
             CoreError::HostKeyChanged(_) => "host_key_changed",
             CoreError::AuthFailed => "auth_failed",
             CoreError::TmuxMissing => "tmux_missing",
@@ -125,6 +130,7 @@ impl CoreError {
             CoreError::EngineUnreachable => "engine_unreachable",
             CoreError::EngineRequired => "engine_required",
             CoreError::EngineLost => "engine_lost",
+            CoreError::EngineConfined => "engine_confined",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",
