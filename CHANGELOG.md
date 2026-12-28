@@ -21,7 +21,17 @@ All notable changes to Drover are documented here. The format follows
   - An image cannot be pasted into a tab of a Windows machine yet.
   - The install sends about 2.5 MB, the larger file within 90 seconds: not possible below about
     130 kbit/s upwards.
-  - RESULTS
+  - Tried on GitHub's Windows runners only, by the test of the `engine windows` workflow: the
+    core of the application, as a Linux program beside Windows Server 2022 (WSL 1) and as a
+    Windows program on Windows Server 2025, against the system's OpenSSH server and the pinned
+    Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
+    administrator and for a standard account.
+  - Known defect: the copy of the engine to a Windows machine sometimes stops and ends after 90
+    seconds with "the machine is busy", with nothing left under the engine's names; it happened in
+    none to three quarters of the cases of a run, with every server, shell and account, from the
+    Linux and from the Windows program. The cause is not known yet.
+  - Not tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a real network, Windows on
+    ARM, and the installers themselves, which no run has built with these changes.
 - **The key file of a standard Windows account** is shown beside the one of an administrator
   account when a Windows machine refuses the key: `%USERPROFILE%\.ssh\authorized_keys`.
 

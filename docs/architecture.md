@@ -500,3 +500,13 @@ its engine installed or updated), `?latency=<ms>`. A new machine whose host star
   held back and does not delay another; on a user with `tmux`: tmux tabs stay usable before and
   after the installation, nothing new starts without the engine, and a removed file, installed
   again, gives its sessions back. Both end by the removal the README gives.
+- `crates/drover-core/tests/windows_ssh.rs`, run by hand in the `engine windows` workflow
+  (`tests/windows/ssh-test.ps1`) against the OpenSSH server of a Windows runner and against a
+  pinned Win32-OpenSSH, with cmd, Windows PowerShell and Git Bash as default shell, for an
+  administrator and for a standard account; once as a static Linux program
+  (`scripts/build-windows-ssh-test.sh`) in a WSL 1 system made from the base image of
+  `tests/sshd`, once built for Windows. It covers: the check command of a Windows machine, a
+  wrong host key refused before anything is sent, a listing that writes nothing, creation
+  refused without the engine, an older engine replaced at the request and never by an older one,
+  the three files and their SHA-256, a session, typed text and its output, a resize, states
+  reported by a program, and a session found again with its history by a new process.

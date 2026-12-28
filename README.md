@@ -301,10 +301,13 @@ that PC:
 - **A server that opens a WSL shell** is a Linux machine for Drover, as before.
 
 What was tried is the core of the application, as a real Linux program beside a Windows Server
-2022 (WSL 1), against that server's own OpenSSH, with cmd, Windows PowerShell and Git Bash as
-its default shell, for an administrator and for a standard account: the list of what this
-covers is in `docs/building.md`. Not tried: a Windows 10 or 11 desktop, an antivirus, a real
-phone, a real network, Windows on ARM; the Android package was only checked to carry the files.
+2022 (WSL 1) and as a Windows program on Windows Server 2025, against the system's OpenSSH server
+and Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
+administrator and for a standard account: the list of what this covers is in
+`docs/architecture.md`. Known defect: the copy of the engine sometimes stops and ends after 90
+seconds with "the machine is busy", for a cause not known yet. Not tried: a Windows 10 or 11
+desktop, an antivirus, a real phone, a real network, Windows on ARM; the Android package was only
+checked to carry the files.
 A build of Drover that does not carry the Windows engine says so and refuses a Windows machine.
 
 ## Security
