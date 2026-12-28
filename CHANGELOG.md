@@ -28,7 +28,7 @@ All notable changes to Drover are documented here. The format follows
 
 ### Fixed
 
-- Copying works. What an agent copies (Claude Code, OpenCode: an OSC 52 sequence) now reaches the
+- What an agent copies (Claude Code, OpenCode: an OSC 52 sequence) now reaches the
   clipboard of the computer that runs Drover, and a selection made in the terminal is copied when
   the button is released, once, not during the drag. Only the tab you are looking at, in the
   focused window, may write; a request to read the clipboard is never answered; a request over
@@ -36,7 +36,8 @@ All notable changes to Drover are documented here. The format follows
   the text, so that it cannot leave a bracketed paste. The tab must really be on screen: not the
   hidden view of a narrow screen, and no dialog open. In a tab kept by `tmux`, Drover turns
   `allow-passthrough` on for that tab and touches no other option: the `tmux` server's
-  `set-clipboard` stays as you set it.
+  `set-clipboard` stays as you set it. A program on a machine can replace your clipboard while its
+  tab is in front: there is no setting yet to refuse it.
 - A tab shows OpenCode when it was started by its other name, `opencode2`. In an engine tab this
   needs the engine of this version: an engine already installed keeps the old detection until
   you update it.
