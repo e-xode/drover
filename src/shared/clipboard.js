@@ -4,6 +4,20 @@ export const CLIPBOARD_REQUEST_MAX = 1048576
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 const decoder = new TextDecoder()
 
+function keptInText(code) {
+  return code === 9 || code === 10 || code === 13 || (code > 31 && code < 127) || code > 159
+}
+
+function withoutControls(text) {
+  return Array.from(text)
+    .filter((character) => keptInText(character.codePointAt(0)))
+    .join('')
+}
+
+export function clipboardWriteAllowed(active, screen, page = document) {
+  return Boolean(active && screen?.clientWidth > 0 && page.hasFocus() && !page.querySelector('[role="dialog"]'))
+}
+
 function namesClipboard(targets) {
   return targets === '' || /[cs]/.test(targets)
 }
@@ -18,7 +32,7 @@ export function clipboardRequestText(request) {
     return null
   }
   try {
-    return decoder.decode(base64ToBytes(payload)) || null
+    return withoutControls(decoder.decode(base64ToBytes(payload))) || null
   } catch (err) {
     console.error(err)
     return null

@@ -185,9 +185,9 @@ the session engine or `tmux` (`crates/drover-engine`, a static Linux binary carr
 application). A tab kept by `tmux` is a `tmux` session named `drv_<session>_<kind>_<n>`, which you
 can also attach to from any terminal; Drover leaves your other `tmux` sessions out of its list.
 So that a program can copy from such a tab, Drover turns `allow-passthrough` on for that tab when
-it opens it, and sets `set-clipboard on` for your `tmux` server when it finds the default
-`external`: that second option covers your other `tmux` sessions too, and a `set-clipboard off`
-of yours is left alone.
+it opens it, and changes nothing else in your `tmux`: a program that writes a bare OSC 52 there,
+without the `tmux` wrapper or `tmux load-buffer -w`, copies only if your own configuration has
+`set-clipboard on`.
 
 To look around without a machine, run the interface with preview data (Node.js 24):
 

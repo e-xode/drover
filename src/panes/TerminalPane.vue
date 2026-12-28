@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
-import { clipboardRequestHandler, isPasteShortcut, pastedImage, writeClipboard } from '../shared/clipboard'
+import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, writeClipboard } from '../shared/clipboard'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal } from '../shared/focus'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
@@ -98,7 +98,7 @@ function copySelection() {
 }
 
 function mayWriteClipboard() {
-  return props.active && document.hasFocus()
+  return clipboardWriteAllowed(props.active, host.value)
 }
 
 function onKey(event) {

@@ -20,7 +20,6 @@ const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, ""
 const HAS_TMUX: &str = "command -v tmux >/dev/null 2>&1";
 const SILENT_EXIT: &str = "exit 1";
 const OPENCODE_ALIAS: &str = "opencode2";
-const PROGRAMS_MAY_COPY: &str = r#"[ "$(tmux show-options -sv set-clipboard 2>/dev/null)" != external ] || tmux set-option -s set-clipboard on 2>/dev/null"#;
 
 fn guard() -> String {
     format!(
@@ -476,7 +475,7 @@ pub fn kill_command(tmux_name: &str) -> Result<String, CoreError> {
 pub fn attach_command(tmux_name: &str, history: u32) -> Result<String, CoreError> {
     let engine = engine_cli::attach_command(tmux_name, history)?;
     let tmux = format!(
-        "{PROGRAMS_MAY_COPY}; tmux set-option -w -t '={tmux_name}:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '={tmux_name}'"
+        "tmux set-option -w -t '={tmux_name}:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '={tmux_name}'"
     );
     Ok(format!(
         "{}; {}",
@@ -829,7 +828,7 @@ mod tests {
     fn a_tab_is_reached_where_it_lives() {
         let attach = attach_command("drv_api_bash_1", 5000).unwrap();
         assert!(attach.ends_with(
-            "own drv_api_bash_1; case $? in 0) exec \"$e\" attach drv_api_bash_1 --history 5000;; 1) [ \"$(tmux show-options -sv set-clipboard 2>/dev/null)\" != external ] || tmux set-option -s set-clipboard on 2>/dev/null; tmux set-option -w -t '=drv_api_bash_1:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '=drv_api_bash_1';; *) if tmux has-session -t '=drv_api_bash_1' 2>/dev/null; then [ \"$(tmux show-options -sv set-clipboard 2>/dev/null)\" != external ] || tmux set-option -s set-clipboard on 2>/dev/null; tmux set-option -w -t '=drv_api_bash_1:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '=drv_api_bash_1'; else exit 1; fi;; esac"
+            "own drv_api_bash_1; case $? in 0) exec \"$e\" attach drv_api_bash_1 --history 5000;; 1) tmux set-option -w -t '=drv_api_bash_1:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '=drv_api_bash_1';; *) if tmux has-session -t '=drv_api_bash_1' 2>/dev/null; then tmux set-option -w -t '=drv_api_bash_1:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '=drv_api_bash_1'; else exit 1; fi;; esac"
         ));
         let kill = kill_command("drv_api_bash_1").unwrap();
         assert!(kill.ends_with(
@@ -1502,36 +1501,21 @@ mod tests {
         }
 
         #[test]
-        fn a_tmux_tab_lets_its_program_copy_unless_tmux_was_told_otherwise() {
-            const COPYING: &str = "case \"$*\" in *show-options*) cat \"$HOME/clipboard\" 2>/dev/null;; *set-clipboard*) echo \"$*\" >> \"$HOME/options\"; echo on > \"$HOME/clipboard\";; *allow-passthrough*) echo \"$*\" >> \"$HOME/options\";; *has-session*) exit 0;; *attach-session*) echo attached-to-tmux;; esac";
-            const PASSTHROUGH: &str = "set-option -w -t =drv_old_bash_1: allow-passthrough on\n";
+        fn a_tmux_tab_passes_on_what_its_program_copies_and_leaves_the_server_alone() {
+            const RECORDING: &str = "case \"$*\" in *has-session*) exit 0;; *attach-session*) echo attached-to-tmux;; *) echo \"$*\" >> \"$HOME/options\";; esac";
             let attach = attach_command("drv_old_bash_1", 5000).unwrap();
-            let cases = [
-                (Some("external"), "set-option -s set-clipboard on\n", "on\n"),
-                (Some("off"), "", "off\n"),
-                (Some("on"), "", "on\n"),
-                (None, "", ""),
-            ];
-            for (chosen, changed, kept) in cases {
-                let machine = Machine::new(None, true);
-                let home = machine.0.path();
-                program(&home.join("bin/tmux"), COPYING);
-                if let Some(value) = chosen {
-                    fs::write(home.join("clipboard"), format!("{value}\n")).unwrap();
-                }
-                assert_eq!(
-                    machine.runs(&attach),
-                    (true, "attached-to-tmux\n".to_string()),
-                    "{chosen:?}"
-                );
-                assert_eq!(
-                    fs::read_to_string(home.join("options")).unwrap(),
-                    format!("{changed}{PASSTHROUGH}"),
-                    "{chosen:?}"
-                );
-                let left = fs::read_to_string(home.join("clipboard")).unwrap_or_default();
-                assert_eq!(left, kept, "{chosen:?}");
-            }
+            assert!(!attach.contains("set-clipboard") && !attach.contains(" -s "));
+            let machine = Machine::new(None, true);
+            let home = machine.0.path();
+            program(&home.join("bin/tmux"), RECORDING);
+            assert_eq!(
+                machine.runs(&attach),
+                (true, "attached-to-tmux\n".to_string())
+            );
+            assert_eq!(
+                fs::read_to_string(home.join("options")).unwrap(),
+                "set-option -w -t =drv_old_bash_1: allow-passthrough on\n"
+            );
         }
     }
 }
