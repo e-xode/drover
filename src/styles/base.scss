@@ -42,6 +42,33 @@ button {
   cursor: pointer;
 }
 
+::-webkit-scrollbar {
+  width: $scroll-grab;
+  height: $scroll-grab-flat;
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 0 solid transparent;
+  background-color: var(--scroll-color, #{$color-scroll});
+  background-clip: padding-box;
+
+  &:vertical {
+    min-height: $mark-length;
+    border-left-width: calc(#{$scroll-grab} - var(--scroll-line, #{$scroll-line}));
+  }
+
+  &:horizontal {
+    min-width: $mark-length;
+    border-top-width: calc(#{$scroll-grab-flat} - var(--scroll-line, #{$scroll-line}));
+  }
+}
+
+.scroll-edge:hover {
+  --scroll-color: #{$color-scroll-hover};
+  --scroll-line: #{$scroll-line-hover};
+}
+
 .button {
   display: inline-flex;
   align-items: center;

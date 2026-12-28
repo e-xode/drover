@@ -176,7 +176,7 @@ function isConnecting(machineId) {
       </button>
     </header>
 
-    <div class="sidebar__list">
+    <div class="sidebar__list scroll-edge">
       <p v-if="fleet.machines.length === 0" class="sidebar__empty muted">{{ t('machines.empty') }}</p>
 
       <section

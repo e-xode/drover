@@ -37,7 +37,9 @@
     display: flex;
     flex: 1;
     min-width: 0;
-    overflow-x: auto;
+    height: $tabbar-height + $scroll-line;
+    margin-bottom: -$scroll-line;
+    overflow: auto hidden;
   }
 
   &__add {
@@ -76,6 +78,7 @@
   display: flex;
   flex: none;
   align-items: center;
+  margin-bottom: $scroll-line;
   border-right: 1px solid $color-border;
   color: $color-text-muted;
 
@@ -98,10 +101,6 @@
     }
   }
 
-  &__select {
-    min-height: $tabbar-height;
-  }
-
   &__select,
   &__close {
     border: 0;
@@ -116,6 +115,7 @@
 
   &__select {
     display: inline-flex;
+    align-self: stretch;
     align-items: center;
     gap: $space-2;
     max-width: $tab-title-max;

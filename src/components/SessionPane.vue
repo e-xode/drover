@@ -117,7 +117,7 @@ async function stop(tab) {
         <AppIcon name="menu" />
         <span v-if="waiting > 0" class="session-pane__pip" aria-hidden="true"></span>
       </button>
-      <div class="session-pane__tabs" role="tablist">
+      <div class="session-pane__tabs scroll-edge" role="tablist">
         <div v-for="tab in session.tabs" :key="tab.tmuxName" class="tab" :class="{ 'tab--active': tab.tmuxName === activeTab }">
           <InlineRename
             v-if="renaming === tab.tmuxName"

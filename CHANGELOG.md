@@ -6,6 +6,13 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Scrollbars have no arrows and no track. In the sidebar, the dialogs and the tab bar, the line
+  that edges the area lights up over the part you see and thickens under the pointer; nothing shows
+  when everything fits. The terminal keeps a thin mark at the right of the text, shown while the
+  pointer is over it or while it scrolls, with the same number of columns as before.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added
