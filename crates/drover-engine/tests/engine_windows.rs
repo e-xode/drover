@@ -5,7 +5,7 @@ use drover_engine::runtime::BASE_VARIABLE;
 use std::env;
 use std::fs;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -418,5 +418,80 @@ fn an_agent_starts_where_the_policy_refuses_its_script() {
     let mut client = Client::attach(&engine, tab, USUAL);
     client.send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
     client.wait_for("refused-UnauthorizedAccess");
+    assert!(!client.text().contains("claude-batch-42"));
+}
+
+const TYPED_AGENTS: [&str; 3] = ["claude", "opencode", "opencode2"];
+const NO_ALIAS: &str = "Write-Output (\"aliases-\" + @(Get-Alias -Name claude, opencode, opencode2 -ErrorAction Ignore).Count)\r";
+
+fn installed_as_scripts(folder: &Path, with_runtime: bool) {
+    fs::create_dir_all(folder).unwrap();
+    for word in TYPED_AGENTS {
+        let script = format!("Write-Output (\"{word}-script-\" + (40 + 2))\r\n");
+        fs::write(folder.join(format!("{word}.ps1")), script).unwrap();
+        let batch = format!("@echo off\r\nset /a sum=40+2\r\necho {word}-batch-%sum%-%~1\r\n");
+        fs::write(folder.join(format!("{word}.cmd")), batch).unwrap();
+    }
+    if with_runtime {
+        fs::write(folder.join("node.exe"), b"not a program").unwrap();
+    }
+}
+
+fn shell_tab(engine: &Engine, programs: &Path, policy: &str) -> Client {
+    let usual = env::var_os("PATH").unwrap_or_default();
+    let folders = [programs.to_path_buf()]
+        .into_iter()
+        .chain(env::split_paths(&usual));
+    let created = engine
+        .command(&["new", TAB, "--directory", &engine.folder()])
+        .env("PATH", env::join_paths(folders).unwrap())
+        .env(POLICY_VARIABLE, policy)
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&created.stderr);
+    assert!(created.status.success(), "{errors}");
+    Client::attach(engine, TAB, USUAL)
+}
+
+#[test]
+fn a_typed_agent_runs_its_batch_file_where_the_policy_refuses_its_script() {
+    let engine = Engine::new();
+    let home = tempfile::tempdir().unwrap();
+    let programs = home.path().join("it's here");
+    installed_as_scripts(&programs, true);
+    let mut client = shell_tab(&engine, &programs, "Restricted");
+    client.send("Write-Output (\"kept-\" + ($null -eq $policy) + ($null -eq $word))\r");
+    client.wait_for("kept-TrueTrue");
+    for word in TYPED_AGENTS {
+        client.send(&format!("{word} given\r"));
+        client.wait_for(&format!("{word}-batch-42-given"));
+        assert!(!client.text().contains(&format!("{word}-script-42")));
+    }
+    client.send("Write-Output (\"by-\" + (Get-Alias -Name claude).Description)\r");
+    client.wait_for("by-Drover");
+    client.send("Write-Output (\"policy-\" + (Get-ExecutionPolicy))\r");
+    client.wait_for("policy-Restricted");
+}
+
+#[test]
+fn nothing_is_aliased_without_the_runtime_beside_or_where_scripts_may_run() {
+    let alone = Engine::new();
+    let home = tempfile::tempdir().unwrap();
+    installed_as_scripts(home.path(), false);
+    let mut client = shell_tab(&alone, home.path(), "Restricted");
+    client.send(NO_ALIAS);
+    client.wait_for("aliases-0");
+    client.send("claude\r");
+    client.send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
+    client.wait_for("refused-UnauthorizedAccess");
+    assert!(!client.text().contains("claude-batch-42"));
+    let allowed = Engine::new();
+    let home = tempfile::tempdir().unwrap();
+    installed_as_scripts(home.path(), true);
+    let mut client = shell_tab(&allowed, home.path(), "Bypass");
+    client.send(NO_ALIAS);
+    client.wait_for("aliases-0");
+    client.send("claude\r");
+    client.wait_for("claude-script-42");
     assert!(!client.text().contains("claude-batch-42"));
 }

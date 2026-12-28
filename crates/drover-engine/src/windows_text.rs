@@ -13,6 +13,23 @@ const LIST_SEPARATOR: char = ';';
 const SHIM_RUNTIME: &str = "node";
 const SHIM_RUNTIME_PROGRAM: &str = "node.exe";
 const USUAL_ENDINGS: &str = ".COM;.EXE;.BAT;.CMD";
+const TYPED_WORDS: [&str; 3] = ["claude", "opencode", "opencode2"];
+const ALIASES_BEFORE_WORDS: &str = "& { $policy = Get-ExecutionPolicy; \
+if ($policy -ne 'Restricted' -and $policy -ne 'AllSigned') { return }; \
+foreach ($word in ";
+const ALIASES_AFTER_WORDS: &str = ") { \
+$found = Get-Command -Name $word -ErrorAction Ignore | Select-Object -First 1; \
+if ($null -eq $found -or $found.CommandType -ne 'ExternalScript') { continue }; \
+$shim = Get-Item -LiteralPath $found.Path -ErrorAction Ignore; \
+if ($null -eq $shim -or $shim.Extension -ne '.ps1') { continue }; \
+if ($policy -eq 'AllSigned' -and \
+(Get-AuthenticodeSignature -LiteralPath $shim.FullName).Status -eq 'Valid') { continue }; \
+$batch = Join-Path -Path $shim.DirectoryName -ChildPath ($shim.BaseName + '.cmd'); \
+$runtime = Join-Path -Path $shim.DirectoryName -ChildPath 'node.exe'; \
+if ($batch -match '[\\[\\]*?`]') { continue }; \
+if (-not (Test-Path -LiteralPath $batch -PathType Leaf)) { continue }; \
+if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) { continue }; \
+Set-Alias -Name $word -Value $batch -Scope Global -Description 'Drover' } }";
 
 fn plain(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '-' || character == '_'
@@ -160,6 +177,38 @@ pub fn word_past_scripts(
     }
 }
 
+fn batch_with_its_own_runtime(script: &str, is_file: &impl Fn(&str) -> bool) -> bool {
+    batch_beside(script).is_some_and(|batch| {
+        is_file(&batch) && is_file(&in_folder(folder_of(script), SHIM_RUNTIME_PROGRAM))
+    })
+}
+
+pub fn words_behind_scripts(
+    path: &str,
+    extensions: &str,
+    is_file: &impl Fn(&str) -> bool,
+) -> Vec<&'static str> {
+    TYPED_WORDS
+        .into_iter()
+        .filter(|word| {
+            reached_file(word, path, extensions, is_file)
+                .is_some_and(|file| batch_with_its_own_runtime(&file, is_file))
+        })
+        .collect()
+}
+
+pub fn session_aliases(words: &[&'static str]) -> Option<String> {
+    let known = |word: &&str| TYPED_WORDS.contains(word);
+    if words.is_empty() || !words.iter().all(known) {
+        return None;
+    }
+    let quoted: Vec<String> = words.iter().map(|word| format!("'{word}'")).collect();
+    Some(format!(
+        "{ALIASES_BEFORE_WORDS}{}{ALIASES_AFTER_WORDS}",
+        quoted.join(",")
+    ))
+}
+
 fn option_word(word: &str) -> bool {
     !word.is_empty() && word.chars().all(plain)
 }
@@ -177,6 +226,15 @@ pub fn command_line(program: &str, words: &[&str]) -> Option<String> {
         line.push_str(word);
     }
     Some(line)
+}
+
+fn one_quoted_argument(text: &str) -> bool {
+    !text.is_empty() && !text.ends_with('\\') && !text.chars().any(|c| c == '"' || c.is_control())
+}
+
+pub fn command_line_running(program: &str, words: &[&str], script: &str) -> Option<String> {
+    let line = command_line(program, words)?;
+    one_quoted_argument(script).then(|| format!("{line} \"{script}\""))
 }
 
 #[cfg(test)]
@@ -449,6 +507,170 @@ mod tests {
             let word = typed_with("claude", "claude.cmd", hostile, extensions, &files);
             assert!(["claude", "claude.cmd"].contains(&word), "{word}");
         }
+    }
+
+    fn behind_scripts(path: &str, extensions: &str, files: &[&str]) -> Vec<&'static str> {
+        let is_file = |file: &str| files.iter().any(|held| held.eq_ignore_ascii_case(file));
+        words_behind_scripts(path, extensions, &is_file)
+    }
+
+    fn installed(folder: &str, words: &[&str]) -> Vec<String> {
+        let shims = words.iter().flat_map(|word| shims(folder, word));
+        shims.chain([format!(r"{folder}\node.exe")]).collect()
+    }
+
+    fn held(files: &[String]) -> Vec<&str> {
+        files.iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn a_typed_word_is_aliased_when_a_script_is_reached_with_its_batch_file_and_runtime() {
+        let files = installed(NODE, &["claude", "opencode", "opencode2"]);
+        let path = format!(r"C:\Windows\system32;{NODE}\;{TOOLS}");
+        assert_eq!(
+            behind_scripts(&path, LISTED_ENDINGS, &held(&files)),
+            ["claude", "opencode", "opencode2"]
+        );
+        assert_eq!(
+            behind_scripts(&path, "", &held(&files)),
+            ["claude", "opencode", "opencode2"]
+        );
+        let one = installed(NODE, &["opencode"]);
+        assert_eq!(
+            behind_scripts(&path, LISTED_ENDINGS, &held(&one)),
+            ["opencode"]
+        );
+        let odd = r"C:\it's $(calc) & here";
+        let odd_files = installed(odd, &["claude"]);
+        assert_eq!(
+            behind_scripts(odd, LISTED_ENDINGS, &held(&odd_files)),
+            ["claude"]
+        );
+    }
+
+    #[test]
+    fn nothing_is_aliased_without_the_runtime_beside_the_batch_file() {
+        let files = shims(NODE, "claude");
+        let path = format!("{NODE};{TOOLS}");
+        let without = held(&files);
+        assert!(behind_scripts(&path, LISTED_ENDINGS, &without).is_empty());
+        for elsewhere in [
+            format!(r"{TOOLS}\node.exe"),
+            format!(r"{PROJECT}\node.exe"),
+            format!(r"{NODE}\node.cmd"),
+            format!(r"{NODE}\node"),
+        ] {
+            let files: Vec<&str> = without
+                .iter()
+                .copied()
+                .chain([elsewhere.as_str()])
+                .collect();
+            assert!(
+                behind_scripts(&path, LISTED_ENDINGS, &files).is_empty(),
+                "{elsewhere}"
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_is_aliased_where_no_script_would_be_reached() {
+        let files = installed(NODE, &["claude"]);
+        let program = format!(r"{TOOLS}\claude.exe");
+        let both: Vec<&str> = held(&files).into_iter().chain([program.as_str()]).collect();
+        let program_first = format!("{TOOLS};{NODE}");
+        assert!(behind_scripts(&program_first, LISTED_ENDINGS, &both).is_empty());
+        let script_first = format!("{NODE};{TOOLS}");
+        assert_eq!(
+            behind_scripts(&script_first, LISTED_ENDINGS, &both),
+            ["claude"]
+        );
+        assert!(behind_scripts("", LISTED_ENDINGS, &both).is_empty());
+        assert!(behind_scripts(&script_first, LISTED_ENDINGS, &[]).is_empty());
+        let no_batch: Vec<&str> = both
+            .iter()
+            .copied()
+            .filter(|file| !file.ends_with("claude.cmd"))
+            .collect();
+        assert!(behind_scripts(&script_first, LISTED_ENDINGS, &no_batch).is_empty());
+        let no_script: Vec<&str> = both
+            .iter()
+            .copied()
+            .filter(|file| !file.ends_with(".ps1"))
+            .collect();
+        assert!(behind_scripts(&script_first, LISTED_ENDINGS, &no_script).is_empty());
+        for before in [".", "relative", r"\\files.example.test\tools", "C:"] {
+            let path = format!("{before};{NODE}");
+            assert!(
+                behind_scripts(&path, LISTED_ENDINGS, &held(&files)).is_empty(),
+                "{before:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_session_aliases_hold_words_of_the_closed_list_and_nothing_of_the_machine() {
+        assert_eq!(session_aliases(&[]), None);
+        assert_eq!(session_aliases(&["claude", "calc"]), None);
+        assert_eq!(session_aliases(&["claude.cmd"]), None);
+        let one = session_aliases(&["opencode"]).unwrap();
+        assert!(one.contains("foreach ($word in 'opencode') {"), "{one}");
+        let all = session_aliases(&["claude", "opencode", "opencode2"]).unwrap();
+        assert!(
+            all.contains("foreach ($word in 'claude','opencode','opencode2') {"),
+            "{all}"
+        );
+        assert_eq!(
+            all.len(),
+            one.len() + "'claude',".len() + ",'opencode2'".len()
+        );
+        assert!(all.starts_with("& { ") && all.ends_with(" }"), "{all}");
+        assert!(!all.contains('"') && !all.chars().any(char::is_control));
+        assert!(all.contains("-Scope Global"));
+        for refused in [
+            "ExecutionPolicy ",
+            "-Force",
+            "Set-Item",
+            "Out-File",
+            "Add-Content",
+        ] {
+            assert!(!all.contains(refused), "{refused}");
+        }
+        let hostile = r"C:\x'; calc; ';C:\$(calc)";
+        let files: Vec<String> = hostile
+            .split(';')
+            .flat_map(|folder| installed(folder, &["claude"]))
+            .collect();
+        let words = behind_scripts(hostile, ".CMD & calc;.$(calc)", &held(&files));
+        assert_eq!(
+            session_aliases(&words),
+            session_aliases(&["claude"]),
+            "{words:?}"
+        );
+    }
+
+    #[test]
+    fn a_command_line_ends_with_one_quoted_script() {
+        let program = r"C:\Program Files\PowerShell\7\pwsh.exe";
+        let options = ["-NoLogo", "-NoExit", "-Command"];
+        assert_eq!(
+            command_line_running(program, &options, "& { 'a b' }"),
+            Some(format!(
+                r#""{program}" -NoLogo -NoExit -Command "& {{ 'a b' }}""#
+            ))
+        );
+        let script = session_aliases(&["claude", "opencode", "opencode2"]).unwrap();
+        let line = command_line_running(program, &options, &script).unwrap();
+        assert_eq!(line.matches('"').count(), 4);
+        assert!(line.ends_with(&format!(" \"{script}\"")));
+        for refused in ["", "a\" & calc", "a\nb", r"ends\", "a\u{1b}b"] {
+            assert_eq!(
+                command_line_running(program, &options, refused),
+                None,
+                "{refused:?}"
+            );
+        }
+        assert_eq!(command_line_running(r#"C:\a".exe"#, &options, "a"), None);
+        assert_eq!(command_line_running(program, &["a b"], "a"), None);
     }
 
     #[test]
