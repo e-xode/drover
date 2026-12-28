@@ -99,13 +99,17 @@ fn base64(bytes: &[u8]) -> String {
     text
 }
 
+pub const PIECE_RECEIVED: &str = "+";
+
+pub fn upload_pieces(binary: &[u8]) -> Vec<Vec<u8>> {
+    binary
+        .chunks(UPLOAD_LINE)
+        .map(|part| format!("{}\n", base64(part)).into_bytes())
+        .collect()
+}
+
 pub fn upload_lines(binary: &[u8]) -> Vec<u8> {
-    let mut lines = Vec::with_capacity(binary.len().div_ceil(3) * 4 + binary.len() / UPLOAD_LINE);
-    for part in binary.chunks(UPLOAD_LINE) {
-        lines.extend_from_slice(base64(part).as_bytes());
-        lines.push(b'\n');
-    }
-    lines
+    upload_pieces(binary).concat()
 }
 
 pub fn line_count(binary: &[u8]) -> usize {
@@ -113,7 +117,7 @@ pub fn line_count(binary: &[u8]) -> usize {
 }
 
 fn receive(lines: usize) -> String {
-    format!("try{{$o=[IO.File]::Open($t,'CreateNew');try{{for($i=0;$i -lt {lines};$i++){{$l=[Console]::In.ReadLine();if($null -eq $l){{throw 'cut'}};$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}}finally{{$o.Close()}}}}catch{{Refuse 'write'}}")
+    format!("try{{$o=[IO.File]::Open($t,'CreateNew');try{{for($i=0;$i -lt {lines};$i++){{$l=[Console]::In.ReadLine();if($null -eq $l){{throw 'cut'}};$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length);[Console]::Out.WriteLine('{PIECE_RECEIVED}')}}}}finally{{$o.Close()}}}}catch{{Refuse 'write'}}")
 }
 
 fn valid_digest(sha256: &str) -> Result<&str, CoreError> {
@@ -308,6 +312,10 @@ mod tests {
         let read: Vec<&str> = text.lines().collect();
         assert_eq!(read.len(), 3);
         assert_eq!(line_count(&binary), 3);
+        assert_eq!(upload_pieces(&binary).len(), 3);
+        assert!(upload_pieces(&binary)
+            .iter()
+            .all(|piece| piece.len() <= 4096));
         assert_eq!(line_count(b""), 0);
         assert_eq!(read[0].len(), 4000);
         assert_eq!(read[2], "cA==");
@@ -327,6 +335,7 @@ mod tests {
             "$i -lt 7",
             "throw 'cut'",
             "[Convert]::FromBase64String($l)",
+            "[Console]::Out.WriteLine('+')",
             "Get-FileHash -LiteralPath $t -Algorithm SHA256",
             DIGEST,
             "Refuse 'digest'",
@@ -384,6 +393,7 @@ mod tests {
             "[IO.File]::Open($t,'CreateNew')",
             "$i -lt 7",
             "throw 'cut'",
+            "[Console]::Out.WriteLine('+')",
             "if(-not(Same $t)){Refuse 'digest'}",
             "if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $t -Force}",
             "else{try{[IO.File]::Move($t,$f)}catch{Refuse 'place'}}",
