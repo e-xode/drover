@@ -28,9 +28,12 @@ All notable changes to Drover are documented here. The format follows
     Windows program on Windows Server 2025, against the system's OpenSSH server and the pinned
     Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
     administrator and for a standard account.
+  - Seen three times on the runners: the very first sign-in of an account Windows has never
+    opened takes longer than the 20 seconds a listing waits, and the machine is shown as not
+    answering; the next try works.
   - Not tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a real network, Windows on
-    ARM, a PC without `scp.exe`, and the installers themselves, which no run has built with these
-    changes.
+    ARM, a PC without `scp.exe`, and the installed applications: a run by hand built the Linux
+    and Android packages and checked only that they carry the Windows engine.
 - **The key file of a standard Windows account** is shown beside the one of an administrator
   account when a Windows machine refuses the key: `%USERPROFILE%\.ssh\authorized_keys`.
 
@@ -56,9 +59,9 @@ All notable changes to Drover are documented here. The format follows
   returned: the install ended after 90 seconds with "the machine is busy" (9 of 39 cases on
   GitHub's Windows runners, with every server, default shell and account). The file now goes to
   the machine's own `scp.exe` (the one of Windows first, else the first on the path), started by
-  the same script, which still checks the SHA-256 and gives the file its name only then: 0 of 72 cases stopped, 36 from the Linux program beside
-  Windows Server 2022 and 36 from the Windows one on Windows Server 2025, with cmd, Windows
-  PowerShell and Git Bash as default shell. Where no `scp.exe` is found the copy goes as before;
+  the same script, which still checks the SHA-256 and gives the file its name only then: no copy stopped in two measures of 72 cases each, half
+  from the Linux program beside Windows Server 2022 and half from the Windows one on Windows
+  Server 2025, with cmd, Windows PowerShell and Git Bash as default shell. Where no `scp.exe` is found the copy goes as before;
   that path is covered by unit tests only.
 
 ## [0.14.0] - 2026-12-28
