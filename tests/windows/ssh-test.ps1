@@ -144,9 +144,22 @@ function Get-TestProcesses {
 $Watcher = {
   param($Names, $Log)
   function Show-Script($CommandLine) {
-    if ("$CommandLine" -notmatch '-EncodedCommand\s+(\S+)') { return "$CommandLine" }
+    if ("$CommandLine" -notmatch '-EncodedCommand\s+(\S+)') { return "$CommandLine".Substring(0, [Math]::Min(120, "$CommandLine".Length)) }
     $Script = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
-    "powershell script of $($Script.Length) characters: $($Script.Substring(0, [Math]::Min(200, $Script.Length))) [...] $($Script.Substring([Math]::Max(0, $Script.Length - 100)))"
+    "powershell script of $($Script.Length) characters: $($Script.Substring(0, [Math]::Min(150, $Script.Length))) [...] $($Script.Substring([Math]::Max(0, $Script.Length - 100)))"
+  }
+  function Show-Work($Id) {
+    $Process = Get-Process -Id $Id -ErrorAction SilentlyContinue
+    if (-not $Process) { return 'gone' }
+    $Waits = @($Process.Threads | Group-Object { if ($_.ThreadState -eq 'Wait') { "$($_.WaitReason)" } else { "$($_.ThreadState)" } } |
+      ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', '
+    "processor $([Math]::Round($Process.TotalProcessorTime.TotalSeconds, 2)) s, threads: $Waits"
+  }
+  function Get-TrueLength($Path) {
+    try {
+      $Stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
+      try { $Stream.Length } finally { $Stream.Close() }
+    } catch { 'unreadable' }
   }
   while ($true) {
     $Now = Get-Date
@@ -156,12 +169,12 @@ $Watcher = {
     } | ForEach-Object {
       $Owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue
       if ($Owner -and $Names -contains $Owner.User) {
-        $Lines += "$($Now.ToString('HH:mm:ss')) $($Owner.User) $($_.ProcessId) (parent $($_.ParentProcessId), $([int]($Now - $_.CreationDate).TotalSeconds) s old) $($_.Name): $(Show-Script $_.CommandLine)"
+        $Lines += "$($Now.ToString('HH:mm:ss')) $($Owner.User) $($_.ProcessId) (parent $($_.ParentProcessId), $([int]($Now - $_.CreationDate).TotalSeconds) s old) $($_.Name), $(Show-Work $_.ProcessId): $(Show-Script $_.CommandLine)"
       }
     }
     foreach ($Name in $Names) {
       Get-ChildItem -LiteralPath "C:\Users\$Name\AppData\Local\drover-engine" -Force -ErrorAction SilentlyContinue |
-        ForEach-Object { $Lines += "$($Now.ToString('HH:mm:ss')) $Name file $($_.Name): $($_.Length) bytes" }
+        ForEach-Object { $Lines += "$($Now.ToString('HH:mm:ss')) $Name file $($_.Name): $($_.Length) bytes listed, $(Get-TrueLength $_.FullName) read" }
     }
     if ($Lines.Count -gt 0) { $Lines + '' | Add-Content -LiteralPath $Log -Encoding utf8 }
     Start-Sleep -Seconds 4
@@ -171,7 +184,7 @@ $Watcher = {
 function Show-WhatWasSeen {
   Say 'What the test users ran for more than 15 seconds, and their engine folders, every few seconds'
   if (Test-Path -LiteralPath $WatchLog) {
-    Get-Content -LiteralPath $WatchLog -Tail 120 | ForEach-Object { Write-Host $_ }
+    Get-Content -LiteralPath $WatchLog -Tail 60 | ForEach-Object { Write-Host $_ }
   } else {
     Write-Host 'nothing'
   }
@@ -226,6 +239,8 @@ try {
   $Version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
   Write-Host "$($Version.ProductName), build $($Version.CurrentBuild).$($Version.UBR)"
   Write-Host "Windows PowerShell $($PSVersionTable.PSVersion)"
+  $Protection = Get-MpComputerStatus -ErrorAction SilentlyContinue
+  if ($Protection) { Write-Host "Defender real-time protection: $($Protection.RealTimeProtectionEnabled), behaviour monitoring: $($Protection.BehaviorMonitorEnabled), script scanning: $($Protection.AMServiceEnabled)" } else { Write-Host 'Defender status: not readable' }
 
   Say 'Folders'
   New-Folder $Root
