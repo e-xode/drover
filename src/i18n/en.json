@@ -131,6 +131,28 @@
     "offlineRetry": "{label} is offline: retry the connection",
     "slow": "slow to answer"
   },
+  "hooks": {
+    "open": "States of Copilot and Grok",
+    "intro": "When one of these agents does not say by itself what it is doing, a hook in its own settings can. Drover writes it on this machine when you ask, for every tab of this account, and takes it back the same way.",
+    "asking": "Asking the machine…",
+    "engineAbsent": "This needs the Drover engine on this machine.",
+    "engineOutdated": "The engine on this machine is older than this feature. After the update, the tabs already open on this machine stay with the old engine: close them all, then open new ones.",
+    "afterUpdate": "The engine is updated. Close every tab of this machine, then open new ones: the tabs opened before stay with the old engine, without the hooks and the new names.",
+    "install": "Install",
+    "noneHere": "None of these agents can be given a hook on this machine.",
+    "standing": {
+      "none": "Not found on this machine",
+      "absent": "No hook. It would be written in {file}",
+      "installed": "Hook in {file}",
+      "other": "{file} holds something Drover did not write: left as it is"
+    },
+    "refused": {
+      "hook_taken": "The agent's settings hold something Drover did not write or cannot read. Nothing was changed.",
+      "no_agent": "This agent was not found on this machine. Nothing was changed.",
+      "hook_unsupported": "A hook cannot be written for this agent on this machine. Nothing was changed.",
+      "failed": "The machine could not change the hook. Nothing else was touched."
+    }
+  },
   "sessions": {
     "count": "{count} session | {count} sessions",
     "tabs": "{count} tab | {count} tabs",
@@ -155,7 +177,27 @@
       "auth": "Waiting for you to sign in"
     }
   },
-  "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash", "powershell": "PowerShell" },
+  "kinds": {
+    "claude": "Claude",
+    "opencode": "OpenCode",
+    "codex": "Codex",
+    "copilot": "Copilot",
+    "pi": "Pi",
+    "omp": "OMP",
+    "qwen": "Qwen",
+    "hermes": "Hermes",
+    "kimi": "Kimi",
+    "grok": "Grok",
+    "mastracode": "Mastra Code",
+    "kilo": "Kilo",
+    "qodercli": "Qoder",
+    "droid": "Droid",
+    "devin": "Devin",
+    "cursor": "Cursor",
+    "antigravity": "Antigravity",
+    "bash": "Bash",
+    "powershell": "PowerShell"
+  },
   "terminal": {
     "connecting": "Attaching…",
     "reconnecting": "Reconnecting…",

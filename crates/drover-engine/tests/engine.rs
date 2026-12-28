@@ -1208,7 +1208,9 @@ fn answer_as_an_earlier_daemon(
         Request::Attach { name, .. } => {
             held(tabs, &name).map(|_| format!("from the earlier daemon{SNAPSHOT_ENDS}"))
         }
-        Request::New { .. } => Err(Failure::Protocol),
+        Request::New { .. } | Request::Report { .. } | Request::Hooks { .. } => {
+            Err(Failure::Protocol)
+        }
     }
 }
 
@@ -1441,4 +1443,159 @@ fn the_engine_and_the_application_pin_the_same_console_files() {
         drover_engine::windows_text::CONSOLE_FILES,
         drover_core::engine_bundle::CONSOLE_FILES
     );
+}
+
+#[test]
+fn a_hook_tells_the_state_of_the_tab_it_runs_in_and_of_no_other() {
+    let engine = Engine::new();
+    let (tab, other) = ("drv_hook_bash_1", "drv_hook_bash_2");
+    engine.ok(&["new", tab]);
+    engine.ok(&["new", other]);
+    let program = engine.program();
+    let reporter = program.to_str().unwrap();
+    let mut client = Client::attach(&engine, tab, USUAL);
+
+    client.send(&format!(
+        "sh -c \"{reporter} report waiting permission </dev/null; echo told-$((40+2)); sleep 31351\"\r"
+    ));
+    client.wait("told-42");
+    let waiting = engine
+        .wait_for_state(tab, Some(StateName::Waiting))
+        .unwrap();
+    assert_eq!(waiting.kind, Some(StateKind::Permission));
+    assert_eq!(engine.state(other), None);
+    client.send("\x03");
+    engine.wait_for_state(tab, None);
+
+    client.send(&format!("{reporter} report done; echo said-$((40+3))\r"));
+    client.wait("said-43");
+    engine.wait_for_state(tab, Some(StateName::Done));
+    client.send(&format!("{reporter} report failed; echo said-$((40+4))\r"));
+    client.wait("said-44");
+    engine.wait_for_state(tab, Some(StateName::Failed));
+    client.send(&format!("{reporter} report clear; echo said-$((40+5))\r"));
+    client.wait("said-45");
+    engine.wait_for_state(tab, None);
+
+    client.send(&format!(
+        "{reporter} report working extra; {reporter} report; {reporter} report idle; echo quiet-$?-$((40+6))\r"
+    ));
+    client.wait("quiet-0-46");
+    assert_eq!(engine.state(tab), None);
+    client.send("echo \"tab=[${#DROVER_TAB}]\"; DROVER_TAB='x; id' ");
+    client.send(&format!(
+        "{reporter} report working; echo kept-$?-$((40+7))\r"
+    ));
+    client.wait("kept-0-47");
+    assert_eq!(engine.state(tab), None);
+    assert_eq!(engine.state(other), None);
+}
+
+#[test]
+fn a_report_outside_a_tab_does_nothing_prints_nothing_and_succeeds() {
+    let engine = Engine::new();
+    let tab = "drv_out_bash_1";
+    engine.ok(&["new", tab]);
+    let cases: [(&[&str], Option<&str>); 6] = [
+        (&["report", "working"], None),
+        (&["report", "working"], Some(tab)),
+        (&["report", "working"], Some("ffff-ffff-0")),
+        (&["report", "nonsense"], Some("ffff-ffff-0")),
+        (&["report"], None),
+        (&["report", "waiting", "permission", "more"], None),
+    ];
+    for (words, token) in cases {
+        let mut command = engine.command(words);
+        command.env_remove("DROVER_TAB");
+        if let Some(token) = token {
+            command.env("DROVER_TAB", token);
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{words:?}");
+        assert!(
+            output.stdout.is_empty() && output.stderr.is_empty(),
+            "{words:?}"
+        );
+    }
+    assert_eq!(engine.state(tab), None);
+    let none = Engine::new();
+    let output = none
+        .command(&["report", "working"])
+        .env("DROVER_TAB", "1-2-3")
+        .output()
+        .unwrap();
+    assert!(output.status.success() && output.stdout.is_empty() && output.stderr.is_empty());
+    assert!(none.daemons().is_empty());
+}
+
+#[test]
+fn a_hook_is_written_for_an_agent_that_is_there_and_taken_back() {
+    let engine = Engine::new();
+    let absent = "//hook|copilot|none\n//hook|grok|none\n";
+    assert_eq!(engine.ok(&["hooks", "status"]), absent);
+    assert_eq!(
+        engine.refused(&["hooks", "install", "copilot"]),
+        (1, "drover-engine: no_agent".to_string())
+    );
+    let folder = engine.home.path().join(".copilot");
+    fs::create_dir(&folder).unwrap();
+    assert_eq!(
+        engine.ok(&["hooks", "install", "copilot"]),
+        "//hook|copilot|installed\n"
+    );
+    let file = folder.join("hooks").join("drover.json");
+    let written = fs::read_to_string(&file).unwrap();
+    let reporter = format!("\"bash\": \"{} report ", engine.program().display());
+    assert_eq!(written.matches(&reporter).count(), 8, "{written}");
+    let program = engine.program().display().to_string();
+    let told = format!("{program} report working >/dev/null 2>&1 || :");
+    assert!(written.contains(&told), "{written}");
+    for stand_in in ["/nowhere/drover-engine", "/bin/false", "/bin/ls"] {
+        let ran = Command::new("/bin/sh")
+            .args(["-c", &told.replace(&program, stand_in)])
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{stand_in}");
+        assert!(ran.stdout.is_empty() && ran.stderr.is_empty(), "{stand_in}");
+    }
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(
+        engine.ok(&["hooks", "install", "copilot"]),
+        "//hook|copilot|installed\n"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), written);
+
+    let mut helper = engine
+        .command(&["ask"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut requests = helper.stdin.take().unwrap();
+    requests
+        .write_all(b"hooks\tstatus\t\nhooks\tremove\tcopilot\nhooks\tinstall\t../x\n")
+        .unwrap();
+    drop(requests);
+    let answered = helper.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8(answered.stdout).unwrap(),
+        "ok\n//hook|copilot|installed\n//hook|grok|none\n//end\nok\n//hook|copilot|absent\n//end\nno invalid_input\n//end\n"
+    );
+    assert!(!file.exists());
+    assert!(engine.daemons().is_empty());
+    assert!(!folder.join("hooks").exists());
+
+    fs::create_dir(folder.join("hooks")).unwrap();
+    fs::write(&file, "{}").unwrap();
+    assert_eq!(
+        engine.ok(&["hooks", "status", "copilot"]),
+        "//hook|copilot|other\n"
+    );
+    for action in ["install", "remove"] {
+        assert_eq!(
+            engine.refused(&["hooks", action, "copilot"]),
+            (1, "drover-engine: hook_taken".to_string())
+        );
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{}");
 }

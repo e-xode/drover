@@ -16,10 +16,13 @@ pub enum Failure {
     Unreachable,
     Protocol,
     Confined,
+    HookTaken,
+    HookUnsupported,
+    NoAgent,
     Io(io::ErrorKind),
 }
 
-const CODES: [(Failure, &str); 13] = [
+const CODES: [(Failure, &str); 16] = [
     (Failure::Usage, "usage"),
     (Failure::InvalidName, "invalid_name"),
     (Failure::InvalidInput, "invalid_input"),
@@ -33,6 +36,9 @@ const CODES: [(Failure, &str); 13] = [
     (Failure::Unreachable, "unreachable"),
     (Failure::Protocol, "protocol"),
     (Failure::Confined, "confined"),
+    (Failure::HookTaken, "hook_taken"),
+    (Failure::HookUnsupported, "hook_unsupported"),
+    (Failure::NoAgent, "no_agent"),
 ];
 
 impl Failure {

@@ -81,9 +81,18 @@ exceptions, and no other:
   window's;
 - the user's click for a machine replaces its engine when that engine is older than the core needs
   (`engine_cli::NEEDED`; `windows_cli::NEEDED` on Windows; `engine_cli::CONVERSING` for this
-  Linux computer) and of the same contract: the new file is checked on the machine before
+  Linux computer; `engine_cli::REPORTING` when the click is the update offered with the hooks,
+  `engine_update`) and of the same contract: the new file is checked on the machine before
   it takes the place of the old one, and nothing replaces an engine by an older one or by one of
   another contract.
+
+**A hook in an agent's configuration only on the user's click** — the engine writes one into a
+user-level file of an agent (`crates/drover-engine/src/hooks.rs`) after the click for that machine
+and that agent, never at a listing, an install or an update. It never touches a file that does not
+parse, leaves the user's entries as they are, removes only its own, and nothing read from that file
+leaves the machine or reaches a message. The written command cannot exit with an error. It runs
+`drover-engine report <state>`, which sets the state of the tab named by `DROVER_TAB` and does
+nothing else; a program's own OSC 7501 reports win over it.
 
 **The Windows engine brings Microsoft's console host, pinned** — `conpty.dll` and
 `OpenConsole.exe` of Microsoft.Windows.Console.ConPTY are fetched at build time by

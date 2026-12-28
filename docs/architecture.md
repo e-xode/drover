@@ -256,6 +256,45 @@ output for its history (`Capture::unhandled_osc`), and the bytes still reach the
 A state is what a program wrote, not a fact checked by Drover: any program, or a file shown with
 `cat`, can write one. It is displayed and nothing acts on it.
 
+### Other agents, and states told by a hook
+
+A tab names the program in front by its command word, from one closed list that the engine
+(`names::AGENT_WORDS`) and the core (`names::AGENT_COMMANDS`) hold and a test compares: `claude`,
+`opencode`, `opencode2`, `codex`, `copilot`, `pi`, `omp`, `qwen`, `hermes`, `kimi`, `grok`,
+`mastracode`, `kilo`, `kilocode`, `qodercli`, `qoder`, `droid`, `devin`, `cursor-agent`, `agy`.
+A new tab is still started for Claude Code, OpenCode or a shell only; the others are typed in a
+shell tab. An agent that writes OSC 7501 itself is read as above, whichever it is.
+
+For an agent that reports nothing, the engine can be told by the agent's own hooks:
+
+- every tab's shell gets `DROVER_TAB`, a token made when the tab is created, never its name;
+- `drover-engine report <working|waiting|done|failed|clear> [permission|question|auth]` gives
+  that state to the daemon for the tab of that token and for no other. It reads no input,
+  prints nothing and always ends with 0, also without `DROVER_TAB`, without a daemon or with
+  words it does not know. The state is kept like a reported one (`status::HOOK_ID`), ends with
+  the program in front, and is dropped as soon as that program reports by itself;
+- `drover-engine hooks <status|install|remove> [copilot|grok]` runs on the machine, in the
+  command itself and never in the daemon. Install writes `~/.copilot/hooks/drover.json` or
+  `~/.grok/hooks/drover.json` only when the agent's folder exists and that file does not; remove deletes the file when it
+  is what install writes or when every command in it is the reporter (`hooks::is_of_the_reporter`,
+  so that a file written by another version stays removable), and the `hooks` folder when it
+  is then empty. Every written
+  command ends so that it cannot fail (`>/dev/null 2>&1 || :`, or a PowerShell `try` and
+  `exit 0`). Anything else is refused
+  (`hook_taken`) and left as it is. The files are read and changed on the machine: nothing of
+  them goes to the client, a log or an error. Grok runs a hook through a shell, so
+  its hook is written on Linux only, and only when the engine's path is plain;
+- no hook is put on a tool about to run or on a permission whose answer is read from the
+  hook: Copilot's `preToolUse` and `permissionRequest` are not used, a wait is told by its
+  `notification` event. The end of a turn (`Stop`, `agentStop`) and its start for Copilot and
+  Grok are events these agents let a hook answer; the reporter prints nothing and ends with
+  0, which they read as no answer.
+
+The core sends the two words of a closed list (`hooks::HookAction`, `hooks::HookAgent`) through
+`engine_cli::hooks_command` or `ask::hooks`, and reads back only `//hook|agent|standing` lines.
+An engine that does not know the command answers `usage`: the interface then offers the update
+(`engine_cli::REPORTING`), which is the user's click like any other engine update.
+
 ### States of a Claude Code tab in tmux
 
 tmux passes no status report on, so for a tab that tmux keeps the core asks Claude Code

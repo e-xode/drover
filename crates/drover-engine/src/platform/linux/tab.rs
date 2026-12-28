@@ -1,10 +1,11 @@
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::mirror::Mirror;
+use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
 use crate::procfs::{agent_of, directory_of, group_lives_in, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
-use crate::status::{News, Records, QUERY_REPLY};
+use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use rustix::event::Timespec;
 use rustix::event::{poll, PollFd, PollFlags};
 use rustix::io::{ioctl_fionbio, Errno};
@@ -64,6 +65,7 @@ pub struct Tab {
     closing: UnixStream,
     close: UnixStream,
     tty: String,
+    token: String,
     shell: Mutex<Option<Pid>>,
     session: i32,
     hung_up: Mutex<Option<Pid>>,
@@ -105,8 +107,10 @@ pub fn ready(sources: &mut [PollFd<'_>]) -> io::Result<()> {
 impl Tab {
     pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
         let (closing, close) = UnixStream::pair()?;
-        let terminal = start_shell(directory, size)?;
+        let token = new_token();
+        let terminal = start_shell(directory, size, &token)?;
         let tab = Self {
+            token,
             shell: Mutex::new(Some(Pid::from_child(&terminal.shell))),
             session: Pid::from_child(&terminal.shell).as_raw_nonzero().get(),
             hung_up: Mutex::new(None),
@@ -250,6 +254,15 @@ impl Tab {
         if news.asked {
             self.answer_the_query();
         }
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub fn told(&self, state: Reported) {
+        let (front, at) = (self.foreground(), now_in_milliseconds());
+        locked(&self.status).apply(Report::from_a_hook(state), front, at);
     }
 
     fn first_query_of(&self, front: i32) -> bool {

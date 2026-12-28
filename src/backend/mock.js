@@ -26,6 +26,10 @@ function inState(name, kind, since, item) {
   return { ...item, state: { name, kind: kind || null, since } }
 }
 
+function running(kind, item) {
+  return { ...item, kind }
+}
+
 function machine(id, label, host, user) {
   return { id, label, host, port: 22, user, hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT, local: false }
 }
@@ -48,6 +52,19 @@ function everyState(machines, sessions) {
     { name: 'bench', label: 'bench', tabs: [inState('done', '', 1008, tab('bench', 'opencode', 1, 400))] }
   ]
   sessions.m9 = []
+}
+
+function otherAgents() {
+  return {
+    name: 'agents',
+    label: 'agents',
+    tabs: [
+      inState('working', '', 1009, running('codex', tab('agents', 'bash', 1, 3))),
+      inState('waiting', 'permission', 1010, running('copilot', tab('agents', 'bash', 2, 20))),
+      running('grok', tab('agents', 'bash', 3, 500)),
+      running('mastracode', tab('agents', 'bash', 4, 800))
+    ]
+  }
 }
 
 function only(name, count) {
@@ -119,6 +136,9 @@ export function createMockBackend(search) {
     everyState(machines, sessions)
   }
 
+  if (params.has('agents') && machines.length) {
+    sessions.m1.unshift(otherAgents())
+  }
   if (params.has('pulse') && machines.length) {
     const [working, waiting] = params.get('pulse').split(',').map(Number)
     sessions.m1 = [...only('working', working || 0), ...only('waiting', waiting || 0)]
@@ -186,6 +206,15 @@ export function createMockBackend(search) {
   }
 
   const engines = new Set()
+  const HOOK_FILES = { copilot: '~/.copilot/hooks/drover.json', grok: '~/.grok/hooks/drover.json' }
+  const HOOK_STANDINGS = { copilot: 'installed', grok: 'absent' }
+  const HOOKS = Object.keys(HOOK_FILES).map((agent) => ({ agent, standing: HOOK_STANDINGS[agent], file: HOOK_FILES[agent] }))
+  let hooksEngine = ['outdated', 'absent'].includes(params.get('hooks')) ? params.get('hooks') : 'ready'
+
+  function hooksOf(refused) {
+    const ready = hooksEngine === 'ready'
+    return { engine: hooksEngine, refused: ready ? refused : null, hooks: ready ? HOOKS.map((hook) => ({ ...hook })) : [] }
+  }
 
   function lacksTmux(host) {
     return host.startsWith('notmux-arm')
@@ -404,6 +433,23 @@ export function createMockBackend(search) {
         return fail('engine_install_failed')
       }
       engines.add(host)
+    },
+    async engineUpdate() {
+      await wait()
+      hooksEngine = 'ready'
+    },
+    async hooksList() {
+      await wait()
+      return hooksOf(null)
+    },
+    async hookSet(machineId, agent, installed) {
+      await wait()
+      const hook = HOOKS.find((item) => item.agent === agent)
+      const refused = installed && hook.standing !== 'absent' ? 'hook_taken' : null
+      if (!refused) {
+        hook.standing = installed ? 'installed' : 'absent'
+      }
+      return hooksOf(refused)
     },
     async sessionsList(machineId) {
       const listed = machines.find((item) => item.id === machineId)

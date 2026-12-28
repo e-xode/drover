@@ -38,7 +38,12 @@ Only to the machines you have added, over an encrypted SSH connection:
   machine; images older than a day are deleted there at the next paste;
 - the commands that list, open, name, order and close your sessions;
 - Drover's session engine, only when you ask for it to be installed or updated. It runs on the
-  machine, does not listen on the network and does not write terminal content to disk.
+  machine, does not listen on the network and does not write terminal content to disk;
+- when you ask for it, per machine and per agent, the order to write or remove a hook of
+  Drover's in that agent's own settings on the machine: the file
+  `~/.copilot/hooks/drover.json` for Copilot, `~/.grok/hooks/drover.json` for Grok. The engine
+  writes it there; nothing of the agent's settings comes back to your device, only whether the
+  hook is there.
 
 If you give a machine by name, your device asks its usual DNS service for the address. Before a
 machine is saved, Drover contacts the address you typed to read its host key, then logs in there
@@ -69,7 +74,9 @@ data folder: `~/.local/share/dev.exode.drover` on Linux, `%APPDATA%\dev.exode.dr
 Delete them to remove everything.
 
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
-folder `~/.cache/drover` and, if it is installed, the engine (the [README](../README.md) says how).
+folder `~/.cache/drover`, the hooks you asked for (« Remove » in the window of the machine, or
+delete `~/.copilot/hooks/drover.json` and `~/.grok/hooks/drover.json`) and, if it is installed, the
+engine (the [README](../README.md) says how).
 
 ## Children
 
@@ -130,7 +137,12 @@ Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée
 - les commandes qui listent, ouvrent, nomment, ordonnent et ferment vos sessions ;
 - le moteur de sessions de Drover, seulement quand vous demandez son installation ou sa mise à
   jour. Il fonctionne sur la machine, n'écoute pas sur le réseau et n'écrit pas le contenu des
-  terminaux sur le disque.
+  terminaux sur le disque ;
+- quand vous le demandez, par machine et par agent, l'ordre d'écrire ou de retirer un hook de
+  Drover dans les réglages de cet agent sur la machine : le fichier
+  `~/.copilot/hooks/drover.json` pour Copilot, `~/.grok/hooks/drover.json` pour Grok. Le moteur
+  l'écrit sur place ; rien des réglages de l'agent ne revient sur votre appareil, seulement la
+  présence du hook.
 
 Si vous désignez une machine par un nom, votre appareil demande son adresse à son service DNS
 habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse que vous avez saisie pour
@@ -163,8 +175,10 @@ quand la clé est protégée par une phrase de passe, dans le dossier de donnée
 Supprimez-les pour tout retirer.
 
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
-`~/.ssh/authorized_keys`, le dossier `~/.cache/drover` et, s'il est installé, le moteur (la marche
-à suivre est dans le [README](../README.md)).
+`~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, les hooks que vous avez demandés
+(« Retirer » dans la fenêtre de la machine, ou supprimez `~/.copilot/hooks/drover.json` et
+`~/.grok/hooks/drover.json`) et, s'il est installé, le moteur (la marche à suivre est dans le
+[README](../README.md)).
 
 ## Enfants
 

@@ -1,10 +1,12 @@
 use crate::error::CoreError;
+use crate::hooks::{HookChange, NO_ENGINE_MARKER};
 use crate::names::{sh_quote, valid_title, validate_tmux_name};
 use crate::ssh::ExecOutput;
 
 pub const CONTRACT: u32 = 1;
 pub const NEEDED: Version = (0, 9, 0);
 pub const CONVERSING: Version = (0, 10, 0);
+pub const REPORTING: Version = (0, 13, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
@@ -91,6 +93,16 @@ pub fn attach_command(tab: &str, history: u32) -> Result<String, CoreError> {
     validate_tmux_name(tab)?;
     let history = history.min(HISTORY_MAX);
     Ok(format!(r#"exec "$e" attach {tab} --history {history}"#))
+}
+
+pub fn hooks_command(change: HookChange) -> String {
+    let changing = change.map_or_else(String::new, |(action, agent)| {
+        format!(r#""$e" hooks {} {}; "#, action.as_str(), agent.as_str())
+    });
+    format!(
+        r#"{}; if [ -z "$e" ]; then echo {NO_ENGINE_MARKER}; else {{ {changing}"$e" hooks status; }} 2>&1; fi; :"#,
+        locate()
+    )
 }
 
 pub type Version = (u32, u32, u32);
@@ -229,11 +241,20 @@ pub fn judge_needing(
 }
 
 pub fn read_survey(output: &str, system: &str, offered: &str) -> Result<Survey, CoreError> {
+    read_survey_needing(output, system, offered, NEEDED)
+}
+
+pub fn read_survey_needing(
+    output: &str,
+    system: &str,
+    offered: &str,
+    needed: Version,
+) -> Result<Survey, CoreError> {
     let found = marked(output, SYSTEM_MARKER).unwrap_or_default();
     if !SUPPORTED_SYSTEMS.contains(&found) || found != system {
         return Err(CoreError::EngineUnsupported);
     }
-    judge(marked(output, PRESENT_MARKER), offered)
+    judge_needing(marked(output, PRESENT_MARKER), offered, needed)
 }
 
 fn valid_digest(sha256: &str) -> Result<&str, CoreError> {
@@ -481,6 +502,43 @@ mod tests {
         assert!(!command.contains("mv "));
         assert!(!command.contains("sudo"));
         assert!(!command.contains("PATH="));
+    }
+
+    #[test]
+    fn a_floor_replaces_an_older_engine_and_never_by_an_older_or_another_one() {
+        let judged = |installed: &str, offered: &str| {
+            let line = format!("drover-engine {installed} contract 1");
+            judge_needing(Some(&line), offered, REPORTING).unwrap()
+        };
+        assert_eq!(judged("0.11.0", "0.13.0"), Survey::Replaceable((0, 11, 0)));
+        assert_eq!(judged("0.9.0", "0.13.1"), Survey::Replaceable((0, 9, 0)));
+        for (installed, offered) in [
+            ("0.13.0", "0.13.0"),
+            ("0.13.0", "0.13.1"),
+            ("0.14.0", "0.13.0"),
+            ("0.11.0", "0.11.0"),
+            ("0.11.0", "0.10.4"),
+        ] {
+            assert_eq!(
+                judged(installed, offered),
+                Survey::Installed,
+                "{installed} {offered}"
+            );
+        }
+        let other = judge_needing(Some("drover-engine 0.11.0 contract 2"), "0.13.0", REPORTING);
+        assert_eq!(other.unwrap_err().code(), "engine_version");
+        assert_eq!(
+            judge_needing(None, "0.13.0", REPORTING).unwrap(),
+            Survey::Absent
+        );
+    }
+
+    #[test]
+    fn no_floor_asks_for_an_engine_newer_than_the_one_this_version_carries() {
+        let carried = offered_version(env!("CARGO_PKG_VERSION")).unwrap();
+        for floor in [NEEDED, CONVERSING, REPORTING, crate::windows_cli::NEEDED] {
+            assert!(floor <= carried, "{floor:?}");
+        }
     }
 
     #[test]

@@ -1,5 +1,7 @@
 use crate::failure::Failure;
-use crate::names::{tab_kind, valid_title};
+use crate::hooks::{Action, Agent};
+use crate::names::{tab_kind, valid_title, valid_token};
+use crate::status::Reported;
 use std::io::{self, BufRead, Read, Write};
 
 pub const REQUEST_MAX: u64 = 64 * 1024;
@@ -54,6 +56,35 @@ pub enum Request {
         history: u32,
     },
     Stop,
+    Report {
+        tab: String,
+        state: Reported,
+    },
+    Hooks {
+        action: Action,
+        agent: Option<Agent>,
+    },
+}
+
+pub fn token(value: &str) -> Result<String, Failure> {
+    valid_token(value)
+        .then(|| value.to_string())
+        .ok_or(Failure::InvalidInput)
+}
+
+pub fn told(state: &str, kind: &str) -> Result<Reported, Failure> {
+    Reported::told(state, kind).ok_or(Failure::InvalidInput)
+}
+
+pub fn hooks(action: &str, agent: &str) -> Result<Request, Failure> {
+    let action = Action::parse(action).ok_or(Failure::InvalidInput)?;
+    let agent = optional(agent, |word| {
+        Agent::parse(word).ok_or(Failure::InvalidInput)
+    })?;
+    if agent.is_none() && action != Action::Status {
+        return Err(Failure::InvalidInput);
+    }
+    Ok(Request::Hooks { action, agent })
 }
 
 pub fn tab_name(value: &str) -> Result<String, Failure> {
@@ -181,6 +212,15 @@ impl Request {
                 history.to_string(),
             ],
             Request::Stop => vec!["stop".into()],
+            Request::Report { tab, state } => {
+                let (word, kind) = state.words();
+                vec!["report".into(), tab.clone(), word.into(), kind.into()]
+            }
+            Request::Hooks { action, agent } => vec![
+                "hooks".into(),
+                action.as_str().into(),
+                agent.map_or("", Agent::as_str).into(),
+            ],
         };
         format!("{}\n", fields.join(&SEPARATOR.to_string()))
     }
@@ -213,6 +253,11 @@ impl Request {
                 history: history(lines)?,
             }),
             ["stop"] => Ok(Request::Stop),
+            ["report", tab, state, kind] => Ok(Request::Report {
+                tab: token(tab)?,
+                state: told(state, kind)?,
+            }),
+            ["hooks", action, agent] => hooks(action, agent),
             _ => Err(Failure::Protocol),
         }
     }
@@ -331,6 +376,26 @@ mod tests {
                 history: 5000,
             },
             Request::Stop,
+            Request::Report {
+                tab: "18a5-3f-0".into(),
+                state: Reported::Blocked(Some(crate::status::Kind::Permission)),
+            },
+            Request::Report {
+                tab: "18a5-3f-1".into(),
+                state: Reported::Clear,
+            },
+            Request::Hooks {
+                action: Action::Status,
+                agent: None,
+            },
+            Request::Hooks {
+                action: Action::Install,
+                agent: Some(Agent::Copilot),
+            },
+            Request::Hooks {
+                action: Action::Remove,
+                agent: Some(Agent::Grok),
+            },
         ]
     }
 
@@ -363,6 +428,18 @@ mod tests {
             "rename\tdrv_a_bash_1\tdrv_B_bash_1\n",
             "attach\tdrv_a_bash_1\t80\t24\tmany\n",
             "list\textra\n",
+            "report\tdrv_a_bash_1\tworking\t\n",
+            "report\t18a5-3f-0\tidle\t\n",
+            "report\t18a5-3f-0\tworking\tpermission\n",
+            "report\t18a5-3f-0\twaiting\t$(id)\n",
+            "report\t18a5-3f-0\tworking\n",
+            "report\t18a5;id\tworking\t\n",
+            "hooks\tinstall\t\n",
+            "hooks\tremove\t\n",
+            "hooks\tinstall\tclaude\n",
+            "hooks\tinstall\t/etc/passwd\n",
+            "hooks\trun\tcopilot\n",
+            "hooks\tinstall\tcopilot\t/tmp/x\n",
             "list",
             "\n",
         ];

@@ -1,12 +1,16 @@
+use crate::names::agent_named;
 use std::fs;
 
-const INTERPRETERS: [&str; 4] = ["node", "bun", "sh", "bash"];
-const AGENTS: [(&str, &str); 3] = [
-    ("claude", "claude"),
-    ("opencode", "opencode"),
-    ("opencode2", "opencode"),
-];
+const INTERPRETERS: [&str; 6] = ["node", "bun", "sh", "bash", "python", "python3"];
+const VERSIONED_INTERPRETER: &str = "python3.";
 const SCRIPT_WORDS: usize = 3;
+
+fn interpreter(name: &str) -> bool {
+    let versioned = name
+        .strip_prefix(VERSIONED_INTERPRETER)
+        .is_some_and(|minor| !minor.is_empty() && minor.bytes().all(|byte| byte.is_ascii_digit()));
+    INTERPRETERS.contains(&name) || versioned
+}
 
 fn program(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
@@ -14,7 +18,7 @@ fn program(word: &str) -> &str {
 
 pub fn agent(words: &[&str]) -> Option<&'static str> {
     let first = program(words.first()?);
-    let name = if INTERPRETERS.contains(&first) {
+    let name = if interpreter(first) {
         words
             .iter()
             .skip(1)
@@ -24,10 +28,7 @@ pub fn agent(words: &[&str]) -> Option<&'static str> {
     } else {
         first
     };
-    AGENTS
-        .into_iter()
-        .find(|(program, _)| *program == name)
-        .map(|(_, agent)| agent)
+    agent_named(name)
 }
 
 pub fn agent_of(process: i32) -> Option<&'static str> {
@@ -67,7 +68,33 @@ mod tests {
 
     #[test]
     fn only_the_name_of_an_agent_is_read_from_a_command_line() {
-        let cases: [(&[&str], Option<&str>); 12] = [
+        let cases: [(&[&str], Option<&str>); 32] = [
+            (&["codex", "--model", "not-to-be-read"], Some("codex")),
+            (
+                &["node", "/usr/lib/node_modules/.bin/copilot"],
+                Some("copilot"),
+            ),
+            (
+                &["/usr/bin/python3", "/home/dev/.local/bin/hermes"],
+                Some("hermes"),
+            ),
+            (&["python3.14", "-m", "kimi"], Some("kimi")),
+            (&["python", "pi.py"], None),
+            (&["python3.x", "/x/hermes"], None),
+            (&["python3.", "/x/hermes"], None),
+            (&["python2", "/x/hermes"], None),
+            (&["ruby", "/x/hermes"], None),
+            (&["cursor-agent"], Some("cursor")),
+            (&["cursor"], None),
+            (&["agent"], None),
+            (&["agy"], Some("antigravity")),
+            (&["kilocode"], Some("kilo")),
+            (&["bun", "/x/omp"], Some("omp")),
+            (&["qoder"], Some("qodercli")),
+            (&["grok-cli"], None),
+            (&["node", "copilot.js"], None),
+            (&["vim", "codex"], None),
+            (&["/opt/droid/droid", "exec"], Some("droid")),
             (
                 &[
                     "node",

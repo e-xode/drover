@@ -6,6 +6,7 @@ import { compareFingerprint } from '../shared/fingerprint'
 import { isKeySelectionComplete, isLastUseOfKey, needsDeviceKey, newKeySelection } from '../shared/keys'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
+import AgentHooks from './AgentHooks.vue'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
@@ -310,6 +311,7 @@ function remove() {
           <span>{{ t('key.dropConfirm') }}</span>
         </label>
       </fieldset>
+      <AgentHooks v-if="editing && status?.state === 'ok'" :machine-id="current.id" />
       <p v-if="windows" class="machine-dialog__notice" role="alert">
         {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
       </p>
