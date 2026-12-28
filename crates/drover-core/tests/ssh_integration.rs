@@ -82,7 +82,7 @@ fn collector() -> (TerminalSink, Captured, Flag) {
     let (b, e) = (bytes.clone(), exited.clone());
     let sink: TerminalSink = Arc::new(move |_, event| match event {
         TerminalEvent::Data(data) => b.lock().unwrap().extend_from_slice(&data),
-        TerminalEvent::Exit => *e.lock().unwrap() = true,
+        TerminalEvent::Exit { .. } => *e.lock().unwrap() = true,
     });
     (sink, bytes, exited)
 }

@@ -19,6 +19,8 @@ export const KNOWN = new Set([
   'machine_not_found',
   'unreachable',
   'timeout',
+  'machine_busy',
+  'link_lost',
   'host_key_changed',
   'auth_failed',
   'tmux_missing',

@@ -537,3 +537,105 @@ describe('errors', () => {
     expect(state.status.m1.state).toBe('ok')
   })
 })
+
+describe('link of a machine', () => {
+  function timed(search) {
+    const api = createMockBackend(search)
+    const lists = counted(api, 'sessionsList')
+    const { state } = setup()
+    const clock = { now: 0 }
+    const actions = createFleetActions(api, state, undefined, () => clock.now)
+    const asked = (machineId) => lists.filter(([id]) => id === machineId).length
+    const pollAt = (now) => {
+      clock.now = now
+      return actions.pollOnce()
+    }
+    return { state, actions, asked, pollAt }
+  }
+
+  it('keeps the sessions of a machine that stops answering, and tries it again alone 5, 10 then 20 seconds apart', async () => {
+    const { state, actions, asked, pollAt } = timed('?lost=1')
+    await actions.start()
+    actions.select('m11', 'project-api')
+    await pollAt(0)
+    expect(state.status.m11).toMatchObject({ state: 'error', error: { code: 'timeout' } })
+    expect(state.sessions.m11).toHaveLength(3)
+    expect(state.selection).toEqual({ machineId: 'm11', session: 'project-api' })
+    expect(asked('m11')).toBe(2)
+    await pollAt(2000)
+    expect(asked('m11')).toBe(2)
+    await pollAt(5000)
+    expect(asked('m11')).toBe(3)
+    await pollAt(10000)
+    expect(asked('m11')).toBe(3)
+    await pollAt(15000)
+    expect(asked('m11')).toBe(4)
+    await pollAt(30000)
+    expect(asked('m11')).toBe(4)
+    await pollAt(35000)
+    expect(asked('m11')).toBe(5)
+  })
+
+  it('never tries alone a machine that refused the key or whose host key changed', async () => {
+    const { state, actions, asked, pollAt } = timed('?refused=1')
+    await actions.start()
+    expect(state.status.m4.error.code).toBe('auth_failed')
+    expect(state.status.m3.error.code).toBe('host_key_changed')
+    await pollAt(5000)
+    await pollAt(600000)
+    expect([asked('m4'), asked('m3')]).toEqual([1, 1])
+  })
+
+  it('lists a machine that came back at every tick again', async () => {
+    const { state, actions, asked, pollAt } = timed('?lost=back')
+    await actions.start()
+    await pollAt(0)
+    await pollAt(5000)
+    expect(state.status.m11.state).toBe('error')
+    await pollAt(15000)
+    expect(state.status.m11).toMatchObject({ state: 'ok', error: null })
+    await pollAt(20000)
+    await pollAt(25000)
+    expect(asked('m11')).toBe(6)
+  })
+
+  it('tries again at once when asked, and waits from the start after that', async () => {
+    const { state, actions, asked, pollAt } = timed('?lost=1')
+    await actions.start()
+    await pollAt(0)
+    await pollAt(5000)
+    await pollAt(8000)
+    expect(asked('m11')).toBe(3)
+    await actions.reconnect('m11')
+    expect(asked('m11')).toBe(4)
+    expect(state.status.m11.state).toBe('error')
+    await pollAt(13000)
+    expect(asked('m11')).toBe(5)
+  })
+
+  it('shows a machine that is only slow as busy, with nothing lost and nothing red', async () => {
+    const { state, actions, asked, pollAt } = timed('?busy=1&outdated=1')
+    await actions.start()
+    actions.select('m12', 'project-web')
+    await pollAt(0)
+    expect(state.status.m12).toEqual({ state: 'busy', error: null, needs: null, outdated: false })
+    expect(state.sessions.m12).toHaveLength(3)
+    expect(state.selection).toEqual({ machineId: 'm12', session: 'project-web' })
+    await pollAt(2000)
+    expect(asked('m12')).toBe(2)
+    await pollAt(5000)
+    expect(asked('m12')).toBe(3)
+  })
+
+  it('marks a machine lost as soon as one of its terminals says so, and leaves a more precise failure alone', async () => {
+    const { state, actions } = setup('?refused=1')
+    await actions.start()
+    actions.linkLost('m1')
+    expect(state.status.m1).toEqual({ state: 'error', error: { code: 'link_lost', message: '' } })
+    expect(state.sessions.m1).toHaveLength(2)
+    actions.linkLost('m4')
+    expect(state.status.m4.error.code).toBe('auth_failed')
+    await actions.refreshSessions('m1')
+    expect(state.status.m1.state).toBe('ok')
+  })
+})

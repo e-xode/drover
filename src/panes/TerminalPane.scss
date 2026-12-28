@@ -32,4 +32,47 @@
     background: $color-surface-raised;
     font-size: $font-size-small;
   }
+
+  &__veil {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: $space-3;
+    background: $color-overlay;
+
+    &:focus {
+      outline: 0;
+    }
+  }
+
+  &__lost {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $space-2;
+    max-width: $veil-width;
+    padding: $space-4 $space-5;
+    border: 1px solid $color-border;
+    border-radius: $radius-medium;
+    background: $color-surface;
+    text-align: center;
+  }
+
+  &__reason {
+    margin: 0;
+    color: $color-danger;
+    font-weight: 600;
+  }
+
+  &__frozen {
+    margin: 0;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+  }
+
+  &__retry {
+    margin-top: $space-2;
+  }
 }

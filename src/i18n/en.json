@@ -113,7 +113,10 @@
     "engineUpdate": "Update the engine",
     "engineUpdating": "Updating…",
     "edit": "Edit {label}",
-    "fix": "Fix the connection"
+    "fix": "Fix the connection",
+    "offline": "offline",
+    "offlineRetry": "{label} is offline: retry the connection",
+    "slow": "slow to answer"
   },
   "sessions": {
     "count": "{count} session | {count} sessions",
@@ -141,9 +144,8 @@
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
     "connecting": "Attaching…",
-    "disconnected": "Connection lost. The session keeps running on the machine.",
     "reconnecting": "Reconnecting…",
-    "reconnect": "Reconnect now",
+    "frozen": "This screen is frozen. What you type is not sent.",
     "sendingImage": "Sending the image to the machine…"
   },
   "keys": { "esc": "Esc", "tab": "Tab", "ctrl": "Ctrl" },
@@ -180,6 +182,8 @@
     "machine_not_found": "This machine is no longer registered.",
     "unreachable": "The machine cannot be reached.",
     "timeout": "The machine did not answer in time.",
+    "link_lost": "Connection lost.",
+    "machine_busy": "The machine is slow to answer.",
     "host_key_changed": "The host key of the machine has changed. Nothing was sent.",
     "auth_failed": "The machine refused the key.",
     "tmux_missing": "The Drover engine does not exist for this system yet, and tmux is not installed on it. Install tmux on the machine, then try again.",

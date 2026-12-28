@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { errorKey } from '../shared/errors'
+import { isOffline } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
 import { moved } from '../shared/order'
 import { machineState, sessionState, waitingCount } from '../shared/states'
@@ -188,6 +189,22 @@ function canUpdate(machineId) {
 function isConnecting(machineId) {
   return fleet.status[machineId]?.state === 'loading'
 }
+
+function isLost(machineId) {
+  return isOffline(fleet.status[machineId], sessionsOf(machineId))
+}
+
+function isBusy(machineId) {
+  return fleet.status[machineId]?.state === 'busy'
+}
+
+function isListed(machineId) {
+  return ['ok', 'busy'].includes(fleet.status[machineId]?.state)
+}
+
+function offlineLabel(machine) {
+  return t('machines.offlineRetry', { label: machine.label })
+}
 </script>
 
 <template>
@@ -234,12 +251,16 @@ function isConnecting(machineId) {
           />
           <span v-else class="machine__title" :title="machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`" @pointerdown="press($event, MACHINES, machine.id)" @dblclick="startRename(machine.id)">
             <span class="machine__label">{{ machine.label }}</span>
-            <template v-if="isCollapsed(machine.id) && fleet.status[machine.id]?.state === 'ok'">
+            <template v-if="isCollapsed(machine.id) && isListed(machine.id)">
               <span class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
               <StateMark v-if="machineState(fleet, machine.id)" :name="machineState(fleet, machine.id)" />
             </template>
           </span>
-          <button class="button button--ghost button--icon" type="button" :title="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
+          <button v-if="isLost(machine.id)" class="machine__offline" type="button" :title="offlineLabel(machine)" :aria-label="offlineLabel(machine)" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
+            {{ t('machines.offline') }}
+            <AppIcon name="retry" />
+          </button>
+          <button v-else class="button button--ghost button--icon" type="button" :title="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
           <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
           <button
             class="button button--ghost button--icon machine__toggle"
@@ -253,7 +274,9 @@ function isConnecting(machineId) {
           </button>
         </header>
 
-        <div v-if="errorOf(machine.id)" class="machine__notice" role="alert">
+        <p v-if="isBusy(machine.id)" class="machine__hint muted">{{ t('machines.slow') }}</p>
+
+        <div v-if="errorOf(machine.id) && !isLost(machine.id)" class="machine__notice" role="alert">
           <p class="error-text">{{ t(errorKey(errorOf(machine.id))) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
           <div class="machine__actions">
@@ -270,7 +293,7 @@ function isConnecting(machineId) {
             </template>
           </div>
         </div>
-        <p v-else-if="isConnecting(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
+        <p v-else-if="isConnecting(machine.id) && !isLost(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
         <div v-else-if="needsOf(machine.id) && !isCollapsed(machine.id)" class="machine__notice">
           <p class="muted">{{ needsText(machine) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
@@ -280,7 +303,7 @@ function isConnecting(machineId) {
             </button>
           </div>
         </div>
-        <p v-else-if="!isCollapsed(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
+        <p v-else-if="!isCollapsed(machine.id) && !isBusy(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
 
         <template v-if="canUpdate(machine.id)">
           <button class="machine__update" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
@@ -316,7 +339,7 @@ function isConnecting(machineId) {
             <button
               v-else
               class="session"
-              :class="{ 'session--selected': isSelected(machine.id, session.name) }"
+              :class="{ 'session--selected': isSelected(machine.id, session.name), 'session--lost': isLost(machine.id) }"
               type="button"
               :aria-current="isSelected(machine.id, session.name) ? 'true' : undefined"
               @click="open(machine.id, session.name)"

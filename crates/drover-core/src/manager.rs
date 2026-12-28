@@ -19,13 +19,12 @@ use crate::names::{
 use crate::settings::Settings;
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
-    next_output, parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe,
-    TerminalOutput, TerminalWriter,
+    parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe, TerminalOutput,
+    TerminalReader, TerminalWriter,
 };
 use crate::tmux::{self, Listing, Session, Tab};
 use crate::windows_cli::{self, Remote, Shell};
 use russh::keys::{PrivateKey, PublicKey};
-use russh::ChannelReadHalf;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
@@ -42,7 +41,7 @@ const INSTALL_PATIENCE: Duration = Duration::from_secs(90);
 
 pub enum TerminalEvent {
     Data(Vec<u8>),
-    Exit,
+    Exit { lost: bool },
 }
 
 pub type TerminalSink = Arc<dyn Fn(u64, TerminalEvent) + Send + Sync>;
@@ -796,7 +795,7 @@ impl Drover {
         let mut connection = self.connection(machine_id).await?;
         let output = match connection.exec(command).await {
             Ok(output) => output,
-            Err(CoreError::Ssh(_)) => {
+            Err(CoreError::Ssh(_)) if connection.is_closed() => {
                 self.drop_connection(machine_id).await;
                 connection = self.connection(machine_id).await?;
                 connection.exec(command).await?
@@ -1140,12 +1139,12 @@ impl Drover {
         cols: u32,
         rows: u32,
         history: u32,
-    ) -> Result<(TerminalLink, ChannelReadHalf), CoreError> {
+    ) -> Result<(TerminalLink, TerminalReader), CoreError> {
         let command = through_sh(&tmux::attach_command(tmux_name, history)?);
         let connection = self.connection(machine_id).await?;
         let (writer, reader) = match connection.open_terminal(&command, cols, rows).await {
             Ok(pair) => pair,
-            Err(CoreError::Ssh(_)) => {
+            Err(CoreError::Ssh(_)) if connection.is_closed() => {
                 self.drop_connection(machine_id).await;
                 self.connection(machine_id)
                     .await?
@@ -1161,7 +1160,7 @@ impl Drover {
         &self,
         id: u64,
         link: TerminalLink,
-        mut reader: ChannelReadHalf,
+        mut reader: TerminalReader,
         sink: TerminalSink,
     ) {
         let open = Arc::new(OpenTerminal {
@@ -1171,17 +1170,18 @@ impl Drover {
         self.terminals.lock().await.insert(id, open.clone());
         let terminals = self.terminals.clone();
         tokio::spawn(async move {
-            loop {
+            let lost = loop {
                 tokio::select! {
-                    _ = open.closing.notified() => break,
-                    output = next_output(&mut reader) => match output {
+                    _ = open.closing.notified() => break false,
+                    output = reader.output() => match output {
                         TerminalOutput::Data(data) => sink(id, TerminalEvent::Data(data)),
-                        TerminalOutput::Closed => break,
+                        TerminalOutput::Closed => break false,
+                        TerminalOutput::Lost => break true,
                     },
                 }
-            }
+            };
             terminals.lock().await.remove(&id);
-            sink(id, TerminalEvent::Exit);
+            sink(id, TerminalEvent::Exit { lost });
         });
     }
 
@@ -1198,7 +1198,7 @@ impl Drover {
             Some(data) => sink(id, TerminalEvent::Data(data)),
             None => {
                 terminals.blocking_lock().remove(&id);
-                sink(id, TerminalEvent::Exit);
+                sink(id, TerminalEvent::Exit { lost: false });
             }
         };
         let link = TerminalLink::Local(engine.open_terminal(&words, output)?);
@@ -1285,6 +1285,7 @@ async fn close_entry<T, Closing: Future<Output = ()>>(
 mod tests {
     use super::*;
     use crate::keys::SelectedStore;
+    use crate::stub_machine::StubMachine;
     use std::time::{Duration, Instant};
     use tokio::net::TcpListener;
 
@@ -1348,6 +1349,93 @@ mod tests {
         assert!(matches!(answer, Err(CoreError::Unreachable(_))));
         assert!(started.elapsed() < Duration::from_secs(3));
         waiting.abort();
+    }
+
+    type Exits = Arc<std::sync::Mutex<Vec<bool>>>;
+
+    fn exit_collector() -> (TerminalSink, Exits) {
+        let exits = Exits::default();
+        let seen = exits.clone();
+        let sink: TerminalSink = Arc::new(move |_, event| {
+            if let TerminalEvent::Exit { lost } = event {
+                seen.lock().unwrap().push(lost);
+            }
+        });
+        (sink, exits)
+    }
+
+    async fn exits_after(exits: &Exits, expected: usize) -> Vec<bool> {
+        for _ in 0..500 {
+            if exits.lock().unwrap().len() >= expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        exits.lock().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn a_refused_channel_keeps_the_connection_and_its_terminals() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let (sink, exits) = exit_collector();
+        let terminal = drover
+            .terminal_open(&machine.id, "drv_a_bash_1", 80, 24, sink.clone())
+            .await
+            .unwrap();
+
+        stub.refuse_channels();
+        assert!(matches!(
+            drover.sessions_list(&machine.id).await,
+            Err(CoreError::Ssh(_))
+        ));
+        assert!(matches!(
+            drover
+                .terminal_open(&machine.id, "drv_a_bash_2", 80, 24, sink)
+                .await,
+            Err(CoreError::Ssh(_))
+        ));
+
+        assert_eq!(stub.connections(), 1);
+        assert!(drover.terminal_write(terminal, b"x".to_vec()).await.is_ok());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(exits.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_exit_is_lost_only_when_the_link_went_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let (sink, exits) = exit_collector();
+
+        drover
+            .terminal_open(&machine.id, "drv_a_bash_1", 80, 24, sink.clone())
+            .await
+            .unwrap();
+        stub.end_terminals(1).await;
+        assert_eq!(exits_after(&exits, 1).await, [false]);
+
+        let closed = drover
+            .terminal_open(&machine.id, "drv_a_bash_2", 80, 24, sink.clone())
+            .await
+            .unwrap();
+        drover.terminal_close(closed).await.unwrap();
+        assert_eq!(exits_after(&exits, 2).await, [false, false]);
+
+        drover
+            .terminal_open(&machine.id, "drv_a_bash_3", 80, 24, sink)
+            .await
+            .unwrap();
+        stub.cut();
+        assert_eq!(exits_after(&exits, 3).await, [false, false, true]);
     }
 
     #[tokio::test]

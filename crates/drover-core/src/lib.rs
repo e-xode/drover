@@ -13,6 +13,8 @@ pub mod names;
 pub mod settings;
 pub mod shelf;
 pub mod ssh;
+#[cfg(test)]
+mod stub_machine;
 pub mod tmux;
 pub mod windows_cli;
 

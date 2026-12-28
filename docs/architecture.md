@@ -8,7 +8,7 @@ Vue interface (src/)  →  src/backend/  →  Tauri commands (src-tauri/)  →  
 
 `drover-core` owns every decision that touches a machine or a secret. `src-tauri` exposes its
 functions one to one and turns terminal output into the events `terminal:data` (base64 bytes) and
-`terminal:exit`.
+`terminal:exit`, which says whether the link was lost or the terminal ended by itself.
 
 ## Device key
 

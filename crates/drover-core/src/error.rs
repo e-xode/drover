@@ -43,6 +43,8 @@ pub enum CoreError {
     Unreachable(String),
     #[error("the machine did not answer in time")]
     Timeout,
+    #[error("the machine is slow to answer")]
+    MachineBusy,
     #[error("the host key of the machine has changed (now {0})")]
     HostKeyChanged(String),
     #[error("the machine refused the device key")]
@@ -110,6 +112,7 @@ impl CoreError {
             CoreError::MachineNotFound => "machine_not_found",
             CoreError::Unreachable(_) => "unreachable",
             CoreError::Timeout => "timeout",
+            CoreError::MachineBusy => "machine_busy",
             CoreError::HostKeyChanged(_) => "host_key_changed",
             CoreError::AuthFailed => "auth_failed",
             CoreError::TmuxMissing => "tmux_missing",

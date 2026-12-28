@@ -23,7 +23,7 @@ export function createTauriBackend() {
     if (!subscribed) {
       subscribed = Promise.all([
         listen('terminal:data', (event) => deliver(event.payload.id, 'onData', base64ToBytes(event.payload.data))),
-        listen('terminal:exit', (event) => deliver(event.payload.id, 'onExit', undefined))
+        listen('terminal:exit', (event) => deliver(event.payload.id, 'onExit', { lost: Boolean(event.payload.lost) }))
       ])
     }
     return subscribed

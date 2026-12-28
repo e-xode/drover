@@ -28,6 +28,7 @@ struct TerminalData {
 #[derive(Clone, Serialize)]
 struct TerminalExit {
     id: u64,
+    lost: bool,
 }
 
 fn build_vault(data_dir: &Path) -> DeviceKeyVault {
@@ -353,7 +354,9 @@ async fn terminal_open(
                     data: STANDARD.encode(bytes),
                 },
             ),
-            TerminalEvent::Exit => app.emit(TERMINAL_EXIT_EVENT, TerminalExit { id }),
+            TerminalEvent::Exit { lost } => {
+                app.emit(TERMINAL_EXIT_EVENT, TerminalExit { id, lost })
+            }
         };
     });
     drover

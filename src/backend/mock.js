@@ -50,6 +50,17 @@ function everyState(machines, sessions) {
   sessions.m9 = []
 }
 
+const LOST_AFTER_MS = 600
+const LOST_LISTINGS = 3
+
+function linkSessions() {
+  return [
+    { name: 'project-api', label: 'project-api', tabs: [tab('project-api', 'claude', 1, 4), tab('project-api', 'bash', 2, 300)] },
+    { name: 'project-web', label: 'project-web', tabs: [tab('project-web', 'bash', 1, 900)] },
+    { name: 'project-docs', label: 'project-docs', tabs: [tab('project-docs', 'claude', 1, 600)] }
+  ]
+}
+
 function tmuxSessions() {
   return [
     { name: 'api', label: 'api', tabs: [tab('api', 'claude', 1, 4, '/home/dev', false), tab('api', 'bash', 2, 300, '/home/dev', false)] },
@@ -112,6 +123,35 @@ export function createMockBackend(search) {
   if (params.has('engine')) {
     machines.push(machine('m7', 'Build', 'engine.example.test', 'me'))
     sessions.m7 = tmuxSessions()
+  }
+
+  if (params.has('lost')) {
+    machines.push(machine('m11', 'Archive', 'lost.example.test', 'me'))
+    sessions.m11 = linkSessions()
+  }
+
+  if (params.has('busy')) {
+    machines.push(machine('m12', 'Render', 'busy.example.test', 'me'))
+    sessions.m12 = linkSessions()
+  }
+
+  const listed = new Map()
+  const dropped = new Set()
+
+  function isBack(host) {
+    return params.get('lost') === 'back' && listed.get(host) > LOST_LISTINGS
+  }
+
+  function linkState(host) {
+    const before = listed.get(host) || 0
+    listed.set(host, before + 1)
+    if (before === 0) {
+      return null
+    }
+    if (host.startsWith('busy')) {
+      return 'machine_busy'
+    }
+    return host.startsWith('lost') && !isBack(host) ? 'timeout' : null
   }
 
   if (params.has('windows')) {
@@ -339,6 +379,11 @@ export function createMockBackend(search) {
       if (host.startsWith('slow')) {
         return new Promise(() => {})
       }
+      const link = linkState(host)
+      if (link) {
+        await wait()
+        return fail(link)
+      }
       if (sessions[machineId] === null) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
       }
@@ -428,7 +473,17 @@ export function createMockBackend(search) {
       sessions[machineId] = list.filter((session) => session.tabs.length > 0)
     },
     async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
+      const host = machines.find((item) => item.id === machineId)?.host || ''
+      const drops = host.startsWith('lost') && !isBack(host)
+      if (drops && dropped.has(tmuxName)) {
+        await wait()
+        return fail('timeout')
+      }
       setTimeout(() => handlers.onData(textToBytes(banner(tmuxName))), 30)
+      if (drops) {
+        dropped.add(tmuxName)
+        setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)
+      }
       return {
         async write(bytes) {
           const echoed = Array.from(bytes, (byte) => (byte === 13 ? '\r\n> ' : byte === 127 ? '\b \b' : String.fromCharCode(byte))).join('')

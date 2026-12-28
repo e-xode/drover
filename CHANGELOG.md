@@ -51,6 +51,30 @@ All notable changes to Drover are documented here. The format follows
 
 - The application carries a list of engines (`bundled-engine` for Linux, `bundled-windows-engine`
   for Windows), each checked at compile time for its file type and its checksum line.
+- **Lost connection**: when the link to a machine goes away, each of its terminals keeps its last
+  screen under a veil that says "Connection lost." or "The machine did not answer in time.", that
+  the screen is frozen and that what is typed is not sent, with a Retry button. Keys, the key bar
+  and a paste are dropped while it shows, never replayed. Sessions of other machines show nothing.
+  In the column the machine has its red dot and "offline" with a retry mark on its own line, and
+  its session names are dimmed.
+- A machine that is only slow to answer says so in the column, with a hollow dot and nothing red,
+  and its terminals stay as they are.
+
+### Changed
+
+- A machine that stopped answering is tried again by itself, 5, 10, 20, 40 then every 60 seconds,
+  on the listing that already runs every five seconds; a refused key or a changed host key still
+  waits for you. When the machine comes back its terminals reattach.
+- A command that gets no answer in 20 seconds is followed by one SSH ping of 10 seconds. A machine
+  that answers it, or whose terminals still receive bytes, keeps its connection and is shown as
+  slow; otherwise the connection is closed at once instead of after 80 seconds.
+- A refused channel no longer closes the connection and every terminal of the machine: the
+  connection is dropped on an SSH error only when it is really closed.
+- A terminal that ends by itself never shows an error: `terminal:exit` now says whether the link
+  was lost.
+- The box under a machine name, with its message and Retry, stays only where no session can carry
+  the message: a first listing that failed, a refused key, a host key to check, the engine.
+
 - The configuration file gains a `local` field for this computer. An earlier version of Drover
   refuses a configuration file that holds it: remove this computer from the list before going
   back to 0.9.0.

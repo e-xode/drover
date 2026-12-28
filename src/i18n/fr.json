@@ -113,7 +113,10 @@
     "engineUpdate": "Mettre à jour le moteur",
     "engineUpdating": "Mise à jour…",
     "edit": "Modifier {label}",
-    "fix": "Corriger la connexion"
+    "fix": "Corriger la connexion",
+    "offline": "hors ligne",
+    "offlineRetry": "{label} est hors ligne : réessayer la connexion",
+    "slow": "lente à répondre"
   },
   "sessions": {
     "count": "{count} session | {count} sessions",
@@ -141,9 +144,8 @@
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
     "connecting": "Rattachement…",
-    "disconnected": "Connexion perdue. La session continue sur la machine.",
     "reconnecting": "Reconnexion…",
-    "reconnect": "Reconnecter maintenant",
+    "frozen": "Cet écran est figé. Ce que vous tapez n’est pas envoyé.",
     "sendingImage": "Envoi de l’image à la machine…"
   },
   "keys": { "esc": "Échap", "tab": "Tab", "ctrl": "Ctrl" },
@@ -180,6 +182,8 @@
     "machine_not_found": "Cette machine n'est plus enregistrée.",
     "unreachable": "La machine est injoignable.",
     "timeout": "La machine n'a pas répondu à temps.",
+    "link_lost": "Connexion perdue.",
+    "machine_busy": "La machine est lente à répondre.",
     "host_key_changed": "La clé d'hôte de la machine a changé. Rien n'a été envoyé.",
     "auth_failed": "La machine a refusé la clé.",
     "tmux_missing": "Le moteur de Drover n’existe pas encore pour ce système, et tmux n’y est pas installé. Installez tmux sur la machine, puis réessayez.",

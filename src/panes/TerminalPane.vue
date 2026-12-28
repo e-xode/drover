@@ -1,12 +1,13 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { isPasteShortcut, pastedImage } from '../shared/clipboard'
-import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
+import { errorKey, normalizeError, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal } from '../shared/focus'
+import { afterExit, openingState, reattaches, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
 import { createWriteQueue } from '../shared/writeQueue'
@@ -16,7 +17,6 @@ import { createGpuRenderer } from './gpuRenderer'
 import { createPaneGrid } from './paneGrid'
 import { terminalOptions } from './terminalOptions'
 
-const RETRY_DELAYS_MS = [1500, 3000, 6000, 12000]
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
 
@@ -27,7 +27,10 @@ const props = defineProps({
 })
 const { t } = useI18n()
 const host = ref(null)
+const veilBox = ref(null)
 const state = ref('connecting')
+const failureCode = ref('')
+const veil = computed(() => veilOf(state.value, [failureCode.value, fleet.status[props.machineId]?.error?.code]))
 const ctrlArmed = ref(false)
 const sendingImage = ref(false)
 const imageError = ref('')
@@ -64,6 +67,10 @@ function onInput(text) {
   send(text)
 }
 
+function isAttached() {
+  return Boolean(connection)
+}
+
 async function sendImage(file) {
   sendingImage.value = true
   imageError.value = ''
@@ -86,7 +93,9 @@ function onPaste(event) {
   if (file) {
     event.preventDefault()
     event.stopPropagation()
-    sendImage(file)
+    if (isAttached()) {
+      sendImage(file)
+    }
   }
 }
 
@@ -150,20 +159,28 @@ function start() {
   }
 }
 
-async function onExit(failure) {
+async function onExit({ failure = null, lost = false } = {}) {
   connection = null
+  ctrlArmed.value = false
   grid.detached()
   if (disposed) {
     return
   }
-  state.value = 'disconnected'
+  failureCode.value = failure ? normalizeError(failure).code : ''
+  state.value = afterExit({ lost, failure, stopped: false, attempts: 0 }).state
+  if (lost) {
+    actions.linkLost(props.machineId)
+  }
   await actions.refreshSessions(props.machineId)
-  const status = fleet.status[props.machineId]
-  if (disposed || stopsRetrying(failure) || stopsTab(status?.error || status?.needs, props.tab)) {
+  if (disposed || connection || opening || state.value === 'reconnecting') {
     return
   }
-  if (attempts < RETRY_DELAYS_MS.length) {
-    retryTimer = setTimeout(connect, RETRY_DELAYS_MS[attempts])
+  const status = fleet.status[props.machineId]
+  const stopped = stopsRetrying(failure) || stopsTab(status?.error || status?.needs, props.tab)
+  const next = afterExit({ lost, failure, stopped, attempts })
+  state.value = next.state
+  if (next.retryIn !== null) {
+    retryTimer = setTimeout(connect, next.retryIn)
     attempts += 1
   }
 }
@@ -174,10 +191,11 @@ async function connect() {
     return
   }
   opening = true
-  state.value = attempts === 0 ? 'connecting' : 'reconnecting'
+  state.value = openingState(state.value)
   let ended = false
   let opened = null
   let failure = null
+  let lost = false
   const asked = grid.current()
   try {
     opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, asked.cols, asked.rows, {
@@ -185,10 +203,11 @@ async function connect() {
         attempts = 0
         terminal.write(bytes)
       },
-      onExit() {
+      onExit(exit) {
         ended = true
+        lost = Boolean(exit?.lost)
         if (connection === opened && opened) {
-          onExit()
+          onExit({ lost })
         }
       }
     })
@@ -203,26 +222,42 @@ async function connect() {
       opened.close().catch((err) => console.error(err))
     }
     if (!disposed) {
-      onExit(failure)
+      onExit({ failure, lost })
     }
     return
   }
   connection = opened
   outgoing = createWriteQueue((bytes) => opened.write(bytes))
   grid.attached(asked, (cols, rows) => opened.resize(cols, rows))
+  const held = Boolean(veilBox.value?.contains(document.activeElement))
   state.value = 'attached'
+  failureCode.value = ''
   resize()
   followFrame()
+  if (held) {
+    await nextTick()
+    focus()
+  }
 }
 
 async function reconnectNow() {
   attempts = 0
+  clearTimeout(retryTimer)
+  state.value = 'reconnecting'
+  veilBox.value?.focus()
   await actions.reconnect(props.machineId)
   connect()
 }
 
 function focus() {
-  focusTerminal(terminal)
+  focusTerminal(veil.value ? veilBox.value : terminal)
+}
+
+async function holdFocus() {
+  await nextTick()
+  if (props.active && host.value?.contains(document.activeElement)) {
+    veilBox.value?.focus()
+  }
 }
 
 onMounted(() => {
@@ -259,6 +294,25 @@ watch(
 )
 
 watch(
+  () => Boolean(veil.value),
+  (veiled) => {
+    if (veiled) {
+      holdFocus()
+    }
+  }
+)
+
+watch(
+  () => fleet.status[props.machineId]?.state,
+  (now, before) => {
+    if (reattaches(state.value, before, now)) {
+      attempts = 0
+      connect()
+    }
+  }
+)
+
+watch(
   () => [frameSize.cols, frameSize.rows],
   () => {
     if (terminal && followFrame()) {
@@ -287,7 +341,7 @@ onBeforeUnmount(() => {
 defineExpose({
   sendKey: send,
   armCtrl() {
-    ctrlArmed.value = !ctrlArmed.value
+    ctrlArmed.value = isAttached() && !ctrlArmed.value
     focus()
   },
   ctrlArmed,
@@ -305,9 +359,17 @@ defineExpose({
         <button class="button" type="button" @click="imageError = ''">{{ t('common.close') }}</button>
       </template>
     </div>
-    <div v-if="state !== 'attached'" class="terminal-pane__status" role="status">
-      <span>{{ t(`terminal.${state}`) }}</span>
-      <button v-if="state === 'disconnected'" class="button" type="button" @click="reconnectNow">{{ t('terminal.reconnect') }}</button>
+    <div v-if="state === 'connecting' || state === 'ended'" class="terminal-pane__status" role="status">
+      <span>{{ t('terminal.connecting') }}</span>
+    </div>
+    <div v-if="veil" ref="veilBox" class="terminal-pane__veil" tabindex="-1" role="alert">
+      <div class="terminal-pane__lost">
+        <p class="terminal-pane__reason">{{ t(veil.message) }}</p>
+        <p class="terminal-pane__frozen">{{ t('terminal.frozen') }}</p>
+        <button class="button terminal-pane__retry" type="button" :disabled="veil.retrying" @click="reconnectNow">
+          {{ veil.retrying ? t('terminal.reconnecting') : t('common.retry') }}
+        </button>
+      </div>
     </div>
   </div>
 </template>
