@@ -1,7 +1,7 @@
 use crate::failure::Failure;
 use crate::names::TabKind;
 use crate::protocol::Size;
-use crate::windows_text::{command_line, word_past_scripts};
+use crate::windows_text::{command_line, word_past_scripts, Search};
 use drover_winsys::{open, Terminal};
 use std::env;
 use std::ffi::OsString;
@@ -43,11 +43,16 @@ fn variable(name: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn launch_word(kind: TabKind) -> Option<&'static str> {
+pub fn launch_word(kind: TabKind, directory: &Path) -> Option<&'static str> {
     let (word, batch) = kind.launch_word().zip(kind.batch_word())?;
     let is_file = |file: &str| Path::new(file).is_file();
     let (path, extensions) = (variable(SEARCH_VARIABLE), variable(ENDINGS_VARIABLE));
-    Some(word_past_scripts(word, batch, &path, &extensions, &is_file))
+    let search = Search {
+        path: &path,
+        extensions: &extensions,
+        directory: directory.to_str().unwrap_or_default(),
+    };
+    Some(word_past_scripts(word, batch, &search, &is_file))
 }
 
 pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
@@ -83,10 +88,11 @@ mod tests {
 
     #[test]
     fn only_an_agent_is_started_by_a_word() {
-        assert_eq!(launch_word(TabKind::Bash), None);
-        let claude = launch_word(TabKind::Claude).unwrap();
+        let directory = env::temp_dir();
+        assert_eq!(launch_word(TabKind::Bash, &directory), None);
+        let claude = launch_word(TabKind::Claude, &directory).unwrap();
         assert!(claude == "claude" || claude == "claude.cmd", "{claude}");
-        let opencode = launch_word(TabKind::Opencode).unwrap();
+        let opencode = launch_word(TabKind::Opencode, &directory).unwrap();
         assert!(
             opencode == "opencode" || opencode == "opencode.cmd",
             "{opencode}"

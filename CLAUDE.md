@@ -49,8 +49,11 @@ machine without a connection: the core writes the engine file and talks to it di
 nothing of it goes through SSH or the network. Sessions already in tmux stay listed and usable everywhere, and a session that may still
 run is never shown as gone. A tab starts the
 user's login shell (PowerShell on Windows) and, for an agent, types into it one word from a closed list, chosen by the
-tab's kind and, on Windows, by whether PowerShell would reach a script for that word
-(`windows_text::word_past_scripts`: `claude.cmd` for `claude`), never by a value from outside the engine. The engine writes no terminal content to disk or logs; of a status report (OSC 7501)
+tab's kind. The typed word is one of four constants (`claude`, `opencode`, `claude.cmd`,
+`opencode.cmd`); on Windows, `PATH`, `PATHEXT` and the files they lead to only choose between the
+two of the tab's kind (`windows_text::word_past_scripts`), and nothing of them is typed. That choice
+is made from the engine's own environment: an alias, a function, or another `claude` that a
+PowerShell profile puts first on `PATH` is bypassed when the `.cmd` word is typed. The engine writes no terminal content to disk or logs; of a status report (OSC 7501)
 it keeps the state, its kind and its identifier, never its text. It adds nothing to the live
 stream of a program; on attach it sends a reset, the history it holds and a redraw. Two
 exceptions, and no other:

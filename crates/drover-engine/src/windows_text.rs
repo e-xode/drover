@@ -10,6 +10,9 @@ const PROGRAM_ENDINGS: [&str; 3] = [".exe", ".cmd", ".bat"];
 const SCRIPT_ENDING: &str = ".ps1";
 const BATCH_ENDING: &str = ".cmd";
 const LIST_SEPARATOR: char = ';';
+const SHIM_RUNTIME: &str = "node";
+const SHIM_RUNTIME_PROGRAM: &str = "node.exe";
+const USUAL_ENDINGS: &str = ".COM;.EXE;.BAT;.CMD";
 
 fn plain(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '-' || character == '_'
@@ -103,16 +106,54 @@ fn batch_beside(script: &str) -> Option<String> {
         .then(|| format!("{stem}{BATCH_ENDING}"))
 }
 
+fn in_folder(folder: &str, name: &str) -> String {
+    format!("{}\\{name}", folder.trim_end_matches(['\\', '/']))
+}
+
+fn folder_of(file: &str) -> &str {
+    file.rsplit_once('\\').map_or("", |(folder, _)| folder)
+}
+
+fn runtime_in(directory: &str, extensions: &str, is_file: &impl Fn(&str) -> bool) -> bool {
+    let listed = if program_endings(extensions).next().is_some() {
+        extensions
+    } else {
+        USUAL_ENDINGS
+    };
+    [""].into_iter()
+        .chain(program_endings(listed))
+        .any(|ending| is_file(&in_folder(directory, &format!("{SHIM_RUNTIME}{ending}"))))
+}
+
+fn batch_runs_its_own_runtime(
+    batch_file: &str,
+    directory: &str,
+    extensions: &str,
+    is_file: &impl Fn(&str) -> bool,
+) -> bool {
+    is_file(&in_folder(folder_of(batch_file), SHIM_RUNTIME_PROGRAM))
+        || (on_a_drive(directory) && !runtime_in(directory, extensions, is_file))
+}
+
+pub struct Search<'a> {
+    pub path: &'a str,
+    pub extensions: &'a str,
+    pub directory: &'a str,
+}
+
 pub fn word_past_scripts(
     word: &'static str,
     batch: &'static str,
-    path: &str,
-    extensions: &str,
+    search: &Search<'_>,
     is_file: &impl Fn(&str) -> bool,
 ) -> &'static str {
+    let (path, extensions) = (search.path, search.extensions);
     let beside = reached_file(word, path, extensions, is_file).and_then(|file| batch_beside(&file));
-    let same = |file: String| reached_file(batch, path, extensions, is_file) == Some(file);
-    if beside.is_some_and(same) {
+    let typed = beside.filter(|file| {
+        reached_file(batch, path, extensions, is_file).as_ref() == Some(file)
+            && batch_runs_its_own_runtime(file, search.directory, extensions, is_file)
+    });
+    if typed.is_some() {
         batch
     } else {
         word
@@ -193,12 +234,13 @@ mod tests {
         assert!(!absolute_directory(&format!(r"C:\{}", "a".repeat(4096))));
     }
 
-    const USUAL_ENDINGS: &str = ".COM;.EXE;.BAT;.CMD;.VBS;.JS";
+    const LISTED_ENDINGS: &str = ".COM;.EXE;.BAT;.CMD;.VBS;.JS";
     const NODE: &str = r"C:\Program Files\nodejs";
     const TOOLS: &str = r"C:\Users\dev\.local\bin";
+    const PROJECT: &str = r"C:\work\project";
 
     fn typed(word: &'static str, batch: &'static str, path: &str, files: &[&str]) -> &'static str {
-        typed_with(word, batch, path, USUAL_ENDINGS, files)
+        typed_with(word, batch, path, LISTED_ENDINGS, files)
     }
 
     fn typed_with(
@@ -208,8 +250,24 @@ mod tests {
         extensions: &str,
         files: &[&str],
     ) -> &'static str {
+        typed_in(PROJECT, word, batch, path, extensions, files)
+    }
+
+    fn typed_in(
+        directory: &str,
+        word: &'static str,
+        batch: &'static str,
+        path: &str,
+        extensions: &str,
+        files: &[&str],
+    ) -> &'static str {
         let is_file = |file: &str| files.iter().any(|held| held.eq_ignore_ascii_case(file));
-        word_past_scripts(word, batch, path, extensions, &is_file)
+        let search = Search {
+            path,
+            extensions,
+            directory,
+        };
+        word_past_scripts(word, batch, &search, &is_file)
     }
 
     fn shims(folder: &str, word: &str) -> Vec<String> {
@@ -301,6 +359,63 @@ mod tests {
     }
 
     #[test]
+    fn the_batch_file_is_not_typed_where_it_could_run_a_program_of_the_opened_folder() {
+        for (word, batch) in [("claude", "claude.cmd"), ("opencode", "opencode.cmd")] {
+            let held = shims(NODE, word);
+            let own_runtime = format!(r"{NODE}\node.exe");
+            for planted in [
+                "node.cmd", "node.exe", "NODE.BAT", "node.com", "node", "node.js",
+            ] {
+                let planted = format!(r"{PROJECT}\{planted}");
+                let files: Vec<&str> = held
+                    .iter()
+                    .map(String::as_str)
+                    .chain([planted.as_str()])
+                    .collect();
+                assert_eq!(typed(word, batch, NODE, &files), word, "{planted}");
+                assert_eq!(
+                    typed_with(word, batch, NODE, "", &files) == word,
+                    !planted.ends_with(".js"),
+                    "{planted}"
+                );
+                let beside: Vec<&str> = files
+                    .iter()
+                    .copied()
+                    .chain([own_runtime.as_str()])
+                    .collect();
+                assert_eq!(typed(word, batch, NODE, &beside), batch, "{planted}");
+            }
+            let files: Vec<&str> = held.iter().map(String::as_str).collect();
+            let elsewhere = format!(r"{TOOLS}\node.cmd");
+            let unrelated: Vec<&str> = files.iter().copied().chain([elsewhere.as_str()]).collect();
+            assert_eq!(typed(word, batch, NODE, &unrelated), batch);
+            for unknown in ["", "relative", r"\\files.example.test\work", "C:"] {
+                assert_eq!(
+                    typed_in(unknown, word, batch, NODE, LISTED_ENDINGS, &files),
+                    word,
+                    "{unknown:?}"
+                );
+                assert_eq!(
+                    typed_in(
+                        unknown,
+                        word,
+                        batch,
+                        NODE,
+                        LISTED_ENDINGS,
+                        &beside_runtime(&files, &own_runtime)
+                    ),
+                    batch,
+                    "{unknown:?}"
+                );
+            }
+        }
+    }
+
+    fn beside_runtime<'a>(files: &[&'a str], runtime: &'a str) -> Vec<&'a str> {
+        files.iter().copied().chain([runtime]).collect()
+    }
+
+    #[test]
     fn a_search_path_that_is_not_understood_leaves_the_plain_word() {
         let node = shims(NODE, "claude");
         let files: Vec<&str> = node.iter().map(String::as_str).collect();
@@ -330,7 +445,7 @@ mod tests {
             .flat_map(|folder| shims(folder, "claude"))
             .collect();
         let files: Vec<&str> = held.iter().map(String::as_str).collect();
-        for extensions in ["", USUAL_ENDINGS, ".CMD & calc;.$(calc);;.;x"] {
+        for extensions in ["", LISTED_ENDINGS, ".CMD & calc;.$(calc);;.;x"] {
             let word = typed_with("claude", "claude.cmd", hostile, extensions, &files);
             assert!(["claude", "claude.cmd"].contains(&word), "{word}");
         }

@@ -13,12 +13,16 @@ All notable changes to Drover are documented here. The format follows
   execution policy refuses it: the tab showed "running scripts is disabled on this system". The
   Windows engine now looks at the `PATH` and `PATHEXT` it was started with, the way PowerShell
   does, and types `claude.cmd` or `opencode.cmd` when the plain word would reach a script with
-  such a file beside it. It types the plain word in every other case: a `claude.exe` found
-  first, nothing found, or a folder of `PATH` it cannot read the same way (relative, network
-  share). What is typed is still one word of a closed list, and the execution policy is neither
-  changed nor bypassed. An alias or a function named `claude` in your profile is not used when
-  `claude.cmd` is typed. Only read in the code and tested on Linux so far: the test with a
-  refused script runs on Windows runners.
+  such a file beside it. Because that file starts `node` by name unless `node.exe` sits beside
+  it, and `cmd` looks in the current folder first, it is typed only when `node.exe` is beside it
+  or when the folder the tab opens in holds no file named `node`. It types the plain word in
+  every other case: a `claude.exe` found first, nothing found, or a folder of `PATH` it cannot
+  read the same way (relative, network share). What is typed is still one word of a closed
+  list, and in a tab the execution policy is neither changed nor bypassed. An alias or a
+  function named `claude` in your profile, or a profile that puts another `claude` first on
+  `PATH`, is not followed when `claude.cmd` is typed. Not tried on Windows yet: the choice of
+  the word is tested on Linux, and the test with a refused script, written for Windows runners,
+  has not run at the time of this entry.
 - A tab of the shell on a Windows machine is labelled PowerShell, not Bash.
 
 ### Changed

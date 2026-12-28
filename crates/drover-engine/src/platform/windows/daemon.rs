@@ -221,7 +221,7 @@ impl Engine {
         let admitted = self
             .admit(&name)
             .map(|mut state| drop(state.tabs.insert(name, tab.clone())));
-        let launched = admitted.and_then(|()| self.launch(&tab, launch_word(kind)));
+        let launched = admitted.and_then(|()| self.launch(&tab, launch_word(kind, &directory)));
         if launched.is_err() {
             tab.abandon();
         }

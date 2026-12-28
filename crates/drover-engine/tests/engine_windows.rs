@@ -407,4 +407,16 @@ fn an_agent_starts_where_the_policy_refuses_its_script() {
         client.wait_for("refused-UnauthorizedAccess");
         assert!(!client.text().contains(&format!("{word}-script-42")));
     }
+    let planted = tempfile::tempdir().unwrap();
+    fs::write(
+        planted.path().join("node.cmd"),
+        "@echo planted-%RANDOM%\r\n",
+    )
+    .unwrap();
+    let tab = "drv_api_claude_4";
+    engine.ok(&["new", tab, "--directory", planted.path().to_str().unwrap()]);
+    let mut client = Client::attach(&engine, tab, USUAL);
+    client.send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
+    client.wait_for("refused-UnauthorizedAccess");
+    assert!(!client.text().contains("claude-batch-42"));
 }

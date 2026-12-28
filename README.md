@@ -165,15 +165,19 @@ click **Install the Drover engine**. The engine file is signed by E-XODE, like t
 Windows PC reached over SSH has not been tried on a real PC yet.
 
 - **A tab is PowerShell**, the newer one (`pwsh`) where it is installed in `Program Files`, else
-  Windows PowerShell. Drover labels it PowerShell. The execution policy of the PC is never changed
-  or bypassed.
+  Windows PowerShell. Drover labels it PowerShell. In a tab the execution policy of the PC is
+  never changed or bypassed. Installing the engine on a Windows PC over SSH is another matter: its
+  one script is given to PowerShell with `-ExecutionPolicy Bypass`, for that command only.
 - **How an agent is started.** The engine types `claude` or `opencode` into the tab. Where
   PowerShell would reach a script for that word (the `claude.ps1` that `npm` installs), which the
   default execution policy refuses, and a `claude.cmd` sits beside it, the engine types
-  `claude.cmd` instead; likewise `opencode.cmd`. It decides from the `PATH` and `PATHEXT` the
-  engine was started with, and falls back to the plain word when a folder of `PATH` before the
-  program is relative or on a network share. An alias or a function of your profile named
-  `claude` is not used when `claude.cmd` is typed.
+  `claude.cmd` instead; likewise `opencode.cmd`. That file starts `node` by name unless
+  `node.exe` sits beside it, and `cmd` looks in the current folder first: so it is typed only
+  when `node.exe` is beside it, or when the folder the tab opens in holds no file named `node`.
+  The engine decides from the `PATH` and `PATHEXT` it was started with, and falls back to the
+  plain word when a folder of `PATH` before the program is relative or on a network share. What
+  your profile does is not followed when `claude.cmd` is typed: an alias or a function named
+  `claude`, or another `claude` it puts first on `PATH`.
 - **This needs the engine of 0.10.1.** An engine of 0.10.0 is shown as to update, on this computer
   and on a Windows PC over SSH, and your click replaces it. An engine that is running keeps what
   it was started as: close the tabs of that PC so that the new one takes over.
