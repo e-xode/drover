@@ -176,15 +176,24 @@ for itself and loses a reply typed to a program; this console host passes both.
 - **The reply on Windows** (`platform/windows/tab.rs`): written only when the tab runs in that
   console host, and only when the job of the tab holds a program other than its shell, which is
   where PowerShell's line editor would show the reply as typed text; once per such program until
-  something is typed. The write takes the turn of the tab's input only if it is free, and is made
-  with the pipe in no-wait mode (`write_without_waiting`): a full pipe refuses it whole. The
+  something is typed. The write takes the turn of the tab's input only if it is free. The input
+  of a tab is a pipe opened for overlapped writes (`drover_winsys::Feed`, a named pipe with one
+  instance, reserved for the user as the engine's own pipe is): a reply that Windows does not
+  take at once is cancelled (`Feed::write_without_waiting`), which a full input does. The
   engine cannot read the input mode of a console it is not attached to, so a program other than
   the shell that asks without reading leaves the reply to the next reader; attaching to that
   console would expose the daemon to its control events.
 - **Measured on GitHub's runners** (Windows Server 2022 and 2025): the console host asks the
   window for its device attributes when a tab starts. A window that never answers does not slow
   the start, so the engine answers nothing in its place. A device attributes request of a program
-  goes to the window, and stays unanswered with none attached, as on Linux.
+  goes to the window, and stays unanswered with none attached, as on Linux. After a tab starts
+  and after each change of size, the console host asks the window where its cursor is
+  (`ESC [ 6 n`) before the next thing a program does with the cursor, and waits for the answer
+  for half a second at most (`WaitForConptyCursorPositionToBeSynchronized` in Microsoft's
+  source). xterm.js answers it. The test windows that did not answer it measured that half
+  second once per size (first command about 0.55 s instead of 0.05 s, the next ones the same in
+  both consoles); the engine answers nothing in the window's place, since two answers would give
+  the second one to the program as typed text.
 
 On a Linux machine it lives in one file,
 `~/.local/share/drover/engine/drover-engine`, and holds tabs in a daemon reached through a socket

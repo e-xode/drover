@@ -211,7 +211,7 @@ mod tests {
         let Terminal {
             console,
             shell,
-            mut input,
+            input,
             mut output,
         } = terminal;
         let (sender, received) = channel();
@@ -225,7 +225,7 @@ mod tests {
         });
         let mut text = String::new();
         for (typed, wanted) in [EDITION].iter().chain(steps) {
-            input.write_all(format!("{typed}\r").as_bytes()).unwrap();
+            (&input).write_all(format!("{typed}\r").as_bytes()).unwrap();
             let deadline = Instant::now() + PATIENCE;
             while !text.contains(*wanted) {
                 let left = deadline.saturating_duration_since(Instant::now());

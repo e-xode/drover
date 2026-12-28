@@ -30,8 +30,8 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE,
-    FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
-    SECURITY_SQOS_PRESENT,
+    FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, PIPE_ACCESS_OUTBOUND,
+    SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
@@ -53,6 +53,9 @@ const HELD: u32 =
     OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
 const WITHOUT_LIMIT: u32 = 0;
 const WRITE_LIMIT: u32 = 30_000;
+const WITHOUT_WAITING: u32 = 0;
+const FEED_BUFFER: u32 = 4096;
+static FEEDS: AtomicU32 = AtomicU32::new(0);
 const FLUSH_PATIENCE: Duration = Duration::from_secs(10);
 
 fn path(leaf: &str) -> io::Result<Vec<u16>> {
@@ -158,6 +161,116 @@ fn signal() -> io::Result<OwnedHandle> {
     owned(unsafe { CreateEventW(null(), 1, 0, null()) })
 }
 
+fn moved(
+    handle: &OwnedHandle,
+    signal: &OwnedHandle,
+    limit: u32,
+    start: impl FnOnce(*mut OVERLAPPED) -> i32,
+) -> io::Result<usize> {
+    let mut pending: OVERLAPPED = unsafe { zeroed() };
+    pending.hEvent = raw(signal);
+    let mut expired = false;
+    if start(&mut pending) == 0 {
+        let code = unsafe { GetLastError() };
+        if code != ERROR_IO_PENDING {
+            return Err(closed_or(code));
+        }
+        if unsafe { WaitForSingleObject(raw(signal), limit) } != WAIT_OBJECT_0 {
+            expired = true;
+            unsafe { CancelIoEx(raw(handle), &pending) };
+        }
+    }
+    let mut moved = 0u32;
+    if unsafe { GetOverlappedResult(raw(handle), &pending, &mut moved, 1) } != 0 {
+        return Ok(moved as usize);
+    }
+    match unsafe { GetLastError() } {
+        ERROR_OPERATION_ABORTED if expired => Err(io::ErrorKind::TimedOut.into()),
+        code => Err(closed_or(code)),
+    }
+}
+
+pub struct Feed {
+    handle: OwnedHandle,
+    signal: Mutex<OwnedHandle>,
+}
+
+impl Feed {
+    pub(crate) fn open() -> io::Result<(OwnedHandle, Self)> {
+        let leaf = format!(
+            "drover-feed-{}-{}",
+            process::id(),
+            FEEDS.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = path(&leaf)?;
+        let descriptor = Descriptor::written(&rules(&Identity::current()?))?;
+        let rights = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: 0,
+        };
+        let handle = owned(unsafe {
+            CreateNamedPipeW(
+                path.as_ptr(),
+                PIPE_ACCESS_OUTBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                FEED_BUFFER,
+                0,
+                0,
+                &rights,
+            )
+        })?;
+        let reader = owned(unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                GENERIC_READ,
+                0,
+                null(),
+                OPEN_EXISTING,
+                SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                null_mut(),
+            )
+        })?;
+        let feed = Self {
+            handle,
+            signal: Mutex::new(signal()?),
+        };
+        Ok((reader, feed))
+    }
+
+    fn send(&self, signal: &OwnedHandle, bytes: &[u8], limit: u32) -> io::Result<usize> {
+        let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+        let handle = raw(&self.handle);
+        moved(&self.handle, signal, limit, |pending| unsafe {
+            WriteFile(handle, bytes.as_ptr(), length, null_mut(), pending)
+        })
+    }
+
+    pub fn write_without_waiting(&self, bytes: &[u8]) -> io::Result<usize> {
+        let Ok(signal) = self.signal.try_lock() else {
+            return Err(io::ErrorKind::WouldBlock.into());
+        };
+        match self.send(&signal, bytes, WITHOUT_WAITING) {
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+            sent => sent,
+        }
+    }
+}
+
+impl Write for &Feed {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let signal = locked(&self.signal);
+        self.send(&signal, bytes, INFINITE)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 pub struct Pipe {
     handle: OwnedHandle,
     reading: Mutex<OwnedHandle>,
@@ -227,27 +340,7 @@ impl Pipe {
         limit: u32,
         start: impl FnOnce(*mut OVERLAPPED) -> i32,
     ) -> io::Result<usize> {
-        let mut pending: OVERLAPPED = unsafe { zeroed() };
-        pending.hEvent = raw(signal);
-        let mut expired = false;
-        if start(&mut pending) == 0 {
-            let code = unsafe { GetLastError() };
-            if code != ERROR_IO_PENDING {
-                return Err(closed_or(code));
-            }
-            if unsafe { WaitForSingleObject(raw(signal), limit) } != WAIT_OBJECT_0 {
-                expired = true;
-                unsafe { CancelIoEx(raw(&self.handle), &pending) };
-            }
-        }
-        let mut moved = 0u32;
-        if unsafe { GetOverlappedResult(raw(&self.handle), &pending, &mut moved, 1) } != 0 {
-            return Ok(moved as usize);
-        }
-        match unsafe { GetLastError() } {
-            ERROR_OPERATION_ABORTED if expired => Err(io::ErrorKind::TimedOut.into()),
-            code => Err(closed_or(code)),
-        }
+        moved(&self.handle, signal, limit, start)
     }
 
     fn receive(&self, buffer: &mut [u8]) -> io::Result<usize> {

@@ -236,6 +236,9 @@ Windows PC reached over SSH has not been tried on a real PC yet.
     you start inside the tab is not recognised as one.
   - With no window on the tab, a program that asks the terminal what it is gets no answer, as
     on Linux.
+  - After each change of the size of a tab, this console host asks the window where its cursor
+    is and waits for the answer, half a second at most. Drover's window answers; over a slow
+    connection the first output after a resize can be late by up to that half second.
   - Not tried on a Windows 10 or 11 desktop, nor with Claude Code or OpenCode themselves: the
     tests run on Windows Server 2022 and 2025 with test programs that speak the protocol.
 - **This needs the engine of 0.10.3.** An older engine is shown as to update, on this computer

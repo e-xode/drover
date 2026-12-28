@@ -27,6 +27,8 @@ const HOST_PROCESS: &str = "OpenConsole";
 const ATTRIBUTES_REQUESTS: [&[u8]; 2] = [b"\x1b[c", b"\x1b[0c"];
 const ATTRIBUTES_REPLY: &str = "\x1b[?1;2c";
 const MODE_REQUEST: &[u8] = b"\x1b[?2026$p";
+const POSITION_REQUEST: &[u8] = b"\x1b[6n";
+const POSITION_REPLY: &str = "\x1b[1;1R";
 const MODE_REPLY: &str = "\x1b[?2026;2$y";
 const QUERY: &str = "\x1b]7501;?";
 const REPLY_IN_HEX: &str = "1b5d373530313b3f1b5c";
@@ -205,6 +207,7 @@ struct Client {
     answering: bool,
     attributes_given: usize,
     modes_given: usize,
+    positions_given: usize,
 }
 
 impl Client {
@@ -242,6 +245,7 @@ impl Client {
             answering: false,
             attributes_given: 0,
             modes_given: 0,
+            positions_given: 0,
         }
     }
 
@@ -264,6 +268,10 @@ impl Client {
         asked.map(|request| count(&self.seen, request)).sum()
     }
 
+    fn positions_asked(&self) -> usize {
+        count(&self.seen, POSITION_REQUEST)
+    }
+
     fn answer_as_a_window_would(&mut self) {
         for _ in self.attributes_given..self.attributes_asked() {
             self.send(ATTRIBUTES_REPLY);
@@ -272,6 +280,10 @@ impl Client {
         for _ in self.modes_given..count(&self.seen, MODE_REQUEST) {
             self.send(MODE_REPLY);
             self.modes_given += 1;
+        }
+        for _ in self.positions_given..self.positions_asked() {
+            self.send(POSITION_REPLY);
+            self.positions_given += 1;
         }
     }
 
@@ -667,6 +679,11 @@ fn a_tab_starts_whether_a_window_answers_the_console_or_not() {
             "device attributes requests seen",
             client.attributes_asked(),
         );
+        noted(
+            window,
+            "cursor position requests seen",
+            client.positions_asked(),
+        );
         let asked = Instant::now();
         client.send("Write-Output (\"again\" + (40 + 2))\r");
         client.wait_for("again42");
@@ -679,14 +696,20 @@ fn a_tab_starts_whether_a_window_answers_the_console_or_not() {
     let tab = "drv_api_bash_7";
     engine.ok(&["new", tab, "--directory", &engine.folder()]);
     thread::sleep(Duration::from_secs(8));
-    for (visit, size) in [
-        ("first visit", USUAL),
-        ("second visit", USUAL),
-        ("wider visit", WIDE),
-    ] {
+    let visits: [(&str, Size, Attach); 4] = [
+        ("first visit", USUAL, Client::attach),
+        ("second visit", USUAL, Client::attach),
+        ("wider visit", WIDE, Client::attach),
+        (
+            "narrower visit of an answering window",
+            USUAL,
+            Client::answering,
+        ),
+    ];
+    for (visit, size, attach) in visits {
         let subject = format!("no window for 8 s, {visit}");
         let started = Instant::now();
-        let mut client = Client::attach(&engine, tab, size);
+        let mut client = attach(&engine, tab, size);
         client.wait_for(">");
         noted(
             &subject,
@@ -703,8 +726,8 @@ fn a_tab_starts_whether_a_window_answers_the_console_or_not() {
         }
         noted(
             &subject,
-            "device attributes requests seen",
-            client.attributes_asked(),
+            "cursor position requests seen",
+            client.positions_asked(),
         );
     }
 }

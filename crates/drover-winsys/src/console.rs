@@ -1,16 +1,15 @@
 use crate::handle::{last, owned, raw, wide};
+use crate::pipe::Feed;
 use std::ffi::{c_void, OsString};
 use std::fs::File;
-use std::io::{self, Write};
+use std::io;
 use std::mem::{size_of, transmute, zeroed};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::os::windows::io::OwnedHandle;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
-use windows_sys::Win32::Foundation::{
-    ERROR_PIPE_BUSY, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
-};
+use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Console::{
     ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON,
 };
@@ -23,9 +22,7 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
-use windows_sys::Win32::System::Pipes::{
-    CreatePipe, SetNamedPipeHandleState, NAMED_PIPE_MODE, PIPE_NOWAIT, PIPE_WAIT,
-};
+use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList, ResumeThread,
     TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED,
@@ -107,28 +104,6 @@ impl Drop for Console {
     }
 }
 
-fn waits(pipe: &File, mode: NAMED_PIPE_MODE) -> io::Result<()> {
-    let set = unsafe { SetNamedPipeHandleState(pipe.as_raw_handle(), &mode, null(), null()) };
-    if set == 0 {
-        return Err(last());
-    }
-    Ok(())
-}
-
-fn full(error: &io::Error) -> bool {
-    error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
-}
-
-pub fn write_without_waiting(mut pipe: &File, bytes: &[u8]) -> io::Result<usize> {
-    waits(pipe, PIPE_NOWAIT)?;
-    let written = pipe.write(bytes);
-    waits(pipe, PIPE_WAIT)?;
-    match written {
-        Err(error) if full(&error) => Err(io::ErrorKind::WouldBlock.into()),
-        written => written,
-    }
-}
-
 pub struct Shell {
     process: OwnedHandle,
     job: OwnedHandle,
@@ -177,7 +152,7 @@ impl Shell {
 pub struct Terminal {
     pub console: Console,
     pub shell: Shell,
-    pub input: File,
+    pub input: Feed,
     pub output: File,
 }
 
@@ -196,8 +171,8 @@ fn channel() -> io::Result<(OwnedHandle, OwnedHandle)> {
     Ok((owned(read)?, owned(write)?))
 }
 
-fn console(cols: u16, rows: u16, host: Option<Host>) -> io::Result<(Console, File, File)> {
-    let (input_read, input_write) = channel()?;
+fn console(cols: u16, rows: u16, host: Option<Host>) -> io::Result<(Console, Feed, File)> {
+    let (input_read, input_write) = Feed::open()?;
     let (output_read, output_write) = channel()?;
     let mut handle: HPCON = 0;
     let (size, input, output) = (extent(cols, rows), raw(&input_read), raw(&output_write));
@@ -210,7 +185,7 @@ fn console(cols: u16, rows: u16, host: Option<Host>) -> io::Result<(Console, Fil
     }
     Ok((
         Console { handle, host },
-        File::from(input_write),
+        input_write,
         File::from(output_read),
     ))
 }
@@ -404,40 +379,46 @@ mod tests {
         assert!(block(&broken).is_err());
     }
 
-    fn filled(pipe: File) -> (File, usize) {
+    fn filled(feed: Feed) -> (Feed, usize) {
         let line = [b'x'; 1000];
         let mut held = 0;
         loop {
-            match write_without_waiting(&pipe, &line) {
+            match feed.write_without_waiting(&line) {
                 Ok(written) if written == line.len() => held += written,
-                Ok(written) => return (pipe, held + written),
+                Ok(written) => return (feed, held + written),
                 Err(error) => {
                     assert_eq!(error.kind(), io::ErrorKind::WouldBlock, "{error}");
-                    return (pipe, held);
+                    return (feed, held);
                 }
             }
         }
     }
 
     #[test]
-    fn a_write_that_does_not_wait_returns_when_the_pipe_is_full() {
-        let (read, write) = channel().unwrap();
-        let (mut read, write) = (File::from(read), File::from(write));
+    fn a_write_that_does_not_wait_returns_when_the_input_is_full() {
+        let (read, feed) = Feed::open().unwrap();
+        let mut read = File::from(read);
         let (sender, done) = std::sync::mpsc::channel();
-        thread::spawn(move || sender.send(filled(write)));
-        let (write, held) = done.recv_timeout(Duration::from_secs(20)).unwrap();
+        thread::spawn(move || sender.send(filled(feed)));
+        let (feed, held) = done.recv_timeout(Duration::from_secs(20)).unwrap();
         assert!(held >= 1000, "{held}");
         assert_eq!(
-            write_without_waiting(&write, &[b'x'; 1000]).map_err(|error| error.kind()),
+            feed.write_without_waiting(&[b'x'; 1000])
+                .map_err(|error| error.kind()),
             Err(io::ErrorKind::WouldBlock)
         );
         let mut taken = vec![0u8; held];
         read.read_exact(&mut taken).unwrap();
-        assert!(taken.iter().all(|byte| *byte == b'x'));
-        (&write).write_all(b"after").unwrap();
-        let mut after = [0u8; 5];
-        read.read_exact(&mut after).unwrap();
-        assert_eq!(&after, b"after");
+        (&feed).write_all(b"after").unwrap();
+        while !taken.ends_with(b"after") {
+            let mut more = [0u8; 1];
+            read.read_exact(&mut more).unwrap();
+            taken.extend_from_slice(&more);
+        }
+        let begun = taken.len() - held - b"after".len();
+        println!("NOTE|input|bytes held|{held}|bytes of refused writes that went in|{begun}");
+        assert!(begun < 2000, "{begun}");
+        assert!(taken[..held + begun].iter().all(|byte| *byte == b'x'));
     }
 
     #[test]
@@ -465,7 +446,7 @@ mod tests {
         let place = env::temp_dir();
         let mut terminal = open(&command, &place, &environment, 100, 30, None).unwrap();
         assert_eq!(terminal.shell.members().unwrap(), vec![terminal.shell.id]);
-        terminal.input.write_all(b"set /a 700000+42\r").unwrap();
+        (&terminal.input).write_all(b"set /a 700000+42\r").unwrap();
         let text = seen(&mut terminal.output, "700042");
         assert!(text.contains("700042"), "{text:?}");
         terminal.console.resize(120, 40).unwrap();

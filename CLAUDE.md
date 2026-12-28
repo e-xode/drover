@@ -73,7 +73,8 @@ exceptions, and no other:
   own shell is the only program in the tab: the engine cannot read whether a Windows console
   echoes, so a program other than the shell that asks without reading is not guarded. Nothing
   else is answered: the device attributes request of that console host was measured not to
-  wait for an answer;
+  wait for an answer, and its cursor position request waits half a second at most for the
+  window's;
 - the user's click for a machine replaces its engine when that engine is older than the core needs
   (`engine_cli::NEEDED`; `windows_cli::NEEDED` on Windows; `engine_cli::CONVERSING` for this
   Linux computer) and of the same contract: the new file is checked on the machine before

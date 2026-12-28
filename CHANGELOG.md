@@ -42,6 +42,12 @@ All notable changes to Drover are documented here. The format follows
   other than the shell that asks `ESC ] 7501 ; ?` and then does not read its input leaves the
   reply to whatever reads next. On Linux the engine reads that from the terminal and stays
   silent.
+- **After a change of size, the console host of the package asks the window where its cursor
+  is** and waits for the answer for half a second at most, before the next thing the program
+  does with the cursor. Drover's window answers. On GitHub's Windows runners, a test window
+  that does not answer made the first command after each new size take about 0.55 s instead of
+  0.05 s; the commands after it took the same time in both consoles. Starting a tab took about
+  1 s instead of 0.5 s for the same reason. Not measured on a user's computer.
 - **With no window attached, a program that asks the terminal what it is** (`ESC [ c`) gets no
   answer in the console host of the package, as on Linux: that question goes to the window.
   The console of Windows answered it itself.

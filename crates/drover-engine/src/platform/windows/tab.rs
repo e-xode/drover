@@ -5,7 +5,7 @@ use crate::protocol::Size;
 use crate::shell::start_shell;
 use crate::status::{News, Records, QUERY_REPLY};
 use crate::windows_text::agent_program;
-use drover_winsys::{processes, write_without_waiting, Console, Process, Shell};
+use drover_winsys::{processes, Console, Feed, Process, Shell};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
@@ -50,7 +50,7 @@ struct Facts {
 pub struct Tab {
     console: Mutex<Option<Console>>,
     packaged: bool,
-    input: Mutex<Option<Arc<File>>>,
+    input: Mutex<Option<Arc<Feed>>>,
     typing: Mutex<()>,
     output: Mutex<Option<File>>,
     shell: Shell,
@@ -160,7 +160,7 @@ impl Tab {
         let Some(input) = locked(&self.input).clone() else {
             return;
         };
-        match write_without_waiting(&input, QUERY_REPLY) {
+        match input.write_without_waiting(QUERY_REPLY) {
             Ok(written) if written == QUERY_REPLY.len() => {}
             Ok(_) => report(Failure::Io(ErrorKind::WriteZero)),
             Err(error) if error.kind() == ErrorKind::WouldBlock => {}
