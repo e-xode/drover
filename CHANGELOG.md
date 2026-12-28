@@ -4,7 +4,7 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.11.0] - 2026-12-28
 
 ### Added
 
@@ -18,6 +18,10 @@ All notable changes to Drover are documented here. The format follows
   drives every mark of the window. It stops when nothing moves, when the window is hidden and
   when the system asks for reduced motion, where every mark stays still. Measured in the preview
   only; whether a minimized window stops it on Windows is not tried.
+- **An `.rpm` package for Fedora and its relatives**, `Drover-<version>-1.x86_64.rpm`, beside the
+  `.deb` and the AppImage in each release, built by the same job and named in
+  `SHA256SUMS-linux`. Like the `.deb`, it carries none of the system libraries and is not
+  signed.
 
 ### Changed
 

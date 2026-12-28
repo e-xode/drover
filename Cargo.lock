@@ -1136,7 +1136,7 @@ dependencies = [
 
 [[package]]
 name = "drover"
-version = "0.10.4"
+version = "0.11.0"
 dependencies = [
  "base64 0.22.1",
  "drover-core",
@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "drover-core"
-version = "0.10.4"
+version = "0.11.0"
 dependencies = [
  "keyring",
  "rand 0.10.5",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "drover-engine"
-version = "0.10.4"
+version = "0.11.0"
 dependencies = [
  "drover-core",
  "drover-winsys",
@@ -1175,7 +1175,7 @@ dependencies = [
 
 [[package]]
 name = "drover-winsys"
-version = "0.10.4"
+version = "0.11.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]
