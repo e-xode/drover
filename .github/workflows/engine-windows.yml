@@ -2,9 +2,6 @@ name: engine windows
 
 on:
   workflow_dispatch:
-  # Needed for the first runs only: remove this push trigger before the merge.
-  push:
-    branches: [feat/windows-engine]
 
 permissions:
   contents: read
