@@ -3,14 +3,14 @@ use crate::names::TabKind;
 use crate::protocol::Size;
 use crate::windows_text::{
     command_line, command_line_running, session_aliases, word_past_scripts, words_behind_scripts,
-    Search, CONSOLE_FILES, CONSOLE_LIBRARY,
+    Files, Search, CONSOLE_FILES, CONSOLE_LIBRARY, SHIM_MAX,
 };
 use drover_winsys::{open, Host, Terminal};
 use sha2::{Digest, Sha256};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -81,16 +81,33 @@ fn variable(name: &str) -> String {
         .unwrap_or_default()
 }
 
+fn is_file(file: &str) -> bool {
+    Path::new(file).is_file()
+}
+
+fn small_text_of(file: &str) -> Option<String> {
+    let mut text = String::new();
+    let opened = fs::File::open(file).ok()?;
+    let read = opened.take(SHIM_MAX + 1).read_to_string(&mut text).ok()?;
+    u64::try_from(read)
+        .is_ok_and(|read| read <= SHIM_MAX)
+        .then_some(text)
+}
+
+const FILES: Files<'static> = Files {
+    is_file: &is_file,
+    text_of: &small_text_of,
+};
+
 pub fn launch_word(kind: TabKind, directory: &Path) -> Option<&'static str> {
     let (word, batch) = kind.launch_word().zip(kind.batch_word())?;
-    let is_file = |file: &str| Path::new(file).is_file();
     let (path, extensions) = (variable(SEARCH_VARIABLE), variable(ENDINGS_VARIABLE));
     let search = Search {
         path: &path,
         extensions: &extensions,
         directory: directory.to_str().unwrap_or_default(),
     };
-    Some(word_past_scripts(word, batch, &search, &is_file))
+    Some(word_past_scripts(word, batch, &search, &FILES))
 }
 
 fn held(environment: &[(OsString, OsString)], name: &str) -> String {
@@ -102,10 +119,9 @@ fn held(environment: &[(OsString, OsString)], name: &str) -> String {
 }
 
 fn aliases(environment: &[(OsString, OsString)]) -> Option<String> {
-    let is_file = |file: &str| Path::new(file).is_file();
     let path = held(environment, SEARCH_VARIABLE);
     let extensions = held(environment, ENDINGS_VARIABLE);
-    session_aliases(&words_behind_scripts(&path, &extensions, &is_file))
+    session_aliases(&words_behind_scripts(&path, &extensions, &FILES))
 }
 
 fn shell_command(program: &str, aliases: Option<&str>) -> Option<String> {
@@ -121,9 +137,25 @@ fn shell_in(
     environment: &[(OsString, OsString)],
     size: Size,
 ) -> Result<Terminal, Failure> {
+    shell_aliasing(
+        program,
+        directory,
+        environment,
+        size,
+        aliases(environment).as_deref(),
+    )
+}
+
+fn shell_aliasing(
+    program: &Path,
+    directory: &Path,
+    environment: &[(OsString, OsString)],
+    size: Size,
+    aliases: Option<&str>,
+) -> Result<Terminal, Failure> {
     let command = program
         .to_str()
-        .and_then(|program| shell_command(program, aliases(environment).as_deref()))
+        .and_then(|program| shell_command(program, aliases))
         .ok_or(Failure::Io(ErrorKind::InvalidInput))?;
     Ok(open(
         &command,
@@ -142,7 +174,7 @@ pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::sync::mpsc::channel;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -177,6 +209,150 @@ mod tests {
         }
     }
 
+    const SHOWN: (&str, &str) = (
+        "$env:DROVER_SHOWN = \"program-\" + (40 + 2); Write-Output (\"set-\" + $env:DROVER_SHOWN.Length)",
+        "set-10",
+    );
+
+    fn shim_text(command: &str) -> String {
+        let opening = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n";
+        format!("{opening}{command}\r\n")
+    }
+
+    fn installed_by_npm(folder: &Path, word: &str, command: &str, with_program: bool) {
+        let program = folder.join("node_modules").join("@agent").join("bin");
+        fs::create_dir_all(&program).unwrap();
+        let script = format!("Write-Output (\"{word}-script-\" + (40 + 2))\r\n");
+        fs::write(folder.join(format!("{word}.ps1")), script).unwrap();
+        fs::write(folder.join(format!("{word}.cmd")), shim_text(command)).unwrap();
+        if with_program {
+            let interpreter = env::var_os("ComSpec").unwrap();
+            fs::copy(interpreter, program.join(format!("{word}.exe"))).unwrap();
+        }
+    }
+
+    fn one_program(word: &str) -> String {
+        format!("\"%dp0%\\node_modules\\@agent\\bin\\{word}.exe\"   %*")
+    }
+
+    #[test]
+    fn windows_powershell_5_runs_a_typed_agent_whose_batch_file_runs_one_program_of_its_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let programs = home.path().join("it's here");
+        for word in TYPED_AGENTS {
+            installed_by_npm(&programs, word, &one_program(word), true);
+        }
+        let text = shown_by_windows_powershell(
+            &programs,
+            "Restricted",
+            &[
+                SHOWN,
+                (
+                    "Write-Output (\"kept-\" + ($null -eq $text) + ($null -eq $program))",
+                    "kept-TrueTrue",
+                ),
+                (
+                    "claude /d /c echo claude-%DROVER_SHOWN%-given",
+                    "claude-program-42-given",
+                ),
+                (
+                    "opencode /d /c echo opencode-%DROVER_SHOWN%-given",
+                    "opencode-program-42-given",
+                ),
+                (
+                    "opencode2 /d /c echo opencode2-%DROVER_SHOWN%-given",
+                    "opencode2-program-42-given",
+                ),
+                (
+                    "Write-Output (\"by-\" + (Get-Alias -Name claude).Description)",
+                    "by-Drover",
+                ),
+                (
+                    "Write-Output (\"policy-\" + (Get-ExecutionPolicy))",
+                    "policy-Restricted",
+                ),
+            ],
+        );
+        assert!(!text.contains("-script-42"), "{text:?}");
+    }
+
+    #[test]
+    fn windows_powershell_5_is_given_no_alias_for_a_batch_file_of_another_shape() {
+        let refused = (
+            "Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)",
+            "refused-UnauthorizedAccess",
+        );
+        let alone = [
+            NO_ALIAS,
+            SHOWN,
+            ("claude /d /c echo claude-%DROVER_SHOWN%-given", ""),
+            refused,
+        ];
+        let astray = "\"%dp0%\\node_modules\\..\\node_modules\\@agent\\bin\\claude.exe\"   %*";
+        let second = format!("{} & node", one_program("claude"));
+        let named = "claude.exe %*";
+        for (command, with_program) in [
+            (one_program("claude").as_str(), false),
+            (astray, true),
+            (second.as_str(), true),
+            (named, true),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            installed_by_npm(home.path(), "claude", command, with_program);
+            let text = shown_by_windows_powershell(home.path(), "Restricted", &alone);
+            assert!(!text.contains("claude-program-42"), "{command}: {text:?}");
+        }
+    }
+
+    #[test]
+    fn powershell_itself_refuses_a_batch_file_it_does_not_read_as_the_engine_does() {
+        let refused = (
+            "Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)",
+            "refused-UnauthorizedAccess",
+        );
+        let typed = ("claude /d /c echo claude-%DROVER_SHOWN%-given", "");
+        let alone = [NO_ALIAS, SHOWN, typed, refused];
+        let aliased = [
+            SHOWN,
+            (
+                "claude /d /c echo claude-%DROVER_SHOWN%-given",
+                "claude-program-42-given",
+            ),
+        ];
+        let script = session_aliases(&["claude"]).unwrap();
+        let shells = [
+            under("SystemRoot", &SYSTEM_SHELL),
+            under("ProgramFiles", &NEWER_SHELL),
+        ];
+        for shell in shells.iter().flatten() {
+            let second = format!("{} & node", one_program("claude"));
+            for (mark, command, with_program) in [
+                ("\u{feff}", one_program("claude"), true),
+                ("", second, true),
+                ("", one_program("claude"), false),
+            ] {
+                let home = tempfile::tempdir().unwrap();
+                installed_by_npm(home.path(), "claude", &command, with_program);
+                let batch = home.path().join("claude.cmd");
+                let text = format!("{mark}{}", shim_text(&command));
+                fs::write(&batch, text).unwrap();
+                let environment = given(home.path(), "Restricted");
+                let place = env::temp_dir();
+                let terminal =
+                    shell_aliasing(shell, &place, &environment, WIDE, Some(&script)).unwrap();
+                let text = shown_by(terminal, &[], &alone);
+                assert!(!text.contains("claude-program-42"), "{command}: {text:?}");
+            }
+            let home = tempfile::tempdir().unwrap();
+            installed_by_npm(home.path(), "claude", &one_program("claude"), true);
+            let environment = given(home.path(), "Restricted");
+            let place = env::temp_dir();
+            let terminal =
+                shell_aliasing(shell, &place, &environment, WIDE, Some(&script)).unwrap();
+            shown_by(terminal, &[], &aliased);
+        }
+    }
+
     fn given(programs: &Path, policy: &str) -> Vec<(OsString, OsString)> {
         let usual = env::var_os(SEARCH_VARIABLE).unwrap_or_default();
         let folders = [programs.to_path_buf()]
@@ -208,6 +384,10 @@ mod tests {
         let program = under("SystemRoot", &SYSTEM_SHELL).unwrap();
         let place = env::temp_dir();
         let terminal = shell_in(&program, &place, &given(programs, policy), WIDE).unwrap();
+        shown_by(terminal, &[EDITION], steps)
+    }
+
+    fn shown_by(terminal: Terminal, first: &[(&str, &str)], steps: &[(&str, &str)]) -> String {
         let Terminal {
             console,
             shell,
@@ -224,7 +404,7 @@ mod tests {
             }
         });
         let mut text = String::new();
-        for (typed, wanted) in [EDITION].iter().chain(steps) {
+        for (typed, wanted) in first.iter().chain(steps) {
             (&input).write_all(format!("{typed}\r").as_bytes()).unwrap();
             let deadline = Instant::now() + PATIENCE;
             while !text.contains(*wanted) {

@@ -151,7 +151,7 @@ home folder, installed by the same click; `tmux` is not used. It can be added on
 Drover says so and your click updates it. Machines you reach over SSH are not asked to update for
 this. Drover for Windows offers the same choice, with the Windows engine it carries (see
 [A Windows PC](#a-windows-pc)): there the engine file goes into your local application data and
-a tab runs PowerShell. On Windows it needs the engine of version 0.10.3 or later, updated by the
+a tab runs PowerShell. On Windows it needs the engine of version 0.10.4 or later, updated by the
 same click. The Android application does not offer this choice.
 
 What to know before you add it:
@@ -201,19 +201,24 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   - the word would reach a `.ps1` file, and no alias, function or program of yours comes first;
   - the policy in force is `Restricted`, or `AllSigned` with a script that carries no valid
     signature;
-  - the `.cmd` file and `node.exe` are both in the folder of that script.
+  - the `.cmd` file is in the folder of that script, and either `node.exe` is there too, or
+    (since 0.10.4) the `.cmd` file is exactly what `npm` writes for a package that ships a
+    program: its eight fixed lines, then one line `"%dp0%\…\name.exe" %*` that names an
+    existing `.exe` anywhere under that folder (for `npm`, in `node_modules`), each name of its
+    path made of letters, digits, `.`, `_`, `-` and `@` and not starting with a dot, with no
+    `..` and nothing after `%*`. This is the case of `@anthropic-ai/claude-code`,
+    `@opencode/cli` and `opencode-ai`, whose `.cmd` files never start `node`. The file is
+    read, 4096 bytes at most, and nothing of it is put on a command line.
 
   What does not work, and is left as it is:
-  - **the usual install of Node.js with `npm install -g`**: the installer of nodejs.org puts
-    `node.exe` in `C:\Program Files\nodejs` and lets `npm` write `claude.ps1` and `claude.cmd`
-    into `%APPDATA%\npm`, so `node.exe` is not beside them. This common layout is **not
-    covered**: `claude` is still refused there. Type `claude.cmd` (or `opencode.cmd`) instead,
-    in a folder you trust;
-  - **an install without `node.exe` beside `claude.cmd`** (`npm` with a prefix of its own, `nvm`
-    or `fnm` layouts where the global folder is not the one of `node.exe`): the `.cmd` file would
-    start `node` by name, and `cmd` looks in the current folder first, so a file named `node` in
+  - **a `.cmd` file that starts `node` by name, without `node.exe` beside it** (an agent whose
+    package ships a script and not a program, installed where the global folder of `npm` is not
+    the one of `node.exe`): `cmd` looks in the current folder first, so a file named `node` in
     a project you move to would run. There the script is still refused. Type `claude.cmd`
     yourself where you trust the folder, or install the agent as a program (`claude.exe`);
+  - a `.cmd` file of any other shape (another line, a second command, a redirection, `&`, a
+    program named without its path), one whose `.exe` is missing, and a folder whose name holds
+    `&`, `|`, `<`, `>`, `^`, `%` or `!`, unless `node.exe` is beside the file;
   - an agent whose folder only your profile adds to `PATH`: Drover decides from the `PATH` it
     was started with;
   - a `PATH` with a relative folder or a network share before the agent's folder, and a path
@@ -237,7 +242,10 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   default execution policy refuses, and a `claude.cmd` sits beside it, the engine types
   `claude.cmd` instead; likewise `opencode.cmd`. That file starts `node` by name unless
   `node.exe` sits beside it, and `cmd` looks in the current folder first: so it is typed only
-  when `node.exe` is beside it, or when the folder the tab opens in holds no file named `node`.
+  when `node.exe` is beside it, when (since 0.10.4) the file is exactly what `npm` writes for a
+  package that ships a program, its eight fixed lines then one line that starts an existing
+  `.exe` under its folder and never `node`, or when the folder the tab opens in holds no file
+  named `node`.
   The engine decides from the `PATH` and `PATHEXT` it was started with, and falls back to the
   plain word when a folder of `PATH` before the program is relative or on a network share. What
   your profile does is not followed when `claude.cmd` is typed: an alias or a function named
@@ -261,8 +269,10 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   - After each change of the size of a tab, this console host asks the window where its cursor
     is and waits for the answer, half a second at most. Drover's window answers; over a slow
     connection the first output after a resize can be late by up to that half second.
-  - Not tried on a Windows 10 or 11 desktop, nor with Claude Code or OpenCode themselves: the
-    tests run on Windows Server 2022 and 2025 with test programs that speak the protocol.
+  - Not tried on a Windows 10 or 11 desktop: the tests run on Windows Server 2022 and 2025
+    with test programs that speak the protocol. On those servers, Claude Code 2.1.358 and
+    OpenCode 2.x showed working, waiting for you and done, with a local stand-in for the
+    model; OpenCode 1.x reports nothing and its tab shows no state.
 - **This needs the engine of 0.10.3.** An older engine is shown as to update, on this computer
   and on a Windows PC over SSH, and your click replaces it and adds the two files. An engine
   that is running keeps what it was started as: close the tabs of that PC so that the new one

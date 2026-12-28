@@ -19,28 +19,11 @@ All notable changes to Drover are documented here. The format follows
   when the system asks for reduced motion, where every mark stays still. Measured in the preview
   only; whether a minimized window stops it on Windows is not tried.
 
-### Fixed
-
-- **Changing session no longer shows an empty screen.** Each change of session closed every
-  terminal of the session left and attached every terminal of the session opened again, so the
-  screen stayed empty for the time of that round trip. The five sessions shown last now stay
-  attached behind the one on screen: coming back to one of them shows its screen at once, as it
-  is, with what its programs wrote meanwhile. The least recently shown session is closed first,
-  and a machine never holds more than eight open terminals, the limit of ten of an SSH server
-  left aside for listing and for a new tab. A session kept behind is closed when it, its machine
-  or its connection goes away, when it is renamed, and when the key is locked. Only the session
-  on screen takes the keyboard, copies a selection, receives a pasted image, marks a finished tab
-  as seen and uses the graphics card. A terminal that is not on screen sends no size to its
-  machine: it is fitted, and the machine told, when it is shown.
-- **A session opened for the first time shows its tab first.** The tab on screen attaches alone;
-  the other tabs of the session attach once it has received its first screen, or after one
-  second.
-
 ### Changed
 
-- **A terminal that has nothing to show yet** shows a small Drover mark whose lines light up in
-  turn, in its middle, instead of a bar at the bottom, and only when the wait lasts more than
-  150 ms.
+- **A terminal that has nothing to show yet** shows the Drover mark alone, larger, its three
+  lines lighting up in turn, without « Attaching… »; still only when the wait lasts more than
+  150 ms. Under reduced motion the mark is still.
 - **State colours and their order.** Working is white, waiting amber, failed red. A finished tab
   keeps its sprout once seen, in grey, until the tab works again, instead of losing it; a failed
   tab that was opened stays red and still. A session and a machine show one state only, the
@@ -61,6 +44,68 @@ All notable changes to Drover are documented here. The format follows
   its click that opened the next waiting session: too much on that line. The amber mark of each
   session and machine says it, and on a phone the amber dot on the menu button stays.
 
+## [0.10.4] - 2026-12-28
+
+### Fixed
+
+- **A typed `claude` or `opencode` now starts in a PowerShell tab with the usual `npm install -g`
+  on Windows**, where `claude.ps1` and `claude.cmd` are in `%APPDATA%\npm` and `node.exe` is
+  elsewhere. Since 0.10.2 the word was made an alias of the `.cmd` file only with `node.exe`
+  beside it, so this common install stayed refused ("running scripts is disabled on this
+  system"), and a Claude or OpenCode tab typed the `.cmd` word there only when the opened folder
+  held no file named `node`. The `.cmd` files that `npm` writes for `@anthropic-ai/claude-code`,
+  `@opencode/cli` and `opencode-ai` never start `node`: after eight fixed lines, their only
+  command is `"%dp0%\node_modules\…\name.exe" %*`. The alias is now also made, and the `.cmd`
+  word also typed, when the engine reads exactly that in the `.cmd` file: the eight lines `npm`
+  writes, then one quoted `.exe` under the folder of the file, named with letters, digits, `.`,
+  `_`, `-` and `@`, no `..`, followed by `%*` and nothing else, and that `.exe` exists. The file
+  is read (4096 bytes at most), never changed, and nothing read from it is put on a command
+  line; PowerShell checks the same shape itself, after your profile, before it makes the alias.
+- **Everything else keeps the refusal of 0.10.2**: a `.cmd` file with another line, a second
+  command, a redirection, `&`, a program named without its path, a path that leaves the folder,
+  a missing `.exe`, or a folder whose name holds `&`, `|`, `<`, `>`, `^`, `%` or `!`. The case
+  with `node.exe` beside the `.cmd` file is unchanged. The execution policy is still neither
+  changed nor bypassed, and nothing is written.
+
+- **Changing session no longer shows an empty screen.** Each change of session closed every
+  terminal of the session left and attached every terminal of the session opened again, so the
+  screen stayed empty for the time of that round trip. The five sessions shown last, the one on screen
+  among them, now stay attached: coming back to one of the four behind shows its screen at once,
+  as it is, with what its programs wrote meanwhile. The least recently shown session is closed first,
+  and a machine never holds more than eight open terminals, the limit of ten of an SSH server
+  left aside for listing and for a new tab. A session kept behind is closed when it, its machine
+  or its connection goes away, when it is renamed, and when the key is locked. Only the session
+  on screen takes the keyboard, copies a selection, receives a pasted image, marks a finished tab
+  as seen and uses the graphics card. A terminal that is not on screen sends no size to its
+  machine. Each time it comes back on screen it is fitted and its size is sent again, changed or
+  not: a session that another device opened and shrank meanwhile takes the size of this window
+  back. That holds for Drover's engine, which applies the last size it is given; a session kept
+  by tmux is sized by tmux among its clients, and a size sent again unchanged changes nothing
+  there.
+- **A session opened for the first time shows its tab first.** The tab on screen attaches alone;
+  the other tabs of the session attach once it has received its first screen, or after one
+  second.
+
+### Changed
+
+- **On Windows the engine is to update below 0.10.4**, on this computer and on a Windows PC over
+  SSH: your click replaces it. Tabs already open stay in the engine that started them. Linux
+  engines are not concerned.
+
+- **A terminal that has nothing to show yet** shows a small Drover mark and « Attaching… » in
+  its middle instead of a bar at the bottom, and only when the wait lasts more than 150 ms.
+
+### Proven, and not
+
+- **With the real agents, on GitHub's Windows Server 2022 and 2025 runners**, installed by
+  `npm install -g` and talking to a local stand-in for the model: Claude Code 2.1.358 and
+  OpenCode 2.x (`@opencode/cli` 2.6.7) show working, waiting for you and done in a tab of the
+  engine with Microsoft's console host. OpenCode 1.x (`opencode-ai` 1.19.6) reports nothing, so
+  its tab shows no state. That run is also where the three `.cmd` files were read.
+- **This fix** is tested on the same runners with Windows PowerShell 5.1 and PowerShell 7,
+  policy `Restricted`, with `.cmd` files of the shape `npm` writes that run a copy of `cmd.exe`
+  as their program, not with the agents themselves; the parser is tested on Linux with the
+  three real texts and hostile ones. Not tried on a Windows 10 or 11 desktop.
 ## [0.10.3] - 2026-12-28
 
 ### Added
