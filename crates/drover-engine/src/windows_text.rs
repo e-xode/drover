@@ -41,9 +41,11 @@ if ($batch -match '[\\[\\]*?`]') { continue }; \
 if (-not (Test-Path -LiteralPath $batch -PathType Leaf)) { continue }; \
 if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) { \
 if ($batch -match '[&|<>^%!]') { continue }; \
-if ((Get-Item -LiteralPath $batch).Length -gt ";
+$size = (Get-Item -LiteralPath $batch).Length; \
+if ($size -gt ";
 const ALIASES_AFTER_SIZE: &str = ") { continue }; \
 $text = Get-Content -LiteralPath $batch -Raw -ErrorAction Ignore; \
+if ($text.Length -ne $size) { continue }; \
 if ($text -cnotmatch '";
 const ALIASES_AFTER_SHAPE: &str = "') { continue }; \
 $program = Join-Path -Path $shim.DirectoryName -ChildPath $Matches[1]; \
@@ -923,6 +925,8 @@ mod tests {
         assert!(refused(&all, &text.replace("%*", "%* & node")));
         assert!(refused(&all, &text.replace("\"%dp0%\\", "\"%dp0%\\..\\")));
         assert!(refused(&all, ""));
+        assert!(refused(&all, &format!("\u{feff}{text}")));
+        assert!(refused(&all, &format!("{text}\u{e9}")));
         assert!(behind_scripts(NPM, LISTED_ENDINGS, &all).is_empty());
     }
 
@@ -977,7 +981,8 @@ mod tests {
             script.contains(&format!("-cnotmatch '{shape}')")),
             "{script}"
         );
-        assert!(script.contains(".Length -gt 4096)"), "{script}");
+        assert!(script.contains("if ($size -gt 4096)"), "{script}");
+        assert!(script.contains("if ($text.Length -ne $size)"), "{script}");
         let (files, batch, text) = npm_install(NPM, "claude", "a$(calc)'; calc; '.exe");
         let texts = [(batch.as_str(), text.as_str())];
         let words = behind_scripts_reading(NPM, LISTED_ENDINGS, &held(&files), &texts);

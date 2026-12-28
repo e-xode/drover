@@ -203,11 +203,12 @@ Windows PC reached over SSH has not been tried on a real PC yet.
     signature;
   - the `.cmd` file is in the folder of that script, and either `node.exe` is there too, or
     (since 0.10.4) the `.cmd` file is exactly what `npm` writes for a package that ships a
-    program: its eight fixed lines, then one line `"%dp0%\node_modules\…\name.exe" %*` that
-    names an existing `.exe` under that folder, with no `..` and nothing after `%*`. This is
-    the case of `@anthropic-ai/claude-code`, `@opencode/cli` and `opencode-ai`, whose `.cmd`
-    files never start `node`. The file is read, 4096 bytes at most, and nothing of it is put
-    on a command line.
+    program: its eight fixed lines, then one line `"%dp0%\…\name.exe" %*` that names an
+    existing `.exe` anywhere under that folder (for `npm`, in `node_modules`), each name of its
+    path made of letters, digits, `.`, `_`, `-` and `@` and not starting with a dot, with no
+    `..` and nothing after `%*`. This is the case of `@anthropic-ai/claude-code`,
+    `@opencode/cli` and `opencode-ai`, whose `.cmd` files never start `node`. The file is
+    read, 4096 bytes at most, and nothing of it is put on a command line.
 
   What does not work, and is left as it is:
   - **a `.cmd` file that starts `node` by name, without `node.exe` beside it** (an agent whose

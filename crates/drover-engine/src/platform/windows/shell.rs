@@ -137,9 +137,25 @@ fn shell_in(
     environment: &[(OsString, OsString)],
     size: Size,
 ) -> Result<Terminal, Failure> {
+    shell_aliasing(
+        program,
+        directory,
+        environment,
+        size,
+        aliases(environment).as_deref(),
+    )
+}
+
+fn shell_aliasing(
+    program: &Path,
+    directory: &Path,
+    environment: &[(OsString, OsString)],
+    size: Size,
+    aliases: Option<&str>,
+) -> Result<Terminal, Failure> {
     let command = program
         .to_str()
-        .and_then(|program| shell_command(program, aliases(environment).as_deref()))
+        .and_then(|program| shell_command(program, aliases))
         .ok_or(Failure::Io(ErrorKind::InvalidInput))?;
     Ok(open(
         &command,
@@ -288,6 +304,55 @@ mod tests {
         }
     }
 
+    #[test]
+    fn powershell_itself_refuses_a_batch_file_it_does_not_read_as_the_engine_does() {
+        let refused = (
+            "Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)",
+            "refused-UnauthorizedAccess",
+        );
+        let typed = ("claude /d /c echo claude-%DROVER_SHOWN%-given", "");
+        let alone = [NO_ALIAS, SHOWN, typed, refused];
+        let aliased = [
+            SHOWN,
+            (
+                "claude /d /c echo claude-%DROVER_SHOWN%-given",
+                "claude-program-42-given",
+            ),
+        ];
+        let script = session_aliases(&["claude"]).unwrap();
+        let shells = [
+            under("SystemRoot", &SYSTEM_SHELL),
+            under("ProgramFiles", &NEWER_SHELL),
+        ];
+        for shell in shells.iter().flatten() {
+            let second = format!("{} & node", one_program("claude"));
+            for (mark, command, with_program) in [
+                ("\u{feff}", one_program("claude"), true),
+                ("", second, true),
+                ("", one_program("claude"), false),
+            ] {
+                let home = tempfile::tempdir().unwrap();
+                installed_by_npm(home.path(), "claude", &command, with_program);
+                let batch = home.path().join("claude.cmd");
+                let text = format!("{mark}{}", shim_text(&command));
+                fs::write(&batch, text).unwrap();
+                let environment = given(home.path(), "Restricted");
+                let place = env::temp_dir();
+                let terminal =
+                    shell_aliasing(shell, &place, &environment, WIDE, Some(&script)).unwrap();
+                let text = shown_by(terminal, &[], &alone);
+                assert!(!text.contains("claude-program-42"), "{command}: {text:?}");
+            }
+            let home = tempfile::tempdir().unwrap();
+            installed_by_npm(home.path(), "claude", &one_program("claude"), true);
+            let environment = given(home.path(), "Restricted");
+            let place = env::temp_dir();
+            let terminal =
+                shell_aliasing(shell, &place, &environment, WIDE, Some(&script)).unwrap();
+            shown_by(terminal, &[], &aliased);
+        }
+    }
+
     fn given(programs: &Path, policy: &str) -> Vec<(OsString, OsString)> {
         let usual = env::var_os(SEARCH_VARIABLE).unwrap_or_default();
         let folders = [programs.to_path_buf()]
@@ -319,6 +384,10 @@ mod tests {
         let program = under("SystemRoot", &SYSTEM_SHELL).unwrap();
         let place = env::temp_dir();
         let terminal = shell_in(&program, &place, &given(programs, policy), WIDE).unwrap();
+        shown_by(terminal, &[EDITION], steps)
+    }
+
+    fn shown_by(terminal: Terminal, first: &[(&str, &str)], steps: &[(&str, &str)]) -> String {
         let Terminal {
             console,
             shell,
@@ -335,7 +404,7 @@ mod tests {
             }
         });
         let mut text = String::new();
-        for (typed, wanted) in [EDITION].iter().chain(steps) {
+        for (typed, wanted) in first.iter().chain(steps) {
             (&input).write_all(format!("{typed}\r").as_bytes()).unwrap();
             let deadline = Instant::now() + PATIENCE;
             while !text.contains(*wanted) {
