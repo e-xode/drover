@@ -9,27 +9,38 @@ function press(key) {
 }
 
 describe('full screen', () => {
-  it('enters and leaves with F11, with no session open', () => {
+  it('enters and leaves with F11, with no session open', async () => {
     const apply = vi.fn()
     const { fullscreen, onKeyDown } = useFullscreen({ apply, userAgent: DESKTOP })
     const event = press('F11')
-    onKeyDown(event)
+    await onKeyDown(event)
     expect(fullscreen.value).toBe(true)
     expect(event.stopPropagation).toHaveBeenCalled()
-    onKeyDown(press('F11'))
+    await onKeyDown(press('F11'))
     expect(fullscreen.value).toBe(false)
     expect(apply.mock.calls).toEqual([[true], [false]])
   })
 
-  it('leaves Escape to the terminal', () => {
+  it('leaves Escape to the terminal', async () => {
     const apply = vi.fn()
     const { fullscreen, toggle, onKeyDown } = useFullscreen({ apply, userAgent: DESKTOP })
-    toggle()
+    await toggle()
     const event = press('Escape')
     onKeyDown(event)
     expect(fullscreen.value).toBe(true)
     expect(event.preventDefault).not.toHaveBeenCalled()
     expect(event.stopPropagation).not.toHaveBeenCalled()
+  })
+
+  it('keeps its state when the window refuses', async () => {
+    const failure = new Error('refused')
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const apply = vi.fn().mockRejectedValue(failure)
+    const { fullscreen, toggle } = useFullscreen({ apply, userAgent: DESKTOP })
+    await toggle()
+    expect(fullscreen.value).toBe(false)
+    expect(report).toHaveBeenCalledWith(failure)
+    report.mockRestore()
   })
 
   it('is not offered on Android', () => {

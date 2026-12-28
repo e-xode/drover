@@ -18,6 +18,12 @@ All notable changes to Drover are documented here. The format follows
   when everything fits. The terminal keeps a thin mark at the right of the text, shown while the
   pointer is over it or while it scrolls, with the same number of columns as before.
 
+### Fixed
+
+- F11 no longer moves the keyboard into the terminal while a dialog is open or a text field has
+  it: what was being typed, a passphrase for instance, could reach the remote shell.
+- When the window refuses to change, the full screen button keeps showing the real state.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

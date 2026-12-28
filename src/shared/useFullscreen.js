@@ -6,9 +6,10 @@ export function useFullscreen({ apply, userAgent }) {
   const fullscreen = ref(false)
 
   async function toggle() {
-    fullscreen.value = !fullscreen.value
+    const next = !fullscreen.value
     try {
-      await apply(fullscreen.value)
+      await apply(next)
+      fullscreen.value = next
     } catch (err) {
       console.error(err)
     }
@@ -18,7 +19,7 @@ export function useFullscreen({ apply, userAgent }) {
     if (available && isFullscreenShortcut(event)) {
       event.preventDefault()
       event.stopPropagation()
-      toggle()
+      return toggle()
     }
   }
 
