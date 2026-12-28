@@ -156,9 +156,9 @@ On a tag, `installers` signs the session engine for Windows, then the applicatio
 its uninstaller and the installer with Azure Artifact Signing, through a short-lived GitHub
 identity: no signing secret is stored. Signing is done by two jobs of their own, one for the engine
 and one for the application: each takes a compiled file, compiles nothing, and only they may ask
-for that identity. Each fails unless the certificate names E-XODE. By hand, the `sign`
-switch does the same from a branch that Azure trusts; without it the artifact is named
-`drover-windows-<version>-unsigned`. SmartScreen may still warn until the signed application is known to it.
+for that for that identity. Each fails unless the certificate names E-XODE. A run by hand signs
+too: its `sign` switch is on unless unticked, for a branch that Azure does not trust, and the
+artifact is then named `drover-windows-<version>-unsigned`. SmartScreen may still warn until the signed application is known to it.
 
 ## GitHub Actions
 

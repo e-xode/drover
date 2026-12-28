@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       sign:
-        description: Sign the Windows installer (needs a branch that Azure trusts)
+        description: Sign the Windows installer (untick on a branch that Azure does not trust)
         type: boolean
-        default: false
+        default: true
       linux:
         description: Build the Linux packages
         type: boolean
