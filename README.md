@@ -34,8 +34,11 @@ Press **F11** and the whole of Drover takes the screen, on a computer. On a narr
 and the terminal take turns; on a touch screen, a small bar adds Ctrl, Esc, Tab and the arrows.
 
 Small things are taken care of too. Paste an image and it is copied to the machine, with its path
-typed for you. Ctrl+Backspace erases a word and Ctrl+Shift+C copies the selection. The interface speaks
-English and French.
+typed for you. Ctrl+Backspace erases a word. What you select is copied when you release the
+button, and what Claude Code or OpenCode copies arrives in the clipboard of your computer (hold
+Shift to select by yourself while a program uses the mouse); a machine can write to your
+clipboard from the tab you are looking at, never read it. The interface speaks English and
+French.
 
 ## What your machines need
 
@@ -65,8 +68,10 @@ it.
   socket only your account can reach, under `/tmp/drover-<uid>/`. It never listens on the network,
   writes no terminal content to disk, and exits when its last tab is closed. Sessions are lost when
   the machine restarts, as with `tmux`.
-- **Scrolling** in an engine tab is the terminal's own: the wheel does not make a round trip to the
-  machine.
+- **Scrolling** in an engine tab is the terminal's own while a program writes line after line, as
+  a shell or Claude Code do: the wheel does not make a round trip to the machine. A program that
+  draws the whole screen and takes the wheel (OpenCode, Claude Code in full-screen rendering)
+  scrolls by itself: each notch goes to the machine and comes back.
 - **Sessions already in `tmux`** stay listed and usable, before and after the engine is installed.
   New sessions and tabs open in the engine.
 - **Updates**: Drover never replaces or stops an engine by itself, so that an update of the
@@ -76,8 +81,11 @@ it.
   `drover-engine` process that ends with the last of them. With a home folder shared by several
   machines this holds only for the machine you update from: close the tabs of the others first,
   because replacing the file may stop their engine.
-- **What a tab says about its program**: Claude Code and OpenCode 2 report whether they are
-  working, waiting for you, finished or in error (Program Status Protocol, OSC 7501). The engine
+- **What a tab says about its program**: Claude Code, and OpenCode 2.1.0 or later, report whether
+  they are working, waiting for you, finished or in error (Program Status Protocol, OSC 7501).
+  OpenCode reports a failed run as failed only from 2.6.0 and with
+  `"experimental": {"terminal-results": true}` in its `cli.json`, and only for a session you were
+  not looking at; otherwise a failed run shows as finished, as does a cancelled one. The engine
   keeps that state, never the text that comes with it, and lists it with the tab. It is what the
   program wrote, not something Drover checked.
 - **If the file is gone while the engine still runs**, Drover says so and offers to install it
@@ -176,6 +184,11 @@ A Vue 3 interface with xterm.js, in a Tauri 2 shell, around a Rust core that han
 the session engine or `tmux` (`crates/drover-engine`, a static Linux binary carried inside the
 application). A tab kept by `tmux` is a `tmux` session named `drv_<session>_<kind>_<n>`, which you
 can also attach to from any terminal; Drover leaves your other `tmux` sessions out of its list.
+So that a program can copy from such a tab, Drover turns `allow-passthrough` on for that tab when
+it opens it. The option stays on that `tmux` window after you detach, and replaces an `off` you
+had set on it; nothing else in your `tmux` changes: a program that writes a bare OSC 52 there,
+without the `tmux` wrapper or `tmux load-buffer -w`, copies only if your own configuration has
+`set-clipboard on`.
 
 To look around without a machine, run the interface with preview data (Node.js 24):
 

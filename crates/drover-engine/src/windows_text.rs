@@ -1,7 +1,11 @@
 const PIPE_WORD: &str = "drover-engine";
 const NAMESPACE_MAX: usize = 64;
 const DIRECTORY_MAX: usize = 4096;
-const AGENTS: [&str; 2] = ["claude", "opencode"];
+const AGENTS: [(&str, &str); 3] = [
+    ("claude", "claude"),
+    ("opencode", "opencode"),
+    ("opencode2", "opencode"),
+];
 const PROGRAM_ENDINGS: [&str; 3] = [".exe", ".cmd", ".bat"];
 
 fn plain(character: char) -> bool {
@@ -39,7 +43,10 @@ pub fn agent_program(file: &str) -> Option<&'static str> {
         .iter()
         .find_map(|ending| name.strip_suffix(ending))
         .unwrap_or(&name);
-    AGENTS.into_iter().find(|agent| *agent == stem)
+    AGENTS
+        .into_iter()
+        .find(|(program, _)| *program == stem)
+        .map(|(_, agent)| agent)
 }
 
 fn option_word(word: &str) -> bool {
@@ -121,12 +128,15 @@ mod tests {
         assert_eq!(agent_program("claude.exe"), Some("claude"));
         assert_eq!(agent_program(r"C:\Tools\OpenCode.EXE"), Some("opencode"));
         assert_eq!(agent_program("claude.cmd"), Some("claude"));
+        assert_eq!(agent_program("opencode2.cmd"), Some("opencode"));
+        assert_eq!(agent_program(r"C:\Tools\OpenCode2.exe"), Some("opencode"));
         assert_eq!(agent_program("claude"), Some("claude"));
         for other in [
             "pwsh.exe",
             "node.exe",
             "claude-helper.exe",
             "notclaude.exe",
+            "opencode3.exe",
             "",
         ] {
             assert_eq!(agent_program(other), None, "{other:?}");

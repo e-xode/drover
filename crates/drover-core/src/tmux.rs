@@ -16,9 +16,10 @@ const STATE_MARKER: &str = "//state";
 const TMUX_ROWS_MARKER: &str = "__drover_tmux";
 const FOREGROUND_MARKER: &str = "__drover_foreground";
 const STARTING_SECONDS: u64 = 10;
-const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p }"#;
+const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } if (p == "opencode2") p = "opencode"; if (p == "claude" || p == "opencode") print "__drover_foreground|" $4 "|" p }"#;
 const HAS_TMUX: &str = "command -v tmux >/dev/null 2>&1";
 const SILENT_EXIT: &str = "exit 1";
+const OPENCODE_ALIAS: &str = "opencode2";
 
 fn guard() -> String {
     format!(
@@ -182,7 +183,10 @@ fn program(word: &str) -> &str {
 }
 
 fn agent(word: &str) -> Option<TabKind> {
-    TabKind::parse(program(word)).filter(|kind| *kind != TabKind::Bash)
+    match program(word) {
+        OPENCODE_ALIAS => Some(TabKind::Opencode),
+        name => TabKind::parse(name).filter(|kind| *kind != TabKind::Bash),
+    }
 }
 
 fn running_kind(current: &str, foreground: &str) -> Option<TabKind> {
@@ -470,7 +474,9 @@ pub fn kill_command(tmux_name: &str) -> Result<String, CoreError> {
 
 pub fn attach_command(tmux_name: &str, history: u32) -> Result<String, CoreError> {
     let engine = engine_cli::attach_command(tmux_name, history)?;
-    let tmux = format!("exec tmux -u attach-session -t '={tmux_name}'");
+    let tmux = format!(
+        "tmux set-option -w -t '={tmux_name}:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '={tmux_name}'"
+    );
     Ok(format!(
         "{}; {}",
         engine_cli::locate(),
@@ -537,6 +543,9 @@ mod tests {
             ("claude", "", TabKind::Claude),
             ("2.1.358", "claude", TabKind::Claude),
             ("node", "opencode", TabKind::Opencode),
+            ("opencode2", "", TabKind::Opencode),
+            ("node", "opencode2", TabKind::Opencode),
+            ("opencode3", "", TabKind::Bash),
             ("bash", "claude", TabKind::Claude),
             ("vim", "", TabKind::Bash),
             ("bash", "", TabKind::Bash),
@@ -566,6 +575,9 @@ mod tests {
             "13 13 13 pts/4 node server.js claude",
             "14 14 14 pts/5 node --flag /x/claude",
             "15 14 14 pts/6 claude",
+            "16 16 16 pts/7 node /usr/local/bin/opencode2 --continue",
+            "17 17 17 pts/8 opencode2",
+            "18 18 18 pts/9 opencode3",
         ];
         let mut filter = Command::new("awk")
             .arg(FOREGROUND_FILTER)
@@ -582,7 +594,7 @@ mod tests {
         let output = filter.wait_with_output().unwrap();
         assert_eq!(
             String::from_utf8(output.stdout).unwrap(),
-            "__drover_foreground|pts/1|opencode\n__drover_foreground|pts/3|claude\n__drover_foreground|pts/5|claude\n"
+            "__drover_foreground|pts/1|opencode\n__drover_foreground|pts/3|claude\n__drover_foreground|pts/5|claude\n__drover_foreground|pts/7|opencode\n__drover_foreground|pts/8|opencode\n"
         );
     }
 
@@ -816,7 +828,7 @@ mod tests {
     fn a_tab_is_reached_where_it_lives() {
         let attach = attach_command("drv_api_bash_1", 5000).unwrap();
         assert!(attach.ends_with(
-            "own drv_api_bash_1; case $? in 0) exec \"$e\" attach drv_api_bash_1 --history 5000;; 1) exec tmux -u attach-session -t '=drv_api_bash_1';; *) if tmux has-session -t '=drv_api_bash_1' 2>/dev/null; then exec tmux -u attach-session -t '=drv_api_bash_1'; else exit 1; fi;; esac"
+            "own drv_api_bash_1; case $? in 0) exec \"$e\" attach drv_api_bash_1 --history 5000;; 1) tmux set-option -w -t '=drv_api_bash_1:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '=drv_api_bash_1';; *) if tmux has-session -t '=drv_api_bash_1' 2>/dev/null; then tmux set-option -w -t '=drv_api_bash_1:' allow-passthrough on 2>/dev/null; exec tmux -u attach-session -t '=drv_api_bash_1'; else exit 1; fi;; esac"
         ));
         let kill = kill_command("drv_api_bash_1").unwrap();
         assert!(kill.ends_with(
@@ -1486,6 +1498,24 @@ mod tests {
             );
             let asked = fs::read_to_string(beside.0.path().join("asked")).unwrap();
             assert_eq!(asked, "version\nversion\nversion\n");
+        }
+
+        #[test]
+        fn a_tmux_tab_passes_on_what_its_program_copies_and_leaves_the_server_alone() {
+            const RECORDING: &str = "case \"$*\" in *has-session*) exit 0;; *attach-session*) echo attached-to-tmux;; *) echo \"$*\" >> \"$HOME/options\";; esac";
+            let attach = attach_command("drv_old_bash_1", 5000).unwrap();
+            assert!(!attach.contains("set-clipboard") && !attach.contains(" -s "));
+            let machine = Machine::new(None, true);
+            let home = machine.0.path();
+            program(&home.join("bin/tmux"), RECORDING);
+            assert_eq!(
+                machine.runs(&attach),
+                (true, "attached-to-tmux\n".to_string())
+            );
+            assert_eq!(
+                fs::read_to_string(home.join("options")).unwrap(),
+                "set-option -w -t =drv_old_bash_1: allow-passthrough on\n"
+            );
         }
     }
 }

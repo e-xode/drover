@@ -1,7 +1,11 @@
 use std::fs;
 
 const INTERPRETERS: [&str; 4] = ["node", "bun", "sh", "bash"];
-const AGENTS: [&str; 2] = ["claude", "opencode"];
+const AGENTS: [(&str, &str); 3] = [
+    ("claude", "claude"),
+    ("opencode", "opencode"),
+    ("opencode2", "opencode"),
+];
 const SCRIPT_WORDS: usize = 3;
 
 fn program(word: &str) -> &str {
@@ -20,7 +24,10 @@ pub fn agent(words: &[&str]) -> Option<&'static str> {
     } else {
         first
     };
-    AGENTS.into_iter().find(|agent| *agent == name)
+    AGENTS
+        .into_iter()
+        .find(|(program, _)| *program == name)
+        .map(|(_, agent)| agent)
 }
 
 pub fn agent_of(process: i32) -> Option<&'static str> {
@@ -60,7 +67,7 @@ mod tests {
 
     #[test]
     fn only_the_name_of_an_agent_is_read_from_a_command_line() {
-        let cases: [(&[&str], Option<&str>); 9] = [
+        let cases: [(&[&str], Option<&str>); 12] = [
             (
                 &[
                     "node",
@@ -70,6 +77,9 @@ mod tests {
                 ],
                 Some("opencode"),
             ),
+            (&["node", "/usr/local/bin/opencode2"], Some("opencode")),
+            (&["opencode2", "--continue"], Some("opencode")),
+            (&["opencode3"], None),
             (&["mysql", "-pnot-to-be-read"], None),
             (&["/bin/bash", "/tmp/claude"], Some("claude")),
             (&["node", "server.js", "claude"], None),

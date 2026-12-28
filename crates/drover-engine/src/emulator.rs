@@ -435,6 +435,22 @@ mod tests {
     }
 
     #[test]
+    fn what_a_program_copies_reaches_the_client_once_and_whole() {
+        let ended_by_bell = "seen\x1b]52;c;Y2Fmw6kg8J+YgA==\x07after";
+        let from_opencode = "seen\x1b]52;c;Y2Fmw6kg8J+YgA==\x1b\\after";
+        for sample in [ended_by_bell, from_opencode].map(str::as_bytes) {
+            for cut in 0..=sample.len() {
+                let mut emulator = Emulator::new(SIZE);
+                let mut relayed = emulator.feed(&sample[..cut]);
+                relayed.extend(emulator.feed(&sample[cut..]));
+                assert_eq!(relayed, sample, "cut at {cut}");
+                let replayed = emulator.snapshot(LINES_MAX);
+                assert!(!replayed.windows(4).any(|part| part == b"]52;"));
+            }
+        }
+    }
+
+    #[test]
     fn one_costly_sequence_ends_a_piece() {
         let mut emulator = Emulator::new(SIZE);
         let mut released = Vec::new();
