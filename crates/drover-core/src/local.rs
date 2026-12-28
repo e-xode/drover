@@ -328,6 +328,14 @@ pub struct LocalEngine {
     running: Mutex<Option<Child>>,
 }
 
+fn written_whole(incoming: &Path, binary: &[u8]) -> Result<(), CoreError> {
+    write_new(incoming, binary).map_err(|_| engine_cli::install_failure("write"))?;
+    if fs::read(incoming).ok().as_deref() != Some(binary) {
+        return Err(engine_cli::install_failure("digest"));
+    }
+    Ok(())
+}
+
 impl LocalEngine {
     pub fn at(system: &'static str, file: PathBuf, images: PathBuf) -> Self {
         Self {
@@ -511,9 +519,7 @@ impl LocalEngine {
         }
         let incoming = folder.join(format!("{INCOMING}.{}.{}", process::id(), file.name));
         forget(&incoming)?;
-        let written =
-            write_new(&incoming, file.binary).map_err(|_| engine_cli::install_failure("write"));
-        let placed = written.and_then(|()| {
+        let placed = written_whole(&incoming, file.binary).and_then(|()| {
             let moved = if present {
                 swap(&incoming, &path, !cfg!(windows))
             } else {
@@ -525,6 +531,17 @@ impl LocalEngine {
         placed.and(cleared)
     }
 
+    fn repair_beside(&self, engine: &BundledEngine, found: Option<&str>) -> Result<(), CoreError> {
+        let offered = engine_cli::offered_version(engine.version)?;
+        if found.map(engine_cli::read_version).transpose()? != Some(offered) {
+            return Ok(());
+        }
+        engine
+            .console
+            .iter()
+            .try_for_each(|file| self.place_beside(file, true))
+    }
+
     fn bring(
         &self,
         engine: &BundledEngine,
@@ -533,10 +550,7 @@ impl LocalEngine {
     ) -> Result<(), CoreError> {
         let expected = engine_cli::version_line(engine_cli::offered_version(engine.version)?);
         self.reserved_folder()?;
-        write_new(incoming, engine.binary).map_err(|_| engine_cli::install_failure("write"))?;
-        if fs::read(incoming).ok().as_deref() != Some(engine.binary) {
-            return Err(engine_cli::install_failure("digest"));
-        }
+        written_whole(incoming, engine.binary)?;
         let said = says_version(incoming).map_err(|_| engine_cli::install_failure("run"))?;
         if said != expected && !said.starts_with(&format!("{expected} build ")) {
             return Err(engine_cli::install_failure("run"));
@@ -563,7 +577,7 @@ impl LocalEngine {
         let found = self.installed()?;
         let judged = engine_cli::judge_needing(found.as_deref(), engine.version, self.needed())?;
         if judged == Survey::Installed {
-            return Ok(());
+            return self.repair_beside(engine, found.as_deref());
         }
         for left in entries_named(self.folder()?, ASIDE) {
             let _ = fs::remove_file(&left);
@@ -895,12 +909,29 @@ mod tests {
             fs::write(folder.join("conpty.dll"), b"changed since").unwrap();
             computer
                 .engine
-                .install(&with_its_console(LATEST, "0.10.0"))
+                .install(&with_its_console(NEWER, "0.9.0"))
                 .unwrap();
             assert_eq!(
                 fs::read(folder.join("conpty.dll")).unwrap(),
                 b"changed since"
             );
+        }
+
+        #[test]
+        fn installing_the_same_version_again_repairs_its_console_files() {
+            let whole = ["OpenConsole.exe", "conpty.dll", "drover-engine"];
+            let computer = empty();
+            let folder = computer.engine.file.parent().unwrap().to_path_buf();
+            let engine = with_its_console(LATEST, "0.10.0");
+            computer.engine.install(&engine).unwrap();
+            fs::write(folder.join("conpty.dll"), b"cut sho").unwrap();
+            fs::remove_file(folder.join("OpenConsole.exe")).unwrap();
+            computer.engine.install(&engine).unwrap();
+            for file in CONSOLE {
+                assert_eq!(fs::read(folder.join(file.name)).unwrap(), file.binary);
+            }
+            assert_eq!(fs::read(&computer.engine.file).unwrap(), LATEST);
+            assert_eq!(sorted(computer.folder()), whole);
         }
 
         #[test]

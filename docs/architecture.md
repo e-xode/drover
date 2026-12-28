@@ -177,7 +177,9 @@ for itself and loses a reply typed to a program; this console host passes both.
 
 - **Placing them**: `LocalEngine::install` and `Drover::install_on_windows` place the two files
   before the engine. A file is written under another name, compared (bytes on this computer,
-  SHA-256 in `windows_cli::console_script` on a machine), then given its name. A file already
+  SHA-256 in `windows_cli::console_script` on a machine), then given its name. On this computer,
+  `LocalEngine::install` asked again with the version already installed puts back a console file
+  that is missing or differs (`repair_beside`); over SSH that install changes nothing. A file already
   there is kept, whatever it holds, unless the click replaces an older engine: then one that
   differs is moved aside and replaced, and put back if that fails.
 - **Using them**: once per daemon, `shell::console_host` computes the SHA-256 of both files beside

@@ -87,9 +87,10 @@ exceptions, and no other:
 signature), never committed and never signed by us. The same two SHA-256 are in
 `engine_bundle::CONSOLE_FILES` and `windows_text::CONSOLE_FILES`. The core places the files beside
 the engine, checked before they take their name; a file already there is kept, and only the click
-that replaces an older engine replaces one that differs. The engine uses them only when both have
+that replaces an older engine replaces one that differs (on this computer, also an install asked
+again for the engine version already there, which puts back a file that is missing or differs). The engine uses them only when both have
 the pinned SHA-256, loads the library by an absolute path with its imports from `System32`
-(`drover_winsys::Host`, the only unsafe code), and otherwise runs the tab in the console of the
+(`drover_winsys::Host`; unsafe code stays in `drover-winsys`), and otherwise runs the tab in the console of the
 system, without states. Linux builds and `scripts/check.sh` need none of these files.
 
 **Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.

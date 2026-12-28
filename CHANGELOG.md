@@ -27,7 +27,9 @@ All notable changes to Drover are documented here. The format follows
   in `System32` only. A file that is missing or different is left alone and the tabs run in the
   console of Windows as before, without states.
 - **A file already there is never overwritten** by an install. Only your click on the update of
-  an older engine replaces a console file that differs.
+  an older engine replaces a console file that differs. On this computer, an install asked again
+  for the version already there puts back a console file that is missing or differs; over SSH
+  it changes nothing.
 - **The reply to a program is written only in that console host**, in one attempt that never
   waits (a full input drops it), once per program until something is typed into the tab, and
   never when the shell of the tab is the only program in it, which is where PowerShell would
@@ -118,7 +120,7 @@ All notable changes to Drover are documented here. The format follows
   does, gave back something else, the damaged entry stayed, and every new attempt to create or
   import a key was refused. On Linux the key is now handed over as text, a key that does not read
   back as written is removed at once, and the keys already stored by earlier versions still load.
-  The keys imported for a machine are stored the same way.
+  The keys imported for a machine are stored the same way. Not tried against a real keychain yet.
 - A stored key that cannot be read is said so, with the choice to replace it by a new key, after a
   confirmation, or by a key you already have. A key that can be read is never replaced by a new
   one.
