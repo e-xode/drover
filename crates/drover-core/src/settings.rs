@@ -1,4 +1,5 @@
 use crate::error::CoreError;
+use crate::theme::{known_or_night, readable_custom, Appearance, CustomTheme, ThemeName};
 use serde::{Deserialize, Serialize};
 
 const FONT_SIZES: std::ops::RangeInclusive<u16> = 6..=48;
@@ -26,6 +27,17 @@ pub enum Renderer {
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub language: Language,
+    #[serde(
+        skip_serializing_if = "is_default",
+        deserialize_with = "known_or_night"
+    )]
+    pub theme: ThemeName,
+    #[serde(
+        rename = "customTheme",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "readable_custom"
+    )]
+    pub custom_theme: Option<CustomTheme>,
     pub terminal: TerminalSettings,
 }
 
@@ -71,6 +83,24 @@ impl Settings {
         {
             return Err(CoreError::InvalidInput("fontFamily".to_string()));
         }
+        Ok(())
+    }
+
+    pub fn appearance(&self) -> Appearance {
+        Appearance::of(self.theme, self.custom_theme.as_ref())
+    }
+
+    pub fn choose_theme(&mut self, name: ThemeName) {
+        if name == ThemeName::Custom && self.custom_theme.is_none() {
+            self.custom_theme = Some(CustomTheme::from(&self.appearance()));
+        }
+        self.theme = name;
+    }
+
+    pub fn customize(&mut self, custom: CustomTheme) -> Result<(), CoreError> {
+        custom.check()?;
+        self.custom_theme = Some(custom);
+        self.theme = ThemeName::Custom;
         Ok(())
     }
 }

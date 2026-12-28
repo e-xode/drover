@@ -2,6 +2,8 @@ import { textToBytes } from '../shared/bytes'
 import { isValidSessionName } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
+import { appearanceOf, customOf, customProblem, shippedAppearance } from '../shared/theme'
+import { CUSTOM, DEFAULT_THEME, THEME_NAMES } from '../shared/themes'
 
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
 const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewHostKeyPreviewHostKeyPreviewHostK'
@@ -103,6 +105,22 @@ function banner(tmuxName) {
   return lines[kind].join('\r\n')
 }
 
+function previewTheme(params) {
+  const theme = THEME_NAMES.includes(params.get('theme')) ? params.get('theme') : DEFAULT_THEME
+  if (!params.has('custom')) {
+    return { theme }
+  }
+  const customTheme = customOf(shippedAppearance(params.get('custom')))
+  if (params.has('typo')) {
+    customTheme.ui.accent = params.get('typo')
+  }
+  return { theme, customTheme }
+}
+
+function copyOf(custom) {
+  return { base: custom.base, ui: { ...custom.ui }, terminal: { ...custom.terminal } }
+}
+
 export function createMockBackend(search) {
   const params = new URLSearchParams(search)
   const key = {
@@ -111,7 +129,7 @@ export function createMockBackend(search) {
     needsPassphrase: params.get('storage') === 'passphrase',
     storage: params.get('storage') || 'keyring'
   }
-  const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language }
+  const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params) }
   const canImport = params.get('import') !== 'off'
   const machines = params.has('empty')
     ? []
@@ -387,6 +405,26 @@ export function createMockBackend(search) {
       }
       settings.language = language
       return { ...settings }
+    },
+    themeGet: async () => appearanceOf(settings),
+    async themeChoose(name) {
+      if (!THEME_NAMES.includes(name)) {
+        return fail('invalid_input')
+      }
+      if (name === CUSTOM && !settings.customTheme) {
+        settings.customTheme = customOf(appearanceOf(settings))
+      }
+      settings.theme = name
+      return appearanceOf(settings)
+    },
+    async themeCustomize(custom) {
+      const problem = customProblem(custom)
+      if (problem) {
+        return fail('invalid_input', problem)
+      }
+      settings.customTheme = copyOf(custom)
+      settings.theme = CUSTOM
+      return appearanceOf(settings)
     },
     machinesList: async () => machines.map((machine) => ({ ...machine })),
     async machineProbe(host) {

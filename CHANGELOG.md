@@ -4,6 +4,43 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.14.0] - 2026-12-28
+
+### Added
+
+- **Themes.** The settings window has a new section, « Appearance », with six choices: Night
+  (the look Drover always had, unchanged), Day, Modern dark, Modern light, Solarized light and
+  Custom. A choice applies at once to the whole window, the terminals already open included,
+  and is kept in `~/.drover/config.json` (`"theme"`); nothing is written while it is Night.
+  Custom opens an editor under the list: the theme it starts from, then each of its 36 colours
+  with a picker and its hexadecimal value; every valid change is shown and written at once.
+  The same values are in `"customTheme"` of the configuration file and can be edited there: a
+  value that is missing or badly written takes the one of the starting theme, the editor says
+  which, and a typing error in a colour never stops Drover. Changing the starting theme
+  replaces the 36 values by its own. At start-up the last theme is put back before the
+  application loads, so the window does not show Night first.
+  Each theme is one file of `themes/`, read by the interface, by the terminal and by the core.
+  The interface pairs of every theme pass WCAG 2.1 (4.5 for text, 3 for an icon). In every
+  theme but Night, the terminal raises to 4.5 the contrast of a text colour that would be
+  under it on the background (xterm.js `minimumContrastRatio`); measured on the development
+  server with the terminal drawn without the graphics card, 121 columns by 49 lines,
+  scrolling coloured text: 7 to 9 ms of script for five lines instead of 6.6, the higher
+  figure for Solarized light where almost every colour is corrected; not measured with the
+  graphics card, nor on Windows. Night keeps the ratio 1 and costs what it did.
+  **A program already running keeps the colours it chose**: Claude Code and OpenCode ask the
+  terminal for its background when they start, so restart the agent, or use its own theme
+  command, after going from a dark theme to a light one. The 16 colours of the terminal and
+  its default text change at once.
+  Seen in the preview only, in a headless Chromium at 1280 and 390 pixels wide, in French and
+  English. Not tried: an installed application on Linux, Windows or Android; the colour
+  picker of WebKitGTK and of the Android WebView (the hexadecimal field does not need it);
+  Claude Code and OpenCode on a light background; the title bar of the window and the Android
+  system bars, which still follow the system and not the theme. A version before this one
+  refuses a configuration file that has `theme` or `customTheme`: choose Night and remove
+  `customTheme` before going back.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added

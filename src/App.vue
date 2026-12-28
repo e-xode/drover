@@ -15,6 +15,7 @@ import { errorKey } from './shared/errors'
 import { keptSessions } from './shared/kept'
 import { selectionKey } from './shared/names'
 import { movingStates } from './shared/states'
+import { applyAppearance } from './shared/theme'
 import { useFullscreen } from './shared/useFullscreen'
 import { useWindowPulse } from './shared/usePulse'
 import { actions, fleet, findSession, startPolling, stopPolling } from './stores/fleet'
@@ -63,6 +64,11 @@ watch(
   (language) => {
     locale.value = resolveLocale(language)
   }
+)
+
+watch(
+  () => fleet.appearance,
+  (appearance) => applyAppearance(appearance)
 )
 
 watch(

@@ -58,6 +58,22 @@ read; an invalid file is an error and is left as it is. A machine without `hostK
 (`host_key_unknown`) until the user has checked the key. The `machines.json` of version 0.1.0 is
 taken over at the first start and renamed `machines.json.bak`.
 
+## Themes
+
+One JSON file per theme in `themes/` (`scheme`, `minimumContrast`, 15 colours of the interface
+under `ui`, 21 of the terminal under `terminal`, named as xterm.js names them). No other file
+holds a colour. `theme.rs` embeds the files, knows the closed list of names, reads `theme` and
+`customTheme` of the settings and answers the theme to show (`theme_get`, `theme_choose`,
+`theme_customize`): an unknown name is Night, and a custom value that is not `#rrggbb`
+(`#rrggbbaa` for `overlay`) takes the one of its base and is listed in `ignored`, without making
+the file invalid. What the interface asks to save is refused unless it is complete and valid. The
+interface (`src/shared/theme.js`) turns that answer into CSS custom properties on the root
+element, which every `$color-*` of `variables.scss` points to, and into the `theme` and
+`minimumContrastRatio` of each terminal. Night is also in the style sheet, generated from its
+file by `vite.config.js`, and `public/theme-boot.js` puts back the last theme applied, kept in
+local storage, before the application loads: only checked hexadecimal values are ever written
+into a style. `src/backend/mock.js` resolves the same way for the preview.
+
 ## Host keys
 
 Adding a machine starts with a handshake that authenticates nothing and returns the presented host

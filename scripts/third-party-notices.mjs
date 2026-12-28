@@ -41,6 +41,8 @@ const BUNDLED_WITH_INSTALLERS = [
   { name: 'Microsoft WebView2 loader (Windows)', licence: 'BSD-3-Clause', source: 'https://www.nuget.org/packages/Microsoft.Web.WebView2', files: ['webview2-loader'] },
   { name: 'NSIS (Windows installer)', licence: 'Zlib AND bzip2-1.0.6 AND CPL-1.0', source: 'https://nsis.sourceforge.io', files: ['nsis'] },
   { name: 'AndroidX, Material Components and Kotlin libraries (Android)', licence: 'Apache-2.0', source: 'https://maven.google.com and https://github.com/JetBrains/kotlin', files: ['Apache-2.0'] },
+  { name: 'Colours of the themes « Modern dark » and « Modern light », after the Dark Modern and Light Modern themes of Visual Studio Code; the amber and the red of the interface of the light one were darkened', licence: 'MIT', source: 'https://github.com/microsoft/vscode/tree/main/extensions/theme-defaults', files: ['vscode-themes'] },
+  { name: 'Colours of the theme « Solarized light », after Solarized by Ethan Schoonover; the text and the state colours of the interface were darkened', licence: 'MIT', source: 'https://github.com/altercation/solarized', files: ['solarized'] },
   { name: 'WebKitGTK, GTK, GLib and the other system libraries of the AppImage', licence: 'LGPL-2.0-or-later, LGPL-2.1-or-later, GPL-2.0-or-later (JBIG-KIT) and others', source: 'https://sources.debian.org', files: ['LGPL-2.0', 'LGPL-2.1'] }
 ]
 

@@ -9,6 +9,7 @@ use drover_core::machines::{Machine, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
 use drover_core::settings::{Language, Settings};
 use drover_core::ssh::Probe;
+use drover_core::theme::{Appearance, CustomTheme, ThemeName};
 use drover_core::tmux::{Listing, Session, Tab};
 use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
 use serde::Serialize;
@@ -216,6 +217,21 @@ async fn settings_get(drover: Shared<'_>) -> Result<Settings, CoreError> {
 #[tauri::command]
 async fn settings_language(drover: Shared<'_>, language: Language) -> Result<Settings, CoreError> {
     drover.set_language(language)
+}
+
+#[tauri::command]
+async fn theme_get(drover: Shared<'_>) -> Result<Appearance, CoreError> {
+    drover.appearance()
+}
+
+#[tauri::command]
+async fn theme_choose(drover: Shared<'_>, name: ThemeName) -> Result<Appearance, CoreError> {
+    drover.choose_theme(name)
+}
+
+#[tauri::command]
+async fn theme_customize(drover: Shared<'_>, custom: CustomTheme) -> Result<Appearance, CoreError> {
+    drover.customize_theme(custom)
 }
 
 #[tauri::command]
@@ -468,6 +484,9 @@ pub fn run() {
             machine_test,
             settings_get,
             settings_language,
+            theme_get,
+            theme_choose,
+            theme_customize,
             machines_list,
             machine_probe,
             machine_add,
