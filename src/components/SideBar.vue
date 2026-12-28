@@ -1,14 +1,16 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { errorKey } from '../shared/errors'
 import { suggestSessionName } from '../shared/names'
 import { moved } from '../shared/order'
+import { machineState, sessionState, waitingCount } from '../shared/states'
 import { useDragOrder } from '../shared/useDragOrder'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
+import StateMark from './StateMark.vue'
 
 const emit = defineEmits(['add-machine', 'review-host-key', 'edit-machine', 'navigate'])
 const { t } = useI18n()
@@ -16,6 +18,8 @@ const renaming = ref(null)
 const failure = ref(null)
 const creating = ref(null)
 const collapsed = ref(readCollapsed())
+const waiting = computed(() => waitingCount(fleet))
+const nextLabel = computed(() => t('states.next', { count: waiting.value }, waiting.value))
 const MACHINES = 'machines'
 const SESSIONS = 'sessions:'
 const { drag, press, forgetDrag, filterClick } = useDragOrder(drop)
@@ -120,13 +124,17 @@ function isSelected(machineId, session) {
   return fleet.selection?.machineId === machineId && fleet.selection?.session === session
 }
 
-function isActive(session) {
-  return session.tabs.some((tab) => tab.idleSeconds < 60)
-}
-
 function open(machineId, session) {
   actions.select(machineId, session)
   emit('navigate')
+}
+
+function openNextWaiting() {
+  const target = actions.openNextWaiting()
+  if (target) {
+    setCollapsed(target.machineId, false)
+    emit('navigate')
+  }
 }
 
 function errorOf(machineId) {
@@ -158,6 +166,10 @@ function isConnecting(machineId) {
   <nav class="sidebar" :class="{ 'sidebar--dragging': drag }" :aria-label="t('sessions.menu')" @pointerdown.capture="forgetDrag" @click.capture="filterClick">
     <header class="sidebar__header">
       <span class="sidebar__brand">{{ t('app.name') }}</span>
+      <button v-if="waiting > 0" class="button button--ghost sidebar__waiting" type="button" :title="nextLabel" :aria-label="nextLabel" @click="openNextWaiting">
+        <AppIcon class="sidebar__waiting-mark" name="waiting" />
+        <span class="sidebar__waiting-count">{{ waiting }}</span>
+      </button>
     </header>
 
     <div class="sidebar__list">
@@ -186,7 +198,7 @@ function isConnecting(machineId) {
             <span class="machine__label">{{ machine.label }}</span>
             <template v-if="isCollapsed(machine.id) && fleet.status[machine.id]?.state === 'ok'">
               <span class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
-              <span v-if="sessionsOf(machine.id).some(isActive)" class="session__activity" role="img" :aria-label="t('sessions.active')" :title="t('sessions.active')"></span>
+              <StateMark v-if="machineState(fleet, machine.id)" :name="machineState(fleet, machine.id)" />
             </template>
           </span>
           <button class="button button--ghost button--icon" type="button" :title="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
@@ -267,7 +279,7 @@ function isConnecting(machineId) {
               @dblclick="startRename(machine.id, session.name)"
             >
               <span class="session__name">{{ session.label }}</span>
-              <span v-if="isActive(session)" class="session__activity" :title="t('sessions.active')"></span>
+              <StateMark v-if="sessionState(fleet, machine.id, session)" :name="sessionState(fleet, machine.id, session)" />
               <span class="session__count" role="img" :aria-label="tabCount(session)" :title="tabCount(session)">{{ session.tabs.length }}</span>
             </button>
           </li>

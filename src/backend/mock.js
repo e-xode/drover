@@ -19,7 +19,35 @@ function fail(code, message) {
 }
 
 function tab(session, kind, index, idleSeconds, directory = '/home/dev', engine = true) {
-  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds, title: '', directory, engine }
+  return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds, title: '', directory, engine, state: null }
+}
+
+function inState(name, kind, since, item) {
+  return { ...item, state: { name, kind: kind || null, since } }
+}
+
+function machine(id, label, host, user) {
+  return { id, label, host, port: 22, user, hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT, local: false }
+}
+
+function everyState(machines, sessions) {
+  const api = sessions.m1[0]
+  api.tabs.push(inState('waiting', 'question', 1002, tab('api', 'opencode', 3, 40)), inState('done', '', 1003, { ...tab('api', 'bash', 4, 200), title: 'tests' }))
+  sessions.m1.push(
+    { name: 'docs', label: 'docs', tabs: [inState('done', '', 1004, tab('docs', 'claude', 1, 600))] },
+    { name: 'billing', label: 'billing', tabs: [inState('failed', '', 1005, tab('billing', 'claude', 1, 700)), tab('billing', 'bash', 2, 900)] },
+    { name: 'notes', label: 'notes', tabs: [tab('notes', 'bash', 1, 900)] }
+  )
+  sessions.m2 = [
+    { name: 'release', label: 'release', tabs: [inState('waiting', 'permission', 1006, tab('release', 'claude', 1, 30)), tab('release', 'bash', 2, 900)] },
+    { name: 'logs', label: 'logs', tabs: [tab('logs', 'bash', 1, 900)] }
+  ]
+  machines.push(machine('m8', 'Runner', 'runner.example.test', 'ci'), machine('m9', 'Workshop', 'slow.example.test', 'me'))
+  sessions.m8 = [
+    { name: 'nightly', label: 'nightly', tabs: [inState('working', '', 1007, tab('nightly', 'claude', 1, 2))] },
+    { name: 'bench', label: 'bench', tabs: [inState('done', '', 1008, tab('bench', 'opencode', 1, 400))] }
+  ]
+  sessions.m9 = []
 }
 
 function tmuxSessions() {
@@ -51,14 +79,14 @@ export function createMockBackend(search) {
   const machines = params.has('empty')
     ? []
     : [
-        { id: 'm1', label: 'Dev server', host: 'dev.example.test', port: 22, user: 'dev', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT },
-        { id: 'm2', label: 'Staging', host: 'staging.example.test', port: 22, user: 'deploy', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT },
-        { id: 'm3', label: 'Laptop', host: 'laptop.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT }
+        machine('m1', 'Dev server', 'dev.example.test', 'dev'),
+        machine('m2', 'Staging', 'staging.example.test', 'deploy'),
+        machine('m3', 'Laptop', 'laptop.example.test', 'me')
       ]
   const sessions = {
     m1: [
-      { name: 'api', label: 'api', tabs: [tab('api', 'claude', 1, 4), tab('api', 'bash', 2, 300)] },
-      { name: 'web-front', label: 'web-front', tabs: [tab('web-front', 'opencode', 1, 900)] }
+      { name: 'api', label: 'api', tabs: [inState('working', '', 1000, tab('api', 'claude', 1, 4)), tab('api', 'bash', 2, 300)] },
+      { name: 'web-front', label: 'web-front', tabs: [inState('waiting', 'permission', 1001, tab('web-front', 'opencode', 1, 900))] }
     ],
     m2: [],
     m3: null
@@ -67,23 +95,27 @@ export function createMockBackend(search) {
   const latency = Number(params.get('latency') || 0)
   const tested = new Map()
 
+  if (params.has('states') && machines.length) {
+    everyState(machines, sessions)
+  }
+
   if (params.has('refused')) {
-    machines.push({ id: 'm4', label: 'Storage', host: 'refused.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
+    machines.push(machine('m4', 'Storage', 'refused.example.test', 'me'))
     sessions.m4 = []
   }
 
   if (params.has('notmux')) {
-    machines.push({ id: 'm6', label: 'Bare', host: 'notmux.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
+    machines.push(machine('m6', 'Bare', 'notmux.example.test', 'me'))
     sessions.m6 = []
   }
 
   if (params.has('engine')) {
-    machines.push({ id: 'm7', label: 'Build', host: 'engine.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
+    machines.push(machine('m7', 'Build', 'engine.example.test', 'me'))
     sessions.m7 = tmuxSessions()
   }
 
   if (params.has('windows')) {
-    machines.push({ id: 'm5', label: 'Desk', host: 'windows.example.test', port: 22, user: 'me', hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT })
+    machines.push(machine('m5', 'Desk', 'windows.example.test', 'me'))
     sessions.m5 = []
   }
 
@@ -109,6 +141,10 @@ export function createMockBackend(search) {
       return params.get('engine')
     }
     return host.startsWith('notmux') && !lacksTmux(host) ? 'engine_required' : null
+  }
+
+  function isOutdated(host) {
+    return host.startsWith('staging') && (params.has('states') || params.has('outdated')) && !engines.has(host)
   }
 
   function stateOf(machineId) {
@@ -248,8 +284,16 @@ export function createMockBackend(search) {
       }
       return { algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT, publicKey: HOST_KEY, checkCommand: CHECK_COMMAND, windows: host.startsWith('windows') }
     },
-    async machineAdd(machine) {
-      const added = { ...machine, id: `m${nextMachine}`, hostKeyFingerprint: FINGERPRINT }
+    localAvailable: async () => params.get('local') !== 'off',
+    async machineAddLocal(label) {
+      const added = { id: `m${nextMachine}`, label, host: '', port: 0, user: '', hostKey: '', hostKeyFingerprint: '', local: true }
+      nextMachine += 1
+      machines.push(added)
+      sessions[added.id] = []
+      return { ...added }
+    },
+    async machineAdd(form) {
+      const added = { ...form, id: `m${nextMachine}`, hostKeyFingerprint: FINGERPRINT, local: false }
       nextMachine += 1
       machines.push(added)
       sessions[added.id] = []
@@ -286,13 +330,18 @@ export function createMockBackend(search) {
       if (lacksTmux(host)) {
         return fail('tmux_missing')
       }
+      if (host.startsWith('slow')) {
+        return new Promise(() => {})
+      }
       if (sessions[machineId] === null) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
       }
       const code = engineState(host)
       return {
         sessions: (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) })),
-        engine: code ? { code, message: code } : null
+        engine: code ? { code, message: code } : null,
+        outdated: isOutdated(host),
+        windowsBuild: null
       }
     },
     async machinesOrder(ids) {

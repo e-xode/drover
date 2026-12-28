@@ -4,8 +4,10 @@ import { normalizeError } from '../shared/errors'
 import { IMPORT_KEY, keySource } from '../shared/keys'
 import { selectionKey } from '../shared/names'
 import { inOrder } from '../shared/order'
+import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
+import { nextWaiting } from '../shared/states'
 
 const POLL_INTERVAL_MS = 5000
 const DEFAULT_COLS = 120
@@ -21,12 +23,13 @@ export const fleet = reactive({
   status: {},
   engine: {},
   selection: null,
-  activeTab: {}
+  activeTab: {},
+  seen: readSeen()
 })
 
 let pollTimer = null
 
-export function createFleetActions(api = backend, state = fleet) {
+export function createFleetActions(api = backend, state = fleet, storage = undefined) {
   const pendingOrder = {}
   const listing = {}
   const listingNext = {}
@@ -64,15 +67,57 @@ export function createFleetActions(api = backend, state = fleet) {
     reconcileSelection()
   }
 
-  function showListing(machineId, { sessions, engine }) {
+  function showListing(machineId, { sessions, engine, outdated, windowsBuild }) {
     const refusal = engine && normalizeError(engine)
     const complete = !refusal || ['engine_required', 'engine_unusable'].includes(refusal.code)
     const shown = complete ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
-    state.status[machineId] = { state: 'ok', error: null, needs: refusal }
+    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated), windowsBuild: windowsBuild ?? null }
     if (!refusal) {
       forgetInstallError(machineId)
+      forgetSeen(machineId, sessions)
     }
+  }
+
+  function keepSeen(kept) {
+    const stale = Object.keys(state.seen).filter((key) => !kept(key))
+    if (stale.length === 0) {
+      return
+    }
+    stale.forEach((key) => delete state.seen[key])
+    writeSeen(state.seen, storage)
+  }
+
+  function forgetSeen(machineId, sessions) {
+    if (renaming) {
+      return
+    }
+    const finished = new Map(
+      sessions.flatMap((session) => session.tabs.filter((tab) => tab.state?.name === 'done').map((tab) => [seenKey(machineId, tab.tmuxName), tab.state.since]))
+    )
+    keepSeen((key) => !key.startsWith(seenKey(machineId, '')) || finished.get(key) === state.seen[key])
+  }
+
+  function markSeen(machineId, tab) {
+    const key = seenKey(machineId, tab.tmuxName)
+    if (tab.state?.name !== 'done' || state.seen[key] === tab.state.since) {
+      return
+    }
+    state.seen[key] = tab.state.since
+    writeSeen(state.seen, storage)
+  }
+
+  function renameSeen(machineId, session, name) {
+    const before = seenKey(machineId, `drv_${session}_`)
+    const moved = Object.keys(state.seen).filter((key) => key.startsWith(before))
+    if (moved.length === 0) {
+      return
+    }
+    moved.forEach((key) => {
+      state.seen[seenKey(machineId, `drv_${name}_`) + key.slice(before.length)] = state.seen[key]
+      delete state.seen[key]
+    })
+    writeSeen(state.seen, storage)
   }
 
   function forgetInstallError(machineId) {
@@ -170,6 +215,7 @@ export function createFleetActions(api = backend, state = fleet) {
     delete state.sessions[machineId]
     delete state.status[machineId]
     delete state.engine[machineId]
+    keepSeen((key) => !key.startsWith(seenKey(machineId, '')))
     reconcileSelection()
   }
 
@@ -363,6 +409,7 @@ export function createFleetActions(api = backend, state = fleet) {
     } finally {
       renaming = false
     }
+    renameSeen(machineId, session, name)
     const previousKey = selectionKey(machineId, session)
     const activeTab = state.activeTab[previousKey]
     if (activeTab) {
@@ -388,6 +435,15 @@ export function createFleetActions(api = backend, state = fleet) {
 
   function selectTab(machineId, session, tmuxName) {
     state.activeTab[selectionKey(machineId, session)] = tmuxName
+  }
+
+  function openNextWaiting() {
+    const target = nextWaiting(state)
+    if (target) {
+      select(target.machineId, target.session)
+      selectTab(target.machineId, target.session, target.tmuxName)
+    }
+    return target
   }
 
   async function addSession(machineId) {
@@ -454,6 +510,8 @@ export function createFleetActions(api = backend, state = fleet) {
     refreshSessions,
     select,
     selectTab,
+    markSeen,
+    openNextWaiting,
     addSession,
     addTab,
     renameTab,

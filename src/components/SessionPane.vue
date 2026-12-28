@@ -1,13 +1,15 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
 import { tabLabel } from '../shared/names'
+import { stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
 import KeyBar from './KeyBar.vue'
+import StateMark from './StateMark.vue'
 
 const props = defineProps({
   machine: { type: Object, required: true },
@@ -26,6 +28,27 @@ const error = ref('')
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
 const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
+const root = ref(null)
+const waiting = computed(() => waitingCount(fleet))
+const menuLabel = computed(() => (waiting.value > 0 ? t('sessions.menuWaiting', { count: waiting.value }, waiting.value) : t('sessions.menu')))
+
+function seeActiveTab() {
+  const tab = props.session.tabs.find((item) => item.tmuxName === props.activeTab)
+  if (tab && document.visibilityState === 'visible' && root.value?.offsetParent) {
+    actions.markSeen(props.machine.id, tab)
+  }
+}
+
+watch(() => [props.session, props.activeTab], seeActiveTab)
+onMounted(() => {
+  document.addEventListener('visibilitychange', seeActiveTab)
+  seeActiveTab()
+})
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', seeActiveTab))
+
+function stateOf(tab) {
+  return tabState(fleet, props.machine.id, tab)
+}
 
 watch(
   () => props.focused,
@@ -88,9 +111,12 @@ async function stop(tab) {
 </script>
 
 <template>
-  <section class="session-pane">
+  <section ref="root" class="session-pane">
     <header v-show="!focused" class="session-pane__bar">
-      <button class="button button--ghost button--icon session-pane__menu" type="button" :aria-label="t('sessions.menu')" @click="emit('open-menu')"><AppIcon name="menu" /></button>
+      <button class="button button--ghost button--icon session-pane__menu" type="button" :title="menuLabel" :aria-label="menuLabel" @click="emit('open-menu')">
+        <AppIcon name="menu" />
+        <span v-if="waiting > 0" class="session-pane__pip" aria-hidden="true"></span>
+      </button>
       <div class="session-pane__tabs" role="tablist">
         <div v-for="tab in session.tabs" :key="tab.tmuxName" class="tab" :class="{ 'tab--active': tab.tmuxName === activeTab }">
           <InlineRename
@@ -113,7 +139,8 @@ async function stop(tab) {
             @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
             @dblclick="renaming = tab.tmuxName"
           >
-            {{ label(tab) }}
+            <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" />
+            <span class="tab__title">{{ label(tab) }}</span>
           </button>
           <button class="tab__close" type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
         </div>

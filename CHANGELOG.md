@@ -8,6 +8,14 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
+- Session states. Each tab shows what its agent is doing: working (rising pebbles, grey), waiting
+  for you (amber), finished (a sprout, cleared once you have looked at the tab) or failed (red);
+  nothing at rest. A session, and a folded machine, show the most urgent one only, in the order
+  waiting, failed, finished, working. Every mark has a text for screen readers, and nothing is
+  animated.
+- A counter at the top of the sidebar gives the number of sessions that wait for you and opens
+  the next one on the right tab, unfolding its machine; it is absent when nothing waits. On a
+  phone, the menu button carries an amber dot instead.
 - A tab kept by the Drover engine tells what its program reports about itself: working, waiting
   for you (a permission, a question, a sign-in), finished or failed. Claude Code and OpenCode 2
   report it through the Program Status Protocol (OSC 7501); a shell, an older agent or a `tmux`
@@ -25,6 +33,8 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
+- The connection dot of a machine is neutral: full when connected, hollow while connecting, red
+  when the connection failed. The green dot "active in the last minute" is replaced by the states.
 - The engine answers a program that asks whether it understands status reports, with the fixed
   reply of the protocol, on that program's input. It is the only thing the engine ever writes to a
   program, and nothing is added to what the program displays.

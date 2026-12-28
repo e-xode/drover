@@ -8,7 +8,7 @@ export function withKnownEngineTabs(listed, known) {
   known.forEach((session, position) => {
     const kept = session.tabs
       .filter((tab) => tab.engine && !shown.has(tab.tmuxName))
-      .map((tab) => ({ ...tab, idleSeconds: Number.POSITIVE_INFINITY }))
+      .map((tab) => ({ ...tab, state: null }))
     if (kept.length === 0) {
       return
     }

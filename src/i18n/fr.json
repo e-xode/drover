@@ -95,7 +95,7 @@
     "identityUnreadable": "Aucun code commençant par SHA256: dans ce texte.",
     "authorizeRun": "1. Sur cette machine, connecté en tant que {user}, lancez :",
     "authorizeExpect": "Elle doit répondre « Drover: key added for {user} ».",
-    "authorizeTest": "2. Revenez ici et testez. Si tout va bien, cette fenêtre se ferme et la machine affiche un point vert.",
+    "authorizeTest": "2. Revenez ici et testez. Si tout va bien, cette fenêtre se ferme.",
     "test": "Tester la connexion",
     "testing": "Test en cours…",
     "stillRefused": "Toujours refusée à {time}. Vérifiez que la commande a répondu avec le nom {user}.",
@@ -111,13 +111,25 @@
   "sessions": {
     "count": "{count} session | {count} sessions",
     "tabs": "{count} onglet | {count} onglets",
-    "active": "Active dans la dernière minute",
     "empty": "Choisissez une session à gauche, ou créez-en une sur une machine.",
     "addTab": "Ajouter un onglet",
     "closeTab": "Arrêter cet onglet",
     "menu": "Machines et sessions",
+    "menuWaiting": "Machines et sessions : {count} session vous attend | Machines et sessions : {count} sessions vous attendent",
     "rename": "Nouveau nom de la session",
     "renameTab": "Nouveau nom de l'onglet"
+  },
+  "states": {
+    "working": "Travaille",
+    "waiting": "Vous attend",
+    "done": "A terminé",
+    "failed": "A échoué",
+    "waitingFor": {
+      "permission": "Attend votre autorisation",
+      "question": "Attend votre réponse",
+      "auth": "Attend que vous vous connectiez"
+    },
+    "next": "Ouvrir la session qui vous attend | Ouvrir la suivante des {count} sessions qui vous attendent"
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {
