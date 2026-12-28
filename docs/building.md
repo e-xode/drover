@@ -1,20 +1,51 @@
 # Building
 
-Linux and Android packages are built on the development server with the scripts of this
-repository; the Windows installer is built by GitHub Actions. The scripts are the same everywhere:
-CI calls them too.
+What a release holds is built by GitHub Actions: a version tag builds the Windows installer and
+the Linux packages and publishes them. The scripts of this repository build the Linux and Android
+packages on the development server, for testing; they are the same everywhere, CI calls them too.
 
 | Target | Where | Command | Output |
 | --- | --- | --- | --- |
-| Linux (`.deb`, `.AppImage`) | development server | `./scripts/build-linux.sh` | `artifacts/linux/` |
-| Android (`.apk` and `.aab`, arm64) | development server | `./scripts/build-android.sh` | `artifacts/android/` |
-| Windows (NSIS `-setup.exe`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact, draft release |
+| Windows (NSIS `-setup.exe`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
+| Linux (`.deb`, `.AppImage`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
+| Linux, for testing | development server | `./scripts/build-linux.sh` | `artifacts/linux/` |
+| Android (`.apk` and `.aab`, arm64) | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
 
-A version tag builds all three and creates a **draft** GitHub Release holding the Windows
-installer; `./scripts/release-upload.sh` adds the Linux and Android files built on the server. The
-Android package of the workflow is signed with a test key and never goes to a release. The app
-bundle (`.aab`) is for Google Play only and never goes to a release either:
-[google-play.md](google-play.md).
+## Releases
+
+A tag `vX.Y.Z` pushed on a commit of `main` publishes the GitHub Release of that version, with no
+other step. The run is named `release vX.Y.Z`. Not tried yet: the first tag pushed after this
+change is the first run of the job that publishes.
+
+- **Before anything is built**, the job `version` fails unless the tag is `v` followed by the
+  version of the tree (`X.Y.Z`, nothing after it), the commit is on `main`, no published release
+  carries the tag, and `CHANGELOG.md` has one dated, non-empty section `## [X.Y.Z] - YYYY-MM-DD`.
+  That section, written by `scripts/release-notes.mjs`, becomes the text of the release.
+- **What is published**: `Drover_<version>_x64-setup.exe`, signed; `Drover_<version>_amd64.deb`;
+  `Drover_<version>_amd64.AppImage`; `SHA256SUMS-windows` and `SHA256SUMS-linux`. Nothing else,
+  and nothing built on the development server.
+- **How**: the job `publish` is the only one that may write to the repository, and it runs no code
+  of the repository. It takes the files of the same run, compares them with the checksums the
+  jobs that built them announced, fills a draft release, reads back the name, size and SHA-256 of
+  each file from GitHub, checks that the tag still names the commit that was built, and only then
+  makes the release public.
+- **No Android in a release.** The Android job never runs on a tag. A run by hand builds a package
+  and an app bundle signed with a test key, for testing only; the app bundle (`.aab`) signed with
+  the upload key is for Google Play: [google-play.md](google-play.md).
+
+When a release run fails:
+
+- A fault that is not in the sources (a runner, the network, the signing service): re-run the
+  failed jobs of the same run. The engine files and the application to sign are kept one day, the
+  installers and the release notes seven days; past that, re-run all the jobs. `publish` takes up
+  the draft it left, and refuses a draft that someone else wrote or that holds another file: delete
+  that draft, then re-run.
+- A fault in the sources: fix it on `main` and release a new patch version. A tag is never moved
+  or pushed again, and a published release is never changed: `publish` refuses a tag that no
+  longer names the commit it built, and a tag that already has a published release.
+
+A run by hand is named `test build <branch>`, with `Windows UNSIGNED, not for release` when its
+`sign` switch is off. It publishes nothing: its installers are workflow artifacts.
 
 ## Build options
 
@@ -134,7 +165,7 @@ Build directories, deleted by the scripts after use:
 `~/.config/drover/android-release.jks` (password in `android-release.password`, mode 600, same
 directory). Otherwise it signs with a throw-away test key and names the files `*-testkey.apk` and
 `*-testkey.aab`: the package installs, but the next build cannot update it in place, and neither
-file is ever uploaded to a release or to Google Play. The bundle is signed with `jarsigner`, the
+file ever goes to Google Play. No Android file goes to a GitHub release. The bundle is signed with `jarsigner`, the
 package with `apksigner`, both with the same key.
 
 `./scripts/android-keystore.sh` creates the release keystore once. Keep a copy somewhere safe:
@@ -162,7 +193,7 @@ artifact is then named `drover-windows-<version>-unsigned`. SmartScreen may stil
 
 ## GitHub Actions
 
-Pull requests run `checks` on Linux only. `installers` builds Windows, Linux and Android, on a
-version tag as by hand, where each target can be switched off. Linux is built there in the same
-Debian container as on the server, so that the AppImage carries the libraries its notices name.
-No schedule, no matrix, no macOS.
+Pull requests run `checks` on Linux only. `installers` builds Windows and Linux on a version tag,
+and by hand Windows, Linux and Android, where each target can be switched off. Linux is built
+there in the same Debian container as on the server, so that the AppImage carries the libraries
+its notices name. No schedule, no matrix, no macOS.

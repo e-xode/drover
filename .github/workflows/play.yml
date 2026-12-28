@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Number of the installers run whose Android app bundle is sent (empty to send no bundle)
+        description: Number of the installers run, started by hand on main, whose Android app bundle is sent (empty to send no bundle)
         type: string
         default: ''
       listing:
@@ -64,8 +64,8 @@ jobs:
           [ "$path" = ".github/workflows/installers.yml" ] || { echo "not a run of installers"; exit 1; }
           [ "$conclusion" = "success" ] || { echo "the run did not succeed"; exit 1; }
           [ "$repository" = "$GITHUB_REPOSITORY" ] || { echo "the run is from another repository"; exit 1; }
-          case "$event" in workflow_dispatch|push) ;; *) echo "the run was started by $event"; exit 1 ;; esac
-          case "$ref" in main|v[0-9]*) ;; *) echo "the run is neither of main nor of a version tag"; exit 1 ;; esac
+          [ "$event" = "workflow_dispatch" ] || { echo "the run was started by $event, not by hand"; exit 1; }
+          [ "$ref" = "main" ] || { echo "the run is not of main"; exit 1; }
           gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'drover-android-*' -D "$RUNNER_TEMP/android"
           bundles="$(find "$RUNNER_TEMP/android" -name '*.aab')"
           [ "$(printf '%s\n' "$bundles" | grep -c .)" = 1 ] || { echo "expected one app bundle"; exit 1; }

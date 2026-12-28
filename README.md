@@ -133,11 +133,11 @@ What to know before you add it:
 - **No confirmation from the system.** Adding this computer and opening its tabs ask for nothing
   outside Drover's own window: no key, no host key, no system prompt. Whatever drives the
   interface of Drover can therefore open a terminal on this computer, under your account.
-- **The SSH agent depends on how the engine was started.** On Linux a tab keeps the agent of your
-  desktop session (`SSH_AUTH_SOCK`) only when the engine that runs was not started from an SSH
-  session. If an engine started over SSH is still running on this computer, with tabs open, the
-  tabs you open from the desktop do not have the agent until that engine has ended. On Windows a
-  tab never keeps it.
+- **The SSH agent depends on how the engine was started.** On Linux a tab gets the
+  `SSH_AUTH_SOCK` that the running engine had when it started, and none if that engine was started
+  from an SSH session. Opening Drover from the desktop does not change an engine that is already
+  running: its tabs have the agent of your desktop session only once that engine has ended and
+  the desktop has started the next one. On Windows a tab never keeps it.
 - **The clipboard reaches this computer.** A program on any machine can write to your clipboard
   from the tab you are looking at. What you then paste into a tab of this computer runs on this
   computer: look at what you paste.
@@ -184,8 +184,40 @@ then add it in Drover with that port. This path has not been tried yet.
 | Linux | `.deb`, `.AppImage` | Built; little tried so far. |
 | Android | `.apk` (arm64) | An early version was built; not yet tried on a phone. Uses a single key, created in the application. |
 
-There is no macOS version. No release is published yet: you can
-[build the installers](docs/building.md) yourself.
+There is no macOS version.
+
+## Download
+
+Each version, from 0.10.0 on, is published on the
+[releases page](https://github.com/e-xode/drover/releases) with these files:
+
+| File | For |
+| --- | --- |
+| `Drover_<version>_x64-setup.exe` | Windows x86_64, installer signed by E-XODE |
+| `Drover_<version>_amd64.deb` | Debian, Ubuntu and their relatives, x86_64 |
+| `Drover_<version>_amd64.AppImage` | other x86_64 Linux systems |
+| `SHA256SUMS-windows`, `SHA256SUMS-linux` | the SHA-256 of the files above |
+
+- **AppImage**: make the file executable before starting it,
+  `chmod +x Drover_<version>_amd64.AppImage`.
+- **Android** is not in the releases: [build the package](docs/building.md) yourself.
+- **To check a download**, put the checksum file in the same folder. On Linux, a line ending in
+  `OK` for the file you took:
+
+  ```bash
+  sha256sum --check --ignore-missing SHA256SUMS-linux
+  ```
+
+  On Windows, in PowerShell, the value shown must be the one of `SHA256SUMS-windows`, whatever
+  the case of its letters:
+
+  ```powershell
+  (Get-FileHash .\Drover_<version>_x64-setup.exe -Algorithm SHA256).Hash
+  Get-Content .\SHA256SUMS-windows
+  ```
+
+  The checksums come from the same page as the files: they tell a damaged download, not a
+  replaced release. The signature of the Windows installer names its publisher, E-XODE.
 
 ## Configuration
 
@@ -251,7 +283,7 @@ Then open <http://localhost:1420>.
 | Lint, unit tests, front-end build | `npm run validate` |
 | Everything CI checks | `./scripts/check.sh` |
 | Linux, Android packages | `./scripts/build-linux.sh`, `./scripts/build-android.sh` |
-| Windows installer | GitHub Actions, workflow `installers` |
+| Released installers (Windows, Linux) | GitHub Actions, workflow `installers`, on a version tag |
 
 More in [architecture](docs/architecture.md), [building](docs/building.md), the
 [privacy policy](docs/privacy.md) and the [changelog](CHANGELOG.md).
