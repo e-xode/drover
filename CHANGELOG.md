@@ -21,7 +21,8 @@ All notable changes to Drover are documented here. The format follows
 - **An `.rpm` package for Fedora and its relatives**, `Drover-<version>-1.x86_64.rpm`, beside the
   `.deb` and the AppImage in each release, built by the same job and named in
   `SHA256SUMS-linux`. Like the `.deb`, it carries none of the system libraries and is not
-  signed.
+  signed. It was installed with `dnf` in a Fedora 43 container and its libraries resolved;
+  the application was not run there, and no other `rpm` system was tried.
 
 ### Changed
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
-import { readSeen } from '../../src/shared/seen'
+import { readSeen, seenKey } from '../../src/shared/seen'
 import { machineState, mostUrgent, movingStates, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
 import { createFleetActions } from '../../src/stores/fleet'
 
@@ -89,6 +89,18 @@ describe('session states', () => {
     state.status.m1 = { state: 'busy', error: null }
     expect(machineState(state, 'm1')).toBe('failed')
     expect(waitingCount(state)).toBe(waiting)
+  })
+
+  it('counts a session that waits even when a seen failure outranks it', async () => {
+    const { state } = await setup()
+    const before = waitingCount(state)
+    const tabs = sessionOf(state, 'm1', 'api').tabs
+    const [failed, waiting] = tabs
+    failed.state = { name: 'failed', kind: null, since: 7 }
+    waiting.state = { name: 'waiting', kind: 'permission', since: 7 }
+    state.seen[seenKey('m1', failed.tmuxName)] = 7
+    expect(sessionState(state, 'm1', sessionOf(state, 'm1', 'api'))).toBe('failedSeen')
+    expect(waitingCount(state)).toBe(before)
   })
 
   it('counts the sessions that wait, not their tabs', async () => {

@@ -51,5 +51,5 @@ export function machineState(fleet, machineId) {
 }
 
 export function waitingCount(fleet) {
-  return fleet.machines.flatMap((machine) => (fleet.sessions[machine.id] || []).filter((session) => sessionState(fleet, machine.id, session) === 'waiting')).length
+  return fleet.machines.flatMap((machine) => (fleet.sessions[machine.id] || []).filter((session) => session.tabs.some((tab) => tabState(fleet, machine.id, tab) === 'waiting'))).length
 }
