@@ -47,8 +47,7 @@ const GROK_EVENTS: [(&str, &str); 4] = [
     ("StopFailure", "failed"),
     ("SessionEnd", "clear"),
 ];
-const KIMI_EVENTS: [(&str, &str); 8] = [
-    ("UserPromptSubmit", "working"),
+const KIMI_EVENTS: [(&str, &str); 7] = [
     ("TurnStarted", "working"),
     ("PermissionRequest", "waiting permission"),
     ("PermissionResult", "working"),
@@ -210,9 +209,18 @@ fn kimi_joined(engine: &str) -> Option<String> {
 }
 
 fn sets_the_key_itself(text: &str) -> bool {
+    let ends_the_key = |rest: &str| {
+        let rest = rest.trim_start();
+        rest.starts_with('=') || rest.starts_with('.') || rest.starts_with(']')
+    };
     text.lines().any(|line| {
-        let rest = line.trim_start().strip_prefix(KIMI_KEY);
-        rest.is_some_and(|rest| rest.trim_start().starts_with('='))
+        let line = line.trim_start();
+        let named = line.strip_prefix('[').unwrap_or(line).trim_start();
+        let bare = named.strip_prefix(KIMI_KEY);
+        let quoted = ["\"hooks\"", "'hooks'"]
+            .into_iter()
+            .find_map(|key| named.strip_prefix(key));
+        !line.starts_with("[[") && bare.or(quoted).is_some_and(ends_the_key)
     })
 }
 
@@ -536,7 +544,7 @@ mod tests {
             assert_eq!(kimi_standing(&with, ENGINE), Standing::Installed);
             assert_eq!(kimi_with(&with, ENGINE), None);
             assert_eq!(kimi_without(&with, ENGINE).as_deref(), Some(kept));
-            assert_eq!(with.matches("[[hooks]]").count(), 8);
+            assert_eq!(with.matches("[[hooks]]").count(), 7);
         }
         let with = kimi_with(KEPT, ENGINE).unwrap();
         assert!(with.contains("[[hooks]]\nevent = \"PermissionRequest\"\ncommand = \"/home/dev/.local/share/drover/engine/drover-engine report waiting permission\"\ntimeout = 5\n"));
@@ -558,6 +566,11 @@ mod tests {
     fn a_kimi_file_that_drover_cannot_extend_or_did_not_write_is_left_alone() {
         for theirs in [
             "hooks = []\n",
+            "[hooks]\nx = 1\n",
+            "[ hooks.before ]\nx = 1\n",
+            "hooks.before = 1\n",
+            "\"hooks\" = []\n",
+            "['hooks']\n",
             "  hooks=[{ event = \"Stop\", command = \"x\" }]\n",
             "# drover: something else\n",
         ] {

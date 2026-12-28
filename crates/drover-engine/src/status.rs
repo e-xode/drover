@@ -286,7 +286,9 @@ impl Records {
 
     fn hears_the_program_itself(&mut self, report: &Report, front: Option<i32>) -> bool {
         let from_a_hook = report.id == HOOK_ID;
-        if !from_a_hook {
+        let a_reset = report.id.is_empty() && report.state == Reported::Clear;
+        let from_the_program = !from_a_hook && !a_reset;
+        if from_the_program {
             self.telling = front;
             self.kept.retain(|record| record.id != HOOK_ID);
         }
@@ -404,6 +406,21 @@ mod tests {
             records.line("drv_a_bash_1", SHELL),
             "//state|drv_a_bash_1|working||5\n"
         );
+    }
+
+    #[test]
+    fn a_reset_of_the_terminal_is_not_the_program_reporting_by_itself() {
+        let mut records = Records::default();
+        records.apply(Report::clear_everything(), AGENT, 1);
+        records.apply(Report::from_a_hook(Reported::Working), AGENT, 2);
+        assert_eq!(
+            records.line("drv_a_bash_1", AGENT),
+            "//state|drv_a_bash_1|working||2\n"
+        );
+        records.apply(Report::clear_everything(), AGENT, 3);
+        assert!(records.is_empty());
+        records.apply(Report::from_a_hook(Reported::Working), AGENT, 4);
+        assert_eq!(records.len(), 1);
     }
 
     #[test]
