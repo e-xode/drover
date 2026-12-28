@@ -2,6 +2,7 @@ use crate::error::CoreError;
 
 pub struct BundledEngine {
     pub system: &'static str,
+    pub version: &'static str,
     pub binary: &'static [u8],
     pub sha256: &'static str,
 }
@@ -58,6 +59,7 @@ mod carried {
 pub fn bundled_engine() -> Result<BundledEngine, CoreError> {
     Ok(BundledEngine {
         system: carried::SYSTEM,
+        version: env!("CARGO_PKG_VERSION"),
         binary: carried::BINARY,
         sha256: carried::sha256(),
     })

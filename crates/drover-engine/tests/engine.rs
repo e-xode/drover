@@ -1,19 +1,23 @@
 #![cfg(target_os = "linux")]
 
-use drover_core::tmux::{parse_list, Session};
-use drover_engine::protocol::{Request, Size};
+use drover_core::tmux::{parse_list, Session, StateKind, StateName, TabState};
+use drover_engine::failure::Failure;
+use drover_engine::protocol::{read_line, write_frame, write_reply, Request, Size, INPUT_FRAME};
 use drover_engine::pty::{open_pair, set_size};
-use drover_engine::runtime::{own_uid, BASE_VARIABLE};
+use drover_engine::runtime::{own_uid, BASE_VARIABLE, GENERATION};
+use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File, Permissions};
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::os::unix::fs::{symlink, FileTypeExt, PermissionsExt};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -117,8 +121,24 @@ impl Engine {
         parse_list(&self.ok(&["list"])).unwrap().sessions
     }
 
-    fn directory(&self) -> PathBuf {
+    fn folder(&self) -> PathBuf {
         self.base.path().join(format!("drover-{}", own_uid()))
+    }
+
+    fn directory(&self) -> PathBuf {
+        self.folder().join(GENERATION)
+    }
+
+    fn state(&self, tab: &str) -> Option<TabState> {
+        let sessions = self.sessions();
+        let mut tabs = sessions.iter().flat_map(|session| &session.tabs);
+        tabs.find(|listed| listed.tmux_name == tab).unwrap().state
+    }
+
+    fn wait_for_state(&self, tab: &str, name: Option<StateName>) -> Option<TabState> {
+        wait_for("the state of the tab", || {
+            Some(self.state(tab)).filter(|state| state.map(|state| state.name) == name)
+        })
     }
 
     fn socket(&self) -> PathBuf {
@@ -130,7 +150,7 @@ impl Engine {
         let serving = |process: &u32| {
             let line = fs::read(format!("/proc/{process}/cmdline")).unwrap_or_default();
             let environment = fs::read(format!("/proc/{process}/environ")).unwrap_or_default();
-            line.ends_with(b"\0serve\0")
+            line.ends_with(format!("\0serve\0{GENERATION}\0").as_bytes())
                 && String::from_utf8_lossy(&environment).contains(&variable)
         };
         let entries = fs::read_dir("/proc").unwrap();
@@ -497,9 +517,10 @@ fn the_engine_is_reachable_by_its_user_only() {
     assert!(engine.ok(&["list"]).starts_with("__drover_now|"));
     assert_eq!(engine.refused(&["has", "drv_api_bash_1"]).0, 3);
     engine.ok(&["stop"]);
-    assert!(!engine.directory().exists());
+    assert!(!engine.folder().exists());
 
     engine.ok(&["new", "drv_api_bash_1"]);
+    assert_eq!(mode(&engine.folder()), 0o700);
     assert_eq!(mode(&engine.directory()), 0o700);
     assert_eq!(mode(&engine.socket()), 0o600);
     assert!(fs::symlink_metadata(engine.socket())
@@ -511,14 +532,17 @@ fn the_engine_is_reachable_by_its_user_only() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     assert_eq!(entries, ["engine.sock"]);
+    assert_eq!(fs::read_dir(engine.folder()).unwrap().count(), 1);
 
     let unsafe_runtime = (1, "drover-engine: unsafe_runtime".to_string());
-    for open in [0o755, 0o750, 0o701] {
-        fs::set_permissions(engine.directory(), Permissions::from_mode(open)).unwrap();
-        assert_eq!(engine.refused(&["list"]), unsafe_runtime);
-        assert_eq!(engine.refused(&["new", "drv_api_bash_2"]), unsafe_runtime);
+    for folder in [engine.folder(), engine.directory()] {
+        for open in [0o755, 0o750, 0o701] {
+            fs::set_permissions(&folder, Permissions::from_mode(open)).unwrap();
+            assert_eq!(engine.refused(&["list"]), unsafe_runtime);
+            assert_eq!(engine.refused(&["new", "drv_api_bash_2"]), unsafe_runtime);
+        }
+        fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
     }
-    fs::set_permissions(engine.directory(), Permissions::from_mode(0o700)).unwrap();
     fs::set_permissions(engine.socket(), Permissions::from_mode(0o666)).unwrap();
     assert_eq!(engine.refused(&["list"]), unsafe_runtime);
     fs::set_permissions(engine.socket(), Permissions::from_mode(0o600)).unwrap();
@@ -527,15 +551,29 @@ fn the_engine_is_reachable_by_its_user_only() {
     let linked = Engine::new();
     let elsewhere = tempfile::tempdir().unwrap();
     fs::set_permissions(elsewhere.path(), Permissions::from_mode(0o700)).unwrap();
-    symlink(elsewhere.path(), linked.directory()).unwrap();
+    symlink(elsewhere.path(), linked.folder()).unwrap();
     assert_eq!(linked.refused(&["new", "drv_api_bash_1"]), unsafe_runtime);
     assert_eq!(linked.refused(&["list"]), unsafe_runtime);
     assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
     assert!(linked.daemons().is_empty());
 
+    let linked_inside = Engine::new();
+    fs::create_dir(linked_inside.folder()).unwrap();
+    fs::set_permissions(linked_inside.folder(), Permissions::from_mode(0o700)).unwrap();
+    symlink(elsewhere.path(), linked_inside.directory()).unwrap();
+    assert_eq!(
+        linked_inside.refused(&["new", "drv_api_bash_1"]),
+        unsafe_runtime
+    );
+    assert_eq!(linked_inside.refused(&["list"]), unsafe_runtime);
+    assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+    assert!(linked_inside.daemons().is_empty());
+
     let planted = Engine::new();
-    fs::create_dir(planted.directory()).unwrap();
-    fs::set_permissions(planted.directory(), Permissions::from_mode(0o700)).unwrap();
+    for folder in [planted.folder(), planted.directory()] {
+        fs::create_dir(&folder).unwrap();
+        fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
+    }
     fs::write(planted.socket(), b"").unwrap();
     fs::set_permissions(planted.socket(), Permissions::from_mode(0o600)).unwrap();
     assert_eq!(planted.refused(&["list"]), unsafe_runtime);
@@ -645,9 +683,11 @@ fn a_socket_removed_from_its_folder_is_put_back_by_the_same_daemon() {
         assert_eq!(mode(&engine.socket()), 0o600);
     }
     let aside = engine.base.path().join("moved aside");
-    fs::rename(engine.directory(), &aside).unwrap();
-    assert_eq!(engine.sessions()[0].tabs.len(), 1);
-    fs::remove_dir_all(&aside).unwrap();
+    for moved in [engine.directory(), engine.folder()] {
+        fs::rename(moved, &aside).unwrap();
+        assert_eq!(engine.sessions()[0].tabs.len(), 1);
+        fs::remove_dir_all(&aside).unwrap();
+    }
     if let Err(error) = fs::remove_dir_all(engine.directory()) {
         eprintln!("the folder was refilled before it could be removed: {error}");
     }
@@ -658,6 +698,7 @@ fn a_socket_removed_from_its_folder_is_put_back_by_the_same_daemon() {
         }
     });
     assert_eq!(engine.sessions()[0].tabs.len(), 5);
+    assert_eq!(mode(&engine.folder()), 0o700);
     assert_eq!(mode(&engine.directory()), 0o700);
     assert_eq!(mode(&engine.socket()), 0o600);
     assert_eq!(engine.daemon(), daemon);
@@ -935,4 +976,342 @@ fn measures_processor_and_memory_at_rest_and_the_echo_of_a_key() {
     let used = processor_seconds(relay) - before;
     eprintln!("measure attach at rest, reading its size ten times a second: {:.0} ms of processor in 3 s, {:.1} MB resident", used * 1000.0, resident_megabytes(relay));
     assert!(used <= 0.1, "{used}");
+}
+
+#[test]
+fn a_tab_says_what_its_program_reports_until_that_program_leaves() {
+    let engine = Engine::new();
+    let tab = "drv_told_bash_1";
+    engine.ok(&["new", tab]);
+    let mut client = Client::attach(&engine, tab, USUAL);
+    assert_eq!(engine.state(tab), None);
+
+    client.send(
+        "sh -c \"printf '\\033]7501;state=working:msg=c2VjcmV0:title=dGl0bGU\\007'; sleep 31341\"\r",
+    );
+    let working = engine
+        .wait_for_state(tab, Some(StateName::Working))
+        .unwrap();
+    assert_eq!(working.kind, None);
+    assert_eq!(engine.state(tab), Some(working));
+    let listed = engine.ok(&["list"]);
+    assert!(
+        !listed.contains("c2VjcmV0") && !listed.contains("dGl0bGU"),
+        "{listed}"
+    );
+    assert!(listed.contains(&format!("\n//state|{tab}|working||{}\n", working.since)));
+    client.send("\x1a");
+    engine.wait_for_state(tab, None);
+    client.send("kill %1\r");
+    wait_for("the stopped program to end", || {
+        running("sleep 31341").is_empty().then_some(())
+    });
+
+    client.send(
+        "sh -c \"printf '\\033]7501;state=blocked:kind=permission:id=tool\\007'; sleep 31342\"\r",
+    );
+    let waiting = engine
+        .wait_for_state(tab, Some(StateName::Waiting))
+        .unwrap();
+    assert_eq!(waiting.kind, Some(StateKind::Permission));
+    client.send("\x03");
+    engine.wait_for_state(tab, None);
+
+    client.send("printf '\\033]7501;state=error:id=job\\007\\033]7501;state=done\\007'\r");
+    engine.wait_for_state(tab, Some(StateName::Failed));
+    client.send("printf '\\033]7501;state=clear:id=job\\007'\r");
+    let done = engine.wait_for_state(tab, Some(StateName::Done)).unwrap();
+    assert_eq!(engine.state(tab), Some(done));
+    client.send("printf '\\033]7501;state=working\\007\\033]7501;state=done\\007'\r");
+    let again = wait_for("a later end of work", || {
+        engine.state(tab).filter(|state| state.since != done.since)
+    });
+    assert_eq!(again.name, StateName::Done);
+    assert!(again.since > done.since);
+    client.send("printf '\\033c'\r");
+    engine.wait_for_state(tab, None);
+
+    client.send("echo typed-$((40+2)); sleep 1; printf '\\033]7501;state=error\\007'\r");
+    client.wait("typed-42");
+    client.detach();
+    engine.wait_for_state(tab, Some(StateName::Failed));
+}
+
+#[test]
+fn a_program_that_asks_is_answered_on_its_input_and_nothing_is_added_to_its_output() {
+    let engine = Engine::new();
+    let tab = "drv_asks_bash_1";
+    engine.ok(&["new", tab]);
+    let reply = engine.home.path().join("reply");
+    let asking = format!(
+        "stty raw -echo; printf '\\033]7501;?\\007'; head -c 10 > {}; stty sane; echo asked-$((40+2))\r",
+        reply.display()
+    );
+    let mut client = Client::attach(&engine, tab, USUAL);
+    client.send(&asking);
+    client.wait("asked-42");
+    assert_eq!(fs::read(&reply).unwrap(), b"\x1b]7501;?\x1b\\");
+    client.settle();
+    let seen = String::from_utf8_lossy(&client.seen).into_owned();
+    assert_eq!(seen.matches("\x1b]7501;?").count(), 1, "{seen:?}");
+    assert!(engine.state(tab).is_none());
+
+    fs::remove_file(&reply).unwrap();
+    client.send(&format!("echo typed-$((40+2)); sleep 2; {asking}"));
+    client.wait("typed-42");
+    client.detach();
+    let answered = wait_for("the reply with no window attached", || {
+        fs::read(&reply).ok().filter(|reply| reply.len() == 10)
+    });
+    assert_eq!(answered, b"\x1b]7501;?\x1b\\");
+}
+
+fn queries_in(seen: &[u8]) -> usize {
+    String::from_utf8_lossy(seen)
+        .matches("\x1b]7501;?\x1b\\")
+        .count()
+}
+
+#[test]
+fn a_reply_that_comes_back_as_a_query_is_not_answered_again() {
+    let engine = Engine::new();
+    let tab = "drv_echo_bash_1";
+    engine.ok(&["new", tab]);
+    let mut client = Client::attach(&engine, tab, USUAL);
+    let query = "printf '\\033]7501;?\\033\\\\'";
+
+    client.send(&format!(
+        "stty -echoctl; {query}; sleep 1; stty sane; echo echoed-$((40+2))\r"
+    ));
+    client.wait("echoed-42");
+    assert_eq!(queries_in(&client.seen), 1, "the terminal echoed a reply");
+
+    let from = client.seen.len();
+    client.send(&format!(
+        "stty raw -echo; {query}; timeout --foreground 1 cat; stty sane; echo copied-$((40+2))\r"
+    ));
+    client.wait("copied-42");
+    let copied = queries_in(&client.seen[from..]);
+    assert!((2..=3).contains(&copied), "{copied} queries");
+
+    let from = client.seen.len();
+    client.send(&format!(
+        "stty -echoctl; {query}; sleep 1; stty sane; echo shown-$((40+2))\r"
+    ));
+    client.wait("shown-42");
+    assert_eq!(queries_in(&client.seen[from..]), 1);
+    assert_eq!(engine.sessions().len(), 1);
+}
+
+#[test]
+fn a_program_whose_input_is_full_gets_no_reply_and_its_output_is_still_read() {
+    const FLOOD: usize = 8 << 20;
+    let engine = Engine::new();
+    let tab = "drv_full_bash_1";
+    engine.ok(&["new", tab]);
+    let mut client = Client::attach(&engine, tab, USUAL);
+    client.send(
+        "stty raw -echo; sleep 5; printf '\\033]7501;?\\007'; echo unblocked-$((40+2)); sleep 31343\r",
+    );
+    wait_for("the program that does not read its input", || {
+        Some(running("sleep 5")).filter(|found| !found.is_empty())
+    });
+    let mut flood = UnixStream::connect(engine.socket()).unwrap();
+    let request = Request::Attach {
+        name: tab.into(),
+        size: USUAL,
+        history: 0,
+    };
+    flood.write_all(request.encode().as_bytes()).unwrap();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let counted = accepted.clone();
+    thread::spawn(move || {
+        let chunk = vec![b'x'; 32 * 1024];
+        while counted.load(Ordering::Relaxed) < FLOOD
+            && write_frame(&mut flood, INPUT_FRAME, &chunk).is_ok()
+        {
+            counted.fetch_add(chunk.len(), Ordering::Relaxed);
+        }
+    });
+    client.wait("unblocked-42");
+    let held = accepted.load(Ordering::Relaxed);
+    eprintln!(
+        "measure input accepted for a program that does not read: {:.2} MB of {:.0}",
+        held as f64 / 1e6,
+        FLOOD as f64 / 1e6
+    );
+    assert!(held < FLOOD, "the input was never full: {held}");
+    assert_eq!(engine.sessions().len(), 1);
+}
+
+struct Earlier {
+    tabs: Arc<Mutex<BTreeSet<String>>>,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+fn held(tabs: &BTreeSet<String>, name: &str) -> Result<String, Failure> {
+    if tabs.contains(name) {
+        Ok(String::new())
+    } else {
+        Err(Failure::UnknownTab)
+    }
+}
+
+fn answer_as_an_earlier_daemon(
+    request: Request,
+    tabs: &mut BTreeSet<String>,
+) -> Result<String, Failure> {
+    match request {
+        Request::List => Ok(tabs
+            .iter()
+            .map(|name| format!("//|{name}|0|1|1|/dev/pts/9||||/srv/old\n"))
+            .collect()),
+        Request::Has(name) | Request::Title { name, .. } => held(tabs, &name),
+        Request::Kill(name) => {
+            let kept = held(tabs, &name)?;
+            tabs.remove(&name);
+            Ok(kept)
+        }
+        Request::Rename(pairs) => {
+            if pairs.iter().any(|(_, renamed)| tabs.contains(renamed)) {
+                return Err(Failure::NameTaken);
+            }
+            for (old, renamed) in pairs {
+                if tabs.remove(&old) {
+                    tabs.insert(renamed);
+                }
+            }
+            Ok(String::new())
+        }
+        Request::Order { .. } => Ok(String::new()),
+        Request::Stop => {
+            tabs.clear();
+            Ok(String::new())
+        }
+        Request::Attach { name, .. } => {
+            held(tabs, &name).map(|_| format!("from the earlier daemon{SNAPSHOT_ENDS}"))
+        }
+        Request::New { .. } => Err(Failure::Protocol),
+    }
+}
+
+impl Earlier {
+    fn start(engine: &Engine, names: &[&str]) -> Self {
+        let socket = engine.folder().join("engine.sock");
+        fs::create_dir(engine.folder()).unwrap();
+        fs::set_permissions(engine.folder(), Permissions::from_mode(0o700)).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        fs::set_permissions(&socket, Permissions::from_mode(0o600)).unwrap();
+        let earlier = Self {
+            tabs: Arc::new(Mutex::new(
+                names.iter().map(|name| name.to_string()).collect(),
+            )),
+            asked: Arc::new(Mutex::new(Vec::new())),
+        };
+        let (tabs, asked) = (earlier.tabs.clone(), earlier.asked.clone());
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let Ok(line) = read_line(&mut reader) else {
+                    continue;
+                };
+                asked
+                    .lock()
+                    .unwrap()
+                    .push(line.trim_end().replace('\t', " "));
+                let reply = Request::parse(&line).and_then(|request| {
+                    answer_as_an_earlier_daemon(request, &mut tabs.lock().unwrap())
+                });
+                if let Err(error) = write_reply(&mut stream, &reply) {
+                    eprintln!("the earlier daemon could not answer: {error}");
+                }
+            }
+        });
+        earlier
+    }
+
+    fn tabs(&self) -> Vec<String> {
+        self.tabs.lock().unwrap().iter().cloned().collect()
+    }
+
+    fn was_asked(&self, request: &str) -> bool {
+        let asked = self.asked.lock().unwrap();
+        asked.iter().any(|line| line.starts_with(request))
+    }
+}
+
+fn tabs_of(engine: &Engine) -> Vec<String> {
+    let sessions = engine.sessions();
+    let tabs = sessions.iter().flat_map(|session| &session.tabs);
+    tabs.map(|tab| tab.tmux_name.clone()).collect()
+}
+
+#[test]
+fn tabs_of_an_earlier_daemon_are_driven_beside_those_of_this_one() {
+    let engine = Engine::new();
+    let earlier = Earlier::start(&engine, &["drv_old_bash_1", "drv_old_claude_2"]);
+    let taken = (4, "drover-engine: name_taken".to_string());
+    assert_eq!(tabs_of(&engine), ["drv_old_bash_1", "drv_old_claude_2"]);
+    engine.ok(&["has", "drv_old_bash_1"]);
+    assert_eq!(engine.refused(&["has", "drv_old_bash_3"]).0, 3);
+    assert_eq!(engine.refused(&["kill", "drv_old_bash_3"]).0, 3);
+    assert_eq!(engine.refused(&["new", "drv_old_bash_1"]), taken);
+    assert!(engine.daemons().is_empty());
+    assert!(!engine.directory().exists());
+
+    engine.ok(&["new", "drv_old_bash_3"]);
+    assert_eq!(engine.daemons().len(), 1);
+    assert_eq!(
+        tabs_of(&engine),
+        ["drv_old_bash_1", "drv_old_claude_2", "drv_old_bash_3"]
+    );
+    assert_eq!(earlier.tabs(), ["drv_old_bash_1", "drv_old_claude_2"]);
+    assert_eq!(engine.refused(&["new", "drv_old_bash_3"]), taken);
+    engine.ok(&["has", "drv_old_bash_3"]);
+    engine.ok(&["has", "drv_old_claude_2"]);
+    engine.ok(&["title", "drv_old_bash_1", "kept"]);
+    engine.ok(&["title", "drv_old_bash_3", "started"]);
+    engine.ok(&["order", "3", "drv_old_bash_1", "drv_old_bash_3"]);
+    let listed = engine.sessions();
+    assert_eq!(listed[0].order, Some(3));
+    assert_eq!(listed[0].tabs[2].title, "started");
+    assert!(earlier.was_asked("title drv_old_bash_1 kept"));
+    assert!(earlier.was_asked("order 3 drv_old_bash_1 drv_old_bash_3"));
+    assert!(!earlier.was_asked("title drv_old_bash_3"));
+    assert!(!earlier.was_asked("new"));
+
+    assert_eq!(
+        engine.refused(&["rename", "drv_old_bash_3", "drv_old_bash_1"]),
+        taken
+    );
+    assert_eq!(
+        engine.refused(&["rename", "drv_old_bash_1", "drv_old_bash_3"]),
+        taken
+    );
+    engine.ok(&[
+        "rename",
+        "drv_old_bash_1",
+        "drv_both_bash_1",
+        "drv_old_bash_3",
+        "drv_both_bash_3",
+    ]);
+    assert_eq!(earlier.tabs(), ["drv_both_bash_1", "drv_old_claude_2"]);
+    assert_eq!(
+        tabs_of(&engine),
+        ["drv_both_bash_1", "drv_both_bash_3", "drv_old_claude_2"]
+    );
+
+    let client = Client::attach(&engine, "drv_both_bash_1", USUAL);
+    assert!(String::from_utf8_lossy(&client.seen).contains("from the earlier daemon"));
+    client.detach();
+
+    engine.ok(&["kill", "drv_both_bash_1"]);
+    engine.ok(&["kill", "drv_both_bash_3"]);
+    assert_eq!(earlier.tabs(), ["drv_old_claude_2"]);
+    engine.wait_until_gone();
+    assert_eq!(tabs_of(&engine), ["drv_old_claude_2"]);
+    engine.ok(&["stop"]);
+    assert!(earlier.tabs().is_empty());
+    assert!(engine.sessions().is_empty());
 }

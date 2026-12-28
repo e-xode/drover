@@ -14,7 +14,8 @@ function setup(search = '') {
     status: {},
     engine: {},
     selection: null,
-    activeTab: {}
+    activeTab: {},
+    seen: {}
   })
   return { state, actions: createFleetActions(createMockBackend(search), state) }
 }
@@ -322,7 +323,7 @@ describe('errors', () => {
     expect(installs).toEqual([])
     await Promise.all([actions.installEngine('m6'), actions.installEngine('m6')])
     expect(installs).toEqual([['m6']])
-    expect(state.status.m6).toEqual({ state: 'ok', error: null, needs: null })
+    expect(state.status.m6).toMatchObject({ state: 'ok', error: null, needs: null })
     expect(state.engine.m6).toBeUndefined()
   })
 
@@ -413,7 +414,7 @@ describe('errors', () => {
     }
   )
 
-  it('never shows an engine tab it can no longer refresh as active', async () => {
+  it('shows no state on an engine tab it can no longer refresh', async () => {
     const api = createMockBackend('')
     const listing = api.sessionsList
     let refusal = null
@@ -427,11 +428,12 @@ describe('errors', () => {
     const state = setup().state
     const actions = createFleetActions(api, state)
     await actions.start()
-    const active = () => state.sessions.m1.flatMap((session) => session.tabs).filter((tab) => tab.idleSeconds < 60)
-    expect(active().some((tab) => tab.engine)).toBe(true)
+    const stated = () => state.sessions.m1.flatMap((session) => session.tabs).filter((tab) => tab.state)
+    expect(stated().map((tab) => tab.tmuxName)).toEqual(['drv_api_claude_1', 'drv_web-front_opencode_1'])
     refusal = 'engine_unreachable'
     await actions.refreshSessions('m1')
-    expect(active().map((tab) => tab.tmuxName)).toEqual(['drv_api_bash_3'])
+    expect(state.sessions.m1.flatMap((session) => session.tabs)).toHaveLength(4)
+    expect(stated()).toEqual([])
   })
 
   it('keeps polling a machine whose engine file cannot run, so that its tmux sessions stay current', async () => {

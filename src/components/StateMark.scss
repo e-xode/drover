@@ -1,0 +1,19 @@
+@use '../styles/variables' as *;
+
+.state-mark {
+  display: inline-flex;
+  flex: none;
+  color: $color-text-muted;
+
+  &--waiting {
+    color: $color-warning;
+  }
+
+  &--done {
+    color: $color-text;
+  }
+
+  &--failed {
+    color: $color-danger;
+  }
+}

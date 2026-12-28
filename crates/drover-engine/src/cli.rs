@@ -1,9 +1,10 @@
-use crate::client::{ask, ask_starting, attach, ensure_running, SERVE_COMMAND};
+use crate::client::{attach, ensure_running, Daemons, SERVE_COMMAND};
 use crate::daemon::serve;
 use crate::failure::Failure;
 use crate::history::LINES_MAX;
 use crate::protocol::{directory, history, number, position, tab_name, title, Request, Size};
 use crate::pty::{become_shell, OWN_EXECUTABLE, SHELL_COMMAND};
+use crate::runtime::GENERATION;
 use crate::tab::now;
 use crate::CONTRACT;
 use std::env;
@@ -17,6 +18,7 @@ const DEFAULT_ROWS: u32 = 24;
 pub enum Command {
     Version,
     Serve,
+    Daemon,
     Shell,
     Attach { name: String, history: u32 },
     Ask(Request),
@@ -45,24 +47,35 @@ fn only(options: &[&str], allowed: &[&str]) -> Result<(), Failure> {
     }
 }
 
-fn new_tab(name: &str, options: &[&str]) -> Result<Request, Failure> {
-    only(options, &["--directory", "--order", "--cols", "--rows"])?;
+fn size(options: &[&str]) -> Result<Size, Failure> {
     let cols = option(options, "--cols")?.map(number).transpose()?;
     let rows = option(options, "--rows")?.map(number).transpose()?;
+    Ok(Size::bounded(
+        cols.unwrap_or(DEFAULT_COLS),
+        rows.unwrap_or(DEFAULT_ROWS),
+    ))
+}
+
+fn new_tab(name: &str, options: &[&str]) -> Result<Request, Failure> {
+    only(options, &["--directory", "--order", "--cols", "--rows"])?;
     Ok(Request::New {
         name: tab_name(name)?,
         directory: option(options, "--directory")?.map(directory).transpose()?,
         order: option(options, "--order")?.map(position).transpose()?,
-        size: Size::bounded(cols.unwrap_or(DEFAULT_COLS), rows.unwrap_or(DEFAULT_ROWS)),
+        size: size(options)?,
     })
+}
+
+fn kept_lines(options: &[&str]) -> Result<u32, Failure> {
+    let lines = option(options, "--history")?.map(history).transpose()?;
+    Ok(lines.unwrap_or(LINES_MAX as u32))
 }
 
 fn attachment(name: &str, options: &[&str]) -> Result<Command, Failure> {
     only(options, &["--history"])?;
-    let lines = option(options, "--history")?.map(history).transpose()?;
     Ok(Command::Attach {
         name: tab_name(name)?,
-        history: lines.unwrap_or(LINES_MAX as u32),
+        history: kept_lines(options)?,
     })
 }
 
@@ -80,6 +93,7 @@ pub fn parse(arguments: &[&str]) -> Result<Command, Failure> {
     let request = match arguments {
         ["version"] => return Ok(Command::Version),
         [SERVE_COMMAND] => return Ok(Command::Serve),
+        [SERVE_COMMAND, GENERATION] => return Ok(Command::Daemon),
         [SHELL_COMMAND] => return Ok(Command::Shell),
         ["attach", name, options @ ..] => return attachment(name, options),
         ["list"] => Request::List,
@@ -118,34 +132,36 @@ fn without_daemon(request: &Request) -> Result<String, Failure> {
 }
 
 fn send(request: &Request) -> Result<String, Failure> {
-    let reply = match request {
-        Request::New { .. } => ask_starting(request),
-        _ => ask(request),
-    };
-    match reply {
+    match Daemons::locate()?.ask(request) {
         Err(Failure::NotRunning) if !matches!(request, Request::New { .. }) => {
             without_daemon(request)
-        }
-        Err(Failure::Protocol | Failure::Io(_)) if matches!(request, Request::Stop) => {
-            Ok(String::new())
         }
         reply => reply,
     }
 }
 
+fn version() -> String {
+    format!(
+        "drover-engine {} contract {CONTRACT}\n",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+fn ask(request: Request) -> Result<String, Failure> {
+    match request {
+        Request::List => send(&Request::List).map(|rows| format!("{rows}{NOW_MARKER}|{}\n", now())),
+        request => send(&request),
+    }
+}
+
 fn perform(command: Command) -> Result<String, Failure> {
     match command {
-        Command::Version => Ok(format!(
-            "drover-engine {} contract {CONTRACT}\n",
-            env!("CARGO_PKG_VERSION")
-        )),
+        Command::Version => Ok(version()),
         Command::Shell => Err(become_shell().into()),
         Command::Attach { name, history } => attach(name, history).map(|()| String::new()),
-        Command::Ask(Request::List) => {
-            send(&Request::List).map(|rows| format!("{rows}{NOW_MARKER}|{}\n", now()))
-        }
-        Command::Ask(request) => send(&request),
+        Command::Ask(request) => ask(request),
         Command::Serve => ensure_running(),
+        Command::Daemon => Err(Failure::Usage),
     }
 }
 
@@ -169,7 +185,7 @@ fn run_daemon() -> ExitCode {
 pub fn run(arguments: Vec<String>) -> ExitCode {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let outcome = match parse(&words) {
-        Ok(Command::Serve) if started_by_a_client() => return run_daemon(),
+        Ok(Command::Daemon) if started_by_a_client() => return run_daemon(),
         Ok(command) => perform(command),
         Err(failure) => Err(failure),
     };
@@ -219,6 +235,8 @@ mod tests {
                 history: 5000
             })
         );
+        assert_eq!(parse(&["serve"]), Ok(Command::Serve));
+        assert_eq!(parse(&["serve", "2"]), Ok(Command::Daemon));
         let cleared = parse(&["title", "drv_api_bash_1"]);
         assert_eq!(
             cleared,
@@ -231,7 +249,7 @@ mod tests {
 
     #[test]
     fn no_command_takes_a_program_or_shell_text() {
-        let refused: [&[&str]; 16] = [
+        let refused: [&[&str]; 24] = [
             &[],
             &["run", "sh"],
             &["new"],
@@ -244,7 +262,15 @@ mod tests {
             &["new", "drv_a_bash_1", "sh", "-c", "id"],
             &["shell", "/bin/sh"],
             &["serve", "--listen", "0.0.0.0"],
+            &["serve", "1"],
+            &["serve", "2", "3"],
+            &["ask"],
+            &["ask", "list"],
+            &["version", "--all"],
             &["attach", "drv_a_bash_1;id"],
+            &["attach", "drv_a_bash_1", "--cols", "80"],
+            &["attach", "drv_a_bash_1", "--cols", "80", "--frames"],
+            &["attach", "drv_a_bash_1", "--frames", "--directory", "/"],
             &["title", "drv_a_bash_1", "a", "b"],
             &["order", "1"],
             &["rename", "drv_a_bash_1"],

@@ -95,7 +95,7 @@
     "identityUnreadable": "No code starting with SHA256: in this text.",
     "authorizeRun": "1. On that machine, logged in as {user}, run:",
     "authorizeExpect": "It must answer \"Drover: key added for {user}\".",
-    "authorizeTest": "2. Come back here and test. If it works, this window closes and the machine shows a green dot.",
+    "authorizeTest": "2. Come back here and test. If it works, this window closes.",
     "test": "Test the connection",
     "testing": "Testing…",
     "stillRefused": "Still refused at {time}. Check that the command answered with the name {user}.",
@@ -105,19 +105,33 @@
     "engineInstall": "Install the Drover engine",
     "engineInstalling": "Installing…",
     "engineFirst": "Install the Drover engine first",
+    "engineUpdate": "Update the engine",
+    "engineUpdating": "Updating…",
     "edit": "Edit {label}",
     "fix": "Fix the connection"
   },
   "sessions": {
     "count": "{count} session | {count} sessions",
     "tabs": "{count} tab | {count} tabs",
-    "active": "Active in the last minute",
     "empty": "Select a session on the left, or create one on a machine.",
     "addTab": "Add a tab",
     "closeTab": "Stop this tab",
     "menu": "Machines and sessions",
+    "menuWaiting": "Machines and sessions: {count} session waits for you | Machines and sessions: {count} sessions wait for you",
     "rename": "New name of the session",
     "renameTab": "New name of the tab"
+  },
+  "states": {
+    "working": "Working",
+    "waiting": "Waiting for you",
+    "done": "Finished",
+    "failed": "Failed",
+    "waitingFor": {
+      "permission": "Waiting for your permission",
+      "question": "Waiting for your answer",
+      "auth": "Waiting for you to sign in"
+    },
+    "next": "Open the session that waits for you | Open the next of the {count} sessions that wait for you"
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
   "terminal": {

@@ -4,6 +4,7 @@ use crate::outbox::{locked, Outbox};
 use crate::procfs::{agent_of, directory_of, group_lives_in, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
+use crate::status::{News, Records, QUERY_REPLY};
 use rustix::event::Timespec;
 use rustix::event::{poll, PollFd, PollFlags};
 use rustix::io::{ioctl_fionbio, Errno};
@@ -11,18 +12,19 @@ use rustix::process::{
     kill_process, kill_process_group, waitid, waitpid, Pid, Signal, WaitId, WaitIdOptions,
     WaitOptions,
 };
-use rustix::termios::tcgetpgrp;
+use rustix::termios::{tcgetattr, tcgetpgrp, LocalModes};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const ROW_MARKER: &str = "//";
+const NOBODY: i32 = 0;
 const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
 const LAST_WORDS_MAX: usize = 1 << 20;
@@ -36,6 +38,19 @@ pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+fn echoes_an_escape(terminal: &File) -> bool {
+    tcgetattr(terminal).map_or(true, |modes| {
+        modes.local_modes.contains(LocalModes::ECHO)
+            && !modes.local_modes.contains(LocalModes::ECHOCTL)
+    })
+}
+
+fn now_in_milliseconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
 struct Subscriber {
@@ -133,6 +148,8 @@ pub struct Tab {
     mirror: Mutex<Mirror>,
     settled: Condvar,
     facts: Mutex<Facts>,
+    status: Mutex<Records>,
+    answered: AtomicI32,
     activity: AtomicU64,
     attached: AtomicUsize,
 }
@@ -181,6 +198,8 @@ impl Tab {
                 title: String::new(),
                 order,
             }),
+            status: Mutex::new(Records::default()),
+            answered: AtomicI32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
         };
@@ -282,14 +301,50 @@ impl Tab {
         while !rest.is_empty() {
             let mut mirror = locked(&self.mirror);
             let used = mirror.absorb(rest);
+            let news = mirror.emulator.take_news();
             let settled = !mirror.emulator.synchronized();
             drop(mirror);
             if settled {
                 self.settled.notify_all();
             }
+            if !news.is_empty() {
+                self.take_note(news);
+            }
             rest = &rest[used..];
         }
         self.activity.store(now(), Ordering::Relaxed);
+    }
+
+    fn take_note(&self, news: News) {
+        if !news.reports.is_empty() {
+            let (front, at) = (self.foreground(), now_in_milliseconds());
+            let mut status = locked(&self.status);
+            for report in news.reports {
+                status.apply(report, front, at);
+            }
+        }
+        if news.asked {
+            self.answer_the_query();
+        }
+    }
+
+    fn first_query_of(&self, front: i32) -> bool {
+        self.answered.swap(front, Ordering::Relaxed) != front
+    }
+
+    fn answer_the_query(&self) {
+        let (Some(master), Some(front)) = (self.master(), self.foreground()) else {
+            return;
+        };
+        if !self.first_query_of(front) || echoes_an_escape(&master) {
+            return;
+        }
+        match (&*master).write(QUERY_REPLY) {
+            Ok(written) if written == QUERY_REPLY.len() => {}
+            Ok(_) => report(Failure::Io(ErrorKind::WriteZero)),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(error) => report_unless_closed(&error),
+        }
     }
 
     fn wait_for_room(&self, master: &File) -> io::Result<()> {
@@ -307,6 +362,7 @@ impl Tab {
 
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
         let master = self.master().ok_or(ErrorKind::BrokenPipe)?;
+        self.answered.store(NOBODY, Ordering::Relaxed);
         let mut writer = &*master;
         let mut rest = bytes;
         while !rest.is_empty() {
@@ -444,9 +500,10 @@ impl Tab {
     pub fn row(&self, name: &str) -> String {
         let foreground = self.foreground();
         let directory = self.current_directory(foreground);
+        let state = locked(&self.status).line(name, foreground);
         let facts = locked(&self.facts);
         format!(
-            "{ROW_MARKER}|{name}|{}|{}|{}|{}|{}|{}|{}|{}\n",
+            "{ROW_MARKER}|{name}|{}|{}|{}|{}|{}|{}|{}|{}\n{state}",
             self.attached.load(Ordering::Relaxed),
             self.activity.load(Ordering::Relaxed),
             self.created,

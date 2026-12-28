@@ -20,6 +20,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
 pub const BASE_VARIABLE: &str = "DROVER_ENGINE_RUNTIME_DIR";
+pub const GENERATION: &str = "2";
 const DEFAULT_BASE: &str = "/tmp";
 const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
@@ -28,11 +29,15 @@ const BACKLOG: i32 = 128;
 const ENGINE_NAME: &str = "drover-engine";
 const REPLACED: &str = " (deleted)";
 const PROCESS_NAMESPACE: &str = "ns/pid";
+const CURRENT: [&str; 2] = [SERVE_COMMAND, GENERATION];
+const EARLIER: [&str; 1] = [SERVE_COMMAND];
 
 pub type Identity = (u64, u64);
 
 pub struct Runtime {
+    home: PathBuf,
     directory: PathBuf,
+    serving: &'static [&'static str],
 }
 
 pub fn own_uid() -> u32 {
@@ -102,46 +107,90 @@ fn checked(metadata: &Metadata, accepted: fn(&Metadata) -> bool) -> Result<(), F
     }
 }
 
+fn is_private(folder: &Path) -> Result<bool, Failure> {
+    match present(folder)? {
+        Some(metadata) => checked(&metadata, private_directory).map(|()| true),
+        None => Ok(false),
+    }
+}
+
+fn create_private(folder: &Path) -> Result<(), Failure> {
+    if is_private(folder)? {
+        return Ok(());
+    }
+    match DirBuilder::new().mode(DIRECTORY_MODE).create(folder) {
+        Ok(()) => fs::set_permissions(folder, Permissions::from_mode(DIRECTORY_MODE))?,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
+    if is_private(folder)? {
+        Ok(())
+    } else {
+        Err(Failure::UnsafeRuntime)
+    }
+}
+
+fn base() -> Result<PathBuf, Failure> {
+    let base =
+        env::var_os(BASE_VARIABLE).map_or_else(|| PathBuf::from(DEFAULT_BASE), PathBuf::from);
+    if base.is_absolute() {
+        Ok(base)
+    } else {
+        Err(Failure::UnsafeRuntime)
+    }
+}
+
 impl Runtime {
-    pub fn locate() -> Result<Self, Failure> {
-        let base =
-            env::var_os(BASE_VARIABLE).map_or_else(|| PathBuf::from(DEFAULT_BASE), PathBuf::from);
-        if !base.is_absolute() {
-            return Err(Failure::UnsafeRuntime);
+    pub fn under(base: &Path) -> Self {
+        let home = directory_under(base);
+        Self {
+            directory: home.join(GENERATION),
+            home,
+            serving: &CURRENT,
         }
-        Ok(Self {
-            directory: directory_under(&base),
-        })
+    }
+
+    pub fn earlier_under(base: &Path) -> Self {
+        let home = directory_under(base);
+        Self {
+            directory: home.clone(),
+            home,
+            serving: &EARLIER,
+        }
+    }
+
+    pub fn locate() -> Result<Self, Failure> {
+        base().map(|base| Self::under(&base))
+    }
+
+    pub fn earlier() -> Result<Self, Failure> {
+        base().map(|base| Self::earlier_under(&base))
+    }
+
+    pub fn serving(&self) -> &'static [&'static str] {
+        self.serving
     }
 
     pub fn socket(&self) -> PathBuf {
         self.directory.join("engine.sock")
     }
 
+    fn folders(&self) -> impl Iterator<Item = &PathBuf> {
+        let own = Some(&self.directory).filter(|directory| **directory != self.home);
+        [&self.home].into_iter().chain(own)
+    }
+
     fn verified(&self) -> Result<bool, Failure> {
-        match present(&self.directory)? {
-            Some(metadata) => checked(&metadata, private_directory).map(|()| true),
-            None => Ok(false),
+        for folder in self.folders() {
+            if !is_private(folder)? {
+                return Ok(false);
+            }
         }
+        Ok(true)
     }
 
     pub fn create(&self) -> Result<(), Failure> {
-        if self.verified()? {
-            return Ok(());
-        }
-        match DirBuilder::new()
-            .mode(DIRECTORY_MODE)
-            .create(&self.directory)
-        {
-            Ok(()) => fs::set_permissions(&self.directory, Permissions::from_mode(DIRECTORY_MODE))?,
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.into()),
-        }
-        if self.verified()? {
-            Ok(())
-        } else {
-            Err(Failure::UnsafeRuntime)
-        }
+        self.folders().try_for_each(|folder| create_private(folder))
     }
 
     pub fn connect(&self) -> Result<Option<UnixStream>, Failure> {
@@ -195,14 +244,14 @@ impl Runtime {
     }
 
     fn is_served_by(&self, process: &Path) -> bool {
-        let serving = format!("{OWN_EXECUTABLE}\0{SERVE_COMMAND}\0");
+        let serving = format!("{OWN_EXECUTABLE}\0{}\0", self.serving.join("\0"));
         fs::metadata(process).is_ok_and(|owner| owner.uid() == own_uid())
             && fs::read(process.join("cmdline")).is_ok_and(|line| line == serving.as_bytes())
             && fs::read_link(process.join("exe")).is_ok_and(|program| is_the_engine(&program))
             && fs::read_link(process.join(PROCESS_NAMESPACE))
                 .is_ok_and(|theirs| own_namespace().is_some_and(|ours| ours == theirs))
             && fs::read(process.join("environ"))
-                .is_ok_and(|environment| directory_under(&base_of(&environment)) == self.directory)
+                .is_ok_and(|environment| directory_under(&base_of(&environment)) == self.home)
     }
 
     pub fn daemon_process(&self) -> bool {
@@ -229,12 +278,10 @@ impl Runtime {
     }
 
     pub fn watch(&self, watcher: &OwnedFd) -> Result<(), Failure> {
-        let changes = WatchFlags::DELETE
-            | WatchFlags::DELETE_SELF
-            | WatchFlags::MOVED_FROM
-            | WatchFlags::MOVE_SELF
-            | WatchFlags::ONLYDIR;
-        inotify::add_watch(watcher, &self.directory, changes)?;
+        let moved = WatchFlags::DELETE_SELF | WatchFlags::MOVE_SELF | WatchFlags::ONLYDIR;
+        let emptied = WatchFlags::DELETE | WatchFlags::MOVED_FROM;
+        inotify::add_watch(watcher, &self.home, moved)?;
+        inotify::add_watch(watcher, &self.directory, moved | emptied)?;
         Ok(())
     }
 
@@ -302,9 +349,7 @@ mod tests {
     }
 
     fn default_runtime() -> Runtime {
-        Runtime {
-            directory: directory_under(Path::new(DEFAULT_BASE)),
-        }
+        Runtime::earlier_under(Path::new(DEFAULT_BASE))
     }
 
     #[test]
@@ -350,9 +395,44 @@ mod tests {
         after();
         let process = PathBuf::from(format!("/proc/{}", child.id()));
         let taken = default_runtime().is_served_by(&process);
+        let newer = Runtime::under(Path::new(DEFAULT_BASE)).is_served_by(&process);
         child.kill().unwrap();
         child.wait().unwrap();
+        assert!(
+            !newer,
+            "a daemon of the earlier generation was taken for this one"
+        );
         taken
+    }
+
+    #[test]
+    fn each_generation_has_its_own_folder_inside_the_private_one() {
+        let base = tempfile::tempdir().unwrap();
+        let (current, earlier) = (
+            Runtime::under(base.path()),
+            Runtime::earlier_under(base.path()),
+        );
+        assert_eq!(earlier.socket(), earlier.home.join("engine.sock"));
+        assert_eq!(current.socket(), earlier.home.join("2/engine.sock"));
+        assert_eq!(current.serving(), ["serve", "2"]);
+        assert_eq!(earlier.serving(), ["serve"]);
+        assert!(!current.verified().unwrap() && !earlier.verified().unwrap());
+        current.create().unwrap();
+        assert!(current.verified().unwrap() && earlier.verified().unwrap());
+        for folder in current.folders() {
+            assert_eq!(
+                fs::metadata(folder).unwrap().mode() & RIGHTS,
+                DIRECTORY_MODE
+            );
+        }
+        let held = earlier.try_lock().unwrap().unwrap();
+        assert!(current.try_lock().unwrap().is_some());
+        assert!(earlier.try_lock().unwrap().is_none());
+        drop(held);
+        fs::set_permissions(&current.home, Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(current.verified(), Err(Failure::UnsafeRuntime));
+        assert_eq!(current.create(), Err(Failure::UnsafeRuntime));
+        assert_eq!(current.connect().err(), Some(Failure::UnsafeRuntime));
     }
 
     #[test]
@@ -388,9 +468,7 @@ mod tests {
     #[test]
     fn measures_a_recheck_of_the_folder_and_a_search_for_a_daemon() {
         let base = tempfile::tempdir().unwrap();
-        let runtime = Runtime {
-            directory: directory_under(base.path()),
-        };
+        let runtime = Runtime::under(base.path());
         runtime.create().unwrap();
         let lock = runtime.try_lock().unwrap().unwrap();
         let (_listener, socket) = runtime.listen().unwrap();

@@ -44,8 +44,18 @@ exists (Linux x86_64), no new session or tab is started without it; elsewhere tm
 sessions. Sessions already in tmux stay listed and usable everywhere, and a session that may still
 run is never shown as gone. A tab starts the
 user's login shell and, for an agent, types into it one word from a closed list, chosen by the
-tab's kind. The engine writes no terminal content to disk or logs. It adds nothing to the live
-stream of a program; on attach it sends a reset, the history it holds and a redraw.
+tab's kind. The engine writes no terminal content to disk or logs; of a status report (OSC 7501)
+it keeps the state, its kind and its identifier, never its text. It adds nothing to the live
+stream of a program; on attach it sends a reset, the history it holds and a redraw. Two
+exceptions, and no other:
+
+- a program that asks whether status reports are understood gets the protocol's fixed reply on its
+  input (`status::QUERY_REPLY`), in one attempt that never waits, never where the terminal would
+  echo it as a new query, and once per foreground program until something is typed;
+- the user's click for a machine replaces its engine when that engine is older than the core needs
+  (`engine_cli::NEEDED`) and of the same contract: the new file is checked on the machine before
+  it takes the place of the old one, and nothing replaces an engine by an older one or by one of
+  another contract.
 
 **Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
 `src-tauri` only adapts it to commands and events.

@@ -63,7 +63,7 @@ it.
   inside the Drover application you installed: nothing is downloaded. The machine checks its
   SHA-256 against the one built with the application, and a copy that differs is deleted.
 - **What runs**: while tabs are open, one `drover-engine` process holds them and listens on a
-  socket only your account can reach, in `/tmp/drover-<uid>/`. It never listens on the network,
+  socket only your account can reach, under `/tmp/drover-<uid>/`. It never listens on the network,
   writes no terminal content to disk, and exits when its last tab is closed. Sessions are lost when
   the machine restarts, as with `tmux`.
 - **Scrolling** in an engine tab is the terminal's own: the wheel does not make a round trip to the
@@ -71,7 +71,16 @@ it.
 - **Sessions already in `tmux`** stay listed and usable, before and after the engine is installed.
   New sessions and tabs open in the engine.
 - **Updates**: Drover never replaces or stops an engine by itself, so that an update of the
-  application cannot end your sessions.
+  application cannot end your sessions. When the engine of a machine is older than Drover needs,
+  Drover says so and your click replaces the file, for that machine; everything keeps working
+  until then. Tabs already open stay open, kept by the engine that started them, in a second
+  `drover-engine` process that ends with the last of them. With a home folder shared by several
+  machines this holds only for the machine you update from: close the tabs of the others first,
+  because replacing the file may stop their engine.
+- **What a tab says about its program**: Claude Code and OpenCode 2 report whether they are
+  working, waiting for you, finished or in error (Program Status Protocol, OSC 7501). The engine
+  keeps that state, never the text that comes with it, and lists it with the tab. It is what the
+  program wrote, not something Drover checked.
 - **If the file is gone while the engine still runs**, Drover says so and offers to install it
   again, which brings its sessions back.
 - **If Drover says the engine refuses its folder in `/tmp`**: `ls -ld /tmp/drover-$(id -u)` shows

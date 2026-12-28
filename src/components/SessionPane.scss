@@ -16,9 +16,21 @@
   }
 
   &__menu {
+    position: relative;
     display: none;
     align-self: center;
     margin: 0 $space-1;
+  }
+
+  &__pip {
+    position: absolute;
+    top: $space-1;
+    right: $space-1;
+    width: $pip-size;
+    height: $pip-size;
+    border: 2px solid $color-surface;
+    border-radius: 50%;
+    background: $color-warning;
   }
 
   &__tabs {
@@ -103,8 +115,15 @@
   }
 
   &__select {
+    display: inline-flex;
+    align-items: center;
+    gap: $space-2;
     max-width: $tab-title-max;
     padding: 0 $space-2 0 $space-4;
+  }
+
+  &__title {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

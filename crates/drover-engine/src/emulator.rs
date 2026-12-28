@@ -1,6 +1,7 @@
 use crate::history::{Capture, History};
 use crate::protocol::Size;
 use crate::scanner::{Scanner, Step};
+use crate::status::News;
 use std::fmt::Write;
 use std::num::NonZeroU16;
 
@@ -88,6 +89,10 @@ impl Emulator {
             rest = &rest[used..];
         }
         relayed
+    }
+
+    pub fn take_news(&mut self) -> News {
+        self.parser.callbacks_mut().take_news()
     }
 
     pub fn midway(&self) -> bool {
@@ -182,6 +187,7 @@ impl Emulator {
 mod tests {
     use super::*;
     use crate::history::{BYTES_MAX, LINES_MAX, LINE_MAX};
+    use crate::status::{Report, Reported};
     use std::fs;
     use std::time::Instant;
     use vt100::capture::{basic_formatted_to_plain, BasicFormattedCaptureRange};
@@ -550,5 +556,57 @@ mod tests {
                 "{setup:?}"
             );
         }
+    }
+
+    fn report(id: &str, state: Reported) -> Report {
+        Report {
+            id: id.to_string(),
+            state,
+        }
+    }
+
+    #[test]
+    fn a_state_report_is_read_whole_however_it_is_cut_and_ended() {
+        let mut emulator = Emulator::new(SIZE);
+        let long = format!("state=blocked:id=long:msg={}", "A".repeat(2700));
+        let output = format!(
+            "a\x1b]7501;state=working:id=x\x07b\x1b]7501;state=done\x1b\\c\x1b]7501;{long}\x07\x1b]7501;?\x1b\\"
+        );
+        let mut relayed = Vec::new();
+        for byte in output.as_bytes() {
+            relayed.extend(emulator.feed(&[*byte]));
+        }
+        assert_eq!(relayed, output.as_bytes());
+        let news = emulator.take_news();
+        assert!(news.asked);
+        assert_eq!(
+            news.reports,
+            [
+                report("x", Reported::Working),
+                report("", Reported::Done),
+                report("long", Reported::Blocked(None)),
+            ]
+        );
+        assert!(emulator.take_news().is_empty());
+        assert_eq!(emulator.screen().contents(), "abc");
+        assert!(emulator.history().is_empty());
+    }
+
+    #[test]
+    fn an_oversized_report_is_ignored_and_a_reset_clears_the_states() {
+        let mut emulator = Emulator::new(SIZE);
+        let oversized = format!("\x1b]7501;state=working:x={}\x07", "A".repeat(4096));
+        emulator.feed(oversized.as_bytes());
+        emulator.feed(b"\x1b]7501;state=running\x07\x1b]7502;state=working\x07");
+        assert!(emulator.take_news().is_empty());
+        emulator.feed(b"\x1b]7501;state=working\x07\x1bc\x1b]7501;state=done:id=after\x07");
+        assert_eq!(
+            emulator.take_news().reports,
+            [
+                report("", Reported::Working),
+                Report::clear_everything(),
+                report("after", Reported::Done),
+            ]
+        );
     }
 }

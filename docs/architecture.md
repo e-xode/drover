@@ -118,8 +118,62 @@ One SSH connection per machine carries all its channels; it is reopened when nee
 `crates/drover-engine` is a static Linux binary (x86_64, musl) carried inside the application
 (`engine_bundle.rs`, feature `bundled-engine`). On a machine it lives in one file,
 `~/.local/share/drover/engine/drover-engine`, and holds tabs in a daemon reached through a socket
-in `/tmp/drover-<uid>/`. It relays the bytes of a program as they come and adds none to that live stream;
+in `/tmp/drover-<uid>/2/`. It relays the bytes of a program as they come and adds none to that live stream;
 on attach it first sends a reset, the history it holds and a redraw. Scrolling belongs to xterm.js.
+
+### States
+
+A program says what it is doing with the Program Status Protocol, `OSC 7501`
+(`crates/drover-engine/src/status.rs`). The engine reads these reports where it already reads the
+output for its history (`Capture::unhandled_osc`), and the bytes still reach the window unchanged.
+
+- **What is kept**: per tab, at most 64 records, each an identifier, a state, the kind of a wait
+  and the time of the change. `msg`, `title`, `app` and `progress` are never stored, decoded or
+  listed; only their length is checked, as the limits of the specification ask. A report that
+  breaks a limit, or holds a `;`, is ignored whole. A full reset (`ESC c`) removes every record.
+- **What is shown**: one word per tab, in this order when records differ: `waiting` (`blocked`),
+  `working`, `failed` (`error`), `done`. `idle` straight after `working` or `blocked` counts as
+  `done`, because OpenCode reports no `done`; `idle` after a reported `done` or `error` is rest. No
+  record, or rest, gives no line.
+- **When it ends**: each record keeps the foreground process group of the terminal at the moment
+  it was read. At a listing, `working` and `waiting` records whose group is no longer in front are
+  dropped; `done` and `failed` stay until the program or a reset removes them. There is no timer.
+- **The reply**: a program that asks (`OSC 7501 ; ?`) gets `ESC ] 7501 ; ? ESC \` on its input,
+  from the engine, so that it works with no window attached. The thread that reads the terminal
+  makes one attempt that never waits, after it has released the screen; a full input drops the
+  reply. At most one reply is written per piece of output read. It is the only thing the engine
+  writes to a program. The reply is the query itself, so one that comes back must not be answered
+  again: none is written while the terminal would echo it as it is (`ECHO` on and `ECHOCTL` off;
+  `stty -echoctl` and a file shown with `cat` were enough), and a foreground process group is
+  answered once until something is typed into the tab, which ends the loop of a program that
+  copies its input to its output.
+- **The list**: after the row of a tab,
+  `//state|<tab>|<working|waiting|done|failed>|<permission|question|auth|>|<since>`. `since` is
+  the time of the change in milliseconds, to be compared for equality only. A client of 0.8.0
+  skips the line, because it reads only rows that start with `//|`. The core reads it only before
+  `__drover_tmux`, for a tab the engine listed and a word it knows (`tmux::parse_list`), and gives
+  `Tab.state`: `null` or `{ name, kind, since }`.
+
+A state is what a program wrote, not a fact checked by Drover: any program, or a file shown with
+`cat`, can write one. It is displayed and nothing acts on it.
+
+### Two daemons after an update
+
+A daemon started by the engine of 0.7.0 or 0.8.0 knows no state and cannot be restarted without
+ending its tabs. The engine therefore numbers its daemons by generation (`runtime::GENERATION`):
+
+- the earlier daemon listens in `/tmp/drover-<uid>/` and runs as `serve`; this engine starts its
+  own as `serve 2`, in `/tmp/drover-<uid>/2/`, with its own lock, so neither is taken for the other;
+- `list`, `order` and `stop` ask both; `has`, `kill`, `title` and `attach` go to the daemon that
+  holds the tab; `rename` checks every new name in both, then asks both; `new` refuses a name the
+  earlier daemon holds, then always uses the daemon of this generation, which it starts if needed
+  (`client::Daemons`);
+- this engine never starts a daemon of the earlier generation, which ends as before, with its
+  last tab.
+
+The two checks of a name are not one operation: two clients that create or rename the same name
+at the same moment, one in each daemon, could both succeed. Names come from the one merged list,
+so it takes two Drover windows acting within the same instant.
 
 The core keeps no memory of which machine has it. Every script sent starts by looking for that
 file and asking its version (`engine_cli::locate`); the listing, the check and the creation scripts
@@ -143,8 +197,9 @@ starts `sh`.
 | No engine for this system, `tmux` there | listed, usable | tmux | nothing |
 | No engine for this system, no `tmux` | none | refused | error `tmux_missing` |
 
-`sessions_list` returns `{ sessions, engine }`: what could be listed, and the refusal if there is
-one. `__drover_tmux` separates the engine's rows from those of `tmux`, and each tab says which one
+`sessions_list` returns `{ sessions, engine, outdated }`: what could be listed, the refusal if
+there is one, and whether a working engine is older than the core needs (`engine_cli::NEEDED`),
+which blocks nothing and is what the update button is shown for. `__drover_tmux` separates the engine's rows from those of `tmux`, and each tab says which one
 keeps it (`Tab.engine`). In the states where engine sessions may be hidden (`engine_lost`,
 `engine_unreachable`, `engine_version`, `engine_unsafe`) the interface keeps the engine tabs it
 already shows (`src/shared/sessions.js`), and renaming or ordering sessions is refused, because the
@@ -161,6 +216,7 @@ starting anything when the verdict refuses.
 
 Names never collide because they are chosen from the one list. An engine that answers another
 contract number than the core's (`engine_cli::CONTRACT`) is neither driven nor replaced.
+`CONTRACT` stays 1 as long as the list only gains lines an earlier client skips.
 
 - **It does not answer** (its code `unreachable`, or a failure of `list`): `engine_unreachable`.
   For one tab (`has` failing other than "unknown tab"), the script uses tmux only if tmux holds
@@ -169,8 +225,9 @@ contract number than the core's (`engine_cli::CONTRACT`) is neither driven nor r
   after the last one. A live daemon with no engine to ask never counts as "no engine": `engine_lost`
   when the file is gone, `engine_unreachable` when it is there but unable to run. Titles, renaming
   and ordering fail, and `attach` falls back to tmux only for a tab tmux holds. A daemon counts as
-  live only when `/tmp/drover-<uid>` and its `engine.sock` belong to the account (`[ -O ]`) and
-  `/proc/net/unix` lists that path as listening now (`engine_cli::locate`, function `held`). A
+  live only when `/tmp/drover-<uid>` and an `engine.sock` in it or in its folder `2` belong to
+  the account (`[ -O ]`) and `/proc/net/unix` lists that path as listening now
+  (`engine_cli::locate`, function `held`). A
   socket left by a killed daemon, one in a folder of another account, or a machine without `/proc`
   changes nothing.
 - **The file cannot run there** (not executable, or `version` prints nothing, and there is no
@@ -188,9 +245,11 @@ the account's home folder: where machines share that folder, the consent covers 
 every x86_64 Linux machine among them finds and uses the file from then on.
 
 1. `engine_cli::survey_command`: `uname -sm`, and whether the file exists. A system outside the
-   closed list gives `engine_unsupported`. A file already there is never written over: an engine of
-   the same contract counts as installed, whatever its version and its digest (each client carries
-   its own build of the engine, so digests differ between clients), anything else gives
+   closed list gives `engine_unsupported`. A file already there is written over in one case only:
+   it answers the same contract, and its version is below `engine_cli::NEEDED` and below the
+   version of the engine this application carries (`Survey::Replaceable`, step 3). An engine of
+   the same contract that is recent enough counts as installed, whatever its digest (each client
+   carries its own build of the engine, so digests differ between clients); anything else gives
    `engine_version`.
 2. `engine_cli::install_command`, with the binary on standard input: `umask 077`; refuse without
    `sha256sum`; create the directory with mode 700; write to a temporary file in it; compare its
@@ -199,6 +258,13 @@ every x86_64 Linux machine among them finds and uses the file from then on.
    name cannot be given (`place`); compute
    the SHA-256 again on the file as placed; run `drover-engine version` and check the contract. Any failure removes the temporary file, the
    file if it was placed, and the directory if empty, and gives `engine_install_failed`.
+3. `engine_cli::replace_command`, for a replaceable engine, with the binary on standard input:
+   `umask 077`; refuse without `sha256sum`, or if the file to replace is not a regular file; write
+   to a temporary file beside it; compare its SHA-256; mode 700; run `version` on the temporary
+   file and require exactly the version and contract of the engine carried; run `version` on the
+   file in place and require exactly what the survey found; then `mv -f`, one rename. Any refusal
+   removes the temporary file and leaves the engine in place as it was. A running daemon keeps the
+   program it was started from, and its tabs.
 
 Removing it is done by hand (`README.md`); the interface has no command for it yet.
 
@@ -257,7 +323,9 @@ engine fails), `?latency=<ms>`. A new machine whose host starts with `windows`,
 - `tests/unit/` (Vitest): names, bytes, fingerprint comparison, store behaviour against the
   preview backend, translation keys.
 - `crates/drover-core` unit tests: names and quoting, tmux and engine commands with shell
-  characters in every value, the digest and the list of systems of an installation, parsing, key storage, the
+  characters in every value, the digest and the list of systems of an installation, the
+  replacement of an engine run under `sh` (a refusal leaves the file as it was), state lines,
+  parsing, key storage, the
   authorisation command, editing a machine, the pauses after refusals.
 - `crates/drover-core/tests/ssh_integration.rs`, run by `scripts/test-ssh.sh` against a throw-away
   SSH server in a container: key authorisation, host key check, session creation, output, detach,

@@ -41,7 +41,19 @@
   &__brand {
     font-size: $font-size-large;
     font-weight: 700;
+    line-height: $space-6;
     letter-spacing: 0.02em;
+  }
+
+  &__waiting {
+    color: $color-text;
+    font-size: $font-size-small;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__waiting-mark {
+    color: $color-warning;
   }
 
   &__list {
@@ -126,18 +138,15 @@
     width: $dot-size;
     height: $dot-size;
     border-radius: 50%;
-    background: $color-text-muted;
+    box-shadow: inset 0 0 0 $dot-ring $color-text-muted;
 
     &--ok {
-      background: $color-success;
-    }
-
-    &--loading {
-      background: $color-warning;
+      background: $color-text-muted;
     }
 
     &--error {
       background: $color-danger;
+      box-shadow: inset 0 0 0 $dot-ring $color-danger;
     }
   }
 
@@ -157,6 +166,34 @@
     margin: 0;
     padding: $space-1 $space-2 $space-1 $space-5;
     font-size: $font-size-small;
+  }
+
+  &__update {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: $touch-target;
+    padding: 0 $space-2 0 $space-5;
+    border: 0;
+    border-radius: $radius-small;
+    background: transparent;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+    text-align: left;
+
+    &:hover:not(:disabled) {
+      background: $color-surface-raised;
+      color: $color-text;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+      outline-offset: -2px;
+    }
+
+    &:disabled {
+      cursor: default;
+    }
   }
 
   &__notice {
@@ -295,14 +332,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  &__activity {
-    flex: none;
-    width: $dot-size;
-    height: $dot-size;
-    border-radius: 50%;
-    background: $color-success;
   }
 
   &__count {

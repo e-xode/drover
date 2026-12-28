@@ -10,6 +10,11 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 
+  &__full {
+    fill: currentColor;
+    stroke: none;
+  }
+
   &--grip {
     stroke-width: $icon-stroke-bold;
   }

@@ -6,6 +6,47 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-28
+
+### Added
+
+- Session states. Each tab shows what its agent is doing: working (rising pebbles, grey), waiting
+  for you (amber), finished (a sprout, cleared once you have looked at the tab) or failed (red);
+  nothing at rest. A session, and a folded machine, show the most urgent one only, in the order
+  waiting, failed, finished, working. Every mark has a text for screen readers, and nothing is
+  animated.
+- A counter at the top of the sidebar gives the number of sessions that wait for you and opens
+  the next one on the right tab, unfolding its machine; it is absent when nothing waits. On a
+  phone, the menu button carries an amber dot instead.
+- A tab kept by the Drover engine tells what its program reports about itself: working, waiting
+  for you (a permission, a question, a sign-in), finished or failed. Claude Code and OpenCode 2
+  report it through the Program Status Protocol (OSC 7501); a shell, an older agent or a `tmux`
+  tab reports nothing and shows no state. The engine keeps the state only, never the text of a
+  message, and a state that says "working" or "waiting" ends with the program that reported it.
+  States come with the list of sessions, so up to five seconds late.
+- An engine installed by an earlier version can be updated: Drover knows when the engine of a
+  machine is older than it needs and shows a quiet line under its name, **Update the engine**. One
+  click replaces it, for that machine, once the new file has been checked there. Nothing is replaced
+  without that click, and never by an older engine or by one meant for another version of Drover.
+  Until then everything keeps working, without states.
+- Tabs that were open before the update stay open, usable and kept by the engine that started
+  them, so they show no state until they are closed; tabs opened afterwards are kept by the new
+  one. Both are listed together.
+- Where several machines share one home folder (a network home), the update replaces the file all
+  of them run, and an engine running on another of them may stop with its tabs: close those tabs
+  before updating.
+
+### Changed
+
+- The connection dot of a machine is neutral: full when connected, hollow while connecting, red
+  when the connection failed. The green dot "active in the last minute" is replaced by the states.
+- The engine answers a program that asks whether it understands status reports, with the fixed
+  reply of the protocol, on that program's input. It is the only thing the engine ever writes to a
+  program. The engine adds nothing to the stream it shows; a program that asks and then stops
+  without reading the reply can leave those bytes visible at the prompt that follows.
+- A running engine now keeps its socket in `/tmp/drover-<uid>/2/`. The folder
+  `/tmp/drover-<uid>/` itself is still the one of an engine started by Drover 0.7.0 or 0.8.0.
+
 ## [0.8.0] - 2026-12-28
 
 ### Changed
