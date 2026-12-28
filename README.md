@@ -95,7 +95,10 @@ it.
   `"experimental": {"terminal-results": true}` in its `cli.json`, and only for a session you were
   not looking at; otherwise a failed run shows as finished, as does a cancelled one. The engine
   keeps that state, never the text that comes with it, and lists it with the tab. It is what the
-  program wrote, not something Drover checked.
+  program wrote, not something Drover checked. A new tab shows no state until the first prompt you
+  send to its program. **A tab on Windows shows no state yet**: Claude Code reports only after its
+  question `ESC ] 7501 ; ?` got a reply, and the Windows engine sends none, because the Windows
+  pseudoconsole does not pass that question on to it.
 - **If the file is gone while the engine still runs**, Drover says so and offers to install it
   again, which brings its sessions back.
 - **If Drover says the engine refuses its folder in `/tmp`**: `ls -ld /tmp/drover-$(id -u)` shows
@@ -125,8 +128,8 @@ home folder, installed by the same click; `tmux` is not used. It can be added on
 Drover says so and your click updates it. Machines you reach over SSH are not asked to update for
 this. Drover for Windows offers the same choice, with the Windows engine it carries (see
 [A Windows PC](#a-windows-pc)): there the engine file goes into your local application data and
-a tab runs PowerShell. This has not been tried on a real PC yet. The Android application does not
-offer this choice.
+a tab runs PowerShell. On Windows it needs the engine of version 0.10.1 or later, updated by the
+same click. The Android application does not offer this choice.
 
 What to know before you add it:
 
@@ -158,8 +161,23 @@ for ten minutes, so that the machine does not block your device.
 
 Drover for Windows carries the session engine for Windows. It offers **This computer**, and it
 accepts a Windows PC reached through its SSH server; in both cases nothing is installed until you
-click **Install the Drover engine**. The engine file is signed by E-XODE, like the installer. This
-path has not been tried on a real PC yet.
+click **Install the Drover engine**. The engine file is signed by E-XODE, like the installer. A
+Windows PC reached over SSH has not been tried on a real PC yet.
+
+- **A tab is PowerShell**, the newer one (`pwsh`) where it is installed in `Program Files`, else
+  Windows PowerShell. Drover labels it PowerShell. The execution policy of the PC is never changed
+  or bypassed.
+- **How an agent is started.** The engine types `claude` or `opencode` into the tab. Where
+  PowerShell would reach a script for that word (the `claude.ps1` that `npm` installs), which the
+  default execution policy refuses, and a `claude.cmd` sits beside it, the engine types
+  `claude.cmd` instead; likewise `opencode.cmd`. It decides from the `PATH` and `PATHEXT` the
+  engine was started with, and falls back to the plain word when a folder of `PATH` before the
+  program is relative or on a network share. An alias or a function of your profile named
+  `claude` is not used when `claude.cmd` is typed.
+- **This needs the engine of 0.10.1.** An engine of 0.10.0 is shown as to update, on this computer
+  and on a Windows PC over SSH, and your click replaces it. An engine that is running keeps what
+  it was started as: close the tabs of that PC so that the new one takes over.
+- **No state on a tab yet**: see [what a tab says about its program](#the-drover-session-engine).
 
 Drover for Linux and Android cannot open sessions on Windows yet. Before sending a key, they warn
 that sessions work on a Windows SSH server only if it opens a WSL (Linux) shell. A Linux installed
@@ -188,14 +206,14 @@ There is no macOS version.
 
 ## Download
 
-Each version, from 0.10.0 on, is published on the
+Each version, from 0.10.1 on, is published on the
 [releases page](https://github.com/e-xode/drover/releases) with these files:
 
 | File | For |
 | --- | --- |
 | `Drover_<version>_x64-setup.exe` | Windows x86_64, installer signed by E-XODE |
-| `Drover_<version>_amd64.deb` | Debian, Ubuntu and their relatives, x86_64 |
-| `Drover_<version>_amd64.AppImage` | other x86_64 Linux systems |
+| `Drover_<version>_amd64.deb` | Debian, Ubuntu and their relatives, x86_64, not signed |
+| `Drover_<version>_amd64.AppImage` | other x86_64 Linux systems, not signed |
 | `SHA256SUMS-windows`, `SHA256SUMS-linux` | the SHA-256 of the files above |
 
 - **AppImage**: make the file executable before starting it,
@@ -217,7 +235,8 @@ Each version, from 0.10.0 on, is published on the
   ```
 
   The checksums come from the same page as the files: they tell a damaged download, not a
-  replaced release. The signature of the Windows installer names its publisher, E-XODE.
+  replaced release. The signature of the Windows installer names its publisher, E-XODE. The
+  `.deb` and the AppImage carry no signature: their checksum is all there is to check.
 
 ## Configuration
 

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/drover-core", "crates/drover-engine", "crates/drover-winsys", "src-tauri"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.10.1"
 edition = "2021"
 license = "MIT"
 

@@ -1,4 +1,4 @@
-use crate::engine_cli::{self, HISTORY_MAX, NEEDED};
+use crate::engine_cli::{self, Version, HISTORY_MAX};
 use crate::error::CoreError;
 use crate::names::{valid_title, validate_tmux_name};
 use crate::tmux::{self, Listing};
@@ -182,14 +182,14 @@ pub fn accepted(reply: Reply) -> Result<String, CoreError> {
     reply.map_err(|code| refusal(&code))
 }
 
-pub fn listing(version: Reply, rows: Reply) -> Result<Listing, CoreError> {
+pub fn listing(version: Reply, rows: Reply, needed: Version) -> Result<Listing, CoreError> {
     let version = accepted(version)?;
     let installed = match engine_cli::read_version(version.trim()) {
         Ok(installed) => installed,
         Err(other) => return Ok(Listing::needing(other)),
     };
     let mut listing = tmux::parse_list(&accepted(rows)?)?;
-    listing.outdated = installed < NEEDED;
+    listing.outdated = installed < needed;
     listing.windows_build = engine_cli::read_build(version.trim());
     Ok(listing)
 }
@@ -197,6 +197,7 @@ pub fn listing(version: Reply, rows: Reply) -> Result<Listing, CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::windows_cli;
 
     const SHELL_TEXT: [&str; 7] = [
         "main",
@@ -323,6 +324,7 @@ mod tests {
         let listed = listing(
             version("drover-engine 0.9.0 contract 1"),
             Ok(rows.to_string()),
+            engine_cli::NEEDED,
         )
         .unwrap();
         assert_eq!(listed.sessions[0].name, "api");
@@ -333,16 +335,36 @@ mod tests {
         let windows = listing(
             version("drover-engine 0.9.0 contract 1 build 26100"),
             Ok(rows.to_string()),
+            engine_cli::NEEDED,
         );
         assert_eq!(windows.unwrap().windows_build, Some(26100));
         let older = listing(
             version("drover-engine 0.8.0 contract 1"),
             Ok(rows.to_string()),
+            engine_cli::NEEDED,
         );
         assert!(older.unwrap().outdated);
+        let on_windows = |installed: &str| {
+            listing(
+                version(&format!("drover-engine {installed} contract 1 build 26100")),
+                Ok(rows.to_string()),
+                windows_cli::NEEDED,
+            )
+            .unwrap()
+            .outdated
+        };
+        assert!(on_windows("0.10.0"));
+        assert!(!on_windows("0.10.1") && !on_windows("0.11.0"));
+        let over_ssh = listing(
+            version("drover-engine 0.10.0 contract 1"),
+            Ok(rows.to_string()),
+            engine_cli::NEEDED,
+        );
+        assert!(!over_ssh.unwrap().outdated);
         let other = listing(
             version("drover-engine 0.9.0 contract 2"),
             Ok(rows.to_string()),
+            engine_cli::NEEDED,
         )
         .unwrap();
         assert_eq!(other.engine.unwrap().code(), "engine_version");
@@ -350,6 +372,7 @@ mod tests {
         let unsafe_folder = listing(
             version("drover-engine 0.9.0 contract 1"),
             Err("unsafe_runtime".to_string()),
+            engine_cli::NEEDED,
         );
         assert_eq!(unsafe_folder.unwrap_err().code(), "engine_unsafe");
         assert_eq!(refusal("confined").code(), "engine_confined");

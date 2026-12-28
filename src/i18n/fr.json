@@ -141,7 +141,7 @@
     },
     "next": "Ouvrir la session qui vous attend | Ouvrir la suivante des {count} sessions qui vous attendent"
   },
-  "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash" },
+  "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash", "powershell": "PowerShell" },
   "terminal": {
     "connecting": "Rattachement…",
     "reconnecting": "Reconnexion…",

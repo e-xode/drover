@@ -11,7 +11,7 @@ function memory() {
 }
 
 function blank(storage) {
-  return reactive({ ready: false, startupError: null, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, selection: null, activeTab: {}, seen: readSeen(storage) })
+  return reactive({ ready: false, startupError: null, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, selection: null, activeTab: {}, seen: readSeen(storage) })
 }
 
 async function setup(search = 'states', storage = memory(), api = createMockBackend(search)) {

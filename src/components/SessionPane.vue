@@ -5,6 +5,7 @@ import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
 import { tabLabel } from '../shared/names'
 import { stateLabelKey, tabState, waitingCount } from '../shared/states'
+import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
@@ -59,7 +60,7 @@ watch(
 )
 
 function label(tab) {
-  return tabLabel(tab, t(`kinds.${tab.kind}`))
+  return tabLabel(tab, t(kindLabelKey(tab.kind, fleet.windows[props.machine.id])))
 }
 
 function setPane(tmuxName, instance) {

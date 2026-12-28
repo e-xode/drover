@@ -3,7 +3,7 @@ use crate::config::ConfigStore;
 use crate::engine_bundle::{
     bundled_engine, bundled_engine_for, bundled_system, bundled_systems, BundledEngine,
 };
-use crate::engine_cli::{self, Survey};
+use crate::engine_cli::{self, Survey, Version};
 use crate::error::CoreError;
 use crate::images;
 use crate::key_file::{self, KeyCandidate};
@@ -217,6 +217,13 @@ impl Asker {
         match self {
             Asker::Local(engine) => engine.system(),
             Asker::Windows(..) => windows_cli::SYSTEM,
+        }
+    }
+
+    fn needed(&self) -> Version {
+        match self {
+            Asker::Local(engine) => engine.needed(),
+            Asker::Windows(..) => windows_cli::NEEDED,
         }
     }
 
@@ -850,7 +857,7 @@ impl Drover {
             Err(err) => return Err(err),
         };
         let found = installed.as_deref().map(str::trim);
-        let replaced = match engine_cli::judge(found, engine.version)? {
+        let replaced = match engine_cli::judge_needing(found, engine.version, asker.needed())? {
             Survey::Installed => return Ok(()),
             Survey::Absent => None,
             Survey::Replaceable(installed) => Some(installed),
@@ -905,7 +912,7 @@ impl Drover {
             Ok(replies) => {
                 let mut replies = replies.into_iter();
                 match (replies.next(), replies.next()) {
-                    (Some(version), Some(rows)) => ask::listing(version, rows),
+                    (Some(version), Some(rows)) => ask::listing(version, rows, asker.needed()),
                     _ => Err(CoreError::EngineUnreachable),
                 }
             }

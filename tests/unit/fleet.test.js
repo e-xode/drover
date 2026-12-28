@@ -13,6 +13,7 @@ function setup(search = '') {
     sessions: {},
     status: {},
     engine: {},
+    windows: {},
     selection: null,
     activeTab: {},
     seen: {}

@@ -1,9 +1,10 @@
 use crate::ask::{self, Reply};
 use crate::engine_bundle::BundledEngine;
-use crate::engine_cli::{self, Survey, CONVERSING};
+use crate::engine_cli::{self, Survey, Version, CONVERSING};
 use crate::error::CoreError;
 use crate::images;
 use crate::keys::write_private;
+use crate::windows_cli;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
@@ -460,11 +461,19 @@ impl LocalEngine {
         says_version(&self.file).map(Some)
     }
 
+    pub fn needed(&self) -> Version {
+        if self.system == WINDOWS {
+            windows_cli::NEEDED
+        } else {
+            CONVERSING
+        }
+    }
+
     pub fn needs_update(&self) -> bool {
         let installed = self.installed().ok().flatten();
         installed
             .and_then(|line| engine_cli::read_version(&line).ok())
-            .is_some_and(|installed| installed < CONVERSING)
+            .is_some_and(|installed| installed < self.needed())
     }
 
     fn folder(&self) -> Result<&Path, CoreError> {
@@ -522,7 +531,7 @@ impl LocalEngine {
             return Err(CoreError::EngineUnsupported);
         }
         let found = self.installed()?;
-        let judged = engine_cli::judge_needing(found.as_deref(), engine.version, CONVERSING)?;
+        let judged = engine_cli::judge_needing(found.as_deref(), engine.version, self.needed())?;
         if judged == Survey::Installed {
             return Ok(());
         }
@@ -739,6 +748,36 @@ mod tests {
             computer.engine.install(&carried(NEWER, "0.9.0")).unwrap();
             assert_eq!(fs::read(&computer.engine.file).unwrap(), NEWER);
             assert_eq!(computer.folder(), ["drover-engine"]);
+        }
+
+        #[test]
+        fn the_engine_of_a_windows_computer_is_updated_when_it_starts_agents_by_a_script() {
+            let fixed: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.10.1 contract 1'\n";
+            let on_windows = |computer: Computer| Computer {
+                engine: LocalEngine::at(
+                    WINDOWS,
+                    computer.engine.file.clone(),
+                    computer.engine.images.clone(),
+                ),
+                home: computer.home,
+            };
+            let linux = Computer::holding(LATEST);
+            assert_eq!(linux.engine.needed(), (0, 10, 0));
+            assert!(!linux.engine.needs_update());
+            let kept = linux.identity();
+            linux.engine.install(&carried(fixed, "0.10.1")).unwrap();
+            assert_eq!(linux.identity(), kept);
+            let windows = on_windows(Computer::holding(LATEST));
+            assert_eq!(windows.engine.needed(), (0, 10, 1));
+            assert!(windows.engine.needs_update());
+            let bundled = BundledEngine {
+                system: WINDOWS,
+                ..carried(fixed, "0.10.1")
+            };
+            windows.engine.install(&bundled).unwrap();
+            assert_eq!(fs::read(&windows.engine.file).unwrap(), fixed);
+            assert!(!windows.engine.needs_update());
+            assert_eq!(windows.folder(), ["drover-engine"]);
         }
 
         #[test]

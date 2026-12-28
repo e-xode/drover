@@ -4,6 +4,33 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.1] - 2026-12-28
+
+### Fixed
+
+- **On Windows, a Claude or OpenCode tab starts where PowerShell refuses scripts.** `npm` installs
+  an agent as `claude.ps1` beside `claude.cmd`, PowerShell prefers the script, and its default
+  execution policy refuses it: the tab showed "running scripts is disabled on this system". The
+  Windows engine now looks at the `PATH` and `PATHEXT` it was started with, the way PowerShell
+  does, and types `claude.cmd` or `opencode.cmd` when the plain word would reach a script with
+  such a file beside it. It types the plain word in every other case: a `claude.exe` found
+  first, nothing found, or a folder of `PATH` it cannot read the same way (relative, network
+  share). What is typed is still one word of a closed list, and the execution policy is neither
+  changed nor bypassed. An alias or a function named `claude` in your profile is not used when
+  `claude.cmd` is typed. Only read in the code and tested on Linux so far: the test with a
+  refused script runs on Windows runners.
+- A tab of the shell on a Windows machine is labelled PowerShell, not Bash.
+
+### Changed
+
+- A Windows engine of 0.10.0 is shown as to update, on this computer and on a Windows PC over
+  SSH, and the click replaces it. An engine that is running is not replaced: close the tabs of
+  that PC so that the new one takes over. Linux machines are not asked to update.
+- The README says that a tab on Windows shows no state yet (Claude Code reports only after a
+  reply to its query, which the Windows pseudoconsole does not pass to the engine), that a new
+  tab shows no state before the first prompt, that the Linux packages are not signed, and that
+  releases start with this version: 0.10.0 has none.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

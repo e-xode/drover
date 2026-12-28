@@ -31,6 +31,14 @@ impl TabKind {
             TabKind::Bash => None,
         }
     }
+
+    pub fn batch_word(self) -> Option<&'static str> {
+        match self {
+            TabKind::Claude => Some("claude.cmd"),
+            TabKind::Opencode => Some("opencode.cmd"),
+            TabKind::Bash => None,
+        }
+    }
 }
 
 pub fn valid_session_name(name: &str) -> bool {
@@ -131,6 +139,8 @@ mod tests {
         for kind in [TabKind::Claude, TabKind::Opencode, TabKind::Bash] {
             let core_kind = drover_core::names::TabKind::parse(kind.as_str()).unwrap();
             assert_eq!(kind.launch_word(), core_kind.launch_command());
+            let batch = kind.launch_word().map(|word| format!("{word}.cmd"));
+            assert_eq!(kind.batch_word().map(String::from), batch);
         }
     }
 }
