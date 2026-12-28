@@ -46,6 +46,9 @@ export const KNOWN = new Set([
 
 const STOPPING = new Set([
   'auth_failed',
+  'host_key_changed',
+  'host_key_unknown',
+  'key_unknown',
   'attempts_paused',
   'windows_machine',
   'tmux_missing',

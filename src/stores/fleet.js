@@ -61,13 +61,12 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     if (!state.status[machineId] || state.status[machineId].state === 'idle') {
       state.status[machineId] = { state: 'loading', error: null }
     }
-    const asked = clock()
     try {
       showListing(machineId, await api.sessionsList(machineId))
       delete retries[machineId]
     } catch (error) {
       showFailure(machineId, normalizeError(error))
-      waitLonger(machineId, asked)
+      waitLonger(machineId)
     }
     reconcileSelection()
   }
@@ -81,12 +80,15 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.status[machineId] = { state: 'busy', error: null, needs, outdated: Boolean(outdated) }
   }
 
-  function waitLonger(machineId, asked) {
+  function waitLonger(machineId) {
     const failures = (retries[machineId]?.failures || 0) + 1
-    retries[machineId] = { failures, from: asked + retryDelay(failures) - POLL_INTERVAL_MS / 2 }
+    retries[machineId] = { failures, from: clock() + retryDelay(failures) - POLL_INTERVAL_MS / 2 }
   }
 
   function isDue(machineId, now) {
+    if (listing[machineId]) {
+      return false
+    }
     const status = state.status[machineId]
     return status?.state === 'ok' || (retriesAlone(status) && now >= (retries[machineId]?.from || 0))
   }

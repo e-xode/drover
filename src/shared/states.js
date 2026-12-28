@@ -2,6 +2,7 @@ import { selectionKey } from './names'
 import { seenKey } from './seen'
 
 export const URGENCY = ['waiting', 'failed', 'done', 'working']
+const LISTED = ['ok', 'busy']
 const WAITING_KINDS = ['permission', 'question', 'auth']
 
 export function mostUrgent(names) {
@@ -10,7 +11,7 @@ export function mostUrgent(names) {
 
 export function tabState(fleet, machineId, tab) {
   const name = tab.state?.name
-  if (fleet.status[machineId]?.state !== 'ok' || !URGENCY.includes(name)) {
+  if (!LISTED.includes(fleet.status[machineId]?.state) || !URGENCY.includes(name)) {
     return null
   }
   return name === 'done' && fleet.seen[seenKey(machineId, tab.tmuxName)] === tab.state.since ? null : name

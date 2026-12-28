@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { afterExit, isOffline, openingState, reattaches, retriesAlone, retryDelay, veilOf } from '../../src/shared/link'
+import { afterExit, attemptsAfter, exitCause, isOffline, openingState, reattachPlan, reattaches, retriesAlone, retryDelay, stillAttached, veilOf } from '../../src/shared/link'
 
 function failed(code) {
   return { state: 'error', error: { code, message: '' } }
@@ -41,9 +41,9 @@ describe('link of a terminal', () => {
   it('shows nothing red when a terminal ends by itself', () => {
     const next = afterExit({ lost: false, failure: null, stopped: false, attempts: 0 })
     expect(next).toEqual({ state: 'ended', retryIn: 1500 })
-    expect(veilOf(next.state, [''])).toBe(null)
+    expect(veilOf(next.state, '', undefined)).toBe(null)
     expect(openingState(next.state)).toBe('connecting')
-    expect(veilOf('connecting', ['timeout'])).toBe(null)
+    expect(veilOf('connecting', 'timeout', 'timeout')).toBe(null)
   })
 
   it('is lost when the link went away or the terminal could not be opened', () => {
@@ -61,18 +61,44 @@ describe('link of a terminal', () => {
   })
 
   it('never veils an attached terminal, whatever the machine listing says', () => {
-    expect(veilOf('attached', ['timeout', 'timeout'])).toBe(null)
+    expect(veilOf('attached', 'link_lost', 'timeout')).toBe(null)
   })
 
   it('veils a lost terminal, with the button off while it reconnects', () => {
-    expect(veilOf('lost', ['', 'link_lost'])).toEqual({ message: 'errors.link_lost', retrying: false })
-    expect(veilOf('reconnecting', ['', undefined])).toEqual({ message: 'errors.link_lost', retrying: true })
-    expect(veilOf('failed', ['unreachable', 'unreachable'])).toEqual({ message: 'errors.link_lost', retrying: false })
+    const cause = exitCause({ lost: true, failure: null })
+    expect(veilOf('lost', cause, 'link_lost')).toEqual({ message: 'errors.link_lost', retrying: false })
+    expect(veilOf('reconnecting', cause, undefined)).toEqual({ message: 'errors.link_lost', retrying: true })
   })
 
   it('says the machine did not answer in time when that is the failure', () => {
-    expect(veilOf('lost', ['timeout', undefined]).message).toBe('errors.timeout')
-    expect(veilOf('failed', ['', 'timeout']).message).toBe('errors.timeout')
+    expect(veilOf('lost', exitCause({ lost: false, failure: { code: 'timeout' } }), undefined).message).toBe('errors.timeout')
+    expect(veilOf('failed', exitCause({ lost: true, failure: null }), 'timeout').message).toBe('errors.timeout')
+  })
+
+  it('never says the connection is lost for a refused opening or a terminal that ended by itself', () => {
+    expect(veilOf('failed', exitCause({ lost: false, failure: { code: 'auth_failed' } }), 'auth_failed').message).toBe('errors.auth_failed')
+    expect(veilOf('lost', exitCause({ lost: false, failure: { code: 'ssh' } }), undefined).message).toBe('errors.ssh')
+    expect(veilOf('lost', exitCause({ lost: true, failure: { code: 'unreachable' } }), 'timeout').message).toBe('errors.unreachable')
+    expect(veilOf('failed', exitCause({ lost: false, failure: null }), 'timeout').message).toBe('terminal.ended')
+    expect(veilOf('failed', exitCause({ lost: false, failure: new Error('odd') }), undefined).message).toBe('errors.unknown')
+  })
+
+  it('waits the first delay before it reattaches to a machine that came back, and counts that attempt', () => {
+    expect(reattachPlan()).toEqual({ retryIn: 1500, attempts: 1 })
+  })
+
+  it('forgets earlier attempts only after the terminal stayed attached for a while', () => {
+    expect(attemptsAfter(3, 0)).toBe(3)
+    expect(attemptsAfter(3, 600)).toBe(3)
+    expect(attemptsAfter(3, 10000)).toBe(0)
+  })
+
+  it('pastes the path of an image only into the link that was there when it was sent', () => {
+    const before = {}
+    expect(stillAttached(before, before)).toBe(true)
+    expect(stillAttached(before, {})).toBe(false)
+    expect(stillAttached(before, null)).toBe(false)
+    expect(stillAttached(null, null)).toBe(false)
   })
 
   it('reattaches a lost terminal when its machine comes back, and only then', () => {

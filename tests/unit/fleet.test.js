@@ -576,6 +576,53 @@ describe('link of a machine', () => {
     expect(asked('m11')).toBe(5)
   })
 
+  it('starts no other attempt while one is pending, and waits from its failure', async () => {
+    const api = createMockBackend('?lost=1')
+    const working = api.sessionsList
+    const pending = []
+    let slow = false
+    const calls = []
+    api.sessionsList = (machineId) => {
+      if (machineId !== 'm11') {
+        return working(machineId)
+      }
+      calls.push(machineId)
+      return slow ? new Promise((resolve, reject) => pending.push(reject)) : working(machineId)
+    }
+    const { state } = setup()
+    const clock = { now: 0 }
+    const actions = createFleetActions(api, state, undefined, () => clock.now)
+    const tick = (now) => {
+      clock.now = now
+      return actions.pollOnce()
+    }
+    await actions.start()
+    slow = true
+    const first = tick(0)
+    tick(5000)
+    tick(10000)
+    clock.now = 12000
+    expect(calls).toHaveLength(2)
+    pending[0]({ code: 'timeout', message: '' })
+    await first
+    expect(state.status.m11.error.code).toBe('timeout')
+    tick(13000)
+    expect(calls).toHaveLength(2)
+    const second = tick(15000)
+    expect(calls).toHaveLength(3)
+    tick(20000)
+    tick(25000)
+    tick(30000)
+    clock.now = 32000
+    pending[1]({ code: 'timeout', message: '' })
+    await second
+    tick(35000)
+    tick(39000)
+    expect(calls).toHaveLength(3)
+    tick(40000)
+    expect(calls).toHaveLength(4)
+  })
+
   it('never tries alone a machine that refused the key or whose host key changed', async () => {
     const { state, actions, asked, pollAt } = timed('?refused=1')
     await actions.start()

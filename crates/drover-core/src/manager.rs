@@ -795,7 +795,7 @@ impl Drover {
         let mut connection = self.connection(machine_id).await?;
         let output = match connection.exec(command).await {
             Ok(output) => output,
-            Err(CoreError::Ssh(_)) if connection.is_closed() => {
+            Err(CoreError::Ssh(_)) if connection.is_closed() || !connection.has_terminals() => {
                 self.drop_connection(machine_id).await;
                 connection = self.connection(machine_id).await?;
                 connection.exec(command).await?
@@ -1144,7 +1144,7 @@ impl Drover {
         let connection = self.connection(machine_id).await?;
         let (writer, reader) = match connection.open_terminal(&command, cols, rows).await {
             Ok(pair) => pair,
-            Err(CoreError::Ssh(_)) if connection.is_closed() => {
+            Err(CoreError::Ssh(_)) if connection.is_closed() || !connection.has_terminals() => {
                 self.drop_connection(machine_id).await;
                 self.connection(machine_id)
                     .await?
@@ -1404,6 +1404,25 @@ mod tests {
         assert!(drover.terminal_write(terminal, b"x".to_vec()).await.is_ok());
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(exits.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_channel_drops_a_connection_that_holds_no_terminal() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let _ = drover.sessions_list(&machine.id).await;
+        assert_eq!(stub.connections(), 1);
+
+        stub.refuse_channels();
+        assert!(matches!(
+            drover.sessions_list(&machine.id).await,
+            Err(CoreError::Ssh(_))
+        ));
+        assert_eq!(stub.connections(), 2);
     }
 
     #[tokio::test]

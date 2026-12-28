@@ -5,9 +5,9 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { isPasteShortcut, pastedImage } from '../shared/clipboard'
-import { errorKey, normalizeError, stopsRetrying, stopsTab } from '../shared/errors'
+import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal } from '../shared/focus'
-import { afterExit, openingState, reattaches, veilOf } from '../shared/link'
+import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
 import { createWriteQueue } from '../shared/writeQueue'
@@ -29,8 +29,8 @@ const { t } = useI18n()
 const host = ref(null)
 const veilBox = ref(null)
 const state = ref('connecting')
-const failureCode = ref('')
-const veil = computed(() => veilOf(state.value, [failureCode.value, fleet.status[props.machineId]?.error?.code]))
+const cause = ref('')
+const veil = computed(() => veilOf(state.value, cause.value, fleet.status[props.machineId]?.error?.code))
 const ctrlArmed = ref(false)
 const sendingImage = ref(false)
 const imageError = ref('')
@@ -41,6 +41,7 @@ let connection = null
 let observer = null
 let retryTimer = null
 let attempts = 0
+let attachedAt = null
 let disposed = false
 let opening = false
 let started = false
@@ -74,10 +75,11 @@ function isAttached() {
 async function sendImage(file) {
   sendingImage.value = true
   imageError.value = ''
+  const through = connection
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
     const path = await backend.imageUpload(props.machineId, bytes)
-    if (!disposed) {
+    if (!disposed && stillAttached(through, connection)) {
       terminal.paste(`${path} `)
       focus()
     }
@@ -166,7 +168,9 @@ async function onExit({ failure = null, lost = false } = {}) {
   if (disposed) {
     return
   }
-  failureCode.value = failure ? normalizeError(failure).code : ''
+  attempts = attemptsAfter(attempts, attachedAt === null ? 0 : Date.now() - attachedAt)
+  attachedAt = null
+  cause.value = exitCause({ lost, failure })
   state.value = afterExit({ lost, failure, stopped: false, attempts: 0 }).state
   if (lost) {
     actions.linkLost(props.machineId)
@@ -180,6 +184,7 @@ async function onExit({ failure = null, lost = false } = {}) {
   const next = afterExit({ lost, failure, stopped, attempts })
   state.value = next.state
   if (next.retryIn !== null) {
+    clearTimeout(retryTimer)
     retryTimer = setTimeout(connect, next.retryIn)
     attempts += 1
   }
@@ -200,7 +205,6 @@ async function connect() {
   try {
     opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, asked.cols, asked.rows, {
       onData(bytes) {
-        attempts = 0
         terminal.write(bytes)
       },
       onExit(exit) {
@@ -231,7 +235,7 @@ async function connect() {
   grid.attached(asked, (cols, rows) => opened.resize(cols, rows))
   const held = Boolean(veilBox.value?.contains(document.activeElement))
   state.value = 'attached'
-  failureCode.value = ''
+  attachedAt = Date.now()
   resize()
   followFrame()
   if (held) {
@@ -306,8 +310,10 @@ watch(
   () => fleet.status[props.machineId]?.state,
   (now, before) => {
     if (reattaches(state.value, before, now)) {
-      attempts = 0
-      connect()
+      const plan = reattachPlan()
+      clearTimeout(retryTimer)
+      attempts = plan.attempts
+      retryTimer = setTimeout(connect, plan.retryIn)
     }
   }
 )

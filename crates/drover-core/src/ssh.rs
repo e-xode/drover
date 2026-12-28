@@ -247,6 +247,36 @@ fn judge_silence(answered: bool, heard_before: u64, heard_after: u64) -> Silence
     }
 }
 
+struct RunningCommand {
+    writer: Option<ChannelWriteHalf<Msg>>,
+    ended: AtomicBool,
+}
+
+impl RunningCommand {
+    fn ended(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Drop for RunningCommand {
+    fn drop(&mut self) {
+        let abandoned = !self.ended.load(Ordering::SeqCst);
+        if let (true, Some(writer)) = (abandoned, self.writer.take()) {
+            tokio::spawn(async move {
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, writer.close()).await;
+            });
+        }
+    }
+}
+
+async fn send_input(command: &RunningCommand, input: Option<Vec<u8>>) -> Result<(), russh::Error> {
+    if let (Some(writer), Some(input)) = (command.writer.as_ref(), input) {
+        writer.data_bytes(input).await?;
+        writer.eof().await?;
+    }
+    Ok(())
+}
+
 pub struct Connection {
     handle: Handle<Verifier>,
     windows: bool,
@@ -310,6 +340,10 @@ impl Connection {
         self.handle.is_closed() || *self.gone.borrow()
     }
 
+    pub fn has_terminals(&self) -> bool {
+        self.gone.receiver_count() > 0
+    }
+
     async fn answers_a_ping(&self, patience: Duration) -> bool {
         let answered = tokio::time::timeout(patience, self.handle.send_ping()).await;
         matches!(answered, Ok(Ok(()))) && !self.handle.is_closed()
@@ -365,19 +399,18 @@ impl Connection {
         let channel = self.handle.channel_open_session().await?;
         channel.exec(true, command).await?;
         let (mut reader, writer) = channel.split();
-        let send = async {
-            if let Some(input) = input {
-                writer.data_bytes(input).await?;
-                writer.eof().await?;
-            }
-            Ok::<(), russh::Error>(())
+        let running = RunningCommand {
+            writer: Some(writer),
+            ended: AtomicBool::new(false),
         };
+        let send = send_input(&running, input);
         tokio::pin!(send);
         let mut sent = false;
         let mut send_failure = None;
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut status = None;
+        let mut closed_by_the_machine = false;
         loop {
             tokio::select! {
                 result = &mut send, if !sent => {
@@ -389,17 +422,23 @@ impl Connection {
                         Some(ChannelMsg::Data { data }) => stdout.extend_from_slice(&data),
                         Some(ChannelMsg::ExtendedData { data, .. }) => stderr.extend_from_slice(&data),
                         Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
+                        Some(ChannelMsg::Close) => closed_by_the_machine = true,
                         Some(_) => {}
                         None => break,
                     }
                     if stdout.len() + stderr.len() > MAX_EXEC_OUTPUT {
-                        let _ = writer.close().await;
                         return Err(CoreError::RemoteCommand(
                             "the machine sent more output than expected".to_string(),
                         ));
                     }
                 }
             }
+        }
+        running.ended();
+        if status.is_none() && !closed_by_the_machine {
+            return Err(CoreError::Ssh(
+                "the connection closed before the command ended".to_string(),
+            ));
         }
         if let (Some(failure), Some(0)) = (send_failure, status) {
             return Err(failure.into());
@@ -565,6 +604,47 @@ mod tests {
         machine.say_on_terminals(1, b"still here").await;
         let said = tokio::time::timeout(PATIENT, reader.output()).await;
         assert!(matches!(said, Ok(TerminalOutput::Data(data)) if data == b"still here"));
+    }
+
+    #[tokio::test]
+    async fn a_command_given_up_closes_its_channel_on_the_machine() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        machine.hang_commands();
+
+        for _ in 0..3 {
+            let outcome = command_within(&connection, SOON).await;
+            assert!(matches!(outcome, Err(CoreError::MachineBusy)));
+        }
+
+        assert_eq!(machine.closed_channels(3).await, 3);
+        assert!(!connection.is_closed());
+    }
+
+    #[tokio::test]
+    async fn a_command_cut_off_by_the_link_is_a_link_error() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        machine.hang_commands();
+
+        let cutting = async {
+            tokio::time::sleep(SOON).await;
+            machine.cut();
+        };
+        let (outcome, ()) = tokio::join!(command_within(&connection, PATIENT), cutting);
+
+        assert!(matches!(outcome, Err(CoreError::Ssh(_))));
+    }
+
+    #[tokio::test]
+    async fn a_connection_knows_whether_a_terminal_is_open_on_it() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        assert!(!connection.has_terminals());
+        let (_writer, reader) = connection.open_terminal("attach", 80, 24).await.unwrap();
+        assert!(connection.has_terminals());
+        drop(reader);
+        assert!(!connection.has_terminals());
     }
 
     #[tokio::test]

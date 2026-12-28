@@ -145,6 +145,7 @@
   "terminal": {
     "connecting": "Rattachement…",
     "reconnecting": "Reconnexion…",
+    "ended": "Ce terminal s’est arrêté et n’a pas pu être rattaché.",
     "frozen": "Cet écran est figé. Ce que vous tapez n’est pas envoyé.",
     "sendingImage": "Envoi de l’image à la machine…"
   },

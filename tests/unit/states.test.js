@@ -73,6 +73,14 @@ describe('session states', () => {
     expect(waitingCount(state)).toBe(1)
   })
 
+  it('keeps the states and the waiting count of a machine that is only slow to answer', async () => {
+    const { state } = await setup()
+    const waiting = waitingCount(state)
+    state.status.m1 = { state: 'busy', error: null }
+    expect(machineState(state, 'm1')).toBe('waiting')
+    expect(waitingCount(state)).toBe(waiting)
+  })
+
   it('counts the sessions that wait, not their tabs', async () => {
     const { state } = await setup()
     expect(waitingCount(state)).toBe(3)

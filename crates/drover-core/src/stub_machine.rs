@@ -25,6 +25,7 @@ struct Mood {
     refusing_channels: AtomicBool,
     hanging: AtomicBool,
     connections: AtomicU64,
+    closed_channels: AtomicU64,
     terminals: Mutex<Vec<Terminal>>,
     line: watch::Sender<Line>,
 }
@@ -56,6 +57,15 @@ impl server::Handler for Visitor {
         } else {
             reply.accept().await;
         }
+        Ok(())
+    }
+
+    async fn channel_close(
+        &mut self,
+        _channel: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        self.mood.closed_channels.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -136,6 +146,7 @@ impl StubMachine {
             refusing_channels: AtomicBool::new(false),
             hanging: AtomicBool::new(false),
             connections: AtomicU64::new(0),
+            closed_channels: AtomicU64::new(0),
             terminals: Mutex::new(Vec::new()),
             line: watch::channel(Line::Open).0,
         });
@@ -157,6 +168,16 @@ impl StubMachine {
 
     pub fn connections(&self) -> u64 {
         self.mood.connections.load(Ordering::SeqCst)
+    }
+
+    pub async fn closed_channels(&self, expected: u64) -> u64 {
+        for _ in 0..LOOKS {
+            if self.mood.closed_channels.load(Ordering::SeqCst) >= expected {
+                break;
+            }
+            tokio::time::sleep(LOOK_EVERY).await;
+        }
+        self.mood.closed_channels.load(Ordering::SeqCst)
     }
 
     pub fn refuse_channels(&self) {
