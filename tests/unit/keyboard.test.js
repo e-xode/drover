@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isCopyShortcut, isFocusShortcut, wordEditSequence } from '../../src/shared/keyboard'
+import { isCopyShortcut, isFullscreenShortcut, wordEditSequence } from '../../src/shared/keyboard'
 
 describe('keyboard', () => {
   it('turns Ctrl+Backspace into a word erase and leaves Ctrl+Delete to the terminal', () => {
@@ -12,10 +12,10 @@ describe('keyboard', () => {
     expect(isCopyShortcut({ ctrlKey: true, key: 'c' })).toBe(false)
   })
 
-  it('toggles the focus mode with F11 alone', () => {
-    expect(isFocusShortcut({ key: 'F11' })).toBe(true)
-    expect(isFocusShortcut({ key: 'F11', ctrlKey: true })).toBe(false)
-    expect(isFocusShortcut({ key: 'Escape' })).toBe(false)
+  it('toggles full screen with F11 alone', () => {
+    expect(isFullscreenShortcut({ key: 'F11' })).toBe(true)
+    expect(isFullscreenShortcut({ key: 'F11', ctrlKey: true })).toBe(false)
+    expect(isFullscreenShortcut({ key: 'Escape' })).toBe(false)
   })
 
   it('leaves every other key to the terminal', () => {

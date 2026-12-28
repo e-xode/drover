@@ -1,6 +1,6 @@
 const WORD_ERASE = '\x17'
 
-export function isFocusShortcut({ key, ctrlKey, altKey, metaKey, shiftKey }) {
+export function isFullscreenShortcut({ key, ctrlKey, altKey, metaKey, shiftKey }) {
   return key === 'F11' && !ctrlKey && !altKey && !metaKey && !shiftKey
 }
 

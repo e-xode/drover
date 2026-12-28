@@ -34,11 +34,12 @@
   &__header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: $space-2;
     padding: $space-3 $space-3 $space-2 $space-4;
   }
 
   &__brand {
+    margin-right: auto;
     font-size: $font-size-large;
     font-weight: 700;
     line-height: $space-6;

@@ -60,7 +60,7 @@ button {
 
   &:horizontal {
     min-width: $mark-length;
-    border-top-width: calc(#{$scroll-grab-flat} - var(--scroll-line, #{$scroll-line}));
+    border-bottom-width: calc(#{$scroll-grab-flat} - var(--scroll-line, #{$scroll-line}));
   }
 }
 

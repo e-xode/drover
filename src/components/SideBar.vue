@@ -12,7 +12,11 @@ import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
 import StateMark from './StateMark.vue'
 
-const emit = defineEmits(['add-machine', 'review-host-key', 'edit-machine', 'navigate'])
+defineProps({
+  canFullscreen: { type: Boolean, default: false },
+  fullscreen: { type: Boolean, default: false }
+})
+const emit = defineEmits(['add-machine', 'review-host-key', 'edit-machine', 'navigate', 'toggle-fullscreen'])
 const { t } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
@@ -173,6 +177,16 @@ function isConnecting(machineId) {
       <button v-if="waiting > 0" class="button button--ghost sidebar__waiting" type="button" :title="nextLabel" :aria-label="nextLabel" @click="openNextWaiting">
         <AppIcon class="sidebar__waiting-mark" name="waiting" />
         <span class="sidebar__waiting-count">{{ waiting }}</span>
+      </button>
+      <button
+        v-if="canFullscreen"
+        class="button button--ghost button--icon"
+        type="button"
+        :title="t(fullscreen ? 'fullscreen.leave' : 'fullscreen.enter')"
+        :aria-label="t(fullscreen ? 'fullscreen.leave' : 'fullscreen.enter')"
+        @click="emit('toggle-fullscreen')"
+      >
+        <AppIcon :name="fullscreen ? 'collapse' : 'expand'" />
       </button>
     </header>
 
