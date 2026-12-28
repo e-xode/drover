@@ -50,7 +50,8 @@ stream of a program; on attach it sends a reset, the history it holds and a redr
 exceptions, and no other:
 
 - a program that asks whether status reports are understood gets the protocol's fixed reply on its
-  input (`status::QUERY_REPLY`), in one attempt that never waits;
+  input (`status::QUERY_REPLY`), in one attempt that never waits, never where the terminal would
+  echo it as a new query, and once per foreground program until something is typed;
 - the user's click for a machine replaces its engine when that engine is older than the core needs
   (`engine_cli::NEEDED`) and of the same contract: the new file is checked on the machine before
   it takes the place of the old one, and nothing replaces an engine by an older one or by one of

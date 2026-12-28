@@ -332,8 +332,7 @@ export function createMockBackend(search) {
       return {
         sessions: (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) })),
         engine: code ? { code, message: code } : null,
-        outdated: isOutdated(host),
-        windowsBuild: null
+        outdated: isOutdated(host)
       }
     },
     async machinesOrder(ids) {

@@ -1,12 +1,11 @@
 import theme from './terminalTheme.json'
 
-export function terminalOptions({ fontFamily, fontSize, scrollback, cursorBlink }, windowsBuild = null) {
+export function terminalOptions({ fontFamily, fontSize, scrollback, cursorBlink }) {
   return {
     cursorBlink: Boolean(cursorBlink),
     fontFamily,
     fontSize,
     scrollback,
-    theme: theme.colors,
-    ...(windowsBuild ? { windowsPty: { backend: 'conpty', buildNumber: windowsBuild } } : {})
+    theme: theme.colors
   }
 }

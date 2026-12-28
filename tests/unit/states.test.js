@@ -181,7 +181,7 @@ describe('a finished tab, once seen', () => {
 
   it('reports the outdated engine and the Windows build of a listing', async () => {
     const { state, actions } = await setup()
-    expect(state.status.m2).toMatchObject({ outdated: true, windowsBuild: null })
+    expect(state.status.m2).toMatchObject({ outdated: true })
     expect(state.status.m1.outdated).toBe(false)
     await actions.installEngine('m2')
     expect(state.status.m2.outdated).toBe(false)

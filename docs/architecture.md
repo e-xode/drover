@@ -142,7 +142,11 @@ output for its history (`Capture::unhandled_osc`), and the bytes still reach the
   from the engine, so that it works with no window attached. The thread that reads the terminal
   makes one attempt that never waits, after it has released the screen; a full input drops the
   reply. At most one reply is written per piece of output read. It is the only thing the engine
-  writes to a program.
+  writes to a program. The reply is the query itself, so one that comes back must not be answered
+  again: none is written while the terminal would echo it as it is (`ECHO` on and `ECHOCTL` off;
+  `stty -echoctl` and a file shown with `cat` were enough), and a foreground process group is
+  answered once until something is typed into the tab, which ends the loop of a program that
+  copies its input to its output.
 - **The list**: after the row of a tab,
   `//state|<tab>|<working|waiting|done|failed>|<permission|question|auth|>|<since>`. `since` is
   the time of the change in milliseconds, to be compared for equality only. A client of 0.8.0
@@ -170,20 +174,6 @@ ending its tabs. The engine therefore numbers its daemons by generation (`runtim
 The two checks of a name are not one operation: two clients that create or rename the same name
 at the same moment, one in each daemon, could both succeed. Names come from the one merged list,
 so it takes two Drover windows acting within the same instant.
-
-### Without a terminal
-
-For the transports that cannot give the engine a terminal or a shell (this computer, Windows):
-
-- `drover-engine ask` reads requests on its input, one per line, in the format of
-  `protocol::Request::encode`, and answers each with `ok` or `no<TAB><code>`, the body, then
-  `//end`. `version` is such a request. `attach` is refused there.
-- `drover-engine attach <tab> --frames [--cols n] [--rows n] [--history n]` reads the frames of
-  `protocol.rs` on its input (keys, sizes) and writes the raw stream on its output. Both
-  directions are plain reads and writes: the kernel's pipe-to-socket copy holds the output pipe
-  while it waits for the socket, which kept what was already written from being read.
-
-The core does not use them yet.
 
 The core keeps no memory of which machine has it. Every script sent starts by looking for that
 file and asking its version (`engine_cli::locate`); the listing, the check and the creation scripts

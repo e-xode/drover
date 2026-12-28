@@ -2,9 +2,7 @@
 
 use drover_core::tmux::{parse_list, Session, StateKind, StateName, TabState};
 use drover_engine::failure::Failure;
-use drover_engine::protocol::{
-    read_line, resize_payload, write_frame, write_reply, Request, Size, INPUT_FRAME, RESIZE_FRAME,
-};
+use drover_engine::protocol::{read_line, write_frame, write_reply, Request, Size, INPUT_FRAME};
 use drover_engine::pty::{open_pair, set_size};
 use drover_engine::runtime::{own_uid, BASE_VARIABLE, GENERATION};
 use std::collections::BTreeSet;
@@ -1068,6 +1066,43 @@ fn a_program_that_asks_is_answered_on_its_input_and_nothing_is_added_to_its_outp
     assert_eq!(answered, b"\x1b]7501;?\x1b\\");
 }
 
+fn queries_in(seen: &[u8]) -> usize {
+    String::from_utf8_lossy(seen)
+        .matches("\x1b]7501;?\x1b\\")
+        .count()
+}
+
+#[test]
+fn a_reply_that_comes_back_as_a_query_is_not_answered_again() {
+    let engine = Engine::new();
+    let tab = "drv_echo_bash_1";
+    engine.ok(&["new", tab]);
+    let mut client = Client::attach(&engine, tab, USUAL);
+    let query = "printf '\\033]7501;?\\033\\\\'";
+
+    client.send(&format!(
+        "stty -echoctl; {query}; sleep 1; stty sane; echo echoed-$((40+2))\r"
+    ));
+    client.wait("echoed-42");
+    assert_eq!(queries_in(&client.seen), 1, "the terminal echoed a reply");
+
+    let from = client.seen.len();
+    client.send(&format!(
+        "stty raw -echo; {query}; timeout --foreground 1 cat; stty sane; echo copied-$((40+2))\r"
+    ));
+    client.wait("copied-42");
+    let copied = queries_in(&client.seen[from..]);
+    assert!((2..=3).contains(&copied), "{copied} queries");
+
+    let from = client.seen.len();
+    client.send(&format!(
+        "stty -echoctl; {query}; sleep 1; stty sane; echo shown-$((40+2))\r"
+    ));
+    client.wait("shown-42");
+    assert_eq!(queries_in(&client.seen[from..]), 1);
+    assert_eq!(engine.sessions().len(), 1);
+}
+
 #[test]
 fn a_program_whose_input_is_full_gets_no_reply_and_its_output_is_still_read() {
     const FLOOD: usize = 8 << 20;
@@ -1107,116 +1142,6 @@ fn a_program_whose_input_is_full_gets_no_reply_and_its_output_is_still_read() {
     );
     assert!(held < FLOOD, "the input was never full: {held}");
     assert_eq!(engine.sessions().len(), 1);
-}
-
-struct Piped {
-    output: Receiver<Vec<u8>>,
-    seen: Vec<u8>,
-}
-
-impl Piped {
-    fn reading(mut source: impl Read + Send + 'static) -> Self {
-        let (sender, output) = channel();
-        thread::spawn(move || {
-            let mut buffer = vec![0u8; 64 * 1024];
-            loop {
-                match source.read(&mut buffer) {
-                    Ok(read) if read > 0 && sender.send(buffer[..read].to_vec()).is_ok() => {}
-                    _ => break,
-                }
-            }
-        });
-        Self {
-            output,
-            seen: Vec::new(),
-        }
-    }
-
-    fn wait(&mut self, marker: &str) {
-        let deadline = Instant::now() + PATIENCE;
-        while !String::from_utf8_lossy(&self.seen).contains(marker) {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match self.output.recv_timeout(left) {
-                Ok(bytes) => self.seen.extend_from_slice(&bytes),
-                Err(_) => panic!(
-                    "timed out waiting for {marker:?} after {:?}",
-                    String::from_utf8_lossy(&self.seen)
-                ),
-            }
-        }
-    }
-}
-
-#[test]
-fn requests_and_frames_drive_a_tab_without_a_terminal() {
-    let engine = Engine::new();
-    let tab = "drv_piped_bash_1";
-    let mut asking = engine
-        .command(&["ask"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let requests = format!("new\t{tab}\t\t\t100\t30\nlist\nhas\tdrv_absent_bash_1\nversion\n");
-    let mut input = asking.stdin.take().unwrap();
-    input.write_all(requests.as_bytes()).unwrap();
-    drop(input);
-    let answered = asking.wait_with_output().unwrap();
-    assert!(answered.status.success());
-    let replies = String::from_utf8(answered.stdout).unwrap();
-    let replies: Vec<&str> = replies.split("//end\n").collect();
-    assert_eq!(replies.len(), 5, "{replies:?}");
-    assert_eq!(replies[0], "ok\n");
-    assert!(
-        replies[1].starts_with(&format!("ok\n//|{tab}|0|")),
-        "{replies:?}"
-    );
-    assert!(replies[1].contains("\n__drover_now|"), "{replies:?}");
-    assert_eq!(replies[2], "no\tunknown_tab\n");
-    assert_eq!(replies[3], format!("ok\n{}", engine.ok(&["version"])));
-    assert_eq!(replies[4], "");
-
-    let mut framed = engine
-        .command(&[
-            "attach",
-            tab,
-            "--frames",
-            "--cols",
-            "90",
-            "--rows",
-            "25",
-            "--history",
-            "0",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = framed.stdin.take().unwrap();
-    let mut output = Piped::reading(framed.stdout.take().unwrap());
-    write_frame(
-        &mut input,
-        INPUT_FRAME,
-        b"stty size; echo framed-$((40+2))\r",
-    )
-    .unwrap();
-    output.wait("framed-42");
-    output.wait("25 90");
-    assert!(engine.attached(tab));
-    let taller = Size {
-        cols: 110,
-        rows: 35,
-    };
-    write_frame(&mut input, RESIZE_FRAME, &resize_payload(taller)).unwrap();
-    write_frame(&mut input, INPUT_FRAME, b"stty size\r").unwrap();
-    output.wait("35 110");
-    drop(input);
-    assert!(wait_for("the framed client to end", || framed.try_wait().unwrap()).success());
-    wait_for("the framed client to be forgotten", || {
-        (!engine.attached(tab)).then_some(())
-    });
-    let refused = engine.refused(&["attach", "drv_absent_bash_1", "--frames"]);
-    assert_eq!(refused, (3, "drover-engine: unknown_tab".to_string()));
 }
 
 struct Earlier {
@@ -1264,9 +1189,9 @@ fn answer_as_an_earlier_daemon(
             Ok(String::new())
         }
         Request::Attach { name, .. } => {
-            held(tabs, &name).map(|_| "from the earlier daemon".to_string())
+            held(tabs, &name).map(|_| format!("from the earlier daemon{SNAPSHOT_ENDS}"))
         }
-        Request::New { .. } | Request::Version => Err(Failure::Protocol),
+        Request::New { .. } => Err(Failure::Protocol),
     }
 }
 
@@ -1377,15 +1302,9 @@ fn tabs_of_an_earlier_daemon_are_driven_beside_those_of_this_one() {
         ["drv_both_bash_1", "drv_both_bash_3", "drv_old_claude_2"]
     );
 
-    let framed = engine
-        .command(&["attach", "drv_both_bash_1", "--frames"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert!(framed.status.success());
-    assert_eq!(framed.stdout, b"from the earlier daemon");
-    let absent = engine.refused(&["attach", "drv_absent_bash_1", "--frames"]);
-    assert_eq!(absent, (3, "drover-engine: unknown_tab".to_string()));
+    let client = Client::attach(&engine, "drv_both_bash_1", USUAL);
+    assert!(String::from_utf8_lossy(&client.seen).contains("from the earlier daemon"));
+    client.detach();
 
     engine.ok(&["kill", "drv_both_bash_1"]);
     engine.ok(&["kill", "drv_both_bash_3"]);

@@ -12,18 +12,19 @@ use rustix::process::{
     kill_process, kill_process_group, waitid, waitpid, Pid, Signal, WaitId, WaitIdOptions,
     WaitOptions,
 };
-use rustix::termios::tcgetpgrp;
+use rustix::termios::{tcgetattr, tcgetpgrp, LocalModes};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const ROW_MARKER: &str = "//";
+const NOBODY: i32 = 0;
 const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
 const LAST_WORDS_MAX: usize = 1 << 20;
@@ -37,6 +38,13 @@ pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+fn echoes_an_escape(terminal: &File) -> bool {
+    tcgetattr(terminal).map_or(true, |modes| {
+        modes.local_modes.contains(LocalModes::ECHO)
+            && !modes.local_modes.contains(LocalModes::ECHOCTL)
+    })
 }
 
 fn now_in_milliseconds() -> u64 {
@@ -141,6 +149,7 @@ pub struct Tab {
     settled: Condvar,
     facts: Mutex<Facts>,
     status: Mutex<Records>,
+    answered: AtomicI32,
     activity: AtomicU64,
     attached: AtomicUsize,
 }
@@ -190,6 +199,7 @@ impl Tab {
                 order,
             }),
             status: Mutex::new(Records::default()),
+            answered: AtomicI32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
         };
@@ -318,10 +328,17 @@ impl Tab {
         }
     }
 
+    fn first_query_of(&self, front: i32) -> bool {
+        self.answered.swap(front, Ordering::Relaxed) != front
+    }
+
     fn answer_the_query(&self) {
-        let Some(master) = self.master() else {
+        let (Some(master), Some(front)) = (self.master(), self.foreground()) else {
             return;
         };
+        if !self.first_query_of(front) || echoes_an_escape(&master) {
+            return;
+        }
         match (&*master).write(QUERY_REPLY) {
             Ok(written) if written == QUERY_REPLY.len() => {}
             Ok(_) => report(Failure::Io(ErrorKind::WriteZero)),
@@ -345,6 +362,7 @@ impl Tab {
 
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
         let master = self.master().ok_or(ErrorKind::BrokenPipe)?;
+        self.answered.store(NOBODY, Ordering::Relaxed);
         let mut writer = &*master;
         let mut rest = bytes;
         while !rest.is_empty() {

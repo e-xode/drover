@@ -24,7 +24,6 @@ const REACH_ATTEMPTS: u32 = 150;
 const REPLY_PATIENCE: Duration = Duration::from_secs(10);
 const REACH_PAUSE: Duration = Duration::from_millis(20);
 const INPUT_SIZE: usize = 16 * 1024;
-const PUMP_SIZE: usize = 64 * 1024;
 
 fn exchange(mut stream: UnixStream, request: &Request) -> Result<String, Failure> {
     stream.set_read_timeout(Some(REPLY_PATIENCE))?;
@@ -205,7 +204,7 @@ impl Daemons {
             Request::Has(_) | Request::Kill(_) | Request::Title { .. } => {
                 self.ask_the_owner(request)
             }
-            Request::Attach { .. } | Request::Version => Err(Failure::Protocol),
+            Request::Attach { .. } => Err(Failure::Protocol),
         }
     }
 
@@ -297,37 +296,4 @@ pub fn attach(name: String, history: u32) -> Result<(), Failure> {
     let relayed = relay(&input, output, stream, downstream, size);
     tcsetattr(&input, OptionalActions::Now, &cooked)?;
     relayed
-}
-
-fn pump(mut source: impl Read, mut sink: impl Write) -> io::Result<()> {
-    let mut buffer = vec![0u8; PUMP_SIZE];
-    loop {
-        match source.read(&mut buffer) {
-            Ok(0) => return Ok(()),
-            Ok(read) => sink.write_all(&buffer[..read])?,
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-fn forward_frames(input: File, upstream: UnixStream) {
-    if let Err(error) = pump(input, &upstream) {
-        report_unless_closed(&error);
-    }
-    if let Err(error) = upstream.shutdown(Shutdown::Write) {
-        report_unless_closed(&error);
-    }
-}
-
-pub fn attach_framed(name: String, size: Size, history: u32) -> Result<(), Failure> {
-    let (input, output) = (own(io::stdin())?, own(io::stdout())?);
-    let request = Request::Attach {
-        name,
-        size,
-        history,
-    };
-    let (stream, downstream) = Daemons::locate()?.join(&request)?;
-    thread::Builder::new().spawn(move || forward_frames(input, stream))?;
-    Ok(pump(downstream, output)?)
 }

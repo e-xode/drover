@@ -7,7 +7,6 @@ pub const NAMES_MAX: usize = 200;
 pub const HISTORY_MAX: u32 = 100_000;
 pub const INPUT_FRAME: u8 = 0;
 pub const RESIZE_FRAME: u8 = 1;
-pub const END_MARKER: &str = "//end";
 const DIRECTORY_MAX: usize = 4096;
 const SEPARATOR: char = '\t';
 const ACCEPTED: &str = "ok";
@@ -54,7 +53,6 @@ pub enum Request {
         history: u32,
     },
     Stop,
-    Version,
 }
 
 pub fn tab_name(value: &str) -> Result<String, Failure> {
@@ -175,7 +173,6 @@ impl Request {
                 history.to_string(),
             ],
             Request::Stop => vec!["stop".into()],
-            Request::Version => vec!["version".into()],
         };
         format!("{}\n", fields.join(&SEPARATOR.to_string()))
     }
@@ -208,7 +205,6 @@ impl Request {
                 history: history(lines)?,
             }),
             ["stop"] => Ok(Request::Stop),
-            ["version"] => Ok(Request::Version),
             _ => Err(Failure::Protocol),
         }
     }
@@ -326,7 +322,6 @@ mod tests {
                 history: 5000,
             },
             Request::Stop,
-            Request::Version,
         ]
     }
 

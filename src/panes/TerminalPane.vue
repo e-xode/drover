@@ -225,7 +225,7 @@ function focus() {
 }
 
 onMounted(() => {
-  terminal = new Terminal(terminalOptions(fleet.settings.terminal, fleet.status[props.machineId]?.windowsBuild))
+  terminal = new Terminal(terminalOptions(fleet.settings.terminal))
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)

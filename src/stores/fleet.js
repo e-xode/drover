@@ -67,12 +67,12 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     reconcileSelection()
   }
 
-  function showListing(machineId, { sessions, engine, outdated, windowsBuild }) {
+  function showListing(machineId, { sessions, engine, outdated }) {
     const refusal = engine && normalizeError(engine)
     const complete = !refusal || ['engine_required', 'engine_unusable'].includes(refusal.code)
     const shown = complete ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
-    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated), windowsBuild: windowsBuild ?? null }
+    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated) }
     if (!refusal) {
       if (!outdated) {
         forgetInstallError(machineId)
