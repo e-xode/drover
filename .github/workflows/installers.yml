@@ -13,13 +13,13 @@ on:
         type: boolean
         default: false
       linux:
-        description: Build the Linux packages (normally built on the development server)
+        description: Build the Linux packages
         type: boolean
-        default: false
+        default: true
       android:
-        description: Build the Android package (normally built on the development server)
+        description: Build the Android package (signed with a test key)
         type: boolean
-        default: false
+        default: true
   push:
     tags: ['v*']
 
@@ -227,27 +227,16 @@ jobs:
 
   linux:
     needs: version
-    if: github.event_name == 'workflow_dispatch' && inputs.linux
+    if: github.event_name == 'push' || inputs.linux
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - name: Install the Tauri system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: linux
-      - run: ./scripts/build-linux.sh
+      - name: Build in the same Debian container as on the development server
+        run: ./scripts/in-container.sh build-linux
         env:
-          DROVER_KEEP_TARGET: '1'
           DROVER_MIN_FREE_GB: '4'
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
@@ -258,7 +247,7 @@ jobs:
 
   android:
     needs: version
-    if: github.event_name == 'workflow_dispatch' && inputs.android
+    if: github.event_name == 'push' || inputs.android
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

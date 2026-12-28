@@ -10,8 +10,9 @@ CI calls them too.
 | Android (`.apk`, arm64) | development server | `./scripts/build-android.sh` | `artifacts/android/` |
 | Windows (NSIS `-setup.exe`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact, draft release |
 
-A version tag builds Windows and creates a **draft** GitHub Release; `./scripts/release-upload.sh`
-adds the Linux and Android files built on the server.
+A version tag builds all three and creates a **draft** GitHub Release holding the Windows
+installer; `./scripts/release-upload.sh` adds the Linux and Android files built on the server. The
+Android package of the workflow is signed with a test key and never goes to a release.
 
 ## Build options
 
@@ -137,5 +138,7 @@ switch does the same from a branch that Azure trusts; without it the artifact is
 
 ## GitHub Actions
 
-Pull requests run `checks` on Linux only. `installers` runs on a tag (Windows only) or by hand,
-with a switch per target. No schedule, no matrix, no macOS.
+Pull requests run `checks` on Linux only. `installers` builds Windows, Linux and Android, on a
+version tag as by hand, where each target can be switched off. Linux is built there in the same
+Debian container as on the server, so that the AppImage carries the libraries its notices name.
+No schedule, no matrix, no macOS.
