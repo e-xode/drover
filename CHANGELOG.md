@@ -4,6 +4,62 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.3] - 2026-12-28
+
+### Added
+
+- **A tab on Windows shows the state of its program**: working, waiting for you, finished or
+  failed, as on Linux. Claude Code reports only once its question `ESC ] 7501 ; ?` got a reply,
+  and the console of Windows itself neither passes that question on nor lets a reply through.
+  The Windows engine now brings the console host that Microsoft publishes for this, `conpty.dll`
+  and `OpenConsole.exe` of the package Microsoft.Windows.Console.ConPTY 1.25.261218001 (MIT
+  licence, in the third-party notices), and runs its tabs in it. Two files are added beside
+  `drover-engine.exe`, on this computer and on a Windows PC over SSH, by the click that installs
+  or updates the engine. They are Microsoft's files, unchanged and signed by Microsoft; Drover
+  does not sign them again.
+- **What is checked.** The build downloads one named version of the package and refuses it
+  unless the SHA-256 of the package and of each of the two files are the ones written in the
+  repository and both files carry a valid signature of Microsoft Corporation. The application
+  carries the two files; where it places them, the copy is compared with what it carries, and
+  with the same SHA-256 on a Windows PC over SSH, before it takes its name. The engine computes
+  the SHA-256 of both files before its first tab, each time it starts, and uses them only when
+  both are the pinned ones; it loads the library by its whole path, and Windows looks for what that library needs
+  in `System32` only. A file that is missing or different is left alone and the tabs run in the
+  console of Windows as before, without states.
+- **A file already there is never overwritten** by an install. Only your click on the update of
+  an older engine replaces a console file that differs. On this computer, an install asked again
+  for the version already there puts back a console file that is missing or differs; over SSH
+  it changes nothing.
+- **The reply to a program is written only in that console host**, in one attempt that never
+  waits (a full input drops it), once per program until something is typed into the tab, and
+  never when the shell of the tab is the only program in it, which is where PowerShell would
+  show the reply as typed text.
+
+- **Not tried on a user's computer, nor with Claude Code or OpenCode themselves.** The
+  `engine windows` workflow runs every engine test twice, in the console of Windows and in the
+  console host of the package, on Windows Server 2022 and 2025, with two test programs (one
+  native, one on Node.js) that ask and report as the protocol says. Windows 10 and 11 desktops,
+  a Windows PC over SSH and an antivirus that would refuse the two files are not tried.
+- **What the engine cannot see on Windows**: whether the console echoes what is typed. A program
+  other than the shell that asks `ESC ] 7501 ; ?` and then does not read its input leaves the
+  reply to whatever reads next. On Linux the engine reads that from the terminal and stays
+  silent.
+- **After a change of size, the console host of the package asks the window where its cursor
+  is** and waits for the answer for half a second at most, before the next thing the program
+  does with the cursor. Drover's window answers. On GitHub's Windows runners, a test window
+  that does not answer made the first command after each new size take about 0.55 s instead of
+  0.05 s; the commands after it took the same time in both consoles. Starting a tab took about
+  1 s instead of 0.5 s for the same reason. Not measured on a user's computer.
+- **With no window attached, a program that asks the terminal what it is** (`ESC [ c`) gets no
+  answer in the console host of the package, as on Linux: that question goes to the window.
+  The console of Windows answered it itself.
+
+### Changed
+
+- **On Windows the engine is to update below 0.10.3**, on this computer and on a Windows PC over
+  SSH: your click replaces it and adds the two files. Tabs already open stay in the engine that
+  started them and show no state until they are closed. Linux engines are not concerned.
+
 ## [0.10.2] - 2026-12-28
 
 ### Added
@@ -64,7 +120,7 @@ All notable changes to Drover are documented here. The format follows
   does, gave back something else, the damaged entry stayed, and every new attempt to create or
   import a key was refused. On Linux the key is now handed over as text, a key that does not read
   back as written is removed at once, and the keys already stored by earlier versions still load.
-  The keys imported for a machine are stored the same way.
+  The keys imported for a machine are stored the same way. Not tried against a real keychain yet.
 - A stored key that cannot be read is said so, with the choice to replace it by a new key, after a
   confirmation, or by a key you already have. A key that can be read is never replaced by a new
   one.

@@ -20,6 +20,19 @@ const AGENT_TABS: [(&str, &str); 2] = [
     ("opencode", "drv_api_opencode_3"),
 ];
 const POLICY_VARIABLE: &str = "PSExecutionPolicyPreference";
+const HOST_VARIABLE: &str = "DROVER_TEST_CONPTY";
+const HOST_LIBRARY: &str = "conpty.dll";
+const HOST_PROGRAM: &str = "OpenConsole.exe";
+const HOST_PROCESS: &str = "OpenConsole";
+const ATTRIBUTES_REQUESTS: [&[u8]; 2] = [b"\x1b[c", b"\x1b[0c"];
+const ATTRIBUTES_REPLY: &str = "\x1b[?1;2c";
+const MODE_REQUEST: &[u8] = b"\x1b[?2026$p";
+const POSITION_REQUEST: &[u8] = b"\x1b[6n";
+const POSITION_REPLY: &str = "\x1b[1;1R";
+const MODE_REPLY: &str = "\x1b[?2026;2$y";
+const QUERY: &str = "\x1b]7501;?";
+const REPLY_IN_HEX: &str = "1b5d373530313b3f1b5c";
+const SOON: Duration = Duration::from_secs(15);
 static ENGINES: AtomicU32 = AtomicU32::new(0);
 
 fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
@@ -31,6 +44,44 @@ fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         thread::sleep(Duration::from_millis(50));
     }
+}
+
+fn packaged_console() -> Option<PathBuf> {
+    env::var_os(HOST_VARIABLE).map(PathBuf::from)
+}
+
+fn count(all: &[u8], wanted: &[u8]) -> usize {
+    all.windows(wanted.len())
+        .filter(|window| *window == wanted)
+        .count()
+}
+
+fn within(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + limit;
+    while !check() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+fn unhexed(text: &str) -> String {
+    let digits = text.as_bytes().chunks(2);
+    let bytes: Vec<u8> = digits
+        .filter_map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect();
+    String::from_utf8_lossy(&bytes).escape_debug().to_string()
+}
+
+fn noted(subject: &str, what: &str, value: impl std::fmt::Display) {
+    let console = if packaged_console().is_some() {
+        "package"
+    } else {
+        "system"
+    };
+    println!("NOTE|{console}|{subject}|{what}|{value}");
 }
 
 struct Engine {
@@ -49,6 +100,11 @@ impl Engine {
             home: tempfile::tempdir().unwrap(),
         };
         fs::copy(env!("CARGO_BIN_EXE_drover-engine"), engine.program()).unwrap();
+        if let Some(folder) = packaged_console() {
+            for file in [HOST_LIBRARY, HOST_PROGRAM] {
+                fs::copy(folder.join(file), engine.home.path().join(file)).unwrap();
+            }
+        }
         engine
     }
 
@@ -106,9 +162,17 @@ impl Engine {
     }
 
     fn daemons(&self) -> Vec<u32> {
+        self.started("drover-engine", &self.program())
+    }
+
+    fn hosts(&self) -> Vec<u32> {
+        self.started(HOST_PROCESS, &self.home.path().join(HOST_PROGRAM))
+    }
+
+    fn started(&self, name: &str, program: &Path) -> Vec<u32> {
         let script = format!(
-            "Get-Process -Name drover-engine -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{}' }} | ForEach-Object {{ $_.Id }}",
-            self.program().display()
+            "Get-Process -Name {name} -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{}' }} | ForEach-Object {{ $_.Id }}",
+            program.display()
         );
         let listed = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -140,9 +204,19 @@ struct Client {
     input: ChildStdin,
     output: Receiver<Vec<u8>>,
     seen: Vec<u8>,
+    answering: bool,
+    attributes_given: usize,
+    modes_given: usize,
+    positions_given: usize,
 }
 
 impl Client {
+    fn answering(engine: &Engine, tab: &str, size: Size) -> Self {
+        let mut client = Self::attach(engine, tab, size);
+        client.answering = true;
+        client
+    }
+
     fn attach(engine: &Engine, tab: &str, size: Size) -> Self {
         let (cols, rows) = (size.cols.to_string(), size.rows.to_string());
         let mut process = engine
@@ -168,6 +242,10 @@ impl Client {
             input,
             output,
             seen: Vec::new(),
+            answering: false,
+            attributes_given: 0,
+            modes_given: 0,
+            positions_given: 0,
         }
     }
 
@@ -185,15 +263,48 @@ impl Client {
         String::from_utf8_lossy(&self.seen).into_owned()
     }
 
-    fn wait_for(&mut self, wanted: &str) {
-        let deadline = Instant::now() + PATIENCE;
+    fn attributes_asked(&self) -> usize {
+        let asked = ATTRIBUTES_REQUESTS.iter();
+        asked.map(|request| count(&self.seen, request)).sum()
+    }
+
+    fn positions_asked(&self) -> usize {
+        count(&self.seen, POSITION_REQUEST)
+    }
+
+    fn answer_as_a_window_would(&mut self) {
+        for _ in self.attributes_given..self.attributes_asked() {
+            self.send(ATTRIBUTES_REPLY);
+            self.attributes_given += 1;
+        }
+        for _ in self.modes_given..count(&self.seen, MODE_REQUEST) {
+            self.send(MODE_REPLY);
+            self.modes_given += 1;
+        }
+        for _ in self.positions_given..self.positions_asked() {
+            self.send(POSITION_REPLY);
+            self.positions_given += 1;
+        }
+    }
+
+    fn comes(&mut self, wanted: &str, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
         while !self.text().contains(wanted) {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.output.recv_timeout(left) {
                 Ok(bytes) => self.seen.extend(bytes),
-                Err(_) => panic!("{wanted:?} never came: {:?}", self.text()),
+                Err(_) => return false,
+            }
+            if self.answering {
+                self.answer_as_a_window_would();
             }
         }
+        true
+    }
+
+    fn wait_for(&mut self, wanted: &str) {
+        let came = self.comes(wanted, PATIENCE);
+        assert!(came, "{wanted:?} never came: {:?}", self.text());
     }
 
     fn wait_for_the_end(mut self) {
@@ -215,6 +326,10 @@ impl Drop for Client {
 const USUAL: Size = Size {
     cols: 100,
     rows: 30,
+};
+const WIDE: Size = Size {
+    cols: 132,
+    rows: 43,
 };
 
 #[test]
@@ -494,4 +609,384 @@ fn nothing_is_aliased_without_the_runtime_beside_or_where_scripts_may_run() {
     client.send("claude\r");
     client.wait_for("claude-script-42");
     assert!(!client.text().contains("claude-batch-42"));
+}
+
+const FIRST_COMMAND: (&str, &str) = ("Write-Output (\"up\" + (40 + 2))\r", "up42");
+
+fn first_command(client: &mut Client) {
+    client.send(FIRST_COMMAND.0);
+    client.wait_for(FIRST_COMMAND.1);
+}
+
+type Spoil = fn(&Path);
+type Attach = fn(&Engine, &str, Size) -> Client;
+
+fn changed(file: &Path) {
+    let mut content = fs::read(file).unwrap();
+    content.push(0);
+    fs::write(file, content).unwrap();
+}
+
+#[test]
+fn only_the_pinned_console_beside_the_engine_hosts_a_tab() {
+    let whole = Engine::new();
+    whole.ok(&["new", TAB, "--directory", &whole.folder()]);
+    first_command(&mut Client::attach(&whole, TAB, USUAL));
+    let hosts = whole.hosts().len();
+    noted(
+        "tab",
+        "console hosts started from the folder of the engine",
+        hosts,
+    );
+    assert_eq!(hosts > 0, packaged_console().is_some());
+    assert_eq!(whole.row(TAB)[4], "conpty");
+    if packaged_console().is_none() {
+        return;
+    }
+    let spoil: [(&str, Spoil); 3] = [
+        (HOST_LIBRARY, changed),
+        (HOST_PROGRAM, changed),
+        (HOST_PROGRAM, |file| fs::remove_file(file).unwrap()),
+    ];
+    for (file, spoiled) in spoil {
+        let engine = Engine::new();
+        spoiled(&engine.home.path().join(file));
+        engine.ok(&["new", TAB, "--directory", &engine.folder()]);
+        first_command(&mut Client::attach(&engine, TAB, USUAL));
+        assert!(engine.hosts().is_empty(), "{file}");
+    }
+}
+
+#[test]
+fn a_tab_starts_whether_a_window_answers_the_console_or_not() {
+    let engine = Engine::new();
+    let attached: [(&str, &str, Attach); 2] = [
+        ("answering window", "drv_api_bash_5", Client::answering),
+        ("silent window", "drv_api_bash_6", Client::attach),
+    ];
+    for (window, tab, attach) in attached {
+        let started = Instant::now();
+        engine.ok(&["new", tab, "--directory", &engine.folder()]);
+        let mut client = attach(&engine, tab, USUAL);
+        first_command(&mut client);
+        noted(
+            window,
+            "milliseconds from new to a first command done",
+            started.elapsed().as_millis(),
+        );
+        noted(
+            window,
+            "device attributes requests seen",
+            client.attributes_asked(),
+        );
+        noted(
+            window,
+            "cursor position requests seen",
+            client.positions_asked(),
+        );
+        let asked = Instant::now();
+        client.send("Write-Output (\"again\" + (40 + 2))\r");
+        client.wait_for("again42");
+        noted(
+            window,
+            "milliseconds for a second command",
+            asked.elapsed().as_millis(),
+        );
+    }
+    let tab = "drv_api_bash_7";
+    engine.ok(&["new", tab, "--directory", &engine.folder()]);
+    thread::sleep(Duration::from_secs(8));
+    let visits: [(&str, Size, Attach); 4] = [
+        ("first visit", USUAL, Client::attach),
+        ("second visit", USUAL, Client::attach),
+        ("wider visit", WIDE, Client::attach),
+        (
+            "narrower visit of an answering window",
+            USUAL,
+            Client::answering,
+        ),
+    ];
+    for (visit, size, attach) in visits {
+        let subject = format!("no window for 8 s, {visit}");
+        let started = Instant::now();
+        let mut client = attach(&engine, tab, size);
+        client.wait_for(">");
+        noted(
+            &subject,
+            "milliseconds from attach to the prompt",
+            started.elapsed().as_millis(),
+        );
+        let word = visit.replace(' ', "-");
+        for turn in ["one", "two"] {
+            let typed = Instant::now();
+            client.send(&format!("Write-Output (\"{word}-{turn}-\" + (40 + 2))\r"));
+            client.wait_for(&format!("{word}-{turn}-42"));
+            let what = format!("milliseconds for command {turn}");
+            noted(&subject, &what, typed.elapsed().as_millis());
+        }
+        noted(
+            &subject,
+            "cursor position requests seen",
+            client.positions_asked(),
+        );
+    }
+}
+
+fn probes() -> [(&'static str, String); 2] {
+    let built = Path::new(env!("CARGO_BIN_EXE_drover-engine"))
+        .parent()
+        .unwrap()
+        .join("examples")
+        .join("status_probe.exe");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("tests")
+        .join("windows")
+        .join("status-probe.mjs");
+    [
+        ("native", format!("& '{}'", built.display())),
+        ("node", format!("node '{}'", script.display())),
+    ]
+}
+
+struct Probed<'a> {
+    engine: &'a Engine,
+    subject: String,
+    tab: &'a str,
+    notes: PathBuf,
+}
+
+impl Probed<'_> {
+    fn noted_as(&self, label: &str) -> String {
+        let notes = fs::read_to_string(&self.notes).unwrap_or_default();
+        let marker = format!("{label} ");
+        let found = notes.lines().find_map(|line| line.strip_prefix(&marker));
+        found.unwrap_or_default().to_string()
+    }
+
+    fn replies(&self, label: &str) -> usize {
+        self.noted_as(label).matches(REPLY_IN_HEX).count()
+    }
+
+    fn state_becomes(&self, wanted: Option<&str>) -> bool {
+        within(SOON, || self.engine.state(self.tab).as_deref() == wanted)
+    }
+
+    fn tell(&self) {
+        let notes = fs::read_to_string(&self.notes).unwrap_or_default();
+        for line in notes.lines() {
+            let mut words = line.split(' ');
+            match (words.next(), words.next(), words.next()) {
+                (Some("chunk"), Some(at), Some(bytes)) => {
+                    noted(
+                        &self.subject,
+                        "received",
+                        format!("{at} ms {}", unhexed(bytes)),
+                    );
+                }
+                (Some(label), Some(bytes), None) if label != "node" => {
+                    noted(&self.subject, label, unhexed(bytes));
+                }
+                _ => noted(&self.subject, "noted", line),
+            }
+        }
+    }
+}
+
+fn probed(engine: &Engine, probe: &str, launch: &str, tab: &str, answering: bool) {
+    let packaged = packaged_console().is_some();
+    let window = if answering { "answering" } else { "silent" };
+    let probed = Probed {
+        engine,
+        subject: format!("{probe} probe, {window} window"),
+        tab,
+        notes: engine.home.path().join(format!("{tab}.txt")),
+    };
+    engine.ok(&["new", tab, "--directory", &engine.folder()]);
+    let attach: Attach = if answering {
+        Client::answering
+    } else {
+        Client::attach
+    };
+    let mut client = attach(engine, tab, USUAL);
+    first_command(&mut client);
+    client.send(&format!("{launch} '{}'\r", probed.notes.display()));
+    client.wait_for("probe-ready");
+    probed.tell();
+    noted(
+        &probed.subject,
+        "device attributes requests seen by the window",
+        client.attributes_asked(),
+    );
+    assert!(
+        client.text().contains(QUERY),
+        "the query reaches the window"
+    );
+    let answered = usize::from(packaged);
+    assert_eq!(
+        probed.replies("all"),
+        answered,
+        "{}",
+        probed.noted_as("all")
+    );
+    let again = probed.replies("again");
+    assert!(
+        again == 0 || (answering && again == answered),
+        "{}",
+        probed.noted_as("again")
+    );
+    let after_the_answer = if packaged { Some("working") } else { None };
+    assert!(probed.state_becomes(after_the_answer));
+
+    client.send("ask\r");
+    client.wait_for("probe-asked");
+    noted(&probed.subject, "asked", unhexed(&probed.noted_as("asked")));
+    assert_eq!(
+        probed.replies("asked"),
+        answered,
+        "{}",
+        probed.noted_as("asked")
+    );
+
+    client.send("force\r");
+    client.wait_for("probe-forced");
+    assert!(probed.state_becomes(Some("working")));
+    client.send("block\r");
+    client.wait_for("probe-blocked");
+    assert!(probed.state_becomes(Some("waiting")));
+    let listed = engine.ok(&["list"]);
+    assert!(!listed.contains("c2VjcmV0"), "{listed}");
+
+    client.resize(WIDE);
+    thread::sleep(Duration::from_secs(1));
+    client.send("size\r");
+    client.wait_for("probe-size-132x43");
+    client.send("paint\r");
+    client.wait_for("probe-alt-screen");
+    drop(client);
+    let mut client = attach(engine, tab, WIDE);
+    client.wait_for("probe-alt-screen");
+    assert!(probed.state_becomes(Some("waiting")));
+    client.send("quit\r");
+    client.wait_for("probe-bye");
+    assert!(probed.state_becomes(None));
+
+    let before = client.seen.len();
+    client.send("[Console]::Write(\"$([char]27)]7501;?$([char]7)\")\r");
+    thread::sleep(Duration::from_secs(2));
+    client.send("Write-Output (\"clean\" + (40 + 2))\r");
+    let clean = client.comes("clean42", SOON);
+    let left = String::from_utf8_lossy(&client.seen[before..]).into_owned();
+    assert!(clean, "{}", left.escape_debug());
+    assert!(!left.contains("7501;?\x1b\\"), "{}", left.escape_debug());
+}
+
+#[test]
+fn a_program_that_asks_is_answered_once_under_the_package_and_never_at_the_prompt() {
+    let engine = Engine::new();
+    let tabs = [
+        "drv_api_bash_8",
+        "drv_api_bash_9",
+        "drv_api_bash_10",
+        "drv_api_bash_11",
+    ];
+    let mut tabs = tabs.into_iter();
+    for (probe, launch) in probes() {
+        for answering in [true, false] {
+            probed(&engine, probe, &launch, tabs.next().unwrap(), answering);
+        }
+    }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+struct Machine(TempDir);
+
+impl Machine {
+    fn folder(&self) -> PathBuf {
+        self.0.path().join("drover-engine")
+    }
+
+    fn holds(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.folder()) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn receives(&self, script: &str, content: &[u8]) -> drover_core::ssh::ExecOutput {
+        let command = drover_core::windows_cli::encoded(script).unwrap();
+        let mut words = command.split(' ');
+        let mut shell = Command::new(words.next().unwrap())
+            .args(words)
+            .env("LOCALAPPDATA", self.0.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = shell.stdin.take().unwrap();
+        let upload = drover_core::windows_cli::upload_lines(content);
+        input.write_all(&upload).unwrap_or_default();
+        drop(input);
+        let output = shell.wait_with_output().unwrap();
+        drover_core::ssh::ExecOutput {
+            status: output.status.code().map(|code| code as u32),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+}
+
+#[test]
+fn a_console_file_is_checked_placed_kept_and_replaced_only_by_an_update() {
+    use drover_core::windows_cli::{console_script, read_placed};
+    let name = "conpty.dll";
+    let brought: Vec<u8> = (0..=255u8).cycle().take(7001).collect();
+    let other = b"another library".to_vec();
+    let placing = console_script(name, &digest(&brought), false).unwrap();
+    let replacing = console_script(name, &digest(&brought), true).unwrap();
+
+    let machine = Machine(tempfile::tempdir().unwrap());
+    let file = machine.folder().join(name);
+    let refused = read_placed(&machine.receives(&placing, &other), name).unwrap_err();
+    assert!(refused.to_string().contains("differs"), "{refused}");
+    assert!(machine.holds().is_empty(), "{:?}", machine.holds());
+
+    let placed = machine.receives(&placing, &brought);
+    assert!(
+        read_placed(&placed, name).is_ok(),
+        "{} {}",
+        placed.stdout,
+        placed.stderr
+    );
+    assert_eq!(fs::read(&file).unwrap(), brought);
+    assert_eq!(machine.holds(), [name]);
+
+    fs::write(&file, &other).unwrap();
+    assert!(read_placed(&machine.receives(&placing, &brought), name).is_ok());
+    assert_eq!(fs::read(&file).unwrap(), other);
+    assert_eq!(machine.holds(), [name]);
+
+    let refused = read_placed(&machine.receives(&replacing, &other), name).unwrap_err();
+    assert!(refused.to_string().contains("differs"), "{refused}");
+    assert_eq!(fs::read(&file).unwrap(), other);
+
+    assert!(read_placed(&machine.receives(&replacing, &brought), name).is_ok());
+    assert_eq!(fs::read(&file).unwrap(), brought);
+    assert_eq!(machine.holds(), [name]);
+
+    let kept = fs::metadata(&file).unwrap().modified().unwrap();
+    assert!(read_placed(&machine.receives(&replacing, &brought), name).is_ok());
+    assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), kept);
+    assert_eq!(machine.holds(), [name]);
 }

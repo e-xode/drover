@@ -843,12 +843,14 @@ async fn an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(
         version: engine.version,
         binary: engine.binary,
         sha256: kept("0".repeat(64)),
+        console: engine.console,
     };
     let truncated = BundledEngine {
         system: engine.system,
         version: engine.version,
         binary: &engine.binary[..engine.binary.len() / 2],
         sha256: engine.sha256,
+        console: engine.console,
     };
     let impostor: &'static [u8] = b"#!/bin/sh\necho drover-engine 9.9.9 contract 1\n";
     let another_version = BundledEngine {
@@ -856,6 +858,7 @@ async fn an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(
         version: engine.version,
         binary: impostor,
         sha256: sha256_of(impostor),
+        console: engine.console,
     };
     for refused in [&forged, &truncated, &another_version] {
         let refusal = drover
@@ -870,6 +873,7 @@ async fn an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(
         version: "0.6.0",
         binary: engine.binary,
         sha256: engine.sha256,
+        console: engine.console,
     };
     drover.engine_install_from(machine, &older).await.unwrap();
     assert_eq!(bare.says(&identity).await, earlier);
@@ -970,6 +974,7 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
         version: engine.version,
         binary: engine.binary,
         sha256: kept("0".repeat(64)),
+        console: engine.console,
     };
     refused_install(&bare, &forged, &untouched).await;
     let truncated = BundledEngine {
@@ -977,6 +982,7 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
         version: engine.version,
         binary: &engine.binary[..engine.binary.len() / 2],
         sha256: engine.sha256,
+        console: engine.console,
     };
     refused_install(&bare, &truncated, &untouched).await;
     let impostor: &'static [u8] = b"#!/bin/sh\necho drover-engine 9.9.9 contract 2\n";
@@ -985,6 +991,7 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
         version: engine.version,
         binary: impostor,
         sha256: sha256_of(impostor),
+        console: engine.console,
     };
     refused_install(&bare, &other_contract, &untouched).await;
     let malformed = BundledEngine {
@@ -992,6 +999,7 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
         version: engine.version,
         binary: engine.binary,
         sha256: "0; touch /tmp/drover-injected",
+        console: engine.console,
     };
     assert_eq!(
         drover
@@ -1006,6 +1014,7 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
         version: engine.version,
         binary: engine.binary,
         sha256: engine.sha256,
+        console: engine.console,
     };
     assert_eq!(
         drover

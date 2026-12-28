@@ -94,8 +94,27 @@ unless the file is a Windows x86_64 program. Only the `installers` workflow buil
   build that will be signed, and only then compiles the application around both engines. An
   unsigned engine can only end in an artifact named `-unsigned`.
 
+The same feature makes the Windows application carry the console host of Microsoft that the
+Windows engine runs its tabs in: `conpty.dll` and `OpenConsole.exe` (x64) of the NuGet package
+`Microsoft.Windows.Console.ConPTY`, under the MIT licence, listed in `THIRD_PARTY_NOTICES.txt`.
+No binary of it is in the repository:
+
+- `scripts/fetch-conpty.ps1 -Folder <DROVER_ENGINE_DIR>` downloads the one version it names from
+  nuget.org, compares the SHA-256 of the package and of each of the two files with the values
+  written in the script, and refuses a file whose signature is not a valid one of Microsoft
+  Corporation. The `windows` job runs it before it compiles the application, and the
+  `engine windows` workflow before its second run of the tests;
+- the two files are carried and installed as Microsoft signed them: no job signs them again;
+- the core holds the same two SHA-256 (`engine_bundle::CONSOLE_FILES`), the engine too
+  (`windows_text::CONSOLE_FILES`); tests compare the three places, and the `windows` job tests
+  that the bytes the application carries have these digests;
+- a new version of the package is a change of the version and of the three digests in the script,
+  of the two digests in the core and in the engine, of the notice, and of `windows_cli::NEEDED`
+  so that the click replaces the files on machines that have the old ones.
+
 The Linux and Android packages carry the Linux engine only: from them a Windows machine is
-refused as before.
+refused as before. `check.sh`, `build-linux.sh` and `build-android.sh` never fetch the console
+host and need none of its files.
 
 The Rust target is added with `rustup target add x86_64-unknown-linux-musl` when it is missing.
 

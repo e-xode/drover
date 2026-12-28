@@ -26,9 +26,21 @@ jobs:
       - name: Lint the Windows engine
         run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
 
-      - name: Test the Windows engine, each test program started outside cargo
+      - name: Test the Windows engine with the console of the system, each test program started outside cargo
         shell: powershell
         run: ./tests/windows/run-tests.ps1
+
+      - name: Fetch the pinned console package and check its digests and signatures
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'conpty')
+
+      - name: Test the Windows engine with the console of the package
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $env:DROVER_TEST_CONPTY = Join-Path $env:RUNNER_TEMP 'conpty'
+          ./tests/windows/run-tests.ps1
 
       - name: Refuse other users and lower integrity levels
         if: ${{ !cancelled() }}
@@ -50,9 +62,21 @@ jobs:
       - name: Lint the Windows engine
         run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
 
-      - name: Test the Windows engine, each test program started outside cargo
+      - name: Test the Windows engine with the console of the system, each test program started outside cargo
         shell: powershell
         run: ./tests/windows/run-tests.ps1
+
+      - name: Fetch the pinned console package and check its digests and signatures
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'conpty')
+
+      - name: Test the Windows engine with the console of the package
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $env:DROVER_TEST_CONPTY = Join-Path $env:RUNNER_TEMP 'conpty'
+          ./tests/windows/run-tests.ps1
 
       - name: Refuse other users and lower integrity levels
         if: ${{ !cancelled() }}

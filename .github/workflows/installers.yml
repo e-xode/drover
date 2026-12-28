@@ -307,6 +307,9 @@ jobs:
           ENGINE_SHA256: ${{ needs.engine.outputs.sha256 }}
           SIGNED_SHA256: ${{ needs.engine-windows-sign.outputs.sha256 }}
           UNSIGNED_SHA256: ${{ needs.engine-windows.outputs.sha256 }}
+      - name: Fetch the pinned console package of Microsoft, checked by its digests and signatures
+        shell: pwsh
+        run: ./scripts/fetch-conpty.ps1 -Folder engine
       - name: An application to be signed carries only an engine signed by E-XODE
         if: env.SIGN == 'true'
         shell: pwsh
@@ -316,8 +319,8 @@ jobs:
           "$($signature.Status) | $subject"
           if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw 'the engine is not signed as expected' }
           if ($subject -notmatch '(^|, )CN=E-XODE(,|$)') { throw 'the engine is signed by someone else' }
-      - name: The engines the core carries match their checksums
-        run: cargo test --locked -p drover-core --features keyring-store,bundled-engine,bundled-windows-engine --lib engine_bundle
+      - name: The engines the core carries match their checksums, the console files their pinned digests
+        run: cargo test --locked -p drover-core --features keyring-store,bundled-engine,bundled-windows-engine --lib engine_bundle -- --nocapture
         env:
           DROVER_ENGINE_DIR: ${{ github.workspace }}/engine
       - run: npx tauri build --no-bundle --features bundled-engine,bundled-windows-engine

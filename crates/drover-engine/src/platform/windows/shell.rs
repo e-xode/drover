@@ -1,15 +1,18 @@
-use crate::failure::Failure;
+use crate::failure::{report, Failure};
 use crate::names::TabKind;
 use crate::protocol::Size;
 use crate::windows_text::{
     command_line, command_line_running, session_aliases, word_past_scripts, words_behind_scripts,
-    Search,
+    Search, CONSOLE_FILES, CONSOLE_LIBRARY,
 };
-use drover_winsys::{open, Terminal};
+use drover_winsys::{open, Host, Terminal};
+use sha2::{Digest, Sha256};
 use std::env;
 use std::ffi::OsString;
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 const STALE_VARIABLES: [&str; 4] = ["SSH_AUTH_SOCK", "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
 const SHELL_OPTIONS: [&str; 1] = ["-NoLogo"];
@@ -18,6 +21,37 @@ const NEWER_SHELL: [&str; 3] = ["PowerShell", "7", "pwsh.exe"];
 const SEARCH_VARIABLE: &str = "PATH";
 const ENDINGS_VARIABLE: &str = "PATHEXT";
 const SYSTEM_SHELL: [&str; 4] = ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"];
+
+static HOST: OnceLock<Option<Host>> = OnceLock::new();
+
+fn digest_of(file: &Path) -> Option<String> {
+    let digest = Sha256::digest(fs::read(file).ok()?);
+    Some(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn pinned_library_in(folder: &Path) -> Option<PathBuf> {
+    let pinned =
+        |(name, digest): &(&str, &str)| digest_of(&folder.join(name)).as_deref() == Some(*digest);
+    let library = folder.join(CONSOLE_LIBRARY);
+    (library.is_absolute() && CONSOLE_FILES.iter().all(pinned)).then_some(library)
+}
+
+fn loaded(library: &Path) -> Option<Host> {
+    match Host::load(library) {
+        Ok(host) => Some(host),
+        Err(error) => {
+            report(error);
+            None
+        }
+    }
+}
+
+fn console_host() -> Option<Host> {
+    *HOST.get_or_init(|| {
+        let program = env::current_exe().ok()?;
+        loaded(&pinned_library_in(program.parent()?)?)
+    })
+}
 
 fn under(variable: &str, parts: &[&str]) -> Option<PathBuf> {
     let root = PathBuf::from(env::var_os(variable)?);
@@ -97,6 +131,7 @@ fn shell_in(
         environment,
         size.cols,
         size.rows,
+        console_host(),
     )?)
 }
 
@@ -107,7 +142,6 @@ pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use std::io::{Read, Write};
     use std::sync::mpsc::channel;
     use std::thread;
@@ -177,7 +211,7 @@ mod tests {
         let Terminal {
             console,
             shell,
-            mut input,
+            input,
             mut output,
         } = terminal;
         let (sender, received) = channel();
@@ -191,7 +225,7 @@ mod tests {
         });
         let mut text = String::new();
         for (typed, wanted) in [EDITION].iter().chain(steps) {
-            input.write_all(format!("{typed}\r").as_bytes()).unwrap();
+            (&input).write_all(format!("{typed}\r").as_bytes()).unwrap();
             let deadline = Instant::now() + PATIENCE;
             while !text.contains(*wanted) {
                 let left = deadline.saturating_duration_since(Instant::now());
@@ -252,6 +286,21 @@ mod tests {
         let allowed = [NO_ALIAS, ("claude", "claude-script-42")];
         let text = shown_by_windows_powershell(home.path(), "Bypass", &allowed);
         assert!(!text.contains("claude-batch-42"), "{text:?}");
+    }
+
+    #[test]
+    fn a_console_that_is_not_the_pinned_one_is_left_alone() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(pinned_library_in(home.path()), None);
+        for (name, _) in CONSOLE_FILES {
+            fs::write(home.path().join(name), b"another program").unwrap();
+        }
+        assert_eq!(pinned_library_in(home.path()), None);
+        assert_eq!(pinned_library_in(Path::new("beside")), None);
+        assert_eq!(
+            digest_of(&home.path().join(CONSOLE_LIBRARY)).unwrap().len(),
+            CONSOLE_FILES[0].1.len()
+        );
     }
 
     #[test]
