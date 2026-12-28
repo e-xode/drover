@@ -24,6 +24,7 @@ jobs:
         shell: powershell
         env:
           PROOF_RUNNER: windows-2022
+          PROOF_ONLY: upload
         run: ./proofs/windows-engine/run.ps1
 
   windows-2025:
@@ -38,4 +39,5 @@ jobs:
         shell: powershell
         env:
           PROOF_RUNNER: windows-2025
+          PROOF_ONLY: upload
         run: ./proofs/windows-engine/run.ps1

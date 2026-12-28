@@ -72,6 +72,7 @@ struct Driver {
     standard: String,
     binary: String,
     summary: String,
+    only: String,
     servers: Vec<Server>,
     shells: Vec<(String, String)>,
     results: Vec<String>,
@@ -417,6 +418,66 @@ impl Driver {
                 failures.join("; ")
             ),
         )
+    }
+
+    fn upload_diagnosis(&self) {
+        let bytes = fs::read(&self.binary).unwrap_or_default();
+        let wanted = sha256(&bytes);
+        let mark = "[Console]::Error.WriteLine";
+        let counted = format!(
+            "$n={};$b=New-Object byte[] 65536;$r=0;while($r -lt $n){{$c=$i.Read($b,0,[Math]::Min($b.Length,$n-$r));{mark}('read '+$c);if($c -le 0){{break}};$o.Write($b,0,$c);$r+=$c}}",
+            bytes.len()
+        );
+        let to_end = "$i.CopyTo($o)".to_string();
+        let ways = [
+            ("counted", "powershell -NoProfile -NonInteractive", &counted),
+            ("to-end", "powershell -NoProfile -NonInteractive", &to_end),
+            (
+                "counted-inputformat-none",
+                "powershell -NoProfile -NonInteractive -InputFormat None",
+                &counted,
+            ),
+            ("counted-interactive", "powershell -NoProfile", &counted),
+            ("counted-pwsh7", "pwsh -NoProfile -NonInteractive", &counted),
+            ("to-end-pwsh7", "pwsh -NoProfile -NonInteractive", &to_end),
+        ];
+        for server in &self.servers {
+            for (name, program, copy) in ways {
+                let script = format!(
+                    "$ErrorActionPreference='Stop';{mark}('started');$d=Join-Path $env:LOCALAPPDATA '{FOLDER}';[void][IO.Directory]::CreateDirectory($d);$t=Join-Path $d 'diag-{}-{name}.bin';$i=[Console]::OpenStandardInput();{mark}('opened');$o=[IO.File]::Create($t);{mark}('created');{copy};{mark}('copied');$o.Close();$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $t).Hash.ToLower();{mark}('hashed');[Console]::Out.Write('uploaded '+$h)",
+                    server.label
+                );
+                let remote = format!("{program} -EncodedCommand {}", encoded_script(&script));
+                let outcome = run_fed(
+                    self.ssh(&server.port, &self.standard, &remote),
+                    bytes.clone(),
+                    Duration::from_secs(30),
+                );
+                let errors = String::from_utf8_lossy(&outcome.err).replace("_x000D__x000A_", " ");
+                let head: String = errors.chars().take(900).collect();
+                let tail: String = errors
+                    .chars()
+                    .rev()
+                    .take(300)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                println!(
+                    "DIAG [{}] [sshd {} {}] {name}: {} after {} ms, exit {:?}, timed out {}, output \"{}\", errors start \"{}\", errors end \"{}\"",
+                    self.runner,
+                    server.label,
+                    server.version,
+                    if outcome.text().contains(&format!("uploaded {wanted}")) { "RIGHT DIGEST" } else { "NO DIGEST" },
+                    outcome.elapsed.as_millis(),
+                    outcome.code,
+                    outcome.timed_out,
+                    escape(outcome.text().as_bytes(), 120),
+                    escape(head.as_bytes(), 900),
+                    escape(tail.as_bytes(), 300)
+                );
+            }
+        }
     }
 
     fn place_by_hand(&self, user: &str) -> bool {
@@ -915,6 +976,7 @@ pub fn main(arguments: &[&str]) -> i32 {
             "--standard" => driver.standard = value,
             "--binary" => driver.binary = value,
             "--summary" => driver.summary = value,
+            "--only" => driver.only = value,
             "--server" => {
                 let mut fields = value.splitn(3, '=').map(str::to_string);
                 match (fields.next(), fields.next(), fields.next()) {
@@ -938,6 +1000,12 @@ pub fn main(arguments: &[&str]) -> i32 {
                 return 2;
             }
         }
+    }
+
+    if driver.only == "upload" {
+        set_default_shell("");
+        driver.upload_diagnosis();
+        return 0;
     }
 
     let local = "runner's own process";

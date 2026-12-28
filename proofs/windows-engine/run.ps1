@@ -204,6 +204,7 @@ try {
     '--admin', $AdminUser, '--standard', $StandardUser, '--binary', $Proof, '--summary', $Summary)
   foreach ($Server in $Servers) { $Arguments += @('--server', $Server) }
   foreach ($Shell in $Shells) { $Arguments += @('--shell', $Shell) }
+  if ($env:PROOF_ONLY) { $Arguments += @('--only', $env:PROOF_ONLY) }
   & $Proof @Arguments
   $Code = $LASTEXITCODE
   if ((Test-Path -LiteralPath $Summary) -and $env:GITHUB_STEP_SUMMARY) {
