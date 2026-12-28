@@ -14,6 +14,24 @@ All notable changes to Drover are documented here. The format follows
   machines only. Its system calls live in a new crate, `drover-winsys`, the only place with
   unsafe code.
 
+### Changed
+
+- **Full screen** replaces the focus mode: the whole application takes the screen, with the list and
+  the tabs where they were, and nothing floats over the terminal. Its button moves from the tabs to
+  the end of the line of the application name, the same button leaves, and F11 still does both;
+  Escape goes to the terminal. It no longer needs an open session, nor ends when one disappears.
+  Android has no such button.
+- Scrollbars have no arrows and no track. In the sidebar, the dialogs and the tab bar, the line
+  that edges the area lights up over the part you see and thickens under the pointer; nothing shows
+  when everything fits. The terminal keeps a thin mark at the right of the text, shown while the
+  pointer is over it or while it scrolls, with the same number of columns as before.
+
+### Fixed
+
+- F11 no longer moves the keyboard into the terminal while a dialog is open or a text field has
+  it: what was being typed, a passphrase for instance, could reach the remote shell.
+- When the window refuses to change, the full screen button keeps showing the real state.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

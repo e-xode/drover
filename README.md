@@ -30,9 +30,8 @@ you find the same sessions when you come back. Each device keeps its own list of
 You may look at this window all day, so there is little in it: one list, one row of tabs, one
 terminal, in a dark and muted palette. Colour is kept for what has a meaning.
 
-Press **F11** and even that goes away: focus mode shows the terminal alone, in full screen. On a
-narrow screen, the list and the terminal take turns; on a touch screen, a small bar adds Ctrl, Esc,
-Tab and the arrows.
+Press **F11** and the whole of Drover takes the screen, on a computer. On a narrow screen, the list
+and the terminal take turns; on a touch screen, a small bar adds Ctrl, Esc, Tab and the arrows.
 
 Small things are taken care of too. Paste an image and it is copied to the machine, with its path
 typed for you. Ctrl+Backspace erases a word and Ctrl+Shift+C copies the selection. The interface speaks

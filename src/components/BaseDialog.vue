@@ -31,7 +31,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <h2 class="dialog__title">{{ title }}</h2>
         <button v-if="dismissible" class="button button--ghost button--icon" type="button" :aria-label="t('common.close')" @click="emit('close')"><AppIcon name="close" /></button>
       </header>
-      <div ref="body" class="dialog__body">
+      <div ref="body" class="dialog__body scroll-edge">
         <slot />
       </div>
       <footer v-if="$slots.actions" class="dialog__actions">

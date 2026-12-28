@@ -18,7 +18,7 @@ const KEYS = [
 </script>
 
 <template>
-  <div class="key-bar">
+  <div class="key-bar scroll-edge">
     <button class="key-bar__key" :class="{ 'key-bar__key--armed': ctrlArmed }" type="button" :aria-pressed="ctrlArmed" @click="emit('ctrl')">
       {{ t('keys.ctrl') }}
     </button>

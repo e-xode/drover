@@ -9,6 +9,11 @@
   &__screen {
     position: absolute;
     inset: $space-2;
+
+    :deep(.xterm-scrollable-element > .scrollbar.vertical > .slider) {
+      padding-left: calc(100% - #{$scroll-line-hover});
+      background-clip: content-box;
+    }
   }
 
   &__status {

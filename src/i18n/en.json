@@ -142,9 +142,9 @@
     "sendingImage": "Sending the image to the machine…"
   },
   "keys": { "esc": "Esc", "tab": "Tab", "ctrl": "Ctrl" },
-  "focus": {
-    "enter": "Focus mode (F11)",
-    "leave": "Leave focus mode (F11)"
+  "fullscreen": {
+    "enter": "Full screen (F11)",
+    "leave": "Leave full screen (F11)"
   },
   "errors": {
     "key_missing": "This device has no key yet.",

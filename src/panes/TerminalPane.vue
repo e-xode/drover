@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { isPasteShortcut, pastedImage } from '../shared/clipboard'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
+import { focusTerminal } from '../shared/focus'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
 import { createWriteQueue } from '../shared/writeQueue'
@@ -221,7 +222,7 @@ async function reconnectNow() {
 }
 
 function focus() {
-  terminal?.focus()
+  focusTerminal(terminal)
 }
 
 onMounted(() => {
