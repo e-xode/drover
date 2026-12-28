@@ -2,11 +2,12 @@ use crate::failure::Failure;
 use crate::names::TabKind;
 use crate::protocol::Size;
 use crate::windows_text::{command_line, word_past_scripts, Search};
-use drover_winsys::{open, Terminal};
+use drover_winsys::{open, Host, Terminal};
 use std::env;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 const STALE_VARIABLES: [&str; 4] = ["SSH_AUTH_SOCK", "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
 const SHELL_OPTIONS: [&str; 1] = ["-NoLogo"];
@@ -14,6 +15,30 @@ const NEWER_SHELL: [&str; 3] = ["PowerShell", "7", "pwsh.exe"];
 const SEARCH_VARIABLE: &str = "PATH";
 const ENDINGS_VARIABLE: &str = "PATHEXT";
 const SYSTEM_SHELL: [&str; 4] = ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"];
+const HOST_LIBRARY: &str = "conpty.dll";
+const HOST_PROGRAM: &str = "OpenConsole.exe";
+
+static HOST: OnceLock<Option<Host>> = OnceLock::new();
+
+fn host_beside_the_engine() -> Option<PathBuf> {
+    let program = env::current_exe().ok()?;
+    let folder = program.parent()?;
+    let library = folder.join(HOST_LIBRARY);
+    let complete =
+        library.is_absolute() && library.is_file() && folder.join(HOST_PROGRAM).is_file();
+    complete.then_some(library)
+}
+
+fn console_host() -> Result<Option<Host>, Failure> {
+    if let Some(host) = HOST.get() {
+        return Ok(*host);
+    }
+    let loaded = match host_beside_the_engine() {
+        Some(library) => Some(Host::load(&library)?),
+        None => None,
+    };
+    Ok(*HOST.get_or_init(|| loaded))
+}
 
 fn under(variable: &str, parts: &[&str]) -> Option<PathBuf> {
     let root = PathBuf::from(env::var_os(variable)?);
@@ -67,6 +92,7 @@ pub fn start_shell(directory: &Path, size: Size) -> Result<Terminal, Failure> {
         &environment(),
         size.cols,
         size.rows,
+        console_host()?,
     )?)
 }
 

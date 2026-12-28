@@ -3,13 +3,13 @@ use crate::mirror::Mirror;
 use crate::outbox::{locked, Outbox};
 use crate::protocol::Size;
 use crate::shell::start_shell;
-use crate::status::{News, Records};
+use crate::status::{News, Records, QUERY_REPLY};
 use crate::windows_text::agent_program;
 use drover_winsys::{processes, Console, Process, Shell};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,6 +20,7 @@ const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
 const KILL_GRACE: Duration = Duration::from_secs(10);
 const MEMBERS_PAUSE: Duration = Duration::from_millis(250);
+const NOBODY: u32 = 0;
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -59,6 +60,7 @@ pub struct Tab {
     status: Mutex<Records>,
     activity: AtomicU64,
     attached: AtomicUsize,
+    answered: AtomicU32,
 }
 
 struct Front {
@@ -85,6 +87,7 @@ impl Tab {
             status: Mutex::new(Records::default()),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
+            answered: AtomicU32::new(NOBODY),
         }))
     }
 
@@ -127,19 +130,28 @@ impl Tab {
     }
 
     fn take_note(&self, news: News) {
-        if news.reports.is_empty() {
-            return;
-        }
         let (front, at) = (self.front(&running()), now_in_milliseconds());
-        let mut status = locked(&self.status);
-        for report in news.reports {
-            status.apply(report, Some(front.process as i32), at);
+        if !news.reports.is_empty() {
+            let mut status = locked(&self.status);
+            for report in news.reports {
+                status.apply(report, Some(front.process as i32), at);
+            }
+        }
+        if news.asked && self.answered.swap(front.process, Ordering::Relaxed) != front.process {
+            if let Err(error) = self.put(QUERY_REPLY) {
+                report_unless_closed(&error);
+            }
         }
     }
 
-    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+    fn put(&self, bytes: &[u8]) -> io::Result<()> {
         let input = locked(&self.input).clone().ok_or(ErrorKind::BrokenPipe)?;
         (&*input).write_all(bytes)
+    }
+
+    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        self.answered.store(NOBODY, Ordering::Relaxed);
+        self.put(bytes)
     }
 
     pub fn resize(&self, size: Size) -> Result<(), Failure> {

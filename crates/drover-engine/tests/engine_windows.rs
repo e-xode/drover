@@ -5,7 +5,7 @@ use drover_engine::runtime::BASE_VARIABLE;
 use std::env;
 use std::fs;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -20,6 +20,17 @@ const AGENT_TABS: [(&str, &str); 2] = [
     ("opencode", "drv_api_opencode_3"),
 ];
 const POLICY_VARIABLE: &str = "PSExecutionPolicyPreference";
+const HOST_VARIABLE: &str = "DROVER_TEST_CONPTY";
+const HOST_FILES: [&str; 2] = ["conpty.dll", "OpenConsole.exe"];
+const HOST_PROCESS: &str = "OpenConsole";
+const ATTRIBUTES_REQUESTS: [&[u8]; 2] = [b"\x1b[c", b"\x1b[0c"];
+const ATTRIBUTES_REPLY: &str = "\x1b[?1;2c";
+const MODE_REQUEST: &[u8] = b"\x1b[?2026$p";
+const MODE_REPLY: &str = "\x1b[?2026;2$y";
+const QUERY: &str = "\x1b]7501;?";
+const REPLY_IN_HEX: &str = "1b5d373530313b3f1b5c";
+const PROBE_TABS: [&str; 2] = ["drv_api_bash_5", "drv_api_bash_6"];
+const SOON: Duration = Duration::from_secs(15);
 static ENGINES: AtomicU32 = AtomicU32::new(0);
 
 fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
@@ -31,6 +42,35 @@ fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         thread::sleep(Duration::from_millis(50));
     }
+}
+
+fn bundled_host() -> Option<PathBuf> {
+    env::var_os(HOST_VARIABLE).map(PathBuf::from)
+}
+
+fn count(all: &[u8], wanted: &[u8]) -> usize {
+    all.windows(wanted.len())
+        .filter(|window| *window == wanted)
+        .count()
+}
+
+fn within(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + limit;
+    while !check() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+fn unhexed(text: &str) -> String {
+    let digits = text.as_bytes().chunks(2);
+    let bytes: Vec<u8> = digits
+        .filter_map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect();
+    String::from_utf8_lossy(&bytes).escape_debug().to_string()
 }
 
 struct Engine {
@@ -49,6 +89,11 @@ impl Engine {
             home: tempfile::tempdir().unwrap(),
         };
         fs::copy(env!("CARGO_BIN_EXE_drover-engine"), engine.program()).unwrap();
+        if let Some(folder) = bundled_host() {
+            for file in HOST_FILES {
+                fs::copy(folder.join(file), engine.home.path().join(file)).unwrap();
+            }
+        }
         engine
     }
 
@@ -106,9 +151,17 @@ impl Engine {
     }
 
     fn daemons(&self) -> Vec<u32> {
+        self.started("drover-engine", &self.program())
+    }
+
+    fn hosts(&self) -> Vec<u32> {
+        self.started(HOST_PROCESS, &self.home.path().join(HOST_FILES[1]))
+    }
+
+    fn started(&self, name: &str, program: &Path) -> Vec<u32> {
         let script = format!(
-            "Get-Process -Name drover-engine -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{}' }} | ForEach-Object {{ $_.Id }}",
-            self.program().display()
+            "Get-Process -Name {name} -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{}' }} | ForEach-Object {{ $_.Id }}",
+            program.display()
         );
         let listed = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -140,6 +193,8 @@ struct Client {
     input: ChildStdin,
     output: Receiver<Vec<u8>>,
     seen: Vec<u8>,
+    attributes_given: usize,
+    modes_given: usize,
 }
 
 impl Client {
@@ -168,6 +223,8 @@ impl Client {
             input,
             output,
             seen: Vec::new(),
+            attributes_given: 0,
+            modes_given: 0,
         }
     }
 
@@ -185,15 +242,38 @@ impl Client {
         String::from_utf8_lossy(&self.seen).into_owned()
     }
 
-    fn wait_for(&mut self, wanted: &str) {
-        let deadline = Instant::now() + PATIENCE;
+    fn attributes_asked(&self) -> usize {
+        let asked = ATTRIBUTES_REQUESTS.iter();
+        asked.map(|request| count(&self.seen, request)).sum()
+    }
+
+    fn answer_as_a_window_would(&mut self) {
+        for _ in self.attributes_given..self.attributes_asked() {
+            self.send(ATTRIBUTES_REPLY);
+            self.attributes_given += 1;
+        }
+        for _ in self.modes_given..count(&self.seen, MODE_REQUEST) {
+            self.send(MODE_REPLY);
+            self.modes_given += 1;
+        }
+    }
+
+    fn comes(&mut self, wanted: &str, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
         while !self.text().contains(wanted) {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.output.recv_timeout(left) {
                 Ok(bytes) => self.seen.extend(bytes),
-                Err(_) => panic!("{wanted:?} never came: {:?}", self.text()),
+                Err(_) => return false,
             }
+            self.answer_as_a_window_would();
         }
+        true
+    }
+
+    fn wait_for(&mut self, wanted: &str) {
+        let came = self.comes(wanted, PATIENCE);
+        assert!(came, "{wanted:?} never came: {:?}", self.text());
     }
 
     fn wait_for_the_end(mut self) {
@@ -419,4 +499,167 @@ fn an_agent_starts_where_the_policy_refuses_its_script() {
     client.send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
     client.wait_for("refused-UnauthorizedAccess");
     assert!(!client.text().contains("claude-batch-42"));
+}
+
+fn probes() -> [(&'static str, String); 2] {
+    let built = Path::new(env!("CARGO_BIN_EXE_drover-engine"))
+        .parent()
+        .unwrap()
+        .join("examples")
+        .join("status_probe.exe");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("tests")
+        .join("windows")
+        .join("status-probe.mjs");
+    [
+        ("native", format!("& '{}'", built.display())),
+        ("node", format!("node '{}'", script.display())),
+    ]
+}
+
+struct Observer {
+    host: &'static str,
+    probe: &'static str,
+    failed: Vec<&'static str>,
+}
+
+impl Observer {
+    fn note(&self, what: &str, value: impl std::fmt::Display) {
+        println!("PROOF|{}|{}|{what}|{value}", self.host, self.probe);
+    }
+
+    fn check(&mut self, what: &'static str, passed: bool) {
+        self.note(what, if passed { "yes" } else { "NO" });
+        if !passed {
+            self.failed.push(what);
+        }
+    }
+}
+
+fn probed(engine: &Engine, observer: &mut Observer, launch: &str, tab: &str) {
+    let result = engine.home.path().join(format!("{}.txt", observer.probe));
+    let started = Instant::now();
+    engine.ok(&["new", tab, "--directory", &engine.folder()]);
+    let mut client = Client::attach(engine, tab, USUAL);
+    client.send("Write-Output (\"up\" + (40 + 2))\r");
+    client.wait_for("up42");
+    observer.note(
+        "milliseconds from new to a first command done",
+        started.elapsed().as_millis(),
+    );
+    observer.note(
+        "device attributes requests seen by the window before any program",
+        client.attributes_asked(),
+    );
+
+    let hosts = engine.hosts().len();
+    observer.note("console hosts started from the folder of the engine", hosts);
+    if observer.host == "package" {
+        observer.check("the package hosts the tab", hosts > 0);
+    }
+
+    client.send(&format!("{launch} '{}'\r", result.display()));
+    client.wait_for("probe-ready");
+    let notes = fs::read_to_string(&result).unwrap_or_default();
+    for line in notes.lines() {
+        let mut words = line.split(' ');
+        match (words.next(), words.next(), words.next()) {
+            (Some("chunk"), Some(at), Some(bytes)) => {
+                observer.note("received", format!("{at} ms {}", unhexed(bytes)));
+            }
+            (Some("all"), Some(bytes), None) => observer.note("received in all", unhexed(bytes)),
+            _ => observer.note("noted", line),
+        }
+    }
+    observer.note(
+        "device attributes requests seen by the window in all",
+        client.attributes_asked(),
+    );
+    observer.check("a query reaches the window", client.text().contains(QUERY));
+    let replied = notes
+        .lines()
+        .any(|line| line.starts_with("all ") && line.contains(REPLY_IN_HEX));
+    observer.check("b the reply arrives unchanged", replied);
+    let state = |wanted: Option<&str>| within(SOON, || engine.state(tab).as_deref() == wanted);
+    observer.check(
+        "a c the program was answered and its report is listed",
+        replied && state(Some("working")),
+    );
+    client.send("force\r");
+    client.wait_for("probe-forced");
+    observer.check(
+        "c a report made without an answer is listed",
+        state(Some("working")),
+    );
+    client.send("block\r");
+    client.wait_for("probe-blocked");
+    observer.check("c a wait is listed", state(Some("waiting")));
+    let listed = engine.ok(&["list"]);
+    observer.check("the message is not listed", !listed.contains("c2VjcmV0"));
+
+    client.resize(Size {
+        cols: 132,
+        rows: 43,
+    });
+    thread::sleep(Duration::from_secs(1));
+    client.send("size\r");
+    observer.check(
+        "the program sees the new size",
+        client.comes("probe-size-132x43", SOON),
+    );
+    client.send("paint\r");
+    client.wait_for("probe-alt-screen");
+    drop(client);
+    let mut client = Client::attach(
+        engine,
+        tab,
+        Size {
+            cols: 132,
+            rows: 43,
+        },
+    );
+    observer.check(
+        "the screen is drawn again on attach",
+        client.comes("probe-alt-screen", SOON),
+    );
+    observer.check("the wait is still listed", state(Some("waiting")));
+    client.send("quit\r");
+    client.wait_for("probe-bye");
+    observer.check("the state ends with the program", state(None));
+
+    let before = client.seen.len();
+    client.send("[Console]::Write(\"$([char]27)]7501;?$([char]7)\")\r");
+    thread::sleep(Duration::from_secs(2));
+    client.send("\r");
+    thread::sleep(Duration::from_secs(1));
+    client.send("Write-Output (\"after\" + (40 + 2))\r");
+    client.wait_for("after42");
+    let after = String::from_utf8_lossy(&client.seen[before..]);
+    observer.note("a query at the prompt leaves", after.escape_debug());
+}
+
+#[test]
+fn a_program_that_asks_is_answered_and_its_reports_are_listed() {
+    let engine = Engine::new();
+    let host = if bundled_host().is_some() {
+        "package"
+    } else {
+        "system"
+    };
+    let mut failed = Vec::new();
+    for ((probe, launch), tab) in probes().into_iter().zip(PROBE_TABS) {
+        let mut observer = Observer {
+            host,
+            probe,
+            failed: Vec::new(),
+        };
+        probed(&engine, &mut observer, &launch, tab);
+        failed.extend(observer.failed.into_iter().map(|what| (probe, what)));
+    }
+    println!("PROOF|{host}|all|failed|{failed:?}");
+    if host == "package" {
+        assert!(failed.is_empty(), "{failed:?}");
+    }
 }

@@ -2,7 +2,7 @@ use crate::handle::{last, owned, raw, wide};
 use std::ffi::{c_void, OsString};
 use std::fs::File;
 use std::io;
-use std::mem::{size_of, zeroed};
+use std::mem::{size_of, transmute, zeroed};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::OwnedHandle;
 use std::path::Path;
@@ -18,6 +18,9 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows_sys::Win32::System::LibraryLoader::{
+    GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
+};
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList, ResumeThread,
@@ -31,13 +34,54 @@ const MEMBERS_MAX: usize = 1024;
 const ENDED: u32 = 1;
 const RESUME_FAILED: u32 = u32::MAX;
 
+type Entry = unsafe extern "system" fn() -> isize;
+type Create = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> i32;
+type Resize = unsafe extern "system" fn(HPCON, COORD) -> i32;
+type Close = unsafe extern "system" fn(HPCON);
+
+const CREATE: &[u8] = b"ConptyCreatePseudoConsole\0";
+const RESIZE: &[u8] = b"ConptyResizePseudoConsole\0";
+const CLOSE: &[u8] = b"ConptyClosePseudoConsole\0";
+
+#[derive(Clone, Copy)]
+pub struct Host {
+    create: Create,
+    resize: Resize,
+    close: Close,
+}
+
+impl Host {
+    pub fn load(library: &Path) -> io::Result<Self> {
+        if !library.is_absolute() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let name = wide(library)?;
+        let module =
+            unsafe { LoadLibraryExW(name.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+        if module.is_null() {
+            return Err(last());
+        }
+        let entry = |name: &[u8]| unsafe { GetProcAddress(module, name.as_ptr()) }.ok_or_else(last);
+        Ok(Self {
+            create: unsafe { transmute::<Entry, Create>(entry(CREATE)?) },
+            resize: unsafe { transmute::<Entry, Resize>(entry(RESIZE)?) },
+            close: unsafe { transmute::<Entry, Close>(entry(CLOSE)?) },
+        })
+    }
+}
+
 pub struct Console {
     handle: HPCON,
+    host: Option<Host>,
 }
 
 impl Console {
     pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
-        let code = unsafe { ResizePseudoConsole(self.handle, extent(cols, rows)) };
+        let size = extent(cols, rows);
+        let code = match self.host {
+            Some(host) => unsafe { (host.resize)(self.handle, size) },
+            None => unsafe { ResizePseudoConsole(self.handle, size) },
+        };
         if code == 0 {
             Ok(())
         } else {
@@ -48,7 +92,10 @@ impl Console {
 
 impl Drop for Console {
     fn drop(&mut self) {
-        unsafe { ClosePseudoConsole(self.handle) };
+        match self.host {
+            Some(host) => unsafe { (host.close)(self.handle) },
+            None => unsafe { ClosePseudoConsole(self.handle) },
+        }
     }
 }
 
@@ -119,24 +166,20 @@ fn channel() -> io::Result<(OwnedHandle, OwnedHandle)> {
     Ok((owned(read)?, owned(write)?))
 }
 
-fn console(cols: u16, rows: u16) -> io::Result<(Console, File, File)> {
+fn console(cols: u16, rows: u16, host: Option<Host>) -> io::Result<(Console, File, File)> {
     let (input_read, input_write) = channel()?;
     let (output_read, output_write) = channel()?;
     let mut handle: HPCON = 0;
-    let code = unsafe {
-        CreatePseudoConsole(
-            extent(cols, rows),
-            raw(&input_read),
-            raw(&output_write),
-            0,
-            &mut handle,
-        )
+    let (size, input, output) = (extent(cols, rows), raw(&input_read), raw(&output_write));
+    let code = match host {
+        Some(host) => unsafe { (host.create)(size, input, output, 0, &mut handle) },
+        None => unsafe { CreatePseudoConsole(size, input, output, 0, &mut handle) },
     };
     if code != 0 {
         return Err(io::Error::from_raw_os_error(code));
     }
     Ok((
-        Console { handle },
+        Console { handle, host },
         File::from(input_write),
         File::from(output_read),
     ))
@@ -288,8 +331,9 @@ pub fn open(
     environment: &[(OsString, OsString)],
     cols: u16,
     rows: u16,
+    host: Option<Host>,
 ) -> io::Result<Terminal> {
-    let (console, input, output) = console(cols, rows)?;
+    let (console, input, output) = console(cols, rows, host)?;
     let shell = start(&console, command, directory, environment)?;
     Ok(Terminal {
         console,
@@ -342,7 +386,7 @@ mod tests {
         );
         let environment: Vec<(OsString, OsString)> = env::vars_os().collect();
         let place = env::temp_dir();
-        let mut terminal = open(&command, &place, &environment, 100, 30).unwrap();
+        let mut terminal = open(&command, &place, &environment, 100, 30, None).unwrap();
         assert_eq!(terminal.shell.members().unwrap(), vec![terminal.shell.id]);
         terminal.input.write_all(b"set /a 700000+42\r").unwrap();
         let text = seen(&mut terminal.output, "700042");
