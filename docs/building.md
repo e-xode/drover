@@ -35,9 +35,8 @@ from the same commit as a static binary (`x86_64-unknown-linux-musl`):
   `DROVER_ENGINE_DIR` at the two files;
 - the application is then compiled with the Cargo feature `bundled-engine`, which reads the binary
   and its checksum at compile time and fails when either is missing or malformed. No file is
-  added to the packages: the engine is meant to live inside the executable. Nothing in the
-  application calls it yet, so the linker is free to leave these bytes out of today's packages;
-  they are in once the installation of the engine, which reads them, is merged;
+  added to the packages: the engine lives inside the executable, and the application installs it
+  on a machine when the user asks;
 - `check.sh` compiles the core with the feature and tests that the bundled bytes have the SHA-256
   written beside them;
 - for Windows, the `engine` job of the `installers` workflow runs `./scripts/build-engine.sh` and

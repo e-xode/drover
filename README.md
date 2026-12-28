@@ -21,10 +21,9 @@ agent is working.
 - **Your order.** Drag machines and sessions up or down; on a touch screen, use the grip.
 - **Your focus.** Fold the machines you are not working on.
 
-Nothing stops when you leave. Sessions live on the machine, in `tmux` or in Drover's own session
-engine, so you can close Drover, lose
-the network or change device: the agents keep working, and you find the same sessions when you come
-back. Each device keeps its own list of machines.
+Nothing stops when you leave. Sessions live on the machine, in Drover's own session engine or in
+`tmux`, so you can close Drover, lose the network or change device: the agents keep working, and
+you find the same sessions when you come back. Each device keeps its own list of machines.
 
 ## Restful by design
 
@@ -41,17 +40,23 @@ English and French.
 
 ## What your machines need
 
-An SSH server, the agents you want to run, and something that keeps sessions alive: `tmux`, or
-Drover's own session engine on a Linux x86_64 server. Agents start from your login shell, with the
-setup you already have.
+An SSH server and the agents you want to run. Agents start from your login shell, with the setup
+you already have. What keeps the sessions alive depends on the machine:
+
+| Machine | Sessions are kept by |
+| --- | --- |
+| Linux x86_64 server | Drover's own session engine, which Drover offers to install |
+| Linux on ARM, macOS | `tmux`, which you install yourself |
+| Windows | nothing yet: Drover cannot open sessions there |
 
 ### The Drover session engine
 
-On a machine without `tmux`, Drover offers to install its engine. Nothing is installed until you
-click **Install the Drover engine** for that machine: never in the background, never while
-reconnecting or listing sessions. The file goes into your home folder: when several machines share
-that folder (a network home), one click installs the engine for all of them, and each of them that
-is an x86_64 Linux server will use it.
+On a Linux x86_64 server the engine is required: without it, Drover opens no new session or tab
+there, even if the machine has `tmux`. Nothing is installed until you click **Install the Drover
+engine** for that machine: never in the background, never while reconnecting or listing sessions.
+The file goes into your home folder: when several machines share that folder (a network home), one
+click installs the engine for all of them, and each of them that is an x86_64 Linux server will use
+it.
 
 - **What is installed**: one file, `~/.local/share/drover/engine/drover-engine`, readable by your
   account only. No root, no service, no change to your shell profile or `PATH`. The file comes from
@@ -63,10 +68,12 @@ is an x86_64 Linux server will use it.
   the machine restarts, as with `tmux`.
 - **Scrolling** in an engine tab is the terminal's own: the wheel does not make a round trip to the
   machine.
-- **With `tmux`**: sessions already in `tmux` stay listed and usable. New tabs open in the engine
-  once it is installed.
+- **Sessions already in `tmux`** stay listed and usable, before and after the engine is installed.
+  New sessions and tabs open in the engine.
 - **Updates**: Drover never replaces or stops an engine by itself, so that an update of the
   application cannot end your sessions.
+- **If the file is gone while the engine still runs**, Drover says so and offers to install it
+  again, which brings its sessions back.
 - **If Drover says the engine refuses its folder in `/tmp`**: `ls -ld /tmp/drover-$(id -u)` shows
   its owner and rights. If it is yours, `chmod 700 /tmp/drover-$(id -u)` corrects it; if it belongs
   to another account, ask the machine's administrator to remove it.
@@ -78,13 +85,12 @@ is an x86_64 Linux server will use it.
   ```
 
   Nothing is removed if the engine could not be stopped. With a shared home folder, stop it on each
-  machine before removing the file. If the file is already gone while an engine still runs, Drover
-  says the engine does not answer and shows no session of that machine, rather than show them as
-  closed. This ends it and its sessions:
-  `pkill -u "$(id -u)" -f '^/proc/self/exe serve$'; rm -rf /tmp/drover-$(id -u)`.
+  machine before removing the file. If the file is already gone while an engine still runs, install
+  it again from Drover, then remove it as above.
 
-The engine needs `sha256sum` and a home directory where a file may be executed. ARM servers, macOS
-and Windows are not supported yet: use `tmux` there.
+The engine needs `sha256sum` and a home folder where a file may be executed. Where one of them is
+missing, no new session can be opened on an x86_64 Linux server; those already in `tmux` stay
+usable.
 
 To add a machine, give its address and user. Drover shows one command to run on the machine: paste
 the line it prints and Drover compares it for you. It then tries the key, and only if the machine
@@ -96,10 +102,10 @@ for ten minutes, so that the machine does not block your device.
 
 ### A Windows PC
 
-Windows has no `tmux`: Drover warns, before sending a key, that sessions work on a Windows SSH server
-only if it opens a WSL shell. A Linux installed in that PC with WSL can be added instead: give it an SSH server
-and `tmux`, on a port of its own such as 2222, then add it in Drover with that port. This path has
-not been tried yet.
+Drover cannot open sessions on Windows yet. Before sending a key, it warns that sessions work on a
+Windows SSH server only if it opens a WSL (Linux) shell. A Linux installed in that PC with WSL can
+be added instead: give it an SSH server, on a port of its own such as 2222, then add it in Drover
+with that port. This path has not been tried yet.
 
 ## Security
 
@@ -159,7 +165,7 @@ Close Drover, edit, start it again.
 ## Under the hood
 
 A Vue 3 interface with xterm.js, in a Tauri 2 shell, around a Rust core that handles SSH, keys and
-`tmux` or the session engine (`crates/drover-engine`, a static Linux binary carried inside the
+the session engine or `tmux` (`crates/drover-engine`, a static Linux binary carried inside the
 application). A tab kept by `tmux` is a `tmux` session named `drv_<session>_<kind>_<n>`, which you
 can also attach to from any terminal; Drover leaves your other `tmux` sessions out of its list.
 

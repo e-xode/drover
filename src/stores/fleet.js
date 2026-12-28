@@ -4,6 +4,7 @@ import { normalizeError } from '../shared/errors'
 import { IMPORT_KEY, keySource } from '../shared/keys'
 import { selectionKey } from '../shared/names'
 import { inOrder } from '../shared/order'
+import { withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const POLL_INTERVAL_MS = 5000
@@ -56,14 +57,26 @@ export function createFleetActions(api = backend, state = fleet) {
       state.status[machineId] = { state: 'loading', error: null }
     }
     try {
-      const listed = await api.sessionsList(machineId)
-      state.sessions[machineId] = placed(machineId, listed)
-      state.status[machineId] = { state: 'ok', error: null }
-      forgetInstallError(machineId)
+      showListing(machineId, await api.sessionsList(machineId))
     } catch (error) {
       state.status[machineId] = { state: 'error', error: normalizeError(error) }
     }
     reconcileSelection()
+  }
+
+  function showListing(machineId, { sessions, engine }) {
+    const refusal = engine && normalizeError(engine)
+    const installable = refusal?.code === 'engine_required'
+    const complete = !refusal || installable || refusal.code === 'engine_unusable'
+    const shown = complete ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
+    state.sessions[machineId] = placed(machineId, shown)
+    state.status[machineId] =
+      refusal && !installable
+        ? { state: 'error', error: refusal }
+        : { state: 'ok', error: null, needs: refusal }
+    if (!refusal) {
+      forgetInstallError(machineId)
+    }
   }
 
   function forgetInstallError(machineId) {
@@ -254,12 +267,12 @@ export function createFleetActions(api = backend, state = fleet) {
     return updated
   }
 
-  async function lacksOnlyTmux(test) {
+  async function lacksEngine(test) {
     try {
       await api.machineTest(test)
       return false
     } catch (error) {
-      if (normalizeError(error).code !== 'tmux_missing') {
+      if (normalizeError(error).code !== 'engine_required') {
         throw error
       }
       return true
@@ -270,8 +283,8 @@ export function createFleetActions(api = backend, state = fleet) {
     const { host, port, user } = form
     const test = { host, port, user, hostKey: hostKey || machine.hostKey, ...keySource(selection) }
     let needsEngine = false
-    if (withEngine) {
-      needsEngine = await lacksOnlyTmux(test)
+    if (machine || withEngine) {
+      needsEngine = await lacksEngine(test)
     } else {
       await api.machineTest(test)
     }
@@ -279,7 +292,7 @@ export function createFleetActions(api = backend, state = fleet) {
       return null
     }
     const saved = await (machine ? updateMachine(machine, form, hostKey, selection) : addMachineWithKey(form, hostKey, selection))
-    if (needsEngine) {
+    if (needsEngine && withEngine) {
       await installEngine(saved.id)
     }
     return saved

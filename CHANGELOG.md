@@ -6,6 +6,36 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
+### Changed
+
+- The Drover session engine is now required on x86_64 Linux servers: new sessions and tabs are kept
+  by it, and none is opened there until it is installed, with or without `tmux`. Installing stays
+  one click, **Install the Drover engine**, for that machine; nothing is installed without it.
+  Sessions already open in `tmux` stay listed and usable, before and after. Linux on ARM and macOS
+  work with `tmux` as before.
+- Adding an x86_64 Linux server without the engine opens a step that installs it. A saved machine
+  shows a notice with the same button, and editing it is not blocked.
+- When the engine cannot be driven (it does not answer, its folder in `/tmp` is refused, it is
+  meant for another version of Drover, or its file is gone), the `tmux` sessions of the machine
+  stay listed and usable, and the engine tabs already shown stay on screen.
+- Drover says plainly that it cannot open sessions on Windows yet.
+- Sidebar: the chevron that folds a machine is at the far right of its header; a folded machine
+  shows its number of sessions in a small outlined badge after its name; a session shows its number
+  of tabs alone in a small square, the full wording staying as its tooltip and accessible name.
+- The current session, the folded machine that holds it and the active tab are marked by a short
+  neutral line, detached from the edge, in place of the blue bar.
+
+### Added
+
+- When the engine file is removed while the engine still runs, Drover offers to install it again,
+  which brings its sessions back.
+
+### Removed
+
+- The `sudo apt install tmux` command and **Test again** in the dialog that adds a machine.
+
 ## [0.7.0] - 2026-12-27
 
 ### Added

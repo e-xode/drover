@@ -47,7 +47,8 @@ describe('fleet store', () => {
     const api = createMockBackend('')
     const answering = api.sessionsList
     let release
-    api.sessionsList = (machineId) => (machineId === 'm2' ? new Promise((resolve) => (release = () => resolve([]))) : answering(machineId))
+    api.sessionsList = (machineId) =>
+      machineId === 'm2' ? new Promise((resolve) => (release = () => resolve({ sessions: [], engine: null }))) : answering(machineId)
     const state = setup().state
     const actions = createFleetActions(api, state)
     const starting = actions.start()
@@ -313,50 +314,142 @@ describe('errors', () => {
     const installs = counted(api, 'engineInstall')
     const actions = createFleetActions(api, state)
     await actions.start()
-    expect(state.status.m6.error.code).toBe('tmux_missing')
+    expect(state.status.m6).toMatchObject({ state: 'ok', needs: { code: 'engine_required' } })
     await actions.reconnect('m6')
     await actions.pollOnce()
     await actions.refreshSessions('m6')
+    await expect(actions.addSession('m6')).rejects.toMatchObject({ code: 'engine_required' })
     expect(installs).toEqual([])
     await Promise.all([actions.installEngine('m6'), actions.installEngine('m6')])
     expect(installs).toEqual([['m6']])
-    expect(state.status.m6.state).toBe('ok')
+    expect(state.status.m6).toEqual({ state: 'ok', error: null, needs: null })
     expect(state.engine.m6).toBeUndefined()
   })
 
-  it('keeps the refusal of an install beside the machine', async () => {
-    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { state, actions } = setup()
+  it('keeps the tmux sessions of a machine that still lacks the engine usable', async () => {
+    const { state, actions } = setup('?engine=engine_required')
     await actions.start()
-    const form = { label: 'Arm', host: 'notmux-arm.example.test', port: 22, user: 'dev' }
-    await expect(actions.saveMachine({ form, hostKey: 'key', selection: { choice: '' } })).rejects.toMatchObject({ code: 'tmux_missing' })
+    expect(state.status.m7.state).toBe('ok')
+    expect(state.sessions.m7.map((session) => session.name)).toEqual(['api', 'docs'])
+    actions.select('m7', 'api')
+    await expect(actions.addTab('m7', 'api', 'bash')).rejects.toMatchObject({ code: 'engine_required' })
+    await actions.renameSession('m7', 'docs', 'notes')
+    await actions.killTab('m7', 'drv_api_claude_1')
+    expect(state.sessions.m7.map((session) => [session.name, session.tabs.length])).toEqual([
+      ['api', 1],
+      ['notes', 1]
+    ])
+    expect(state.selection).toEqual({ machineId: 'm7', session: 'api' })
+  })
+
+  it('keeps the refusal of an install beside the machine, through the next polls', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { state, actions } = setup('?install=fail')
+    await actions.start()
+    const form = { label: 'Bare', host: 'notmux.example.test', port: 22, user: 'dev' }
+    await expect(actions.saveMachine({ form, hostKey: 'key', selection: { choice: '' } })).rejects.toMatchObject({ code: 'engine_required' })
     expect(state.machines).toHaveLength(3)
     const saved = await actions.saveMachine({ form, hostKey: 'key', selection: { choice: '' }, withEngine: true })
     expect(state.machines).toHaveLength(4)
-    expect(state.engine[saved.id]).toMatchObject({ installing: false, error: { code: 'engine_unsupported' } })
-    expect(state.status[saved.id].error.code).toBe('tmux_missing')
+    await actions.pollOnce()
+    await actions.refreshSessions(saved.id)
+    expect(state.engine[saved.id]).toMatchObject({ installing: false, error: { code: 'engine_install_failed' } })
+    expect(state.status[saved.id].needs.code).toBe('engine_required')
     await actions.removeMachine(saved.id)
     expect(state.engine[saved.id]).toBeUndefined()
     reported.mockRestore()
   })
 
-  it('forgets the refusal of an install once the machine lists its sessions or is edited', async () => {
-    const { state, actions } = setup()
+  it('offers no engine on a system it does not exist for', async () => {
+    const api = createMockBackend('')
+    const installs = counted(api, 'engineInstall')
+    const { state } = setup()
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    const form = { label: 'Arm', host: 'notmux-arm.example.test', port: 22, user: 'dev' }
+    await expect(actions.saveMachine({ form, hostKey: 'key', selection: { choice: '' }, withEngine: true })).rejects.toMatchObject({ code: 'tmux_missing' })
+    expect(state.machines).toHaveLength(3)
+    expect(installs).toEqual([])
+  })
+
+  it.each(['engine_lost', 'engine_version', 'engine_unreachable', 'engine_unsafe'])(
+    'never drops an engine tab it knows while the machine says %s',
+    async (code) => {
+      const api = createMockBackend('')
+      const listing = api.sessionsList
+      let refusal = null
+      api.sessionsList = async (machineId) => {
+        const listed = await listing(machineId)
+        if (machineId !== 'm1' || !refusal) {
+          return listed
+        }
+        const tmux = { tmuxName: 'drv_api_bash_3', kind: 'bash', index: 3, attached: false, idleSeconds: 90, title: '', directory: '/srv', engine: false }
+        return { sessions: [{ name: 'api', label: 'api', tabs: [tmux] }], engine: { code: refusal } }
+      }
+      const state = setup().state
+      const actions = createFleetActions(api, state)
+      await actions.start()
+      actions.select('m1', 'web-front')
+      refusal = code
+      await actions.refreshSessions('m1')
+      await actions.refreshSessions('m1')
+      expect(state.status.m1).toMatchObject({ state: 'error', error: { code } })
+      expect(state.sessions.m1.map((session) => [session.name, session.tabs.map((tab) => tab.index)])).toEqual([
+        ['api', [1, 2, 3]],
+        ['web-front', [1]]
+      ])
+      expect(state.selection).toEqual({ machineId: 'm1', session: 'web-front' })
+      refusal = null
+      await actions.refreshSessions('m1')
+      expect(state.sessions.m1[0].tabs.map((tab) => tab.index)).toEqual([1, 2])
+    }
+  )
+
+  it.each(['engine_required', 'engine_unusable'])('lists only what the machine lists when it says %s, since no engine session runs', async (code) => {
+    const api = createMockBackend('')
+    const listing = api.sessionsList
+    let refusal = null
+    api.sessionsList = async (machineId) => (refusal ? { sessions: [], engine: { code: refusal } } : listing(machineId))
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    refusal = code
+    await actions.refreshSessions('m1')
+    expect(state.sessions.m1).toEqual([])
+  })
+
+  it('saves an edit of a machine that lacks the engine, without installing it', async () => {
+    const { state } = setup()
+    const api = createMockBackend('notmux')
+    const installs = counted(api, 'engineInstall')
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    const machine = state.machines.find((item) => item.id === 'm6')
+    await actions.saveMachine({ machine, form: { ...formOf(machine), user: 'other' }, selection: { choice: '' } })
+    expect(state.machines.find((item) => item.id === 'm6').user).toBe('other')
+    expect(state.status.m6.needs.code).toBe('engine_required')
+    expect(installs).toEqual([])
+  })
+
+  it('forgets the refusal of an install once the engine is there or the machine is edited', async () => {
+    const { state, actions } = setup('?engine=engine_required')
     await actions.start()
     const [first, second] = state.machines
     state.engine[first.id] = { installing: false, error: { code: 'engine_unsupported' } }
     state.engine[second.id] = { installing: true, error: null }
+    state.engine.m7 = { installing: false, error: { code: 'engine_install_failed' } }
     await actions.refreshSessions(first.id)
     await actions.refreshSessions(second.id)
-    expect(state.status[first.id].state).toBe('ok')
+    await actions.refreshSessions('m7')
     expect(state.engine[first.id]).toBeUndefined()
     expect(state.engine[second.id]).toEqual({ installing: true, error: null })
-    state.engine[first.id] = { installing: false, error: { code: 'engine_install_failed' } }
-    await actions.saveMachine({ machine: first, form: { label: first.label, host: first.host, port: first.port, user: first.user }, hostKey: null, selection: { choice: '' } })
-    expect(state.engine[first.id]).toBeUndefined()
+    expect(state.engine.m7.error.code).toBe('engine_install_failed')
+    const machine = state.machines.find((item) => item.id === 'm7')
+    await actions.saveMachine({ machine, form: formOf(machine), hostKey: null, selection: { choice: '' } })
+    expect(state.engine.m7).toBeUndefined()
   })
 
-  it('adds a machine without tmux with the engine, and installs nothing on one that has tmux', async () => {
+  it('adds a machine that lacks the engine with it, and installs nothing where it is not needed', async () => {
     const { state } = setup()
     const api = createMockBackend('')
     const installs = counted(api, 'engineInstall')
@@ -365,7 +458,7 @@ describe('errors', () => {
     const bare = { label: 'Bare', host: 'notmux.example.test', port: 22, user: 'dev' }
     const saved = await actions.saveMachine({ form: bare, hostKey: 'key', selection: { choice: '' }, withEngine: true })
     expect(installs).toEqual([[saved.id]])
-    expect(state.status[saved.id].state).toBe('ok')
+    expect(state.status[saved.id].needs).toBeNull()
     const full = { label: 'Full', host: 'full.example.test', port: 22, user: 'dev' }
     await actions.saveMachine({ form: full, hostKey: 'key', selection: { choice: '' }, withEngine: true })
     expect(installs).toHaveLength(1)

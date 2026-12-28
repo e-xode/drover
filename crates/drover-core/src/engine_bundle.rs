@@ -68,6 +68,10 @@ pub fn bundled_engine() -> Result<BundledEngine, CoreError> {
     Err(CoreError::EngineNotBundled)
 }
 
+pub fn bundled_system() -> Option<&'static str> {
+    bundled_engine().ok().map(|engine| engine.system)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

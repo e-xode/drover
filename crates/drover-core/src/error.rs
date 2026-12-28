@@ -49,7 +49,7 @@ pub enum CoreError {
     AuthFailed,
     #[error("tmux is not installed on the machine")]
     TmuxMissing,
-    #[error("this is a Windows machine: sessions need tmux")]
+    #[error("this is a Windows machine: Drover cannot open sessions on it yet")]
     WindowsMachine,
     #[error("too many refusals: attempts to this machine are paused")]
     AttemptsPaused,
@@ -73,6 +73,10 @@ pub enum CoreError {
     EngineUnsafe,
     #[error("the session engine on the machine does not answer")]
     EngineUnreachable,
+    #[error("the session engine is not installed on the machine")]
+    EngineRequired,
+    #[error("the session engine runs on the machine but its file is gone")]
+    EngineLost,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -119,6 +123,8 @@ impl CoreError {
             CoreError::EngineUnusable => "engine_unusable",
             CoreError::EngineUnsafe => "engine_unsafe",
             CoreError::EngineUnreachable => "engine_unreachable",
+            CoreError::EngineRequired => "engine_required",
+            CoreError::EngineLost => "engine_lost",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

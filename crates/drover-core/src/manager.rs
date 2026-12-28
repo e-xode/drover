@@ -1,5 +1,5 @@
 use crate::config::ConfigStore;
-use crate::engine_bundle::{bundled_engine, BundledEngine};
+use crate::engine_bundle::{bundled_engine, bundled_system, BundledEngine};
 use crate::engine_cli::{self, Survey};
 use crate::error::CoreError;
 use crate::images;
@@ -18,7 +18,7 @@ use crate::ssh::{
     next_output, parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe,
     TerminalOutput, TerminalWriter,
 };
-use crate::tmux::{self, Session, Tab};
+use crate::tmux::{self, Listing, Session, Tab};
 use russh::keys::{PrivateKey, PublicKey};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -155,14 +155,14 @@ fn valid_label(label: &str) -> Result<String, CoreError> {
     Ok(label.to_string())
 }
 
-fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, CoreError> {
-    if output
-        .stdout
-        .lines()
-        .any(|line| line.trim() == tmux::NO_TMUX_MARKER)
-    {
-        return Err(CoreError::TmuxMissing);
+fn whole(listing: Listing) -> Result<Vec<Session>, CoreError> {
+    match listing.engine {
+        None | Some(CoreError::EngineRequired | CoreError::EngineUnusable) => Ok(listing.sessions),
+        Some(hidden) => Err(hidden),
     }
+}
+
+fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, CoreError> {
     engine_cli::refused(&output)?;
     match output.status {
         Some(0) => Ok(output.stdout),
@@ -179,6 +179,7 @@ pub struct Drover {
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
     refusals: Refusals,
+    offered: Option<&'static str>,
 }
 
 impl Drover {
@@ -191,7 +192,13 @@ impl Drover {
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
             refusals: Refusals::default(),
+            offered: bundled_system(),
         }
+    }
+
+    pub fn offering_engine_for(mut self, system: Option<&'static str>) -> Self {
+        self.offered = system;
+        self
     }
 
     pub fn with_shelf(mut self, shelf: Box<dyn KeyShelf>) -> Self {
@@ -360,12 +367,16 @@ impl Drover {
             .refusals
             .open(&test.host, test.port, &test.user, &host_key, device_key)
             .await?;
-        let checked = match connection.exec(&through_sh(&tmux::check_command())).await {
-            Ok(output) => read_output(&connection, output).map(|_| ()),
+        let command = through_sh(&tmux::check_command(self.offered));
+        let checked = match connection.exec(&command).await {
+            Ok(output) => read_output(&connection, output),
             Err(err) => Err(err),
         };
         connection.close().await;
-        checked
+        match tmux::refusal(&checked?) {
+            Err(err @ (CoreError::TmuxMissing | CoreError::EngineRequired)) => Err(err),
+            _ => Ok(()),
+        }
     }
 
     pub fn key_release(&self, name: &str) -> Result<(), CoreError> {
@@ -590,8 +601,9 @@ impl Drover {
         engine_cli::read_install(&output)
     }
 
-    pub async fn sessions_list(&self, machine_id: &str) -> Result<Vec<Session>, CoreError> {
-        let output = self.run(machine_id, &tmux::list_command()).await?;
+    pub async fn sessions_list(&self, machine_id: &str) -> Result<Listing, CoreError> {
+        let command = tmux::list_command(self.offered);
+        let output = self.run(machine_id, &command).await?;
         tmux::parse_list(&output)
     }
 
@@ -608,7 +620,7 @@ impl Drover {
         if automatic_number(name).is_some() {
             return Err(CoreError::InvalidName(name.to_string()));
         }
-        let sessions = self.sessions_list(machine_id).await?;
+        let sessions = whole(self.sessions_list(machine_id).await?)?;
         if sessions.iter().any(|known| known.name == name) {
             return Err(CoreError::SessionExists);
         }
@@ -623,7 +635,7 @@ impl Drover {
         {
             return Err(CoreError::SessionExists);
         }
-        Ok(())
+        tmux::refusal(&output)
     }
 
     pub async fn sessions_order(
@@ -631,7 +643,7 @@ impl Drover {
         machine_id: &str,
         names: &[String],
     ) -> Result<(), CoreError> {
-        let mut sessions = self.sessions_list(machine_id).await?;
+        let mut sessions = whole(self.sessions_list(machine_id).await?)?;
         if sessions.is_empty() {
             return Ok(());
         }
@@ -641,9 +653,8 @@ impl Drover {
                 .position(|name| *name == session.name)
                 .unwrap_or(names.len())
         });
-        self.run(machine_id, &tmux::order_command(&sessions)?)
-            .await?;
-        Ok(())
+        let command = tmux::order_command(&sessions)?;
+        tmux::refusal(&self.run(machine_id, &command).await?)
     }
 
     pub async fn session_create(
@@ -652,7 +663,7 @@ impl Drover {
         cols: u32,
         rows: u32,
     ) -> Result<Session, CoreError> {
-        let existing = self.sessions_list(machine_id).await?;
+        let existing = self.sessions_for_a_new_tab(machine_id).await?;
         let name = tmux::next_automatic_name(&existing);
         let tab_name = tmux_name(&name, TabKind::Bash, 1)?;
         let tab = self
@@ -676,7 +687,7 @@ impl Drover {
         rows: u32,
     ) -> Result<Tab, CoreError> {
         validate_session_name(session)?;
-        let existing = self.sessions_list(machine_id).await?;
+        let existing = self.sessions_for_a_new_tab(machine_id).await?;
         let current = existing.iter().find(|s| s.name == session);
         let directory = current
             .and_then(|s| {
@@ -693,6 +704,14 @@ impl Drover {
             .await
     }
 
+    async fn sessions_for_a_new_tab(&self, machine_id: &str) -> Result<Vec<Session>, CoreError> {
+        let listing = self.sessions_list(machine_id).await?;
+        match listing.engine {
+            Some(refusal) => Err(refusal),
+            None => Ok(listing.sessions),
+        }
+    }
+
     async fn start_tab(
         &self,
         machine_id: &str,
@@ -703,8 +722,9 @@ impl Drover {
         rows: u32,
     ) -> Result<Tab, CoreError> {
         let created = validate_tmux_name(&name)?;
-        let command = tmux::create_command(&name, directory, order, cols, rows)?;
+        let command = tmux::create_command(&name, directory, order, cols, rows, self.offered)?;
         let output = self.run(machine_id, &command).await?;
+        tmux::refusal(&output)?;
         if output
             .lines()
             .any(|line| line.trim() == tmux::NO_DIRECTORY_MARKER)
@@ -721,6 +741,7 @@ impl Drover {
             idle_seconds: 0,
             title: String::new(),
             directory: directory.unwrap_or_default().to_string(),
+            engine: !tmux::started_in_tmux(&output),
         })
     }
 
@@ -730,9 +751,8 @@ impl Drover {
         tmux_name: &str,
         title: &str,
     ) -> Result<(), CoreError> {
-        self.run(machine_id, &tmux::title_command(tmux_name, title)?)
-            .await?;
-        Ok(())
+        let command = tmux::title_command(tmux_name, title)?;
+        tmux::refusal(&self.run(machine_id, &command).await?)
     }
 
     pub async fn tab_kill(&self, machine_id: &str, tmux_name: &str) -> Result<(), CoreError> {
