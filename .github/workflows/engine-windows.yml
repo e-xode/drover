@@ -180,7 +180,7 @@ jobs:
     name: SSH from a Linux client to Windows Server 2022
     needs: [ssh-engine, ssh-linux-client]
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -201,13 +201,14 @@ jobs:
         run: |
           ./tests/windows/ssh-test.ps1 -Test (Join-Path $env:RUNNER_TEMP 'linux-client\windows-ssh-test') `
             -OlderEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\older\drover-engine-0.10.3.exe') `
-            -RootFileSystem (Join-Path $env:RUNNER_TEMP 'linux-client\rootfs.tar')
+            -RootFileSystem (Join-Path $env:RUNNER_TEMP 'linux-client\rootfs.tar') `
+            -Rounds 3
 
   ssh-from-windows:
     name: SSH from a Windows client to Windows Server 2025
     needs: ssh-engine
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -233,4 +234,5 @@ jobs:
             Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.executable })
           if ($Built.Count -ne 1) { throw 'expected one test program' }
           ./tests/windows/ssh-test.ps1 -Test $Built[0].executable `
-            -OlderEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\older\drover-engine-0.10.3.exe')
+            -OlderEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\older\drover-engine-0.10.3.exe') `
+            -Rounds 3

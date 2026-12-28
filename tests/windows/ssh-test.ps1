@@ -1,7 +1,8 @@
 param(
   [Parameter(Mandatory = $true)][string]$Test,
   [string]$OlderEngine = '',
-  [string]$RootFileSystem = ''
+  [string]$RootFileSystem = '',
+  [int]$Rounds = 1
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,7 +97,7 @@ function Start-TestServer($Label, $Daemon, $Port) {
     'StrictModes no',
     'Subsystem sftp sftp-server.exe',
     'SyslogFacility LOCAL0',
-    'LogLevel DEBUG3'
+    'LogLevel VERBOSE'
   )
   Set-Content -LiteralPath $Config -Value $Lines -Encoding ascii
   $Name = "dvtest-$Label"
@@ -341,20 +342,22 @@ try {
   $WatchLog = Join-Path $Root 'watch.log'
   $Watch = Start-Job -ScriptBlock $Watcher -ArgumentList @(@($Users | ForEach-Object { $_.Name }), $WatchLog)
   $Failures = 0
-  foreach ($Server in $Servers) {
-    foreach ($Shell in $Shells) {
-      Set-DefaultShell $Shell.Path
-      foreach ($User in $Users) {
-        Say "$Client client, sshd $($Server.Label), default shell $($Shell.Label), $($User.Kind)"
-        Remove-Engine $User.Name
-        $Started = Get-Date
-        $Exit = Invoke-Test $Server.Port $User.Name
-        $Seconds = [int]((Get-Date) - $Started).TotalSeconds
-        $Outcome = if ($Exit -eq 0) { 'passed' } else { $Failures++; "FAILED ($Exit)" }
-        if ($Exit -ne 0) { Show-WhatWasSeen; Show-ServerLog }
-        Remove-Item -LiteralPath $WatchLog -Force -ErrorAction SilentlyContinue
-        Write-Host "$Outcome in $Seconds s"
-        $Results += "| $Client | $($Server.Label) | $($Shell.Label) | $($User.Kind) | $Outcome | $Seconds s |"
+  foreach ($Round in 1..$Rounds) {
+    foreach ($Server in $Servers) {
+      foreach ($Shell in $Shells) {
+        Set-DefaultShell $Shell.Path
+        foreach ($User in $Users) {
+          Say "Round $Round, $Client client, sshd $($Server.Label), default shell $($Shell.Label), $($User.Kind)"
+          Remove-Engine $User.Name
+          $Started = Get-Date
+          $Exit = Invoke-Test $Server.Port $User.Name
+          $Seconds = [int]((Get-Date) - $Started).TotalSeconds
+          $Outcome = if ($Exit -eq 0) { 'passed' } else { $Failures++; "FAILED ($Exit)" }
+          if ($Exit -ne 0) { Show-WhatWasSeen; Show-ServerLog }
+          Remove-Item -LiteralPath $WatchLog -Force -ErrorAction SilentlyContinue
+          Write-Host "$Outcome in $Seconds s"
+          $Results += "| $Round | $Client | $($Server.Label) | $($Shell.Label) | $($User.Kind) | $Outcome | $Seconds s |"
+        }
       }
     }
   }
@@ -362,8 +365,9 @@ try {
 } finally {
   if ($Results.Count -gt 0) {
     $Table = @("### Drover core over SSH to $($Version.ProductName) build $($Version.CurrentBuild)", '',
-      '| Client | SSH server | Default shell | Account | Result | Time |', '| --- | --- | --- | --- | --- | --- |') + $Results
+      '| Round | Client | SSH server | Default shell | Account | Result | Time |', '| --- | --- | --- | --- | --- | --- | --- |') + $Results
     $Table | ForEach-Object { Write-Host $_ }
+    Write-Host "$Failures of $($Results.Count) cases failed"
     if ($env:GITHUB_STEP_SUMMARY) { $Table + '' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
   }
   Say 'Cleaning'

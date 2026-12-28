@@ -108,6 +108,14 @@ pub fn upload_lines(binary: &[u8]) -> Vec<u8> {
     lines
 }
 
+pub fn line_count(binary: &[u8]) -> usize {
+    binary.len().div_ceil(UPLOAD_LINE)
+}
+
+fn receive(lines: usize) -> String {
+    format!("try{{$o=[IO.File]::Open($t,'CreateNew');try{{for($i=0;$i -lt {lines};$i++){{$l=[Console]::In.ReadLine();if($null -eq $l){{throw 'cut'}};$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}}finally{{$o.Close()}}}}catch{{Refuse 'write'}}")
+}
+
 fn valid_digest(sha256: &str) -> Result<&str, CoreError> {
     let hexadecimal = sha256
         .bytes()
@@ -127,6 +135,7 @@ pub fn install_script(
     sha256: &str,
     offered: &str,
     replaced: Option<Version>,
+    lines: usize,
 ) -> Result<String, CoreError> {
     let digest = valid_digest(sha256)?;
     let brought = engine_cli::version_line(engine_cli::offered_version(offered)?);
@@ -145,7 +154,7 @@ pub fn install_script(
         "function Refuse($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
         "try{[void][IO.Directory]::CreateDirectory($d)}catch{Refuse 'directory'}".to_string(),
         "Get-ChildItem -LiteralPath $d -Force -Filter '.aside.*' -ErrorAction SilentlyContinue|Remove-Item -Force -ErrorAction SilentlyContinue".to_string(),
-        "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{Refuse 'write'}".to_string(),
+        receive(lines),
         format!("if((Get-FileHash -LiteralPath $t -Algorithm SHA256).Hash.ToLower() -ne '{digest}'){{Refuse 'digest'}}"),
         format!("{}Refuse 'run'}}", says("$t", &brought)),
         "$v=$n".to_string(),
@@ -167,7 +176,12 @@ fn valid_file_name(name: &str) -> Result<&str, CoreError> {
     }
 }
 
-pub fn console_script(name: &str, sha256: &str, replacing: bool) -> Result<String, CoreError> {
+pub fn console_script(
+    name: &str,
+    sha256: &str,
+    replacing: bool,
+    lines: usize,
+) -> Result<String, CoreError> {
     let name = valid_file_name(name)?;
     let digest = valid_digest(sha256)?;
     let present = if replacing {
@@ -183,7 +197,7 @@ pub fn console_script(name: &str, sha256: &str, replacing: bool) -> Result<Strin
         "function Refuse($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
         format!("function Same($p){{try{{(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() -eq '{digest}'}}catch{{$false}}}}"),
         "try{[void][IO.Directory]::CreateDirectory($d)}catch{Refuse 'directory'}".to_string(),
-        "try{$o=[IO.File]::Open($t,'CreateNew');try{while($null -ne ($l=[Console]::In.ReadLine())){if($l.Length -gt 0){$b=[Convert]::FromBase64String($l);$o.Write($b,0,$b.Length)}}}finally{$o.Close()}}catch{Refuse 'write'}".to_string(),
+        receive(lines),
         "if(-not(Same $t)){Refuse 'digest'}".to_string(),
         format!("if(Test-Path -LiteralPath $f){{{present}}}else{{try{{[IO.File]::Move($t,$f)}}catch{{Refuse 'place'}}}}"),
         format!("[Console]::Out.WriteLine('{PLACED_MARKER}|{name}')"),
@@ -293,6 +307,8 @@ mod tests {
         let text = String::from_utf8(lines).unwrap();
         let read: Vec<&str> = text.lines().collect();
         assert_eq!(read.len(), 3);
+        assert_eq!(line_count(&binary), 3);
+        assert_eq!(line_count(b""), 0);
         assert_eq!(read[0].len(), 4000);
         assert_eq!(read[2], "cA==");
         assert!(text.ends_with('\n'));
@@ -303,11 +319,13 @@ mod tests {
 
     #[test]
     fn the_install_checks_the_file_before_it_places_it_and_never_over_another() {
-        let script = install_script(DIGEST, "0.10.0", None).unwrap();
+        let script = install_script(DIGEST, "0.10.0", None, 7).unwrap();
         let order = [
             "$ErrorActionPreference='Stop'",
             "$env:LOCALAPPDATA 'drover-engine'",
             "[IO.File]::Open($t,'CreateNew')",
+            "$i -lt 7",
+            "throw 'cut'",
             "[Convert]::FromBase64String($l)",
             "Get-FileHash -LiteralPath $t -Algorithm SHA256",
             DIGEST,
@@ -332,7 +350,7 @@ mod tests {
 
     #[test]
     fn a_replacement_keeps_the_engine_that_runs_aside_and_puts_it_back_on_failure() {
-        let script = install_script(DIGEST, "0.10.0", Some((0, 9, 0))).unwrap();
+        let script = install_script(DIGEST, "0.10.0", Some((0, 9, 0)), 7).unwrap();
         let order = [
             "Get-FileHash",
             "& $t version",
@@ -358,12 +376,14 @@ mod tests {
 
     #[test]
     fn a_console_file_is_checked_before_it_is_placed_and_kept_where_one_is() {
-        let script = console_script("conpty.dll", DIGEST, false).unwrap();
+        let script = console_script("conpty.dll", DIGEST, false, 7).unwrap();
         let order = [
             "$ErrorActionPreference='Stop'",
             "$f=Join-Path $d 'conpty.dll'",
             "$t=Join-Path $d \".incoming.$PID.conpty.dll\"",
             "[IO.File]::Open($t,'CreateNew')",
+            "$i -lt 7",
+            "throw 'cut'",
             "if(-not(Same $t)){Refuse 'digest'}",
             "if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $t -Force}",
             "else{try{[IO.File]::Move($t,$f)}catch{Refuse 'place'}}",
@@ -377,7 +397,7 @@ mod tests {
         }
         assert!(script.contains(DIGEST));
         assert!(!script.contains(".aside.") && !script.contains('\n'));
-        let replacing = console_script("OpenConsole.exe", DIGEST, true).unwrap();
+        let replacing = console_script("OpenConsole.exe", DIGEST, true, 7).unwrap();
         let order = [
             "if(-not(Same $t)){Refuse 'digest'}",
             "if(Test-Path -LiteralPath $f){if(Same $f){Remove-Item -LiteralPath $t -Force}",
@@ -413,12 +433,12 @@ mod tests {
             "conpty.dll\r\ncalc",
             &"a".repeat(FILE_NAME_MAX + 1),
         ] {
-            assert!(console_script(name, DIGEST, false).is_err(), "{name:?}");
-            assert!(console_script(name, DIGEST, true).is_err(), "{name:?}");
+            assert!(console_script(name, DIGEST, false, 7).is_err(), "{name:?}");
+            assert!(console_script(name, DIGEST, true, 7).is_err(), "{name:?}");
         }
         let quoted = format!("{}'", &DIGEST[1..]);
         for digest in ["", "abc", &quoted, &DIGEST.to_uppercase()] {
-            assert!(console_script("conpty.dll", digest, false).is_err());
+            assert!(console_script("conpty.dll", digest, false, 7).is_err());
         }
     }
 
@@ -446,13 +466,16 @@ mod tests {
         let long = format!("{DIGEST}0");
         let quoted = format!("{}'", &DIGEST[1..]);
         for refused in ["", "abc", &long, &quoted, &DIGEST.to_uppercase()] {
-            assert!(install_script(refused, "0.10.0", None).is_err());
+            assert!(install_script(refused, "0.10.0", None, 7).is_err());
         }
         for offered in ["", "0.10", "0.10.0'; calc; '", "$(calc)", "0.10.0 "] {
-            assert!(install_script(DIGEST, offered, None).is_err(), "{offered}");
+            assert!(
+                install_script(DIGEST, offered, None, 7).is_err(),
+                "{offered}"
+            );
         }
         for replaced in [None, Some((0, 9, 0))] {
-            let script = install_script(DIGEST, "0.10.0", replaced).unwrap();
+            let script = install_script(DIGEST, "0.10.0", replaced, 7).unwrap();
             let command = encoded(&script).unwrap();
             assert!(command.len() < COMMAND_MAX, "{}", command.len());
             let words: Vec<&str> = command.split(' ').collect();

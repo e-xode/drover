@@ -274,10 +274,23 @@ impl Drop for RunningCommand {
     }
 }
 
-async fn send_input(command: &RunningCommand, input: Option<Vec<u8>>) -> Result<(), russh::Error> {
-    if let (Some(writer), Some(input)) = (command.writer.as_ref(), input) {
-        writer.data_bytes(input).await?;
-        writer.eof().await?;
+enum Input {
+    None,
+    UntilItsEnd(Vec<u8>),
+    Counted(Vec<u8>),
+}
+
+async fn send_input(command: &RunningCommand, input: Input) -> Result<(), russh::Error> {
+    let Some(writer) = command.writer.as_ref() else {
+        return Ok(());
+    };
+    match input {
+        Input::None => {}
+        Input::UntilItsEnd(data) => {
+            writer.data_bytes(data).await?;
+            writer.eof().await?;
+        }
+        Input::Counted(data) => writer.data_bytes(data).await?,
     }
     Ok(())
 }
@@ -379,12 +392,21 @@ impl Connection {
     }
 
     pub async fn exec(&self, command: &str) -> Result<ExecOutput, CoreError> {
-        let work = self.exec_unbounded(command, None);
+        let work = self.exec_unbounded(command, Input::None);
         self.within(EXEC_TIMEOUT, PING_TIMEOUT, work).await
     }
 
     pub async fn upload(&self, command: &str, data: Vec<u8>) -> Result<ExecOutput, CoreError> {
-        let work = self.exec_unbounded(command, Some(data));
+        let work = self.exec_unbounded(command, Input::UntilItsEnd(data));
+        self.within(UPLOAD_TIMEOUT, PING_TIMEOUT, work).await
+    }
+
+    pub async fn upload_counted(
+        &self,
+        command: &str,
+        data: Vec<u8>,
+    ) -> Result<ExecOutput, CoreError> {
+        let work = self.exec_unbounded(command, Input::Counted(data));
         self.within(UPLOAD_TIMEOUT, PING_TIMEOUT, work).await
     }
 
@@ -396,11 +418,7 @@ impl Connection {
         }
     }
 
-    async fn exec_unbounded(
-        &self,
-        command: &str,
-        input: Option<Vec<u8>>,
-    ) -> Result<ExecOutput, CoreError> {
+    async fn exec_unbounded(&self, command: &str, input: Input) -> Result<ExecOutput, CoreError> {
         let channel = self.handle.channel_open_session().await?;
         channel.exec(true, command).await?;
         let (mut reader, writer) = channel.split();
@@ -572,7 +590,7 @@ mod tests {
     }
 
     async fn command_within(connection: &Connection, limit: Duration) -> Result<String, CoreError> {
-        let work = connection.exec_unbounded("true", None);
+        let work = connection.exec_unbounded("true", Input::None);
         let output = connection.within(limit, SOON, work).await?;
         Ok(output.stdout)
     }
