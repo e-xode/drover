@@ -1467,19 +1467,19 @@ mod tests {
                 .listed(Ok(format!("{}\n", said(version))), Ok(rows.to_string()))
                 .unwrap()
         };
-        assert!(listed("0.10.1").outdated && listed("0.10.2").outdated);
-        assert!(!listed("0.10.3").outdated);
-        for (installed, version) in [("0.10.1", (0, 10, 1)), ("0.10.2", (0, 10, 2))] {
+        assert!(listed("0.10.2").outdated && listed("0.10.3").outdated);
+        assert!(!listed("0.10.4").outdated);
+        for (installed, version) in [("0.10.2", (0, 10, 2)), ("0.10.3", (0, 10, 3))] {
             assert_eq!(
-                asker.judged(Some(&said(installed)), "0.10.3").unwrap(),
+                asker.judged(Some(&said(installed)), "0.10.4").unwrap(),
                 Survey::Replaceable(version)
             );
         }
         for (installed, offered) in [
+            ("0.10.4", "0.10.4"),
+            ("0.10.4", "0.10.3"),
             ("0.10.3", "0.10.3"),
-            ("0.10.3", "0.10.2"),
             ("0.10.2", "0.10.2"),
-            ("0.10.1", "0.10.1"),
         ] {
             assert_eq!(
                 asker.judged(Some(&said(installed)), offered).unwrap(),
@@ -1487,7 +1487,7 @@ mod tests {
                 "{installed} {offered}"
             );
         }
-        assert_eq!(asker.judged(None, "0.10.3").unwrap(), Survey::Absent);
+        assert_eq!(asker.judged(None, "0.10.4").unwrap(), Survey::Absent);
     }
 
     #[tokio::test]

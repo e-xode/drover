@@ -800,7 +800,7 @@ mod tests {
 
         #[test]
         fn the_engine_of_a_windows_computer_is_updated_when_it_starts_agents_by_a_script() {
-            let fixed: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.10.3 contract 1'\n";
+            let fixed: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.10.4 contract 1'\n";
             let on_windows = |computer: Computer| Computer {
                 engine: LocalEngine::at(
                     WINDOWS,
@@ -813,14 +813,14 @@ mod tests {
             assert_eq!(linux.engine.needed(), (0, 10, 0));
             assert!(!linux.engine.needs_update());
             let kept = linux.identity();
-            linux.engine.install(&carried(fixed, "0.10.3")).unwrap();
+            linux.engine.install(&carried(fixed, "0.10.4")).unwrap();
             assert_eq!(linux.identity(), kept);
             let windows = on_windows(Computer::holding(LATEST));
-            assert_eq!(windows.engine.needed(), (0, 10, 3));
+            assert_eq!(windows.engine.needed(), (0, 10, 4));
             assert!(windows.engine.needs_update());
             let bundled = BundledEngine {
                 system: WINDOWS,
-                ..carried(fixed, "0.10.3")
+                ..carried(fixed, "0.10.4")
             };
             windows.engine.install(&bundled).unwrap();
             assert_eq!(fs::read(&windows.engine.file).unwrap(), fixed);

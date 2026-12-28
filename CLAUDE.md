@@ -50,8 +50,10 @@ nothing of it goes through SSH or the network. Sessions already in tmux stay lis
 run is never shown as gone. A tab starts the
 user's login shell (PowerShell on Windows) and, for an agent, types into it one word from a closed list, chosen by the
 tab's kind. The typed word is one of four constants (`claude`, `opencode`, `claude.cmd`,
-`opencode.cmd`); on Windows, `PATH`, `PATHEXT`, the files they lead to and the files of the opened folder
-only choose between the two of the tab's kind (`windows_text::word_past_scripts`), and nothing of them is typed. That choice
+`opencode.cmd`); on Windows, `PATH`, `PATHEXT`, the files they lead to, the text of the `.cmd` file
+beside the agent's script (`windows_text::single_program_of`, read and never changed) and the files of the opened folder
+only choose between the two of the tab's kind (`windows_text::word_past_scripts`), and nothing of them is typed
+or put on a command line. That choice
 is made from the engine's own environment: an alias, a function, or another `claude` that a
 PowerShell profile puts first on `PATH` is bypassed when the `.cmd` word is typed. The shell of
 a Windows tab may be given session aliases: when the engine's own `PATH` leads `claude`,

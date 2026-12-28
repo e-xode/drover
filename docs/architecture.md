@@ -148,11 +148,15 @@ as a child process. One conversation (`drover-engine ask`) stays open and answer
 every action; a terminal is a second process, `attach --frames`, whose input carries keys and
 sizes in frames. This needs the engine of 0.10.0 (`engine_cli::CONVERSING`): an older file is
 listed as to update, and each listing starts it once to ask its version. A Windows engine, on this
-computer or over SSH, is to update below 0.10.3 (`windows_cli::NEEDED`), the first that brings
+computer or over SSH, is to update below 0.10.4 (`windows_cli::NEEDED`); 0.10.3 brought
 its console host (see The session engine on a machine). Since 0.10.2 a
 PowerShell tab runs a typed `claude` where its script would be refused: the shell is started with
 `-NoExit -Command` and the fixed text of `windows_text::session_aliases` when
 `windows_text::words_behind_scripts` finds such an install, and with `-NoLogo` alone otherwise.
+Such an install has `node.exe` beside the `.cmd` file or, since 0.10.4, a `.cmd` file that
+`windows_text::single_program_of` reads as the one `npm` writes for a program (eight fixed lines,
+then one quoted `.exe` under `%dp0%` and `%*`), with that program on disk; the text of the file
+only decides, and PowerShell checks the same shape before it makes the alias.
 The core offers this
 computer only where the application carries the engine of the system it runs on (`Drover::
 on_this_computer`): Linux x86_64 desktops, and the Windows application. It is listed once at most.

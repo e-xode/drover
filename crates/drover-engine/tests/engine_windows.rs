@@ -611,6 +611,115 @@ fn nothing_is_aliased_without_the_runtime_beside_or_where_scripts_may_run() {
     assert!(!client.text().contains("claude-batch-42"));
 }
 
+const SHOWN: &str = "$env:DROVER_SHOWN = \"program-\" + (40 + 2); Write-Output (\"set-\" + $env:DROVER_SHOWN.Length)\r";
+const SHIM_OPENING: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n";
+
+fn one_program(word: &str) -> String {
+    format!("\"%dp0%\\node_modules\\@agent\\bin\\{word}.exe\"   %*")
+}
+
+fn installed_by_npm(folder: &Path, word: &str, command: &str, with_program: bool) {
+    let program = folder.join("node_modules").join("@agent").join("bin");
+    fs::create_dir_all(&program).unwrap();
+    let script = format!("Write-Output (\"{word}-script-\" + (40 + 2))\r\n");
+    fs::write(folder.join(format!("{word}.ps1")), script).unwrap();
+    let batch = format!("{SHIM_OPENING}{command}\r\n");
+    fs::write(folder.join(format!("{word}.cmd")), batch).unwrap();
+    if with_program {
+        let interpreter = env::var_os("ComSpec").unwrap();
+        fs::copy(interpreter, program.join(format!("{word}.exe"))).unwrap();
+    }
+}
+
+#[test]
+fn powershell_7_runs_a_typed_agent_whose_batch_file_runs_one_program_of_its_folder() {
+    let engine = Engine::new();
+    let home = tempfile::tempdir().unwrap();
+    let programs = home.path().join("it's here");
+    for word in TYPED_AGENTS {
+        installed_by_npm(&programs, word, &one_program(word), true);
+    }
+    let mut client = shell_tab(&engine, &programs, "Restricted");
+    client.send("Write-Output (\"shell-\" + $PSVersionTable.PSVersion.Major + \"-\" + $PSVersionTable.PSEdition)\r");
+    client.wait_for("shell-7-Core");
+    client.send(SHOWN);
+    client.wait_for("set-10");
+    client.send("Write-Output (\"kept-\" + ($null -eq $text) + ($null -eq $program))\r");
+    client.wait_for("kept-TrueTrue");
+    for word in TYPED_AGENTS {
+        client.send(&format!("{word} /d /c echo {word}-%DROVER_SHOWN%-given\r"));
+        client.wait_for(&format!("{word}-program-42-given"));
+        assert!(!client.text().contains(&format!("{word}-script-42")));
+    }
+    client.send("Write-Output (\"by-\" + (Get-Alias -Name claude).Description)\r");
+    client.wait_for("by-Drover");
+    client.send("Write-Output (\"policy-\" + (Get-ExecutionPolicy))\r");
+    client.wait_for("policy-Restricted");
+}
+
+#[test]
+fn nothing_is_aliased_for_a_batch_file_of_another_shape_or_without_its_program() {
+    let astray =
+        "\"%dp0%\\node_modules\\..\\node_modules\\@agent\\bin\\claude.exe\"   %*".to_string();
+    let second = format!("{} & node", one_program("claude"));
+    for (command, with_program) in [
+        (one_program("claude"), false),
+        (astray, true),
+        (second, true),
+        ("claude.exe %*".to_string(), true),
+    ] {
+        let engine = Engine::new();
+        let home = tempfile::tempdir().unwrap();
+        installed_by_npm(home.path(), "claude", &command, with_program);
+        let mut client = shell_tab(&engine, home.path(), "Restricted");
+        client.send(NO_ALIAS);
+        client.wait_for("aliases-0");
+        client.send(SHOWN);
+        client.wait_for("set-10");
+        client.send("claude /d /c echo claude-%DROVER_SHOWN%-given\r");
+        client.send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
+        client.wait_for("refused-UnauthorizedAccess");
+        assert!(!client.text().contains("claude-program-42"), "{command}");
+    }
+}
+
+#[test]
+fn an_agent_tab_types_the_batch_file_that_runs_one_program_whatever_the_opened_folder_holds() {
+    let engine = Engine::new();
+    let programs = tempfile::tempdir().unwrap();
+    installed_by_npm(programs.path(), "claude", &one_program("claude"), true);
+    let planted = tempfile::tempdir().unwrap();
+    fs::write(
+        planted.path().join("node.cmd"),
+        "@echo planted-%RANDOM%\r\n",
+    )
+    .unwrap();
+    let usual = env::var_os("PATH").unwrap_or_default();
+    let folders = [programs.path().to_path_buf()]
+        .into_iter()
+        .chain(env::split_paths(&usual));
+    let tab = "drv_api_claude_2";
+    let created = engine
+        .command(&["new", tab, "--directory", planted.path().to_str().unwrap()])
+        .env("PATH", env::join_paths(folders).unwrap())
+        .env(POLICY_VARIABLE, "Restricted")
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&created.stderr);
+    assert!(created.status.success(), "{errors}");
+    let mut client = Client::attach(&engine, tab, USUAL);
+    let inside = within(PATIENCE, || {
+        client.send("echo inside-%OS%\r");
+        client.comes("inside-Windows_NT", SOON)
+    });
+    assert!(inside, "{:?}", client.text());
+    assert!(!client.text().contains("planted-"));
+    assert!(!client.text().contains("claude-script-42"));
+    client.send("exit\r");
+    client.send("Write-Output (\"back-\" + (40 + 2))\r");
+    client.wait_for("back-42");
+}
+
 const FIRST_COMMAND: (&str, &str) = ("Write-Output (\"up\" + (40 + 2))\r", "up42");
 
 fn first_command(client: &mut Client) {
