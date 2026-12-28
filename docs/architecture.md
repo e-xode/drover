@@ -206,8 +206,8 @@ tmux passes no status report on, so for a tab that tmux keeps the core asks Clau
   `$HOME/.local/bin/claude`. Without `timeout`, or without that file, nothing runs. The script is
   constant: no value of the interface or of the machine reaches it.
 - **Bounded**: Claude Code is stopped after 3 seconds and killed one second later. The reader of
-  its answer runs under `timeout -k 1 5`, reads the pipe as it comes (`awk -W interactive`, for
-  `mawk`, which otherwise waits for the end of the input) and leaves as soon as the array is
+  its answer runs under `timeout -k 1 5`, reads the pipe as it comes (`-W interactive`, passed only when
+  `awk -W version` names `mawk`, which otherwise waits for the end of the input) and leaves as soon as the array is
   closed, so a child
   that Claude Code left with the pipe open holds nothing: the listing is held about 5 seconds at
   most, and nothing of the question is tied to the output of the listing.
@@ -223,7 +223,8 @@ tmux passes no status report on, so for a tab that tmux keeps the core asks Clau
   (`watch::INTERVAL`), and only if the listing before it showed a tmux tab with Claude Code in
   front. No timer: the interface already lists every 5 seconds, so a state is up to about 20
   seconds late. After three questions in a row that brought no answer, or an answer without any
-  watched pid, the next ones are 10 minutes apart until one brings a state.
+  watched pid, the next ones are 10 minutes apart until one brings a state or another Claude
+  Code comes in front of a tab.
 - **What is shown**: `busy` is `working`, `waiting` is `waiting` with its kind, `idle` is `done`
   only after `working` or `waiting` was observed for that pid, as the engine does with a
   reported `idle`. A pid the answer does not hold, or one with an unknown status, shows nothing

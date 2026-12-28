@@ -20,7 +20,7 @@ const FOREGROUND_FILTER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, ""
 const AGENT_MARKER: &str = "__drover_agent";
 const ANSWERED_MARKER: &str = "__drover_agents";
 const AGENT_FILTER: &str = r#"{ n = length($0); for (i = 1; i <= n; i++) { c = substr($0, i, 1); if (s) { if (c == "\\") i++; else if (c == "\"") { s = 0; if (d == 2 && o) { if (!a) k = t; else if (k == "status") u = t; else if (k == "waitingFor") w = t } } else if (length(t) < 32) t = t c; continue } if (c == "\"") { s = 1; t = ""; continue } if (c == "{" || c == "[") { d++; if (d == 1) l = (c == "["); if (d == 2) { o = (l && c == "{"); a = 0; k = ""; p = ""; u = ""; w = "" } continue } if (c == "}" || c == "]") { if (d == 2 && o && c == "}") { o = 0; m = ""; if (u == "waiting" && (w == "permission prompt" || w == "sandbox request")) m = "permission"; if (u == "waiting" && w == "input needed") m = "question"; if (p ~ /^[0-9]+$/ && length(p) < 10 && (u == "busy" || u == "waiting" || u == "idle")) print "__drover_agent|" p "|" u "|" m } d--; if (d == 0) { if (l) print "__drover_agents"; exit } continue } if (d != 2 || !o) continue; if (c == ":") a = 1; else if (c == ",") { a = 0; k = "" } else if (a && k == "pid" && c !~ /[ \t\r]/) p = p c } }"#;
-const CLAUDE_QUESTION: &str = r#"if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk -W interactive"#;
+const CLAUDE_QUESTION: &str = r#"if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || { _mawk=; case "$(awk -W version 2>&1 </dev/null)" in mawk*) _mawk="-W interactive";; esac; (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk $_mawk"#;
 const HAS_TMUX: &str = "command -v tmux >/dev/null 2>&1";
 const SILENT_EXIT: &str = "exit 1";
 const OPENCODE_ALIAS: &str = "opencode2";
@@ -218,7 +218,7 @@ pub fn list_command(offered: Option<&str>) -> String {
 pub fn list_command_asking_claude(offered: Option<&str>) -> String {
     list_script(
         offered,
-        &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}' 2>/dev/null; fi; "),
+        &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}' 2>/dev/null; }}; fi; "),
     )
 }
 
@@ -1122,16 +1122,15 @@ mod tests {
         assert!(!plain.contains("agents") && !plain.contains("__drover_agent"));
         let asking = list_command_asking_claude(OFFERED);
         assert!(asking.contains(
-            r#"; if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk -W interactive '{ n = length($0);"#
+            r#"; if command -v timeout >/dev/null 2>&1; then _claude="$(command -v claude 2>/dev/null)"; case "$_claude" in /*) ;; *) _claude="$HOME/.local/bin/claude";; esac; [ ! -x "$_claude" ] || { _mawk=; case "$(awk -W version 2>&1 </dev/null)" in mawk*) _mawk="-W interactive";; esac; (cd / && CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec timeout -k 1 3 "$_claude" agents --json </dev/null 2>/dev/null) | LC_ALL=C timeout -k 1 5 awk $_mawk '{ n = length($0);"#
         ));
-        assert!(
-            asking.ends_with(r#"p = p c } }' 2>/dev/null; fi; }; echo "__drover_now|$(date +%s)""#)
-        );
+        assert!(asking
+            .ends_with(r#"p = p c } }' 2>/dev/null; }; fi; }; echo "__drover_now|$(date +%s)""#));
         assert!(!asking.contains("--all"));
         assert!(!AGENT_FILTER.contains('\''));
         assert_eq!(
             asking.replace(
-                &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}' 2>/dev/null; fi; "),
+                &format!("{CLAUDE_QUESTION} '{AGENT_FILTER}' 2>/dev/null; }}; fi; "),
                 ""
             ),
             plain
@@ -1859,6 +1858,27 @@ mod tests {
             assert!(answers_of_claude(&said).is_empty());
             assert_eq!(asked(&unbounded), "");
             assert_eq!(read_list(&said).unwrap().0.sessions[0].name, "old");
+        }
+
+        const AWK_THAT_IS_NOT_MAWK: &str = "if [ \"$1 $2\" = '-W version' ]; then echo 'awk: unknown option -W ignored'; exit 2; fi; [ \"$1\" != -W ] || { echo interactive >> \"$HOME/awk\"; exit 2; }; exec /usr/bin/awk \"$@\"";
+        const AWK_THAT_IS_MAWK: &str = "if [ \"$1 $2\" = '-W version' ]; then echo 'mawk 1.3.4 20250131'; exit; fi; [ \"$1\" != -W ] || { echo \"$2\" >> \"$HOME/awk\"; shift 2; }; exec /usr/bin/awk \"$@\"";
+
+        #[test]
+        fn only_mawk_is_told_to_read_the_answer_as_it_comes() {
+            for (awk, told) in [
+                (AWK_THAT_IS_NOT_MAWK, ""),
+                (AWK_THAT_IS_MAWK, "interactive\n"),
+            ] {
+                let machine =
+                    with_claude_in_front(Machine::new(None, true), "bin/claude", ANSWERING);
+                let home = machine.0.path();
+                program(&home.join("bin/awk"), awk);
+                fs::write(home.join("answer"), HOSTILE_ANSWER).unwrap();
+                let said = machine.answers(&list_command_asking_claude(None)).unwrap();
+                assert_eq!(answers_of_claude(&said), KEPT_OF_THE_ANSWER, "{awk}");
+                let options = fs::read_to_string(home.join("awk")).unwrap_or_default();
+                assert_eq!(options, told, "{awk}");
+            }
         }
     }
 }

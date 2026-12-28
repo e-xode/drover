@@ -1,6 +1,6 @@
 use crate::names::TabKind;
 use crate::tmux::{Glance, Listing, Seen, StateName, Tab, TabState};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 const INTERVAL: Duration = Duration::from_secs(15);
@@ -11,7 +11,7 @@ const MILLISECONDS: u64 = 1000;
 #[derive(Default)]
 pub struct Watch {
     asked: Option<Instant>,
-    watches: bool,
+    watched: HashSet<u32>,
     misses: u32,
     kept: HashMap<u32, TabState>,
 }
@@ -46,7 +46,7 @@ impl Watch {
         let recently = self
             .asked
             .is_some_and(|at| now.saturating_duration_since(at) < interval);
-        if !self.watches || recently {
+        if self.watched.is_empty() || recently {
             return false;
         }
         self.asked = Some(now);
@@ -72,17 +72,16 @@ impl Watch {
             kept.extend(state.map(|state| (pid, state)));
             tab.state = tab.state.or(state);
         }
-        self.watches = listing
-            .sessions
-            .iter()
-            .flat_map(|session| &session.tabs)
-            .any(|tab| watched(tab).is_some());
-        self.kept = kept;
-        if known {
+        let tabs = listing.sessions.iter().flat_map(|session| &session.tabs);
+        let now_watched: HashSet<u32> = tabs.filter_map(watched).collect();
+        if known || !now_watched.is_subset(&self.watched) {
             self.misses = 0;
-        } else if asked && self.watches {
+        }
+        if asked && !known && !now_watched.is_empty() {
             self.misses = self.misses.saturating_add(1);
         }
+        self.watched = now_watched;
+        self.kept = kept;
     }
 }
 
@@ -245,6 +244,31 @@ mod tests {
         shown(&mut watch, "", Some(""), 8);
         shown(&mut watch, &rows, None, 9);
         assert!(watch.asks(later(1275)));
+    }
+
+    #[test]
+    fn a_claude_that_just_appeared_is_asked_at_the_usual_pace_again() {
+        let start = Instant::now();
+        let later = |seconds| start + Duration::from_secs(seconds);
+        let rows = tmux_tab("drv_api_claude_1", CLAUDE);
+        let mut watch = Watch::default();
+        shown(&mut watch, &rows, None, 1);
+        for asked in 0..3 {
+            assert!(watch.asks(later(asked * 15)));
+            unanswered(&mut watch, &rows, 2);
+        }
+        assert!(!watch.asks(later(45)));
+        shown(&mut watch, &tmux_tab("drv_web_claude_1", CLAUDE), None, 3);
+        assert!(!watch.asks(later(45)));
+        shown(
+            &mut watch,
+            &tmux_tab("drv_api_claude_1", CLAUDE + 1),
+            None,
+            4,
+        );
+        assert!(watch.asks(later(45)));
+        unanswered(&mut watch, &tmux_tab("drv_api_claude_1", CLAUDE + 1), 5);
+        assert!(watch.asks(later(60)));
     }
 
     #[test]
