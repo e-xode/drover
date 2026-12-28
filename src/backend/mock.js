@@ -26,6 +26,10 @@ function inState(name, kind, since, item) {
   return { ...item, state: { name, kind: kind || null, since } }
 }
 
+function running(kind, item) {
+  return { ...item, kind }
+}
+
 function machine(id, label, host, user) {
   return { id, label, host, port: 22, user, hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT, local: false }
 }
@@ -48,6 +52,19 @@ function everyState(machines, sessions) {
     { name: 'bench', label: 'bench', tabs: [inState('done', '', 1008, tab('bench', 'opencode', 1, 400))] }
   ]
   sessions.m9 = []
+}
+
+function otherAgents() {
+  return {
+    name: 'agents',
+    label: 'agents',
+    tabs: [
+      inState('working', '', 1009, running('codex', tab('agents', 'bash', 1, 3))),
+      inState('waiting', 'permission', 1010, running('copilot', tab('agents', 'bash', 2, 20))),
+      running('grok', tab('agents', 'bash', 3, 500)),
+      running('mastracode', tab('agents', 'bash', 4, 800))
+    ]
+  }
 }
 
 function only(name, count) {
@@ -119,6 +136,9 @@ export function createMockBackend(search) {
     everyState(machines, sessions)
   }
 
+  if (params.has('agents') && machines.length) {
+    sessions.m1.unshift(otherAgents())
+  }
   if (params.has('pulse') && machines.length) {
     const [working, waiting] = params.get('pulse').split(',').map(Number)
     sessions.m1 = [...only('working', working || 0), ...only('waiting', waiting || 0)]

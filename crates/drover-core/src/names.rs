@@ -10,14 +10,87 @@ const AUTOMATIC_PREFIX: &str = "auto--";
 pub enum TabKind {
     Claude,
     Opencode,
+    Codex,
+    Copilot,
+    Pi,
+    Omp,
+    Qwen,
+    Hermes,
+    Kimi,
+    Grok,
+    Mastracode,
+    Kilo,
+    Qodercli,
+    Droid,
+    Devin,
+    Cursor,
+    Antigravity,
     Bash,
 }
+
+pub const AGENTS: [TabKind; 17] = [
+    TabKind::Claude,
+    TabKind::Opencode,
+    TabKind::Codex,
+    TabKind::Copilot,
+    TabKind::Pi,
+    TabKind::Omp,
+    TabKind::Qwen,
+    TabKind::Hermes,
+    TabKind::Kimi,
+    TabKind::Grok,
+    TabKind::Mastracode,
+    TabKind::Kilo,
+    TabKind::Qodercli,
+    TabKind::Droid,
+    TabKind::Devin,
+    TabKind::Cursor,
+    TabKind::Antigravity,
+];
+
+pub const AGENT_COMMANDS: [(&str, TabKind); 20] = [
+    ("claude", TabKind::Claude),
+    ("opencode", TabKind::Opencode),
+    ("opencode2", TabKind::Opencode),
+    ("codex", TabKind::Codex),
+    ("copilot", TabKind::Copilot),
+    ("pi", TabKind::Pi),
+    ("omp", TabKind::Omp),
+    ("qwen", TabKind::Qwen),
+    ("hermes", TabKind::Hermes),
+    ("kimi", TabKind::Kimi),
+    ("grok", TabKind::Grok),
+    ("mastracode", TabKind::Mastracode),
+    ("kilo", TabKind::Kilo),
+    ("kilocode", TabKind::Kilo),
+    ("qodercli", TabKind::Qodercli),
+    ("qoder", TabKind::Qodercli),
+    ("droid", TabKind::Droid),
+    ("devin", TabKind::Devin),
+    ("cursor-agent", TabKind::Cursor),
+    ("agy", TabKind::Antigravity),
+];
 
 impl TabKind {
     pub fn as_str(self) -> &'static str {
         match self {
             TabKind::Claude => "claude",
             TabKind::Opencode => "opencode",
+            TabKind::Codex => "codex",
+            TabKind::Copilot => "copilot",
+            TabKind::Pi => "pi",
+            TabKind::Omp => "omp",
+            TabKind::Qwen => "qwen",
+            TabKind::Hermes => "hermes",
+            TabKind::Kimi => "kimi",
+            TabKind::Grok => "grok",
+            TabKind::Mastracode => "mastracode",
+            TabKind::Kilo => "kilo",
+            TabKind::Qodercli => "qodercli",
+            TabKind::Droid => "droid",
+            TabKind::Devin => "devin",
+            TabKind::Cursor => "cursor",
+            TabKind::Antigravity => "antigravity",
             TabKind::Bash => "bash",
         }
     }
@@ -31,11 +104,22 @@ impl TabKind {
         }
     }
 
+    pub fn agent(name: &str) -> Option<Self> {
+        AGENTS.into_iter().find(|kind| kind.as_str() == name)
+    }
+
+    pub fn running(command: &str) -> Option<Self> {
+        AGENT_COMMANDS
+            .into_iter()
+            .find(|(word, _)| *word == command)
+            .map(|(_, kind)| kind)
+    }
+
     pub fn launch_command(self) -> Option<&'static str> {
         match self {
             TabKind::Claude => Some("claude"),
             TabKind::Opencode => Some("opencode"),
-            TabKind::Bash => None,
+            _ => None,
         }
     }
 }
@@ -76,6 +160,9 @@ pub fn automatic_number(name: &str) -> Option<u32> {
 
 pub fn tmux_name(session: &str, kind: TabKind, index: u32) -> Result<String, CoreError> {
     validate_session_name(session)?;
+    if TabKind::parse(kind.as_str()) != Some(kind) {
+        return Err(CoreError::InvalidName(kind.as_str().to_string()));
+    }
     Ok(format!("{TMUX_PREFIX}_{session}_{}_{index}", kind.as_str()))
 }
 
@@ -145,6 +232,44 @@ pub fn quote_directory(directory: &str) -> Result<String, CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_is_known_by_its_exact_command_and_names_no_tab() {
+        for (command, kind) in AGENT_COMMANDS {
+            assert_eq!(TabKind::running(command), Some(kind));
+            assert_eq!(TabKind::agent(kind.as_str()), Some(kind));
+            let written = serde_json::to_string(&kind).unwrap();
+            assert_eq!(written, format!("\"{}\"", kind.as_str()));
+        }
+        for kind in AGENTS {
+            assert!(AGENT_COMMANDS.iter().any(|(_, known)| *known == kind));
+            let named = matches!(kind, TabKind::Claude | TabKind::Opencode);
+            assert_eq!(tmux_name("api", kind, 1).is_ok(), named, "{kind:?}");
+            assert_eq!(kind.launch_command().is_some(), named, "{kind:?}");
+        }
+        assert_eq!(TabKind::agent("bash"), None);
+        for other in [
+            "",
+            "bash",
+            "agent",
+            "cursor",
+            "Codex",
+            "codex ",
+            "codex;id",
+            "$(codex)",
+            "co'dex",
+            "pi.py",
+            "claude-code",
+            "opencode3",
+            "grok\n",
+            "kilo code",
+            "agy|",
+        ] {
+            assert_eq!(TabKind::running(other), None, "{other:?}");
+        }
+        assert!(parse_tmux_name("drv_api_codex_1").is_none());
+        assert!(parse_tmux_name("drv_api_copilot_1").is_none());
+    }
 
     #[test]
     fn session_names_accept_lowercase_digits_and_dashes() {

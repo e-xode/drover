@@ -155,7 +155,27 @@
       "auth": "Attend que vous vous connectiez"
     }
   },
-  "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash", "powershell": "PowerShell" },
+  "kinds": {
+    "claude": "Claude",
+    "opencode": "OpenCode",
+    "codex": "Codex",
+    "copilot": "Copilot",
+    "pi": "Pi",
+    "omp": "OMP",
+    "qwen": "Qwen",
+    "hermes": "Hermes",
+    "kimi": "Kimi",
+    "grok": "Grok",
+    "mastracode": "Mastra Code",
+    "kilo": "Kilo",
+    "qodercli": "Qoder",
+    "droid": "Droid",
+    "devin": "Devin",
+    "cursor": "Cursor",
+    "antigravity": "Antigravity",
+    "bash": "Bash",
+    "powershell": "PowerShell"
+  },
   "terminal": {
     "connecting": "Rattachement…",
     "reconnecting": "Reconnexion…",

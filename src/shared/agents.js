@@ -1,0 +1,19 @@
+export const AGENTS = [
+  'claude',
+  'opencode',
+  'codex',
+  'copilot',
+  'pi',
+  'omp',
+  'qwen',
+  'hermes',
+  'kimi',
+  'grok',
+  'mastracode',
+  'kilo',
+  'qodercli',
+  'droid',
+  'devin',
+  'cursor',
+  'antigravity'
+]

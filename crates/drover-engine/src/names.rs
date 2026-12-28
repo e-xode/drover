@@ -1,6 +1,35 @@
 pub const TAB_PREFIX: &str = "drv";
 pub const TITLE_MAX: usize = 64;
 const SESSION_NAME_MAX: usize = 32;
+pub const AGENT_WORDS: [(&str, &str); 20] = [
+    ("claude", "claude"),
+    ("opencode", "opencode"),
+    ("opencode2", "opencode"),
+    ("codex", "codex"),
+    ("copilot", "copilot"),
+    ("pi", "pi"),
+    ("omp", "omp"),
+    ("qwen", "qwen"),
+    ("hermes", "hermes"),
+    ("kimi", "kimi"),
+    ("grok", "grok"),
+    ("mastracode", "mastracode"),
+    ("kilo", "kilo"),
+    ("kilocode", "kilo"),
+    ("qodercli", "qodercli"),
+    ("qoder", "qodercli"),
+    ("droid", "droid"),
+    ("devin", "devin"),
+    ("cursor-agent", "cursor"),
+    ("agy", "antigravity"),
+];
+
+pub fn agent_named(word: &str) -> Option<&'static str> {
+    AGENT_WORDS
+        .into_iter()
+        .find(|(command, _)| *command == word)
+        .map(|(_, agent)| agent)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabKind {
@@ -131,6 +160,44 @@ mod tests {
                 core::valid_title(title).ok(),
                 "{title:?}"
             );
+        }
+    }
+
+    #[test]
+    fn the_engine_and_the_core_know_the_same_agents_by_the_same_words() {
+        for (word, agent) in AGENT_WORDS {
+            let known = core::TabKind::running(word).map(core::TabKind::as_str);
+            assert_eq!(known, Some(agent), "{word}");
+            assert_eq!(agent_named(word), Some(agent));
+        }
+        assert_eq!(core::AGENT_COMMANDS.len(), AGENT_WORDS.len());
+        for word in [
+            "",
+            "bash",
+            "agent",
+            "cursor",
+            "antigravity",
+            "Claude",
+            "claude ",
+            "codex2",
+            "pi.py",
+            "copilot-cli",
+            "grok;id",
+            "kilo code",
+            "opencode3",
+        ] {
+            assert_eq!(agent_named(word), None, "{word:?}");
+            assert_eq!(core::TabKind::running(word), None, "{word:?}");
+        }
+    }
+
+    #[test]
+    fn only_three_kinds_name_a_tab() {
+        for (_, agent) in AGENT_WORDS {
+            let name = format!("drv_api_{agent}_1");
+            let named = matches!(agent, "claude" | "opencode");
+            assert_eq!(tab_kind(&name).is_some(), named, "{name}");
+            assert_eq!(core::parse_tmux_name(&name).is_some(), named, "{name}");
         }
     }
 
