@@ -5,6 +5,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ARTIFACTS="$ROOT/artifacts"
 ENGINE_TARGET=x86_64-unknown-linux-musl
 ENGINE_FILE=drover-engine-linux-x86_64
+WINDOWS_ENGINE_FILE=drover-engine-windows-x86_64.exe
+WINDOWS_CONSOLE_FILES=(conpty.dll OpenConsole.exe)
 
 say() {
   printf '\n== %s\n' "$*"
@@ -107,6 +109,55 @@ build_engine() {
   cp "$built" "$DROVER_ENGINE_DIR/$ENGINE_FILE"
   (cd "$DROVER_ENGINE_DIR" && sha256sum -- "$ENGINE_FILE" > "$ENGINE_FILE.sha256" && cat "$ENGINE_FILE.sha256")
   echo "$(stat -c %s "$DROVER_ENGINE_DIR/$ENGINE_FILE") bytes"
+}
+
+carries_windows_engine() {
+  [ -n "${DROVER_WINDOWS_ENGINE_DIR:-}" ]
+}
+
+add_windows_engine() {
+  local from="${DROVER_WINDOWS_ENGINE_DIR:-}"
+  local expected="${DROVER_WINDOWS_ENGINE_SHA256:-}"
+  local file found
+  if [ -z "$from" ]; then
+    ! is_release || fail "a release carries the Windows session engine: DROVER_WINDOWS_ENGINE_DIR is not set."
+    say "No Windows session engine given (DROVER_WINDOWS_ENGINE_DIR): this build opens no session on a Windows machine"
+    return 0
+  fi
+  [ -n "${DROVER_ENGINE_DIR:-}" ] || fail "the Windows session engine is added after the Linux one is built."
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || fail "DROVER_WINDOWS_ENGINE_SHA256 is not the SHA-256 of the Windows session engine."
+  for file in "$WINDOWS_ENGINE_FILE" "${WINDOWS_CONSOLE_FILES[@]}"; do
+    [ -f "$from/$file" ] && [ ! -L "$from/$file" ] && [ -s "$from/$file" ] || fail "$from/$file is not a file with content."
+  done
+  found="$(sha256sum -- "$from/$WINDOWS_ENGINE_FILE" | cut -d' ' -f1)"
+  [ "$found" = "$expected" ] || fail "the Windows session engine has the SHA-256 $found, not the announced $expected."
+  say "Adding the Windows session engine and the console files it brings"
+  for file in "$WINDOWS_ENGINE_FILE" "${WINDOWS_CONSOLE_FILES[@]}"; do
+    cp -- "$from/$file" "$DROVER_ENGINE_DIR/$file"
+    echo "$file: $(stat -c %s "$DROVER_ENGINE_DIR/$file") bytes"
+  done
+  (cd "$DROVER_ENGINE_DIR" && sha256sum -- "$WINDOWS_ENGINE_FILE" > "$WINDOWS_ENGINE_FILE.sha256" && cat "$WINDOWS_ENGINE_FILE.sha256")
+  [ "$(cut -d' ' -f1 "$DROVER_ENGINE_DIR/$WINDOWS_ENGINE_FILE.sha256")" = "$expected" ] || fail "the Windows session engine changed while it was copied."
+}
+
+engine_features() {
+  if carries_windows_engine; then
+    echo bundled-engine,bundled-windows-engine
+  else
+    echo bundled-engine
+  fi
+}
+
+check_carried_engines() {
+  carries_windows_engine || return 0
+  say "The engines the core carries match their checksums, the console files their pinned digests"
+  (cd "$ROOT" && cargo test --locked -p drover-core --features "$(engine_features)" --lib engine_bundle -- --nocapture)
+}
+
+require_windows_engine_in() {
+  carries_windows_engine || return 0
+  grep -qaF -- "$DROVER_WINDOWS_ENGINE_SHA256" "$1" || fail "$1 does not carry the Windows session engine $DROVER_WINDOWS_ENGINE_SHA256."
+  echo "$1 carries the Windows session engine $DROVER_WINDOWS_ENGINE_SHA256"
 }
 
 remove_engine_build() {

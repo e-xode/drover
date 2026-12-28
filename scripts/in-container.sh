@@ -73,13 +73,27 @@ else
   COMMAND="./scripts/build-linux.sh"
 fi
 
+WINDOWS_ENGINE=()
+if [ "$MODE" = "build-linux" ]; then
+  if carries_windows_engine; then
+    [ -d "$DROVER_WINDOWS_ENGINE_DIR" ] || fail "$DROVER_WINDOWS_ENGINE_DIR is not a folder."
+    WINDOWS_ENGINE=(-e DROVER_WINDOWS_ENGINE_DIR=/windows-engine -e DROVER_WINDOWS_ENGINE_SHA256="${DROVER_WINDOWS_ENGINE_SHA256:-}")
+  else
+    ! is_release || fail "a release carries the Windows session engine: DROVER_WINDOWS_ENGINE_DIR is not set."
+  fi
+fi
+
 say "Running '$MODE' in a container: this server has no Rust toolchain"
 docker create --name "$RUN_ID" "${NETWORK[@]}" \
   -v "$REGISTRY_VOLUME:/usr/local/cargo/registry" -v "$TARGET_VOLUME:/target" \
-  -e DROVER_MIN_FREE_GB="${DROVER_MIN_FREE_GB:-8}" -e DROVER_KEEP_TARGET="${DROVER_KEEP_TARGET:-0}" -e DROVER_LINUX_BUNDLES="${DROVER_LINUX_BUNDLES:-deb,appimage,rpm}" \
+  -e DROVER_MIN_FREE_GB="${DROVER_MIN_FREE_GB:-8}" -e DROVER_KEEP_TARGET="${DROVER_KEEP_TARGET:-0}" -e DROVER_LINUX_BUNDLES="${DROVER_LINUX_BUNDLES:-deb,appimage,rpm}" "${WINDOWS_ENGINE[@]}" \
   "$TOOLS_IMAGE" bash -c "$COMMAND" >/dev/null
 (cd "$ROOT" && git ls-files -z --cached --others --exclude-standard | tar --null --ignore-failed-read -T - -cf -) \
   | docker cp - "$RUN_ID:/build"
+if [ "${#WINDOWS_ENGINE[@]}" -gt 0 ]; then
+  (cd "$DROVER_WINDOWS_ENGINE_DIR" && tar -cf - --transform 's,^,windows-engine/,' -- "$WINDOWS_ENGINE_FILE" "${WINDOWS_CONSOLE_FILES[@]}") \
+    | docker cp - "$RUN_ID:/"
+fi
 
 STATUS=0
 with_disk_guard docker start -a "$RUN_ID" || STATUS=$?

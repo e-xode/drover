@@ -60,11 +60,16 @@ pub struct Probe {
     pub windows_engine: bool,
 }
 
-fn check_command(algorithm: &Algorithm) -> &'static str {
-    match algorithm {
-        Algorithm::Ecdsa { .. } => "ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub",
-        Algorithm::Rsa { .. } => "ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub",
-        _ => "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+fn check_command(algorithm: &Algorithm, windows: bool) -> &'static str {
+    match (algorithm, windows) {
+        (Algorithm::Ecdsa { .. }, false) => "ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub",
+        (Algorithm::Rsa { .. }, false) => "ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub",
+        (_, false) => "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+        (Algorithm::Ecdsa { .. }, true) => {
+            r"ssh-keygen -lf C:\ProgramData\ssh\ssh_host_ecdsa_key.pub"
+        }
+        (Algorithm::Rsa { .. }, true) => r"ssh-keygen -lf C:\ProgramData\ssh\ssh_host_rsa_key.pub",
+        (_, true) => r"ssh-keygen -lf C:\ProgramData\ssh\ssh_host_ed25519_key.pub",
     }
 }
 
@@ -197,7 +202,7 @@ pub async fn probe_host_key(host: &str, port: u16) -> Result<Probe, CoreError> {
     } = handshake(host, port, None).await;
     match presented {
         Some(key) => Ok(Probe {
-            check_command: check_command(&key.algorithm()),
+            check_command: check_command(&key.algorithm(), windows),
             host_key: HostKeyInfo::from_public_key(&key)?,
             windows,
             windows_engine: false,
@@ -773,7 +778,21 @@ mod tests {
 
     #[test]
     fn the_command_to_run_reads_the_presented_type_of_key() {
-        assert!(check_command(&Algorithm::Ed25519).ends_with("ssh_host_ed25519_key.pub"));
-        assert!(check_command(&Algorithm::Rsa { hash: None }).ends_with("ssh_host_rsa_key.pub"));
+        let rsa = Algorithm::Rsa { hash: None };
+        assert!(check_command(&Algorithm::Ed25519, false).ends_with("ssh_host_ed25519_key.pub"));
+        assert!(check_command(&rsa, false).ends_with("ssh_host_rsa_key.pub"));
+        assert_eq!(
+            check_command(&Algorithm::Ed25519, true),
+            r"ssh-keygen -lf C:\ProgramData\ssh\ssh_host_ed25519_key.pub"
+        );
+        assert_eq!(
+            check_command(&rsa, true),
+            r"ssh-keygen -lf C:\ProgramData\ssh\ssh_host_rsa_key.pub"
+        );
+        for windows in [false, true] {
+            let command = check_command(&Algorithm::Ed25519, windows);
+            assert!(command.starts_with("ssh-keygen -lf "));
+            assert_eq!(command.contains("/etc/ssh/"), !windows);
+        }
     }
 }

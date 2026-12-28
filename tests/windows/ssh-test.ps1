@@ -1,0 +1,319 @@
+param(
+  [Parameter(Mandatory = $true)][string]$Test,
+  [string]$OlderEngine = '',
+  [string]$RootFileSystem = ''
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+$Root = 'C:\drover-ssh-test'
+$PinnedVersion = '10.4.0.0p1-Preview'
+$PinnedUrl = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$PinnedVersion/OpenSSH-Win64.zip"
+$PinnedSha256 = 'b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957'
+$SystemSid = '*S-1-5-18'
+$AdminsSid = '*S-1-5-32-544'
+$UsersSid = '*S-1-5-32-545'
+$Users = @(
+  @{ Name = 'dvadmin'; Group = 'S-1-5-32-544'; Kind = 'administrator' },
+  @{ Name = 'dvuser'; Group = 'S-1-5-32-545'; Kind = 'standard user' }
+)
+$ShellKey = 'HKLM\SOFTWARE\OpenSSH'
+$Distribution = 'drover-ssh-test'
+$FromLinux = $RootFileSystem -ne ''
+$Services = @()
+$Results = @()
+$Imported = $false
+$Code = 1
+
+function Say($Text) {
+  Write-Host ''
+  Write-Host "== $Text"
+}
+
+function Invoke-Tool {
+  $Tool = $args[0]
+  $Rest = @($args | Select-Object -Skip 1)
+  & $Tool @Rest | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "$Tool ended with $LASTEXITCODE" }
+}
+
+function Show-Plain {
+  process { Write-Host "$_".Replace("`0", '') }
+}
+
+function New-Folder($Path) {
+  New-Item -ItemType Directory -Force -Path $Path | Out-Null
+}
+
+function New-Secret {
+  $Bytes = New-Object byte[] 24
+  $Generator = [Security.Cryptography.RandomNumberGenerator]::Create()
+  $Generator.GetBytes($Bytes)
+  'Aa1!' + [Convert]::ToBase64String($Bytes)
+}
+
+function New-TestUser($Name, $GroupSid) {
+  $Password = ConvertTo-SecureString (New-Secret) -AsPlainText -Force
+  New-LocalUser -Name $Name -Password $Password -AccountNeverExpires -PasswordNeverExpires | Out-Null
+  Add-LocalGroupMember -SID $GroupSid -Member $Name
+}
+
+function New-HostKey($Keygen, $Path) {
+  $Made = Start-Process -FilePath $Keygen -ArgumentList "-q -t ed25519 -N `"`" -C drover-ssh-test -f `"$Path`"" -Wait -NoNewWindow -PassThru
+  if ($Made.ExitCode -ne 0) { throw "the host key was not generated: $($Made.ExitCode)" }
+}
+
+function Test-Port($Port) {
+  for ($Try = 0; $Try -lt 40; $Try++) {
+    $Client = New-Object Net.Sockets.TcpClient
+    try {
+      $Client.Connect('127.0.0.1', $Port)
+      return $true
+    } catch {
+      Start-Sleep -Milliseconds 500
+    } finally {
+      $Client.Close()
+    }
+  }
+  $false
+}
+
+function Start-TestServer($Label, $Daemon, $Port) {
+  $Folder = Join-Path $Root $Label
+  New-Folder $Folder
+  $Config = Join-Path $Folder 'sshd_config'
+  $Lines = @(
+    "Port $Port",
+    'ListenAddress 127.0.0.1',
+    'HostKey C:/drover-ssh-test/host/ssh_host_ed25519_key',
+    'AuthorizedKeysFile C:/drover-ssh-test/keys/%u',
+    "PidFile C:/drover-ssh-test/$Label/sshd.pid",
+    'PubkeyAuthentication yes',
+    'PasswordAuthentication no',
+    'StrictModes no',
+    'Subsystem sftp sftp-server.exe',
+    'SyslogFacility LOCAL0',
+    'LogLevel VERBOSE'
+  )
+  Set-Content -LiteralPath $Config -Value $Lines -Encoding ascii
+  $Name = "dvtest-$Label"
+  New-Service -Name $Name -BinaryPathName "$Daemon -f $Config" -StartupType Manual | Out-Null
+  $script:Services += $Name
+  try {
+    Start-Service -Name $Name
+  } catch {
+    Write-Host "sshd $Label did not start: $($_.Exception.Message)"
+    return $false
+  }
+  if (-not (Test-Port $Port)) {
+    Write-Host "sshd $Label does not listen on port $Port"
+    return $false
+  }
+  $true
+}
+
+function Show-ServerLog {
+  $Log = 'C:\ProgramData\ssh\logs\sshd.log'
+  if (Test-Path -LiteralPath $Log) {
+    Say 'Last lines of the sshd log, without key fingerprints'
+    Get-Content -LiteralPath $Log -Tail 80 | Where-Object { $_ -notmatch 'SHA256:' } | ForEach-Object { Write-Host $_ }
+  }
+}
+
+function Set-DefaultShell($Path) {
+  if ($Path -eq '') {
+    & cmd.exe /d /c "reg.exe delete $ShellKey /v DefaultShell /f >nul 2>&1"
+    return
+  }
+  Invoke-Tool reg.exe add $ShellKey /v DefaultShell /t REG_SZ /d $Path /f
+}
+
+function Stop-Engines {
+  foreach ($Name in @('drover-engine', 'OpenConsole')) {
+    Get-Process -Name $Name -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -and $_.Path.StartsWith('C:\Users\dv', [StringComparison]::OrdinalIgnoreCase) } |
+      Stop-Process -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Remove-Engine($User) {
+  $Folder = "C:\Users\$User\AppData\Local\drover-engine"
+  for ($Try = 0; $Try -lt 20; $Try++) {
+    Stop-Engines
+    if (-not (Test-Path -LiteralPath $Folder)) { return }
+    Remove-Item -LiteralPath $Folder -Recurse -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+  }
+  throw "the engine folder of $User could not be removed"
+}
+
+function Convert-ToLinuxPath($Path) {
+  '/mnt/' + $Path.Substring(0, 1).ToLower() + ($Path.Substring(2) -replace '\\', '/')
+}
+
+function Invoke-Test($Port, $User) {
+  $Variables = [ordered]@{
+    DROVER_TEST_REQUIRED = '1'
+    DROVER_TEST_WINDOWS_SSH_HOST = '127.0.0.1'
+    DROVER_TEST_WINDOWS_SSH_PORT = "$Port"
+    DROVER_TEST_WINDOWS_SSH_USER = $User
+    DROVER_TEST_WINDOWS_AUTHORIZED_KEYS = "C:\drover-ssh-test\keys\$User"
+    DROVER_TEST_WINDOWS_ENGINE_FOLDER = "C:\Users\$User\AppData\Local\drover-engine"
+  }
+  if ($OlderEngine -ne '') { $Variables['DROVER_TEST_WINDOWS_OLDER_ENGINE'] = $script:OlderPlaced }
+  if ($FromLinux) {
+    $Pairs = @()
+    foreach ($Name in $Variables.Keys) {
+      $Value = $Variables[$Name]
+      if ($Value -match '^[A-Za-z]:\\') { $Value = Convert-ToLinuxPath $Value }
+      $Pairs += "$Name=$Value"
+    }
+    & wsl.exe -d $Distribution -- env @Pairs /root/windows-ssh-test --nocapture --test-threads=1 | Out-Host
+    return $LASTEXITCODE
+  }
+  foreach ($Name in $Variables.Keys) { Set-Item -Path "Env:$Name" -Value $Variables[$Name] }
+  & $script:TestPlaced --nocapture --test-threads=1 | Out-Host
+  $LASTEXITCODE
+}
+
+try {
+  Say 'System'
+  $Version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+  Write-Host "$($Version.ProductName), build $($Version.CurrentBuild).$($Version.UBR)"
+  Write-Host "Windows PowerShell $($PSVersionTable.PSVersion)"
+
+  Say 'Folders'
+  New-Folder $Root
+  Invoke-Tool icacls.exe $Root /inheritance:r /grant:r "${SystemSid}:(OI)(CI)F" "${AdminsSid}:(OI)(CI)F" "${UsersSid}:(OI)(CI)RX"
+  $HostFolder = Join-Path $Root 'host'
+  New-Folder $HostFolder
+  Invoke-Tool icacls.exe $HostFolder /inheritance:r /grant:r "${SystemSid}:(OI)(CI)F" "${AdminsSid}:(OI)(CI)F"
+  New-Folder (Join-Path $Root 'keys')
+  $TestPlaced = Join-Path $Root (Split-Path -Leaf $Test)
+  Copy-Item -LiteralPath $Test -Destination $TestPlaced
+  if ($OlderEngine -ne '') {
+    $OlderPlaced = Join-Path $Root 'older-engine.exe'
+    Copy-Item -LiteralPath $OlderEngine -Destination $OlderPlaced
+  }
+
+  if ($FromLinux) {
+    Say 'A Linux system beside Windows (WSL 1), from the root file system given'
+    & wsl.exe --status | Show-Plain
+    & wsl.exe --import $Distribution (Join-Path $Root 'wsl') $RootFileSystem --version 1 | Show-Plain
+    if ($LASTEXITCODE -ne 0) {
+      Write-Host "this wsl.exe does not take --version ($LASTEXITCODE): importing with its default"
+      & wsl.exe --import $Distribution (Join-Path $Root 'wsl') $RootFileSystem | Show-Plain
+      if ($LASTEXITCODE -ne 0) { throw "the Linux system was not imported: $LASTEXITCODE" }
+    }
+    $Imported = $true
+    & wsl.exe -l -v | Show-Plain
+    & wsl.exe -d $Distribution -- uname -a | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "the Linux system does not start: $LASTEXITCODE" }
+    & wsl.exe -d $Distribution -- sh -c "grep -i microsoft /proc/version >/dev/null && ! grep -qi wsl2 /proc/version" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'the Linux system is not a WSL 1 one: it would not share the network of Windows' }
+    & wsl.exe -d $Distribution -- cat /etc/os-release | Out-Host
+    & wsl.exe -d $Distribution -- sh -c "cp '$(Convert-ToLinuxPath $TestPlaced)' /root/windows-ssh-test && chmod 755 /root/windows-ssh-test && ls -l /root/windows-ssh-test" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'the test program could not be copied into the Linux system' }
+  }
+
+  Say "Win32-OpenSSH $PinnedVersion, pinned by checksum"
+  $Zip = Join-Path $Root 'openssh.zip'
+  Invoke-Tool curl.exe -fsSL --retry 3 -o $Zip $PinnedUrl
+  $Digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $Zip).Hash.ToLower()
+  if ($Digest -ne $PinnedSha256) { throw "checksum of the OpenSSH package is $Digest" }
+  Expand-Archive -LiteralPath $Zip -DestinationPath (Join-Path $Root 'pinned')
+  $PinnedDaemon = (Get-ChildItem -LiteralPath (Join-Path $Root 'pinned') -Recurse -Filter sshd.exe | Select-Object -First 1).FullName
+  $Keygen = Join-Path (Split-Path $PinnedDaemon) 'ssh-keygen.exe'
+  Write-Host "checksum verified, sshd.exe $((Get-Item $PinnedDaemon).VersionInfo.FileVersion)"
+
+  Say 'In-box OpenSSH server'
+  $InboxDaemon = 'C:\Windows\System32\OpenSSH\sshd.exe'
+  if (-not (Test-Path -LiteralPath $InboxDaemon)) {
+    Write-Host 'absent: asking Windows for the OpenSSH.Server capability'
+    try {
+      $Job = Start-Job { Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null }
+      if (Wait-Job $Job -Timeout 480) {
+        Receive-Job $Job
+      } else {
+        Stop-Job $Job
+        Write-Host 'the capability was not installed within 8 minutes'
+      }
+    } catch {
+      Write-Host "the capability was not installed: $($_.Exception.Message)"
+    }
+  }
+  if (Test-Path -LiteralPath $InboxDaemon) {
+    Write-Host "sshd.exe $((Get-Item $InboxDaemon).VersionInfo.FileVersion)"
+  } else {
+    Write-Host 'no in-box server on this runner'
+  }
+
+  Say 'Test users and the host key, never printed'
+  foreach ($User in $Users) { New-TestUser $User.Name $User.Group }
+  $HostKey = Join-Path $HostFolder 'ssh_host_ed25519_key'
+  New-HostKey $Keygen $HostKey
+  Invoke-Tool icacls.exe $HostKey /setowner $AdminsSid
+  Invoke-Tool icacls.exe $HostKey /reset
+
+  Say 'SSH servers on 127.0.0.1'
+  $Servers = @()
+  if ((Test-Path -LiteralPath $InboxDaemon) -and (Start-TestServer 'inbox' $InboxDaemon 2201)) {
+    $Servers += @{ Label = "in-box $((Get-Item $InboxDaemon).VersionInfo.FileVersion)"; Port = 2201 }
+  }
+  if (Start-TestServer 'pinned' $PinnedDaemon 2202) {
+    $Servers += @{ Label = "pinned $((Get-Item $PinnedDaemon).VersionInfo.FileVersion)"; Port = 2202 }
+  }
+  if ($Servers.Count -eq 0) { throw 'no SSH server could be started' }
+  Write-Host (($Servers | ForEach-Object { "$($_.Label) on port $($_.Port)" }) -join ', ')
+
+  Say 'Shells'
+  $Shells = @(
+    @{ Label = 'cmd'; Path = '' },
+    @{ Label = 'Windows PowerShell'; Path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' }
+  )
+  $Bash = 'C:\Program Files\Git\bin\bash.exe'
+  if (Test-Path -LiteralPath $Bash) {
+    $Shells += @{ Label = 'Git Bash'; Path = $Bash }
+    Write-Host "Git Bash $((Get-Item $Bash).VersionInfo.ProductVersion) at $Bash"
+  }
+
+  $Client = if ($FromLinux) { 'Linux (WSL 1)' } else { 'Windows' }
+  $Failures = 0
+  foreach ($Server in $Servers) {
+    foreach ($Shell in $Shells) {
+      Set-DefaultShell $Shell.Path
+      foreach ($User in $Users) {
+        Say "$Client client, sshd $($Server.Label), default shell $($Shell.Label), $($User.Kind)"
+        Remove-Engine $User.Name
+        $Started = Get-Date
+        $Exit = Invoke-Test $Server.Port $User.Name
+        $Seconds = [int]((Get-Date) - $Started).TotalSeconds
+        $Outcome = if ($Exit -eq 0) { 'passed' } else { $Failures++; "FAILED ($Exit)" }
+        Write-Host "$Outcome in $Seconds s"
+        $Results += "| $Client | $($Server.Label) | $($Shell.Label) | $($User.Kind) | $Outcome | $Seconds s |"
+      }
+    }
+  }
+  if ($Failures -eq 0) { $Code = 0 }
+} finally {
+  if ($Results.Count -gt 0) {
+    $Table = @("### Drover core over SSH to $($Version.ProductName) build $($Version.CurrentBuild)", '',
+      '| Client | SSH server | Default shell | Account | Result | Time |', '| --- | --- | --- | --- | --- | --- |') + $Results
+    $Table | ForEach-Object { Write-Host $_ }
+    if ($env:GITHUB_STEP_SUMMARY) { $Table + '' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
+  }
+  if ($Code -ne 0) { Show-ServerLog }
+  Say 'Cleaning'
+  Set-DefaultShell ''
+  Stop-Engines
+  foreach ($Name in $Services) {
+    Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
+    & sc.exe delete $Name | Out-Null
+  }
+  if ($Imported) { & wsl.exe --unregister $Distribution | Out-Null }
+  foreach ($User in $Users) {
+    Remove-LocalUser -Name $User.Name -ErrorAction SilentlyContinue
+  }
+}
+exit $Code
