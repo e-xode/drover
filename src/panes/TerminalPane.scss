@@ -33,6 +33,20 @@
     font-size: $font-size-small;
   }
 
+  &__waiting {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: $space-2;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+    pointer-events: none;
+    animation: terminal-pane-waiting 0s $placeholder-delay both;
+  }
+
   &__veil {
     position: absolute;
     inset: 0;
@@ -74,5 +88,15 @@
 
   &__retry {
     margin-top: $space-2;
+  }
+}
+
+@keyframes terminal-pane-waiting {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }

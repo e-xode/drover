@@ -63,20 +63,53 @@ describe('pane grid', () => {
     expect(orders).toEqual(['100x40'])
   })
 
-  it('makes a hidden pane follow the frame, once per size, and nothing after it is closed', () => {
+  it('sends nothing for a hidden pane, and keeps the size the machine was given', () => {
     const frame = { cols: 121, rows: 49 }
     const { grid, orders, send } = setup({ frame })
     grid.followFrame()
     grid.attached(grid.current(), send)
-    grid.followFrame()
-    expect(orders).toEqual([])
     frame.cols = 110
-    grid.followFrame()
-    grid.followFrame()
-    expect(orders).toEqual(['110x49'])
+    expect(grid.followFrame()).toBe(true)
+    expect(orders).toEqual([])
+    expect(grid.current()).toEqual({ cols: 121, rows: 49 })
     grid.detached()
     frame.cols = 90
     grid.followFrame()
+    expect(orders).toEqual([])
+    expect(grid.current()).toEqual({ cols: 121, rows: 49 })
+  })
+
+  it('refits a pane and tells the machine once it is shown again', () => {
+    const frame = { cols: 121, rows: 49 }
+    const { grid, fit, orders, send } = setup({ frame })
+    grid.followFrame()
+    grid.attached(grid.current(), send)
+    frame.cols = 110
+    grid.followFrame()
+    fit.size = { cols: 110, rows: 49 }
+    grid.fitVisible()
+    grid.fitVisible()
     expect(orders).toEqual(['110x49'])
+  })
+
+  it('sends its size again each time a pane comes back on screen, even unchanged', () => {
+    const { grid, orders, send } = setup()
+    grid.fitShown()
+    expect(orders).toEqual([])
+    grid.attached(grid.current(), send)
+    grid.fitVisible()
+    expect(orders).toEqual([])
+    grid.fitShown()
+    grid.fitVisible()
+    grid.fitShown()
+    expect(orders).toEqual(['121x49', '121x49'])
+  })
+
+  it('sends nothing for a pane that comes back while its terminal is closed', () => {
+    const { grid, orders, send } = setup()
+    grid.attached(grid.current(), send)
+    grid.detached()
+    grid.fitShown()
+    expect(orders).toEqual([])
   })
 })

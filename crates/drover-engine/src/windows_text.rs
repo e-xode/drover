@@ -39,8 +39,36 @@ $batch = Join-Path -Path $shim.DirectoryName -ChildPath ($shim.BaseName + '.cmd'
 $runtime = Join-Path -Path $shim.DirectoryName -ChildPath 'node.exe'; \
 if ($batch -match '[\\[\\]*?`]') { continue }; \
 if (-not (Test-Path -LiteralPath $batch -PathType Leaf)) { continue }; \
-if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) { continue }; \
+if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) { \
+if ($batch -match '[&|<>^%!]') { continue }; \
+$size = (Get-Item -LiteralPath $batch).Length; \
+if ($size -gt ";
+const ALIASES_AFTER_SIZE: &str = ") { continue }; \
+$text = Get-Content -LiteralPath $batch -Raw -ErrorAction Ignore; \
+if ($text.Length -ne $size) { continue }; \
+if ($text -cnotmatch '";
+const ALIASES_AFTER_SHAPE: &str = "') { continue }; \
+$program = Join-Path -Path $shim.DirectoryName -ChildPath $Matches[1]; \
+if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { continue } }; \
 Set-Alias -Name $word -Value $batch -Scope Global -Description 'Drover' } }";
+pub const SHIM_MAX: u64 = 4096;
+const SHIM_OPENING: [&str; 8] = [
+    "@ECHO off",
+    "GOTO start",
+    ":find_dp0",
+    "SET dp0=%~dp0",
+    "EXIT /b",
+    ":start",
+    "SETLOCAL",
+    "CALL :find_dp0",
+];
+const SHIM_PROGRAM_START: &str = "\"%dp0%\\";
+const SHIM_PROGRAM_ENDING: &str = ".exe";
+const SHIM_ARGUMENTS: &str = "%*";
+const BATCH_SPECIALS: [char; 7] = ['&', '|', '<', '>', '^', '%', '!'];
+const SHAPE_START: &str = r"\A";
+const SHAPE_LINE_END: &str = r"\r?\n";
+const SHAPE_COMMAND: &str = r"\x22%dp0%\\((?:[A-Za-z0-9_@-][A-Za-z0-9._@-]*\\)*[A-Za-z0-9_@-][A-Za-z0-9._@-]*\.exe)\x22 +%\*(?:\r?\n)*\z";
 
 fn plain(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '-' || character == '_'
@@ -153,14 +181,60 @@ fn runtime_in(directory: &str, extensions: &str, is_file: &impl Fn(&str) -> bool
         .any(|ending| is_file(&in_folder(directory, &format!("{SHIM_RUNTIME}{ending}"))))
 }
 
-fn batch_runs_its_own_runtime(
-    batch_file: &str,
-    directory: &str,
-    extensions: &str,
-    is_file: &impl Fn(&str) -> bool,
-) -> bool {
-    is_file(&in_folder(folder_of(batch_file), SHIM_RUNTIME_PROGRAM))
-        || (on_a_drive(directory) && !runtime_in(directory, extensions, is_file))
+fn name_in_a_folder(name: &str) -> bool {
+    let named = |character: char| plain(character) || character == '@';
+    let mut characters = name.chars();
+    characters.next().is_some_and(named) && characters.all(|c| named(c) || c == '.')
+}
+
+fn program_under_its_folder(command: &str) -> Option<&str> {
+    let (program, rest) = command.strip_prefix(SHIM_PROGRAM_START)?.split_once('"')?;
+    let spaces = rest.strip_suffix(SHIM_ARGUMENTS)?;
+    let separated = !spaces.is_empty() && spaces.chars().all(|c| c == ' ');
+    let named = program.ends_with(SHIM_PROGRAM_ENDING) && program.split('\\').all(name_in_a_folder);
+    (separated && named).then_some(program)
+}
+
+fn line_of(piece: &str) -> &str {
+    piece
+        .strip_suffix('\n')
+        .map_or(piece, |line| line.strip_suffix('\r').unwrap_or(line))
+}
+
+pub fn single_program_of(batch_text: &str) -> Option<&str> {
+    let mut lines: Vec<&str> = batch_text.split_inclusive('\n').map(line_of).collect();
+    while lines.len() > 1 && lines.last().is_some_and(|line| line.is_empty()) {
+        lines.pop();
+    }
+    let (command, opening) = lines.split_last()?;
+    (opening == SHIM_OPENING)
+        .then(|| program_under_its_folder(command))
+        .flatten()
+}
+
+pub struct Files<'a> {
+    pub is_file: &'a dyn Fn(&str) -> bool,
+    pub text_of: &'a dyn Fn(&str) -> Option<String>,
+}
+
+fn batch_runs_one_program_of_its_folder(batch_file: &str, files: &Files<'_>) -> bool {
+    let held = |program: &str| (files.is_file)(&in_folder(folder_of(batch_file), program));
+    !batch_file.contains(BATCH_SPECIALS)
+        && (files.text_of)(batch_file)
+            .as_deref()
+            .and_then(single_program_of)
+            .is_some_and(held)
+}
+
+fn runtime_beside(batch_file: &str, files: &Files<'_>) -> bool {
+    (files.is_file)(&in_folder(folder_of(batch_file), SHIM_RUNTIME_PROGRAM))
+}
+
+fn batch_runs_its_own_runtime(batch_file: &str, search: &Search<'_>, files: &Files<'_>) -> bool {
+    let directory = search.directory;
+    runtime_beside(batch_file, files)
+        || batch_runs_one_program_of_its_folder(batch_file, files)
+        || (on_a_drive(directory) && !runtime_in(directory, search.extensions, &files.is_file))
 }
 
 pub struct Search<'a> {
@@ -173,13 +247,14 @@ pub fn word_past_scripts(
     word: &'static str,
     batch: &'static str,
     search: &Search<'_>,
-    is_file: &impl Fn(&str) -> bool,
+    files: &Files<'_>,
 ) -> &'static str {
     let (path, extensions) = (search.path, search.extensions);
+    let is_file = &files.is_file;
     let beside = reached_file(word, path, extensions, is_file).and_then(|file| batch_beside(&file));
     let typed = beside.filter(|file| {
         reached_file(batch, path, extensions, is_file).as_ref() == Some(file)
-            && batch_runs_its_own_runtime(file, search.directory, extensions, is_file)
+            && batch_runs_its_own_runtime(file, search, files)
     });
     if typed.is_some() {
         batch
@@ -188,24 +263,30 @@ pub fn word_past_scripts(
     }
 }
 
-fn batch_with_its_own_runtime(script: &str, is_file: &impl Fn(&str) -> bool) -> bool {
+fn batch_with_its_own_runtime(script: &str, files: &Files<'_>) -> bool {
     batch_beside(script).is_some_and(|batch| {
-        is_file(&batch) && is_file(&in_folder(folder_of(script), SHIM_RUNTIME_PROGRAM))
+        (files.is_file)(&batch)
+            && (runtime_beside(&batch, files)
+                || batch_runs_one_program_of_its_folder(&batch, files))
     })
 }
 
-pub fn words_behind_scripts(
-    path: &str,
-    extensions: &str,
-    is_file: &impl Fn(&str) -> bool,
-) -> Vec<&'static str> {
+pub fn words_behind_scripts(path: &str, extensions: &str, files: &Files<'_>) -> Vec<&'static str> {
     TYPED_WORDS
         .into_iter()
         .filter(|word| {
-            reached_file(word, path, extensions, is_file)
-                .is_some_and(|file| batch_with_its_own_runtime(&file, is_file))
+            reached_file(word, path, extensions, &files.is_file)
+                .is_some_and(|file| batch_with_its_own_runtime(&file, files))
         })
         .collect()
+}
+
+fn shim_shape() -> String {
+    let opening: String = SHIM_OPENING
+        .iter()
+        .flat_map(|line| [*line, SHAPE_LINE_END])
+        .collect();
+    format!("{SHAPE_START}{opening}{SHAPE_COMMAND}")
 }
 
 pub fn session_aliases(words: &[&'static str]) -> Option<String> {
@@ -215,8 +296,9 @@ pub fn session_aliases(words: &[&'static str]) -> Option<String> {
     }
     let quoted: Vec<String> = words.iter().map(|word| format!("'{word}'")).collect();
     Some(format!(
-        "{ALIASES_BEFORE_WORDS}{}{ALIASES_AFTER_WORDS}",
-        quoted.join(",")
+        "{ALIASES_BEFORE_WORDS}{}{ALIASES_AFTER_WORDS}{SHIM_MAX}{ALIASES_AFTER_SIZE}{}{ALIASES_AFTER_SHAPE}",
+        quoted.join(","),
+        shim_shape()
     ))
 }
 
@@ -330,13 +412,35 @@ mod tests {
         extensions: &str,
         files: &[&str],
     ) -> &'static str {
-        let is_file = |file: &str| files.iter().any(|held| held.eq_ignore_ascii_case(file));
         let search = Search {
             path,
             extensions,
             directory,
         };
-        word_past_scripts(word, batch, &search, &is_file)
+        typed_reading(word, batch, &search, files, &[])
+    }
+
+    fn typed_reading(
+        word: &'static str,
+        batch: &'static str,
+        search: &Search<'_>,
+        files: &[&str],
+        texts: &[(&str, &str)],
+    ) -> &'static str {
+        let is_file = |file: &str| files.iter().any(|held| held.eq_ignore_ascii_case(file));
+        let text_of = |file: &str| text_among(texts, file);
+        let files = Files {
+            is_file: &is_file,
+            text_of: &text_of,
+        };
+        word_past_scripts(word, batch, search, &files)
+    }
+
+    fn text_among(texts: &[(&str, &str)], file: &str) -> Option<String> {
+        texts
+            .iter()
+            .find(|(held, _)| held.eq_ignore_ascii_case(file))
+            .map(|(_, text)| text.to_string())
     }
 
     fn shims(folder: &str, word: &str) -> Vec<String> {
@@ -521,8 +625,22 @@ mod tests {
     }
 
     fn behind_scripts(path: &str, extensions: &str, files: &[&str]) -> Vec<&'static str> {
+        behind_scripts_reading(path, extensions, files, &[])
+    }
+
+    fn behind_scripts_reading(
+        path: &str,
+        extensions: &str,
+        files: &[&str],
+        texts: &[(&str, &str)],
+    ) -> Vec<&'static str> {
         let is_file = |file: &str| files.iter().any(|held| held.eq_ignore_ascii_case(file));
-        words_behind_scripts(path, extensions, &is_file)
+        let text_of = |file: &str| text_among(texts, file);
+        let files = Files {
+            is_file: &is_file,
+            text_of: &text_of,
+        };
+        words_behind_scripts(path, extensions, &files)
     }
 
     fn installed(folder: &str, words: &[&str]) -> Vec<String> {
@@ -616,6 +734,263 @@ mod tests {
                 "{before:?}"
             );
         }
+    }
+
+    const NPM: &str = r"C:\Users\dev\AppData\Roaming\npm";
+    const REAL_SHIMS: [(&str, &str); 3] = [
+        (
+            "claude",
+            r"node_modules\@anthropic-ai\claude-code\bin\claude.exe",
+        ),
+        ("opencode", r"node_modules\@opencode\cli\bin\opencode.exe"),
+        ("opencode", r"node_modules\opencode-ai\bin\opencode.exe"),
+    ];
+    const NODE_SHIM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\agent\\cli.js\" %*\r\n";
+
+    fn shim_ending(command: &str) -> String {
+        let opening: String = SHIM_OPENING
+            .iter()
+            .map(|line| format!("{line}\r\n"))
+            .collect();
+        format!("{opening}{command}")
+    }
+
+    fn shim_running(program: &str) -> String {
+        shim_ending(&format!("\"%dp0%\\{program}\"   %*\r\n"))
+    }
+
+    #[test]
+    fn the_batch_file_npm_writes_for_a_program_names_one_program_under_its_folder() {
+        for (_, program) in REAL_SHIMS {
+            let text = shim_running(program);
+            assert_eq!(single_program_of(&text), Some(program));
+            assert_eq!(
+                single_program_of(&text.replace("\r\n", "\n")),
+                Some(program)
+            );
+            assert_eq!(single_program_of(text.trim_end()), Some(program));
+            assert_eq!(single_program_of(&format!("{text}\r\n\n")), Some(program));
+        }
+        let closest = shim_ending("\"%dp0%\\a.exe\" %*");
+        assert_eq!(single_program_of(&closest), Some("a.exe"));
+    }
+
+    #[test]
+    fn any_other_batch_file_names_no_program() {
+        assert_eq!(single_program_of(NODE_SHIM), None);
+        for command in [
+            "",
+            "claude.exe %*",
+            "\"claude.exe\" %*",
+            "node \"%dp0%\\a.exe\" %*",
+            "\"%dp0%\\a.exe\"",
+            "\"%dp0%\\a.exe\"%*",
+            "\"%dp0%\\a.exe\" %* %*",
+            "\"%dp0%\\a.exe\" %* & calc",
+            "\"%dp0%\\a.exe\" %* > out.txt",
+            "\"%dp0%\\a.exe\" %* | more",
+            "\"%dp0%\\a.exe\" & calc %*",
+            "\"%dp0%\\a.exe\" calc %*",
+            "\"%dp0%\\a.exe\"\t%*",
+            "\"%dp0%\\a.exe\" %*\r",
+            "\"%dp0%\\a.exe\" %* ",
+            " \"%dp0%\\a.exe\" %*",
+            "\"%dp0%\\a.exe\" %*\r\ncalc",
+            "calc\r\n\"%dp0%\\a.exe\" %*",
+            "\r\n\"%dp0%\\a.exe\" %*",
+            "\"%dp0%\\..\\a.exe\" %*",
+            "\"%dp0%\\b\\..\\..\\a.exe\" %*",
+            "\"%dp0%\\.\\a.exe\" %*",
+            "\"%dp0%\\.bin\\a.exe\" %*",
+            "\"%dp0%\\\\a.exe\" %*",
+            "\"%dp0%\\b\\\" %*",
+            "\"%dp0%\\.exe\" %*",
+            "\"%dp0%\\b/a.exe\" %*",
+            "\"%dp0%\\b c\\a.exe\" %*",
+            "\"%dp0%\\%TEMP%\\a.exe\" %*",
+            "\"%dp0%\\a.exe:b.exe\" %*",
+            "\"%dp0%\\a.cmd\" %*",
+            "\"%dp0%\\a.EXE\" %*",
+            "\"%dp0%\\a.exe.\" %*",
+            "\"%dp0%\\a\" %*",
+            "\"%dp0%a.exe\" %*",
+            "\"%~dp0\\a.exe\" %*",
+            "\"C:\\tools\\a.exe\" %*",
+            "\"\\\\files.example.test\\tools\\a.exe\" %*",
+            "%dp0%\\a.exe %*",
+            "'%dp0%\\a.exe' %*",
+            "start \"\" \"%dp0%\\a.exe\" %*",
+            "call \"%dp0%\\a.exe\" %*",
+            "@\"%dp0%\\a.exe\" %*",
+        ] {
+            let text = shim_ending(command);
+            assert_eq!(single_program_of(&text), None, "{command:?}");
+        }
+        let real = shim_running("a.exe");
+        assert_eq!(single_program_of(&real), Some("a.exe"));
+        for (written, changed) in [
+            ("SET dp0=%~dp0", r"SET dp0=C:\elsewhere\"),
+            ("SET dp0=%~dp0", "SET dp0=%~dp0 & calc"),
+            ("@ECHO off", "@echo off"),
+            ("@ECHO off", "\u{feff}@ECHO off"),
+            ("SETLOCAL", "SETLOCAL\r\nnode"),
+            ("SETLOCAL\r\n", ""),
+            ("GOTO start", "GOTO start\r\n"),
+            ("CALL :find_dp0", "CALL find_dp0"),
+            ("EXIT /b\r\n", "EXIT /b\r"),
+        ] {
+            let text = real.replace(written, changed);
+            assert_ne!(text, real);
+            assert_eq!(single_program_of(&text), None, "{changed:?}");
+        }
+        assert_eq!(single_program_of("\"%dp0%\\a.exe\" %*"), None);
+        assert_eq!(single_program_of(""), None);
+    }
+
+    fn npm_install(folder: &str, word: &str, program: &str) -> (Vec<String>, String, String) {
+        let files: Vec<String> = shims(folder, word)
+            .into_iter()
+            .chain([format!(r"{folder}\{program}")])
+            .collect();
+        (
+            files,
+            format!(r"{folder}\{word}.cmd"),
+            shim_running(program),
+        )
+    }
+
+    #[test]
+    fn a_batch_file_that_runs_one_program_of_its_folder_needs_no_runtime_beside_it() {
+        for (word, program) in REAL_SHIMS {
+            let batch_word = if word == "claude" {
+                "claude.cmd"
+            } else {
+                "opencode.cmd"
+            };
+            let (files, batch, text) = npm_install(NPM, word, program);
+            let texts = [(batch.as_str(), text.as_str())];
+            let planted = format!(r"{PROJECT}\node.cmd");
+            let all: Vec<&str> = held(&files).into_iter().chain([planted.as_str()]).collect();
+            let path = format!(r"C:\Windows\system32;{NPM};{NODE}");
+            assert_eq!(
+                behind_scripts_reading(&path, LISTED_ENDINGS, &all, &texts),
+                [word]
+            );
+            for directory in [PROJECT, "", r"\\files.example.test\work"] {
+                let search = Search {
+                    path: &path,
+                    extensions: LISTED_ENDINGS,
+                    directory,
+                };
+                assert_eq!(
+                    typed_reading(word, batch_word, &search, &all, &texts),
+                    batch_word,
+                    "{directory:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_batch_file_of_another_shape_or_without_its_program_keeps_the_refusal() {
+        let (files, batch, text) = npm_install(NPM, "claude", REAL_SHIMS[0].1);
+        let planted = format!(r"{PROJECT}\node.cmd");
+        let search = Search {
+            path: NPM,
+            extensions: LISTED_ENDINGS,
+            directory: PROJECT,
+        };
+        let refused = |files: &[&str], text: &str| {
+            let texts = [(batch.as_str(), text)];
+            let aliased = behind_scripts_reading(NPM, LISTED_ENDINGS, files, &texts);
+            let typed = typed_reading("claude", "claude.cmd", &search, files, &texts);
+            aliased.is_empty() && typed == "claude"
+        };
+        let all: Vec<&str> = held(&files).into_iter().chain([planted.as_str()]).collect();
+        assert!(!refused(&all, &text));
+        let no_program: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|file| !file.ends_with(".exe"))
+            .collect();
+        assert!(refused(&no_program, &text));
+        let elsewhere = format!(r"{PROJECT}\{}", REAL_SHIMS[0].1);
+        let astray: Vec<&str> = no_program
+            .iter()
+            .copied()
+            .chain([elsewhere.as_str()])
+            .collect();
+        assert!(refused(&astray, &text));
+        assert!(refused(&all, NODE_SHIM));
+        assert!(refused(&all, &text.replace("%*", "%* & node")));
+        assert!(refused(&all, &text.replace("\"%dp0%\\", "\"%dp0%\\..\\")));
+        assert!(refused(&all, ""));
+        assert!(refused(&all, &format!("\u{feff}{text}")));
+        assert!(refused(&all, &format!("{text}\u{e9}")));
+        assert!(behind_scripts(NPM, LISTED_ENDINGS, &all).is_empty());
+    }
+
+    #[test]
+    fn a_folder_that_cmd_would_read_as_a_command_keeps_the_refusal() {
+        for odd in [
+            r"C:\a & calc",
+            r"C:\a^b",
+            r"C:\a%TEMP%b",
+            r"C:\a!b",
+            r"C:\a|b",
+            r"C:\a<b",
+            r"C:\a>b",
+        ] {
+            let (files, batch, text) = npm_install(odd, "claude", REAL_SHIMS[0].1);
+            let texts = [(batch.as_str(), text.as_str())];
+            let aliased = behind_scripts_reading(odd, LISTED_ENDINGS, &held(&files), &texts);
+            assert!(aliased.is_empty(), "{odd}");
+            let search = Search {
+                path: odd,
+                extensions: LISTED_ENDINGS,
+                directory: "",
+            };
+            let typed = typed_reading("claude", "claude.cmd", &search, &held(&files), &texts);
+            assert_eq!(typed, "claude", "{odd}");
+        }
+        let spaced = r"C:\Program Files (x86)\it's here";
+        let (files, batch, text) = npm_install(spaced, "claude", REAL_SHIMS[0].1);
+        let texts = [(batch.as_str(), text.as_str())];
+        assert_eq!(
+            behind_scripts_reading(spaced, LISTED_ENDINGS, &held(&files), &texts),
+            ["claude"]
+        );
+    }
+
+    #[test]
+    fn the_shape_powershell_checks_is_the_one_read_here_and_nothing_of_the_file() {
+        let shape = shim_shape();
+        let lines = SHIM_OPENING.join(r"\r?\n");
+        assert!(
+            shape.starts_with(&format!(r"\A{lines}\r?\n\x22%dp0%\\(")),
+            "{shape}"
+        );
+        assert!(shape.ends_with(r"\.exe)\x22 +%\*(?:\r?\n)*\z"), "{shape}");
+        assert!(!shape.contains(['\'', '"', '$', '`']), "{shape}");
+        let special = [
+            '.', '*', '+', '?', '(', ')', '[', ']', '{', '}', '\\', '^', '$', '|',
+        ];
+        assert!(!SHIM_OPENING.iter().any(|line| line.contains(special)));
+        let script = session_aliases(&["claude"]).unwrap();
+        assert!(
+            script.contains(&format!("-cnotmatch '{shape}')")),
+            "{script}"
+        );
+        assert!(script.contains("if ($size -gt 4096)"), "{script}");
+        assert!(script.contains("if ($text.Length -ne $size)"), "{script}");
+        let (files, batch, text) = npm_install(NPM, "claude", "a$(calc)'; calc; '.exe");
+        let texts = [(batch.as_str(), text.as_str())];
+        let words = behind_scripts_reading(NPM, LISTED_ENDINGS, &held(&files), &texts);
+        assert!(words.is_empty());
+        let (files, batch, text) = npm_install(NPM, "claude", REAL_SHIMS[0].1);
+        let texts = [(batch.as_str(), text.as_str())];
+        let words = behind_scripts_reading(NPM, LISTED_ENDINGS, &held(&files), &texts);
+        assert_eq!(session_aliases(&words), Some(script));
     }
 
     #[test]
