@@ -1,3 +1,4 @@
+use crate::status::{self, News, Report};
 use std::collections::VecDeque;
 use std::fmt;
 use std::mem;
@@ -70,6 +71,7 @@ pub struct Capture {
     state: BasicFormattedCaptureState,
     synchronized: bool,
     replayed: [bool; REPLAYED_MODES.len()],
+    news: News,
 }
 
 impl Capture {
@@ -99,7 +101,16 @@ impl Capture {
     }
 
     pub fn forget_everything(&mut self) {
-        *self = Self::default();
+        let mut news = mem::take(&mut self.news);
+        news.reports.push(Report::clear_everything());
+        *self = Self {
+            news,
+            ..Self::default()
+        };
+    }
+
+    pub fn take_news(&mut self) -> News {
+        mem::take(&mut self.news)
     }
 
     fn row_ends_its_line(&self, row: &RowContents<'_>) -> bool {
@@ -147,6 +158,12 @@ impl Callbacks for Capture {
         }
         for mode in params.iter().filter_map(|param| param.first()) {
             self.set_mode(*mode, action == 'h');
+        }
+    }
+
+    fn unhandled_osc(&mut self, _: &mut Screen, params: &[&[u8]]) {
+        if let Some(sequence) = status::read(params) {
+            self.news.note(sequence);
         }
     }
 }

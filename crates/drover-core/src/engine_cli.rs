@@ -3,6 +3,7 @@ use crate::names::{sh_quote, valid_title, validate_tmux_name};
 use crate::ssh::ExecOutput;
 
 pub const CONTRACT: u32 = 1;
+pub const NEEDED: Version = (0, 9, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
@@ -22,11 +23,12 @@ const PRESENT_MARKER: &str = "__drover_engine_present";
 const INSTALLED_MARKER: &str = "__drover_engine_installed";
 const REFUSED_MARKER: &str = "__drover_engine_refused";
 const DIGEST_LENGTH: usize = 64;
+const GENERATION: &str = "2";
 const PLACE: &str = r#"d="$HOME/.local/share/drover/engine"; f="$d/drover-engine""#;
 
 pub fn locate() -> String {
     format!(
-        r#"e={PATH}; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e "$e" ]; then x=unusable; e=; else e=; fi; held() {{ _s="${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}"; _s="${{_s%/}}/drover-$(id -u)"; [ -d "$_s" ] && [ -O "$_s" ] && [ -S "$_s/engine.sock" ] && [ -O "$_s/engine.sock" ] && [ -r /proc/net/unix ] || return 1; while read -r _a _b _c _f _t _g _i _p; do [ "$_f" != 00010000 ] || [ "$_p" != "$_s/engine.sock" ] || return 0; done < /proc/net/unix; return 1; }}; [ -n "$e" ] || [ "$x" = other ] || ! held || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
+        r#"e={PATH}; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e "$e" ]; then x=unusable; e=; else e=; fi; held() {{ _s="${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}"; _s="${{_s%/}}/drover-$(id -u)"; [ -d "$_s" ] && [ -O "$_s" ] && [ -r /proc/net/unix ] || return 1; for _k in "$_s/engine.sock" "$_s/{GENERATION}/engine.sock"; do [ -S "$_k" ] && [ -O "$_k" ] || continue; while read -r _a _b _c _f _t _g _i _p; do [ "$_f" != 00010000 ] || [ "$_p" != "$_k" ] || return 0; done < /proc/net/unix; done; return 1; }}; [ -n "$e" ] || [ "$x" = other ] || ! held || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
     )
 }
 
@@ -90,24 +92,51 @@ pub fn attach_command(tab: &str, history: u32) -> Result<String, CoreError> {
     Ok(format!(r#"exec "$e" attach {tab} --history {history}"#))
 }
 
-fn is_version(word: &str) -> bool {
+pub type Version = (u32, u32, u32);
+
+fn number(word: &str) -> Option<u32> {
+    let digits = !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| word.parse().ok()).flatten()
+}
+
+fn version(word: &str) -> Option<Version> {
     let numbers: Vec<&str> = word.split('.').collect();
-    numbers.len() == 3
-        && numbers
-            .iter()
-            .all(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+    match numbers[..] {
+        [major, minor, patch] => Some((number(major)?, number(minor)?, number(patch)?)),
+        _ => None,
+    }
+}
+
+pub fn read_version(line: &str) -> Result<Version, CoreError> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let read = match words[..] {
+        ["drover-engine", word, "contract", contract] if contract == CONTRACT.to_string() => {
+            version(word)
+        }
+        _ => None,
+    };
+    read.ok_or(CoreError::EngineVersion)
 }
 
 pub fn check_version(line: &str) -> Result<(), CoreError> {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    match words[..] {
-        ["drover-engine", version, "contract", contract]
-            if is_version(version) && contract == CONTRACT.to_string() =>
-        {
-            Ok(())
-        }
-        _ => Err(CoreError::EngineVersion),
-    }
+    read_version(line).map(drop)
+}
+
+fn version_line((major, minor, patch): Version) -> String {
+    format!("drover-engine {major}.{minor}.{patch} contract {CONTRACT}")
+}
+
+fn listed_versions(output: &str) -> impl Iterator<Item = &str> {
+    output
+        .lines()
+        .filter_map(|line| line.strip_prefix(VERSION_MARKER))
+        .filter_map(|rest| rest.strip_prefix('|'))
+}
+
+pub fn outdated(output: &str) -> bool {
+    listed_versions(output)
+        .filter_map(|line| read_version(line).ok())
+        .any(|listed| listed < NEEDED)
 }
 
 pub fn refused(output: &ExecOutput) -> Result<(), CoreError> {
@@ -125,11 +154,7 @@ fn marks(output: &str, marker: &str) -> bool {
 }
 
 pub fn check_listed(output: &str) -> Result<(), CoreError> {
-    output
-        .lines()
-        .filter_map(|line| line.strip_prefix(VERSION_MARKER))
-        .filter_map(|rest| rest.strip_prefix('|'))
-        .try_for_each(check_version)?;
+    listed_versions(output).try_for_each(check_version)?;
     let states = [
         (OTHER_MARKER, CoreError::EngineVersion),
         (UNSAFE_MARKER, CoreError::EngineUnsafe),
@@ -162,18 +187,29 @@ pub fn survey_command() -> String {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Survey {
     Installed,
+    Replaceable(Version),
     Absent,
 }
 
-pub fn read_survey(output: &str, system: &str) -> Result<Survey, CoreError> {
+fn offered_version(word: &str) -> Result<Version, CoreError> {
+    version(word).ok_or_else(|| CoreError::InvalidInput("version".to_string()))
+}
+
+pub fn read_survey(output: &str, system: &str, offered: &str) -> Result<Survey, CoreError> {
     let found = marked(output, SYSTEM_MARKER).unwrap_or_default();
     if !SUPPORTED_SYSTEMS.contains(&found) || found != system {
         return Err(CoreError::EngineUnsupported);
     }
-    match marked(output, PRESENT_MARKER) {
-        Some(version) => check_version(version).map(|()| Survey::Installed),
-        None => Ok(Survey::Absent),
-    }
+    let offered = offered_version(offered)?;
+    let Some(line) = marked(output, PRESENT_MARKER) else {
+        return Ok(Survey::Absent);
+    };
+    let installed = read_version(line)?;
+    Ok(if installed < NEEDED && installed < offered {
+        Survey::Replaceable(installed)
+    } else {
+        Survey::Installed
+    })
 }
 
 fn valid_digest(sha256: &str) -> Result<&str, CoreError> {
@@ -223,6 +259,45 @@ pub fn install_command(sha256: &str) -> Result<String, CoreError> {
     Ok(steps.join("; "))
 }
 
+pub fn replace_command(
+    sha256: &str,
+    installed: Version,
+    offered: &str,
+) -> Result<String, CoreError> {
+    let digest = valid_digest(sha256)?;
+    let (kept, brought) = (
+        sh_quote(&version_line(installed)),
+        sh_quote(&version_line(offered_version(offered)?)),
+    );
+    let refuse = |reason: &str| format!("{{ echo '{REFUSED_MARKER}|{reason}'; exit 1; }}");
+    let steps = [
+        "umask 077".to_string(),
+        PLACE.to_string(),
+        r#"t="$d/.incoming.$$""#.to_string(),
+        format!(
+            "command -v sha256sum >/dev/null 2>&1 || {}",
+            refuse("sha256sum")
+        ),
+        r#"trap 'rm -f "$t"' EXIT"#.to_string(),
+        format!(r#"[ -f "$f" ] && [ ! -L "$f" ] || {}"#, refuse("absent")),
+        format!(r#"cat > "$t" || {}"#, refuse("write")),
+        r#"s="$(sha256sum < "$t")""#.to_string(),
+        format!(r#"[ "${{s%% *}}" = {digest} ] || {}"#, refuse("digest")),
+        format!(r#"chmod 700 "$t" || {}"#, refuse("write")),
+        format!(
+            r#"n="$("$t" version 2>/dev/null)" && [ "$n" = {brought} ] || {}"#,
+            refuse("run")
+        ),
+        format!(
+            r#"o="$("$f" version 2>/dev/null)"; [ "$o" = {kept} ] || {}"#,
+            refuse("changed")
+        ),
+        format!(r#"mv -f "$t" "$f" || {}"#, refuse("place")),
+        format!(r#"echo "{INSTALLED_MARKER}|$n""#),
+    ];
+    Ok(steps.join("; "))
+}
+
 fn refusal(reason: &str) -> &'static str {
     match reason {
         "sha256sum" => "the machine has no sha256sum to check the engine with",
@@ -232,6 +307,8 @@ fn refusal(reason: &str) -> &'static str {
         "present" => "another engine was placed there meanwhile",
         "place" => "the engine could not be given its name in its directory",
         "run" => "the machine could not run the engine",
+        "absent" => "the engine to replace is no longer there",
+        "changed" => "the engine on the machine is not the one that was found",
         _ => "the machine did not confirm the installation",
     }
 }
@@ -381,7 +458,7 @@ mod tests {
     fn only_listed_systems_get_the_engine() {
         let seen = |system: &str| format!("Welcome\n__drover_system|{system}\n");
         assert_eq!(
-            read_survey(&seen("Linux x86_64"), "Linux x86_64").unwrap(),
+            read_survey(&seen("Linux x86_64"), "Linux x86_64", "0.9.0").unwrap(),
             Survey::Absent
         );
         for other in [
@@ -394,40 +471,117 @@ mod tests {
             "Linux x86_64 extra",
             "",
         ] {
-            let refused = read_survey(&seen(other), "Linux x86_64").unwrap_err();
+            let refused = read_survey(&seen(other), "Linux x86_64", "0.9.0").unwrap_err();
             assert_eq!(refused.code(), "engine_unsupported", "{other:?}");
         }
-        let unlisted = read_survey(&seen("Linux aarch64"), "Linux aarch64").unwrap_err();
+        let unlisted = read_survey(&seen("Linux aarch64"), "Linux aarch64", "0.9.0").unwrap_err();
         assert_eq!(unlisted.code(), "engine_unsupported");
         assert_eq!(
-            read_survey("", "Linux x86_64").unwrap_err().code(),
+            read_survey("", "Linux x86_64", "0.9.0").unwrap_err().code(),
             "engine_unsupported"
         );
     }
 
     #[test]
-    fn an_engine_already_there_is_kept_whatever_its_version() {
+    fn only_an_older_engine_of_the_same_contract_may_be_replaced_and_never_by_an_older_one() {
         let seen = |version: &str| {
             format!("__drover_engine_present|{version}\n__drover_system|Linux x86_64\n")
         };
-        assert_eq!(
-            read_survey(&seen("drover-engine 0.7.0 contract 1"), "Linux x86_64").unwrap(),
-            Survey::Installed
-        );
-        assert_eq!(
-            read_survey(&seen("drover-engine 0.9.4 contract 1"), "Linux x86_64").unwrap(),
-            Survey::Installed
-        );
+        let surveyed = |installed: &str, offered: &str| {
+            read_survey(
+                &seen(&format!("drover-engine {installed} contract 1")),
+                "Linux x86_64",
+                offered,
+            )
+            .unwrap()
+        };
+        assert_eq!(surveyed("0.7.0", "0.9.0"), Survey::Replaceable((0, 7, 0)));
+        assert_eq!(surveyed("0.8.0", "0.10.2"), Survey::Replaceable((0, 8, 0)));
+        assert_eq!(surveyed("0.8.0", "0.8.1"), Survey::Replaceable((0, 8, 0)));
+        for (installed, offered) in [
+            ("0.9.0", "0.9.0"),
+            ("0.9.0", "0.9.4"),
+            ("0.9.4", "0.9.0"),
+            ("0.10.0", "0.9.0"),
+            ("1.0.0", "0.9.0"),
+            ("0.8.0", "0.8.0"),
+            ("0.8.0", "0.7.0"),
+        ] {
+            assert_eq!(
+                surveyed(installed, offered),
+                Survey::Installed,
+                "{installed} {offered}"
+            );
+        }
         for other in [
             "drover-engine 0.9.0 contract 2",
+            "drover-engine 0.7.0 contract 2",
             "drover-engine latest contract 1",
             "drover-engine 0.7 contract 1",
+            "drover-engine 0.7.0.1 contract 1",
+            "drover-engine 0.-7.0 contract 1",
+            "drover-engine 0.99999999999.0 contract 1",
             "",
             "something else",
         ] {
-            let refused = read_survey(&seen(other), "Linux x86_64").unwrap_err();
+            let refused = read_survey(&seen(other), "Linux x86_64", "0.9.0").unwrap_err();
             assert_eq!(refused.code(), "engine_version", "{other:?}");
         }
+        for offered in ["", "0.9", "0.9.0; id", "0.9.0 ", "$(id)"] {
+            let refused = read_survey(
+                &seen("drover-engine 0.8.0 contract 1"),
+                "Linux x86_64",
+                offered,
+            );
+            assert_eq!(refused.unwrap_err().code(), "invalid_input", "{offered:?}");
+            assert!(replace_command(DIGEST, (0, 8, 0), offered).is_err());
+        }
+        assert!(replace_command("0; id", (0, 8, 0), "0.9.0").is_err());
+    }
+
+    #[test]
+    fn a_listed_engine_older_than_the_needed_one_is_outdated() {
+        let listed =
+            |version: &str| format!("__drover_engine|drover-engine {version} contract 1\n");
+        for older in ["0.7.0", "0.8.0", "0.8.99"] {
+            assert!(outdated(&listed(older)), "{older}");
+        }
+        for recent in ["0.9.0", "0.9.1", "0.10.0", "1.0.0"] {
+            assert!(!outdated(&listed(recent)), "{recent}");
+        }
+        assert!(!outdated("__drover_now|5\n"));
+        assert!(!outdated(
+            "__drover_engine|drover-engine 0.8.0 contract 2\n"
+        ));
+        assert!(!outdated("//|drv_a_bash_1|0|1|1|/dev/pts/1||||/srv/__drover_engine|drover-engine 0.1.0 contract 1\n"));
+    }
+
+    #[test]
+    fn the_replacement_checks_the_new_file_before_it_takes_the_place_of_the_old_one() {
+        let command = replace_command(DIGEST, (0, 8, 0), "0.9.0").unwrap();
+        let order = [
+            "umask 077",
+            r#"d="$HOME/.local/share/drover/engine""#,
+            "command -v sha256sum",
+            r#"trap 'rm -f "$t"' EXIT"#,
+            r#"[ -f "$f" ] && [ ! -L "$f" ] || { echo '__drover_engine_refused|absent'; exit 1; }"#,
+            r#"cat > "$t""#,
+            r#"sha256sum < "$t""#,
+            r#"n="$("$t" version 2>/dev/null)" && [ "$n" = 'drover-engine 0.9.0 contract 1' ] || { echo '__drover_engine_refused|run'; exit 1; }"#,
+            r#"o="$("$f" version 2>/dev/null)"; [ "$o" = 'drover-engine 0.8.0 contract 1' ] || { echo '__drover_engine_refused|changed'; exit 1; }"#,
+            r#"mv -f "$t" "$f""#,
+            "__drover_engine_installed",
+        ];
+        let mut from = 0;
+        for step in order {
+            let found = command[from..].find(step);
+            assert!(found.is_some(), "{step} is missing or out of order");
+            from += found.unwrap();
+        }
+        assert_eq!(command.matches("mv ").count(), 1);
+        assert!(!command.contains("sudo"));
+        assert!(!command.contains("PATH="));
+        assert!(!command.contains("mkdir"));
     }
 
     #[test]
@@ -503,5 +657,188 @@ mod tests {
             read_install(&answer(0, other)).unwrap_err().code(),
             "engine_version"
         );
+    }
+
+    #[cfg(unix)]
+    mod on_a_machine {
+        use super::*;
+        use std::fs;
+        use std::io::Write;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::path::PathBuf;
+        use std::process::{Command, Stdio};
+
+        const EARLIER: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.8.0 contract 1'\n";
+        const NEWER: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.9.0 contract 1'\n";
+
+        struct Machine(tempfile::TempDir);
+
+        impl Machine {
+            fn with_an_engine(engine: &[u8]) -> Self {
+                let machine = Self(tempfile::tempdir().unwrap());
+                fs::create_dir_all(machine.file().parent().unwrap()).unwrap();
+                fs::write(machine.file(), engine).unwrap();
+                fs::set_permissions(machine.file(), fs::Permissions::from_mode(0o700)).unwrap();
+                machine
+            }
+
+            fn file(&self) -> PathBuf {
+                self.0
+                    .path()
+                    .join(".local/share/drover/engine/drover-engine")
+            }
+
+            fn receives(&self, script: &str, upload: &[u8]) -> ExecOutput {
+                let mut shell = Command::new("/bin/sh")
+                    .arg("-c")
+                    .arg(script)
+                    .env("HOME", self.0.path())
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let mut input = shell.stdin.take().unwrap();
+                if let Err(error) = input.write_all(upload) {
+                    assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+                }
+                drop(input);
+                let output = shell.wait_with_output().unwrap();
+                ExecOutput {
+                    status: output.status.code().map(|code| code as u32),
+                    stdout: String::from_utf8(output.stdout).unwrap(),
+                    stderr: String::from_utf8(output.stderr).unwrap(),
+                }
+            }
+
+            fn says(&self, script: &str) -> String {
+                self.receives(script, b"").stdout
+            }
+
+            fn folder(&self) -> Vec<String> {
+                let entries = fs::read_dir(self.file().parent().unwrap()).unwrap();
+                entries
+                    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                    .collect()
+            }
+
+            fn identity(&self) -> (u64, Vec<u8>) {
+                let file = self.file();
+                (
+                    fs::symlink_metadata(&file).unwrap().ino(),
+                    fs::read(&file).unwrap(),
+                )
+            }
+        }
+
+        fn digest(bytes: &[u8]) -> String {
+            use sha2::{Digest, Sha256};
+            Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect()
+        }
+
+        fn replacement(upload: &[u8], installed: Version) -> String {
+            replace_command(&digest(upload), installed, "0.9.0").unwrap()
+        }
+
+        #[test]
+        fn an_older_engine_is_replaced_by_the_one_that_was_checked() {
+            let machine = Machine::with_an_engine(EARLIER);
+            let survey = machine.says(&survey_command());
+            assert!(survey.starts_with("__drover_engine_present|drover-engine 0.8.0 contract 1\n"));
+            let output = machine.receives(&replacement(NEWER, (0, 8, 0)), NEWER);
+            assert_eq!(
+                output.stdout,
+                "__drover_engine_installed|drover-engine 0.9.0 contract 1\n"
+            );
+            assert!(read_install(&output).is_ok());
+            assert_eq!(fs::read(machine.file()).unwrap(), NEWER);
+            let rights = fs::metadata(machine.file()).unwrap().permissions().mode();
+            assert_eq!(rights & 0o7777, 0o700);
+            assert_eq!(machine.folder(), ["drover-engine"]);
+        }
+
+        #[test]
+        fn a_replacement_that_fails_leaves_the_engine_in_place_untouched() {
+            let machine = Machine::with_an_engine(EARLIER);
+            let kept = machine.identity();
+            let other_contract: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.9.0 contract 2'\n";
+            let other_version: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.9.1 contract 1'\n";
+            let silent: &[u8] = b"#!/bin/sh\nexit 0\n";
+            let failing: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.9.0 contract 1'\nexit 1\n";
+            let not_a_program: &[u8] = b"\x7fELF and nothing that runs";
+            let truncated = replace_command(&digest(NEWER), (0, 8, 0), "0.9.0").unwrap();
+            let attempts = [
+                (
+                    truncated,
+                    &NEWER[..NEWER.len() / 2],
+                    "copy on the machine differs",
+                ),
+                (
+                    replacement(other_contract, (0, 8, 0)),
+                    other_contract,
+                    "could not run",
+                ),
+                (
+                    replacement(other_version, (0, 8, 0)),
+                    other_version,
+                    "could not run",
+                ),
+                (replacement(silent, (0, 8, 0)), silent, "could not run"),
+                (replacement(failing, (0, 8, 0)), failing, "could not run"),
+                (
+                    replacement(not_a_program, (0, 8, 0)),
+                    not_a_program,
+                    "could not run",
+                ),
+                (
+                    replacement(NEWER, (0, 7, 0)),
+                    NEWER,
+                    "not the one that was found",
+                ),
+            ];
+            for (script, upload, reason) in attempts {
+                let output = machine.receives(&script, upload);
+                let refused = read_install(&output).unwrap_err();
+                assert_eq!(refused.code(), "engine_install_failed");
+                assert!(refused.to_string().contains(reason), "{refused} {reason}");
+                assert_eq!(machine.identity(), kept, "{reason}");
+                assert_eq!(machine.folder(), ["drover-engine"], "{reason}");
+            }
+        }
+
+        #[test]
+        fn a_replacement_installs_nothing_where_no_engine_file_is() {
+            let machine = Machine::with_an_engine(EARLIER);
+            let aside = machine.0.path().join("aside");
+            fs::rename(machine.file(), &aside).unwrap();
+            let script = replacement(NEWER, (0, 8, 0));
+            let refused = read_install(&machine.receives(&script, NEWER)).unwrap_err();
+            assert!(refused.to_string().contains("no longer there"), "{refused}");
+            assert!(machine.folder().is_empty());
+            std::os::unix::fs::symlink(&aside, machine.file()).unwrap();
+            let refused = read_install(&machine.receives(&script, NEWER)).unwrap_err();
+            assert!(refused.to_string().contains("no longer there"), "{refused}");
+            assert_eq!(fs::read(&aside).unwrap(), EARLIER);
+            assert_eq!(machine.folder(), ["drover-engine"]);
+            let bare = Machine(tempfile::tempdir().unwrap());
+            let refused = read_install(&bare.receives(&script, NEWER)).unwrap_err();
+            assert_eq!(refused.code(), "engine_install_failed");
+            assert!(!bare.0.path().join(".local").exists());
+        }
+
+        #[test]
+        fn surveying_and_installing_where_an_engine_is_change_nothing() {
+            let machine = Machine::with_an_engine(EARLIER);
+            let kept = machine.identity();
+            machine.says(&survey_command());
+            let install = install_command(&digest(NEWER)).unwrap();
+            let refused = read_install(&machine.receives(&install, NEWER)).unwrap_err();
+            assert!(refused.to_string().contains("placed there meanwhile"));
+            assert_eq!(machine.identity(), kept);
+            assert_eq!(machine.folder(), ["drover-engine"]);
+        }
     }
 }

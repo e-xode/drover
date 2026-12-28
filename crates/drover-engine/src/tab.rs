@@ -4,6 +4,7 @@ use crate::outbox::{locked, Outbox};
 use crate::procfs::{agent_of, directory_of, group_lives_in, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
+use crate::status::{News, Records, QUERY_REPLY};
 use rustix::event::Timespec;
 use rustix::event::{poll, PollFd, PollFlags};
 use rustix::io::{ioctl_fionbio, Errno};
@@ -36,6 +37,12 @@ pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+fn now_in_milliseconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
 struct Subscriber {
@@ -133,6 +140,7 @@ pub struct Tab {
     mirror: Mutex<Mirror>,
     settled: Condvar,
     facts: Mutex<Facts>,
+    status: Mutex<Records>,
     activity: AtomicU64,
     attached: AtomicUsize,
 }
@@ -181,6 +189,7 @@ impl Tab {
                 title: String::new(),
                 order,
             }),
+            status: Mutex::new(Records::default()),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
         };
@@ -282,14 +291,43 @@ impl Tab {
         while !rest.is_empty() {
             let mut mirror = locked(&self.mirror);
             let used = mirror.absorb(rest);
+            let news = mirror.emulator.take_news();
             let settled = !mirror.emulator.synchronized();
             drop(mirror);
             if settled {
                 self.settled.notify_all();
             }
+            if !news.is_empty() {
+                self.take_note(news);
+            }
             rest = &rest[used..];
         }
         self.activity.store(now(), Ordering::Relaxed);
+    }
+
+    fn take_note(&self, news: News) {
+        if !news.reports.is_empty() {
+            let (front, at) = (self.foreground(), now_in_milliseconds());
+            let mut status = locked(&self.status);
+            for report in news.reports {
+                status.apply(report, front, at);
+            }
+        }
+        if news.asked {
+            self.answer_the_query();
+        }
+    }
+
+    fn answer_the_query(&self) {
+        let Some(master) = self.master() else {
+            return;
+        };
+        match (&*master).write(QUERY_REPLY) {
+            Ok(written) if written == QUERY_REPLY.len() => {}
+            Ok(_) => report(Failure::Io(ErrorKind::WriteZero)),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(error) => report_unless_closed(&error),
+        }
     }
 
     fn wait_for_room(&self, master: &File) -> io::Result<()> {
@@ -444,9 +482,10 @@ impl Tab {
     pub fn row(&self, name: &str) -> String {
         let foreground = self.foreground();
         let directory = self.current_directory(foreground);
+        let state = locked(&self.status).line(name, foreground);
         let facts = locked(&self.facts);
         format!(
-            "{ROW_MARKER}|{name}|{}|{}|{}|{}|{}|{}|{}|{}\n",
+            "{ROW_MARKER}|{name}|{}|{}|{}|{}|{}|{}|{}|{}\n{state}",
             self.attached.load(Ordering::Relaxed),
             self.activity.load(Ordering::Relaxed),
             self.created,

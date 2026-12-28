@@ -12,6 +12,7 @@ pub const NO_DIRECTORY_MARKER: &str = "__drover_no_directory";
 pub const NAME_TAKEN_MARKER: &str = "__drover_name_taken";
 const NOW_MARKER: &str = "__drover_now";
 const SESSION_MARKER: &str = "//";
+const STATE_MARKER: &str = "//state";
 const TMUX_ROWS_MARKER: &str = "__drover_tmux";
 const FOREGROUND_MARKER: &str = "__drover_foreground";
 const STARTING_SECONDS: u64 = 10;
@@ -72,6 +73,71 @@ pub fn started_in_tmux(output: &str) -> bool {
     marks(output, TMUX_ROWS_MARKER)
 }
 
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum StateName {
+    Working,
+    Waiting,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum StateKind {
+    Permission,
+    Question,
+    Auth,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct TabState {
+    pub name: StateName,
+    pub kind: Option<StateKind>,
+    pub since: u64,
+}
+
+fn state_name(word: &str) -> Option<StateName> {
+    match word {
+        "working" => Some(StateName::Working),
+        "waiting" => Some(StateName::Waiting),
+        "done" => Some(StateName::Done),
+        "failed" => Some(StateName::Failed),
+        _ => None,
+    }
+}
+
+fn state_kind(word: &str) -> Option<StateKind> {
+    match word {
+        "permission" => Some(StateKind::Permission),
+        "question" => Some(StateKind::Question),
+        "auth" => Some(StateKind::Auth),
+        _ => None,
+    }
+}
+
+fn read_state(line: &str) -> Option<(&str, TabState)> {
+    let record = line.strip_prefix(STATE_MARKER)?.strip_prefix('|')?;
+    let fields: Vec<&str> = record.split('|').collect();
+    let [tab, word, kind, since] = fields[..] else {
+        return None;
+    };
+    let name = state_name(word)?;
+    let kind = state_kind(kind).filter(|_| name == StateName::Waiting);
+    let since = since.parse().ok()?;
+    Some((tab, TabState { name, kind, since }))
+}
+
+fn note_state(sessions: &mut [Session], line: &str) {
+    let Some((name, state)) = read_state(line) else {
+        return;
+    };
+    let mut tabs = sessions.iter_mut().flat_map(|session| &mut session.tabs);
+    if let Some(tab) = tabs.find(|tab| tab.engine && tab.tmux_name == name) {
+        tab.state = Some(state);
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Tab {
@@ -83,6 +149,7 @@ pub struct Tab {
     pub title: String,
     pub directory: String,
     pub engine: bool,
+    pub state: Option<TabState>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -99,6 +166,7 @@ pub struct Session {
 pub struct Listing {
     pub sessions: Vec<Session>,
     pub engine: Option<CoreError>,
+    pub outdated: bool,
 }
 
 pub fn list_command(offered: Option<&str>) -> String {
@@ -175,6 +243,9 @@ pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
     let mut from_engine = true;
     for line in output.lines() {
         from_engine &= line.trim() != TMUX_ROWS_MARKER;
+        if from_engine {
+            note_state(&mut sessions, line);
+        }
         let Some(record) = line
             .strip_prefix(SESSION_MARKER)
             .and_then(|rest| rest.strip_prefix('|'))
@@ -208,6 +279,7 @@ pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
             title: title.to_string(),
             directory: directory.to_string(),
             engine: from_engine,
+            state: None,
         };
         let order = order.parse().ok().filter(|position| *position > 0);
         match sessions.iter_mut().find(|s| s.name == tab_name.session) {
@@ -231,7 +303,12 @@ pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
     label_sessions(&mut sessions);
     sessions.sort_by_key(|session| session.order.unwrap_or(u32::MAX));
-    Ok(Listing { sessions, engine })
+    let outdated = engine.is_none() && engine_cli::outdated(output);
+    Ok(Listing {
+        sessions,
+        engine,
+        outdated,
+    })
 }
 
 pub fn next_automatic_name(sessions: &[Session]) -> String {
@@ -687,7 +764,7 @@ mod tests {
             engine_cli::locate()
         );
         assert!(guard.starts_with(
-            "e=\"$HOME/.local/share/drover/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e \"$e\" ]; then x=unusable; e=; else e=; fi; held() { _s=\"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}\"; _s=\"${_s%/}/drover-$(id -u)\"; [ -d \"$_s\" ] && [ -O \"$_s\" ] && [ -S \"$_s/engine.sock\" ] && [ -O \"$_s/engine.sock\" ] && [ -r /proc/net/unix ] || return 1; while read -r _a _b _c _f _t _g _i _p; do [ \"$_f\" != 00010000 ] || [ \"$_p\" != \"$_s/engine.sock\" ] || return 0; done < /proc/net/unix; return 1; }; [ -n \"$e\" ] || [ \"$x\" = other ] || ! held || x=lost; own() {"
+            "e=\"$HOME/.local/share/drover/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e \"$e\" ]; then x=unusable; e=; else e=; fi; held() { _s=\"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}\"; _s=\"${_s%/}/drover-$(id -u)\"; [ -d \"$_s\" ] && [ -O \"$_s\" ] && [ -r /proc/net/unix ] || return 1; for _k in \"$_s/engine.sock\" \"$_s/2/engine.sock\"; do [ -S \"$_k\" ] && [ -O \"$_k\" ] || continue; while read -r _a _b _c _f _t _g _i _p; do [ \"$_f\" != 00010000 ] || [ \"$_p\" != \"$_k\" ] || return 0; done < /proc/net/unix; done; return 1; }; [ -n \"$e\" ] || [ \"$x\" = other ] || ! held || x=lost; own() {"
         ));
         let commands = [
             title_command("drv_api_bash_1", "a").unwrap(),
@@ -803,6 +880,98 @@ mod tests {
         assert!(!started_in_tmux(""));
     }
 
+    #[test]
+    fn a_state_is_read_for_a_tab_the_engine_listed_and_for_no_other() {
+        let output = "__drover_engine|drover-engine 0.9.0 contract 1\n\
+            //|drv_api_claude_1|1|990|100|/dev/pts/3|claude|2||/srv/a|b\n\
+            //state|drv_api_claude_1|waiting|permission|1767000000123\n\
+            //|drv_api_bash_2|0|1000|998|/dev/pts/4||2||/srv/api\n\
+            //state|drv_api_bash_2|done|question|42\n\
+            //|drv_api_bash_3|0|1000|998|/dev/pts/5||2||/srv/api\n\
+            //state|drv_api_bash_3|sleeping||42\n\
+            //state|drv_api_bash_3|working||soon\n\
+            //state|drv_api_bash_3|working||42|more\n\
+            //state|drv_api_bash_3|working|42\n\
+            //state |drv_api_bash_3|working||42\n\
+            //state|drv_ghost_bash_1|working||42\n\
+            //state|drv_old_bash_1|failed||42\n\
+            //|drv_api_bash_4|0|1000|998|/dev/pts/6||2||/srv/api\n\
+            //state|drv_api_bash_4|failed||7\n\
+            //state|drv_api_bash_4|working|auth|8\n\
+            __drover_now|1000\n\
+            __drover_tmux\n\
+            //|drv_old_bash_1|0|940|1|/dev/pts/9|bash|||/home/dev\n\
+            //state|drv_old_bash_1|working||42\n\
+            //state|drv_api_bash_3|working||42\n\
+            __drover_now|1000\n";
+        let listed = parse_list(output).unwrap();
+        assert!(!listed.outdated);
+        let names: Vec<&str> = listed.sessions.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["api", "old"]);
+        let api = &listed.sessions[0].tabs;
+        assert_eq!(api.len(), 4);
+        assert_eq!(api[0].directory, "/srv/a|b");
+        assert_eq!(
+            api[0].state,
+            Some(TabState {
+                name: StateName::Waiting,
+                kind: Some(StateKind::Permission),
+                since: 1_767_000_000_123,
+            })
+        );
+        assert_eq!(
+            api[1].state,
+            Some(TabState {
+                name: StateName::Done,
+                kind: None,
+                since: 42,
+            })
+        );
+        assert_eq!(api[2].state, None);
+        assert_eq!(
+            api[3].state,
+            Some(TabState {
+                name: StateName::Working,
+                kind: None,
+                since: 8,
+            })
+        );
+        assert_eq!(listed.sessions[1].tabs[0].state, None);
+        assert_eq!(
+            serde_json::to_value(&api[0]).unwrap()["state"],
+            serde_json::json!({ "name": "waiting", "kind": "permission", "since": 1_767_000_000_123_u64 })
+        );
+        assert_eq!(
+            serde_json::to_value(&api[1]).unwrap()["state"],
+            serde_json::json!({ "name": "done", "kind": null, "since": 42 })
+        );
+        assert!(serde_json::to_value(&api[2]).unwrap()["state"].is_null());
+    }
+
+    #[test]
+    fn an_engine_older_than_the_needed_one_is_outdated_and_blocks_nothing() {
+        let rows = "//|drv_api_bash_1|0|1|1|/dev/pts/3||||/srv\n__drover_now|5\n";
+        let older = parse_list(&format!(
+            "__drover_engine|drover-engine 0.8.0 contract 1\n{rows}"
+        ))
+        .unwrap();
+        assert!(older.outdated && older.engine.is_none());
+        assert_eq!(older.sessions[0].tabs[0].state, None);
+        let listed = serde_json::to_value(&older).unwrap();
+        assert_eq!(listed["outdated"], true);
+        assert!(listed["engine"].is_null());
+        let needed = parse_list(&format!(
+            "__drover_engine|drover-engine 0.9.0 contract 1\n{rows}"
+        ))
+        .unwrap();
+        assert!(!needed.outdated);
+        assert!(!parse_list(rows).unwrap().outdated);
+        let unreachable =
+            parse_list("__drover_engine|drover-engine 0.8.0 contract 1\n__drover_engine_failed\n")
+                .unwrap();
+        assert!(!unreachable.outdated && unreachable.engine.is_some());
+    }
+
     #[cfg(unix)]
     mod on_a_machine {
         use super::*;
@@ -891,6 +1060,13 @@ mod tests {
             fn with_a_daemon_socket(self) -> (Self, UnixListener) {
                 let folder = self.runtime_folder();
                 fs::create_dir(&folder).unwrap();
+                let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
+                (self, socket)
+            }
+
+            fn with_a_daemon_socket_of_the_newer_generation(self) -> (Self, UnixListener) {
+                let folder = self.runtime_folder().join("2");
+                fs::create_dir_all(&folder).unwrap();
                 let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
                 (self, socket)
             }
@@ -1193,6 +1369,19 @@ mod tests {
             }
             assert_eq!(beside.tmux_tabs(), ["drv_old_bash_1"]);
             beside.keeps_its_tmux_tab_usable();
+        }
+
+        #[test]
+        fn a_daemon_of_the_newer_generation_whose_file_is_gone_is_not_reported_as_gone() {
+            let (machine, socket) =
+                Machine::new(None, true).with_a_daemon_socket_of_the_newer_generation();
+            assert_eq!(machine.shows(OFFERED), shown(&["old"], Some("engine_lost")));
+            assert_eq!(machine.creates("drv_x_bash_1", OFFERED), Err("engine_lost"));
+            drop(socket);
+            assert_eq!(
+                machine.shows(OFFERED),
+                shown(&["old"], Some("engine_required"))
+            );
         }
 
         #[test]

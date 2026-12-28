@@ -591,13 +591,19 @@ impl Drover {
         machine_id: &str,
         engine: &BundledEngine,
     ) -> Result<(), CoreError> {
-        let command = through_sh(&engine_cli::install_command(engine.sha256)?);
+        let install = engine_cli::install_command(engine.sha256)?;
         let survey = self.run(machine_id, &engine_cli::survey_command()).await?;
-        if engine_cli::read_survey(&survey, engine.system)? == Survey::Installed {
-            return Ok(());
-        }
+        let command = match engine_cli::read_survey(&survey, engine.system, engine.version)? {
+            Survey::Installed => return Ok(()),
+            Survey::Absent => install,
+            Survey::Replaceable(installed) => {
+                engine_cli::replace_command(engine.sha256, installed, engine.version)?
+            }
+        };
         let connection = self.connection(machine_id).await?;
-        let output = connection.upload(&command, engine.binary.to_vec()).await?;
+        let output = connection
+            .upload(&through_sh(&command), engine.binary.to_vec())
+            .await?;
         engine_cli::read_install(&output)
     }
 
@@ -742,6 +748,7 @@ impl Drover {
             title: String::new(),
             directory: directory.unwrap_or_default().to_string(),
             engine: !tmux::started_in_tmux(&output),
+            state: None,
         })
     }
 

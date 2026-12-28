@@ -6,6 +6,31 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A tab kept by the Drover engine tells what its program reports about itself: working, waiting
+  for you (a permission, a question, a sign-in), finished or failed. Claude Code and OpenCode 2
+  report it through the Program Status Protocol (OSC 7501); a shell, an older agent or a `tmux`
+  tab reports nothing and shows no state. The engine keeps the state only, never the text of a
+  message, and a state that says "working" or "waiting" ends with the program that reported it.
+  States come with the list of sessions, so up to five seconds late.
+- An engine installed by an earlier version can be updated: Drover knows when the engine of a
+  machine is older than it needs, and the click that installs the engine replaces it, for that
+  machine, once the new file has been checked there. Nothing is replaced without that click, by an
+  older engine or by one meant for another version of Drover. Until then everything keeps working,
+  without states.
+- Tabs that were open before the update stay open, usable and kept by the engine that started
+  them, so they show no state until they are closed; tabs opened afterwards are kept by the new
+  one. Both are listed together.
+
+### Changed
+
+- The engine answers a program that asks whether it understands status reports, with the fixed
+  reply of the protocol, on that program's input. It is the only thing the engine ever writes to a
+  program, and nothing is added to what the program displays.
+- A running engine now keeps its socket in `/tmp/drover-<uid>/2/`. The folder
+  `/tmp/drover-<uid>/` itself is still the one of an engine started by Drover 0.7.0 or 0.8.0.
+
 ## [0.8.0] - 2026-12-28
 
 ### Changed

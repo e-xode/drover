@@ -7,6 +7,7 @@ use crate::protocol::{
 use crate::pty::{size_of, OWN_EXECUTABLE};
 use crate::runtime::Runtime;
 use rustix::termios::{isatty, tcgetattr, tcsetattr, OptionalActions};
+use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::Shutdown;
@@ -23,6 +24,7 @@ const REACH_ATTEMPTS: u32 = 150;
 const REPLY_PATIENCE: Duration = Duration::from_secs(10);
 const REACH_PAUSE: Duration = Duration::from_millis(20);
 const INPUT_SIZE: usize = 16 * 1024;
+const PUMP_SIZE: usize = 64 * 1024;
 
 fn exchange(mut stream: UnixStream, request: &Request) -> Result<String, Failure> {
     stream.set_read_timeout(Some(REPLY_PATIENCE))?;
@@ -52,13 +54,9 @@ fn reach(runtime: &Runtime) -> Result<UnixStream, Failure> {
     Err(Failure::Unreachable)
 }
 
-pub fn ask(request: &Request) -> Result<String, Failure> {
-    exchange(reach(&Runtime::locate()?)?, request)
-}
-
-fn start_daemon() -> Result<(), Failure> {
+fn start_daemon(runtime: &Runtime) -> Result<(), Failure> {
     let mut daemon = Command::new(OWN_EXECUTABLE)
-        .arg(SERVE_COMMAND)
+        .args(runtime.serving())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -76,7 +74,7 @@ fn start_daemon() -> Result<(), Failure> {
 fn reach_starting(runtime: &Runtime) -> Result<UnixStream, Failure> {
     match reach(runtime) {
         Err(Failure::NotRunning) => {
-            start_daemon()?;
+            start_daemon(runtime)?;
             reach(runtime)
         }
         reached => reached,
@@ -89,12 +87,138 @@ pub fn ensure_running() -> Result<String, Failure> {
     reach_starting(&runtime).map(|_| format!("{READY}\n"))
 }
 
-pub fn ask_starting(request: &Request) -> Result<String, Failure> {
-    let runtime = Runtime::locate()?;
-    runtime.create()?;
-    match exchange(reach_starting(&runtime)?, request) {
-        Err(Failure::Protocol | Failure::Io(_)) => exchange(reach_starting(&runtime)?, request),
+fn unless_absent(reply: Result<String, Failure>) -> Result<Option<String>, Failure> {
+    match reply {
+        Ok(body) => Ok(Some(body)),
+        Err(Failure::NotRunning) => Ok(None),
+        Err(failure) => Err(failure),
+    }
+}
+
+fn stopped(request: &Request, reply: Result<String, Failure>) -> Result<String, Failure> {
+    match reply {
+        Err(Failure::Protocol | Failure::Io(_)) if *request == Request::Stop => Ok(String::new()),
         reply => reply,
+    }
+}
+
+type Joined = (UnixStream, BufReader<UnixStream>);
+
+fn join(reached: Result<UnixStream, Failure>, request: &Request) -> Result<Joined, Failure> {
+    let mut stream = reached?;
+    stream.write_all(request.encode().as_bytes())?;
+    let mut downstream = BufReader::new(stream.try_clone()?);
+    read_reply(&mut downstream)?;
+    Ok((stream, downstream))
+}
+
+pub struct Daemons {
+    current: Runtime,
+    earlier: Runtime,
+    earlier_left: Cell<bool>,
+}
+
+impl Daemons {
+    pub fn new(current: Runtime, earlier: Runtime) -> Self {
+        Self {
+            current,
+            earlier,
+            earlier_left: Cell::new(false),
+        }
+    }
+
+    pub fn locate() -> Result<Self, Failure> {
+        Ok(Self::new(Runtime::locate()?, Runtime::earlier()?))
+    }
+
+    fn reach_earlier(&self) -> Result<UnixStream, Failure> {
+        if self.earlier_left.get() {
+            return Err(Failure::NotRunning);
+        }
+        let reached = reach(&self.earlier);
+        self.earlier_left
+            .set(matches!(reached, Err(Failure::NotRunning)));
+        reached
+    }
+
+    fn ask_current(&self, request: &Request) -> Result<String, Failure> {
+        exchange(reach(&self.current)?, request)
+    }
+
+    fn ask_earlier(&self, request: &Request) -> Result<String, Failure> {
+        exchange(self.reach_earlier()?, request)
+    }
+
+    fn ask_the_owner(&self, request: &Request) -> Result<String, Failure> {
+        match self.ask_current(request) {
+            Err(Failure::UnknownTab | Failure::NotRunning) => self.ask_earlier(request),
+            reply => reply,
+        }
+    }
+
+    fn ask_both(&self, request: &Request) -> Result<String, Failure> {
+        let current = unless_absent(stopped(request, self.ask_current(request)))?;
+        let earlier = unless_absent(stopped(request, self.ask_earlier(request)))?;
+        match (current, earlier) {
+            (None, None) => Err(Failure::NotRunning),
+            (current, earlier) => Ok(current.into_iter().chain(earlier).collect()),
+        }
+    }
+
+    fn holds(&self, name: &str) -> Result<bool, Failure> {
+        match self.ask_the_owner(&Request::Has(name.to_string())) {
+            Ok(_) => Ok(true),
+            Err(Failure::UnknownTab | Failure::NotRunning) => Ok(false),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    fn rename(&self, pairs: &[(String, String)]) -> Result<String, Failure> {
+        for (_, renamed) in pairs {
+            if self.holds(renamed)? {
+                return Err(Failure::NameTaken);
+            }
+        }
+        self.ask_both(&Request::Rename(pairs.to_vec()))
+    }
+
+    fn create(&self, name: &str, request: &Request) -> Result<String, Failure> {
+        match self.ask_earlier(&Request::Has(name.to_string())) {
+            Ok(_) => return Err(Failure::NameTaken),
+            Err(Failure::UnknownTab | Failure::NotRunning) => {}
+            Err(failure) => return Err(failure),
+        }
+        self.current.create()?;
+        match exchange(reach_starting(&self.current)?, request) {
+            Err(Failure::Protocol | Failure::Io(_)) => {
+                exchange(reach_starting(&self.current)?, request)
+            }
+            reply => reply,
+        }
+    }
+
+    pub fn ask(&self, request: &Request) -> Result<String, Failure> {
+        match request {
+            Request::List | Request::Order { .. } | Request::Stop => self.ask_both(request),
+            Request::Rename(pairs) => self.rename(pairs),
+            Request::New { name, .. } => self.create(name, request),
+            Request::Has(_) | Request::Kill(_) | Request::Title { .. } => {
+                self.ask_the_owner(request)
+            }
+            Request::Attach { .. } | Request::Version => Err(Failure::Protocol),
+        }
+    }
+
+    fn join(&self, request: &Request) -> Result<Joined, Failure> {
+        match join(reach(&self.current), request) {
+            Err(Failure::UnknownTab | Failure::NotRunning) => {
+                match join(self.reach_earlier(), request) {
+                    Err(Failure::NotRunning) => Err(Failure::UnknownTab),
+                    joined => joined,
+                }
+            }
+            joined => joined,
+        }
     }
 }
 
@@ -150,28 +274,22 @@ fn relay(
     Ok(())
 }
 
+fn own(descriptor: impl AsFd) -> Result<File, Failure> {
+    Ok(File::from(descriptor.as_fd().try_clone_to_owned()?))
+}
+
 pub fn attach(name: String, history: u32) -> Result<(), Failure> {
-    let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
-    let output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    let (input, output) = (own(io::stdin())?, own(io::stdout())?);
     if !isatty(&input) {
         return Err(Failure::NotATerminal);
     }
     let size = size_of(&input)?;
-    let mut stream = match reach(&Runtime::locate()?) {
-        Err(Failure::NotRunning) => return Err(Failure::UnknownTab),
-        reached => reached?,
+    let request = Request::Attach {
+        name,
+        size,
+        history,
     };
-    stream.write_all(
-        Request::Attach {
-            name,
-            size,
-            history,
-        }
-        .encode()
-        .as_bytes(),
-    )?;
-    let mut downstream = BufReader::new(stream.try_clone()?);
-    read_reply(&mut downstream)?;
+    let (stream, downstream) = Daemons::locate()?.join(&request)?;
     let cooked = tcgetattr(&input)?;
     let mut raw = cooked.clone();
     raw.make_raw();
@@ -179,4 +297,37 @@ pub fn attach(name: String, history: u32) -> Result<(), Failure> {
     let relayed = relay(&input, output, stream, downstream, size);
     tcsetattr(&input, OptionalActions::Now, &cooked)?;
     relayed
+}
+
+fn pump(mut source: impl Read, mut sink: impl Write) -> io::Result<()> {
+    let mut buffer = vec![0u8; PUMP_SIZE];
+    loop {
+        match source.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(read) => sink.write_all(&buffer[..read])?,
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn forward_frames(input: File, upstream: UnixStream) {
+    if let Err(error) = pump(input, &upstream) {
+        report_unless_closed(&error);
+    }
+    if let Err(error) = upstream.shutdown(Shutdown::Write) {
+        report_unless_closed(&error);
+    }
+}
+
+pub fn attach_framed(name: String, size: Size, history: u32) -> Result<(), Failure> {
+    let (input, output) = (own(io::stdin())?, own(io::stdout())?);
+    let request = Request::Attach {
+        name,
+        size,
+        history,
+    };
+    let (stream, downstream) = Daemons::locate()?.join(&request)?;
+    thread::Builder::new().spawn(move || forward_frames(input, stream))?;
+    Ok(pump(downstream, output)?)
 }

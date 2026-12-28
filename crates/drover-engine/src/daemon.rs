@@ -270,7 +270,7 @@ impl Engine {
             Request::Order { position, names } => self.order(position, &names),
             Request::Rename(pairs) => self.rename(&pairs)?,
             Request::Stop => self.stop(),
-            Request::Attach { .. } => return Err(Failure::Protocol),
+            Request::Attach { .. } | Request::Version => return Err(Failure::Protocol),
         }
         Ok(String::new())
     }

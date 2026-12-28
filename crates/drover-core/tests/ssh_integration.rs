@@ -5,7 +5,7 @@ use drover_core::machines::{KeyFileChoice, MachineChange, MachineTest, NewMachin
 use drover_core::names::TabKind;
 use drover_core::shelf::KeyShelf;
 use drover_core::ssh::{parse_host_key, Connection};
-use drover_core::tmux::Session;
+use drover_core::tmux::{Session, StateKind, StateName, TabState};
 use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
 use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
 use russh::keys::ssh_key::LineEnding;
@@ -735,7 +735,121 @@ async fn the_engine_is_installed_on_request_and_keeps_sessions(target: &Target) 
         return;
     };
     a_machine_without_tmux_gets_the_engine_only_when_asked(target, &engine).await;
+    an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(target, &engine).await;
     a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target).await;
+}
+
+const EARLIER_ENGINE: &str = r#"d="$HOME/.local/share/drover/engine"; mkdir -p "$d" && chmod 700 "$d" && printf '%s\n' '#!/bin/sh' 'case "$1" in version) echo "drover-engine 0.7.0 contract 1";; has|kill|title) exit 3;; esac' > "$d/drover-engine" && chmod 700 "$d/drover-engine" && echo placed"#;
+
+async fn tab_state(drover: &Drover, machine: &str, name: StateName) -> TabState {
+    let told = |session: &Session| {
+        session.tabs[0]
+            .state
+            .is_some_and(|state| state.name == name)
+    };
+    let session = wait_session(drover, machine, told).await;
+    session.tabs[0].state.unwrap()
+}
+
+async fn an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(
+    target: &Target,
+    engine: &BundledEngine,
+) {
+    let bare = bench(target, NO_TMUX_USER).await;
+    let drover = &bare.drover;
+    let machine = bare.machine.as_str();
+    let untouched = bare.says(FOOTPRINT).await;
+    assert_eq!(bare.says(EARLIER_ENGINE).await, "placed\n");
+    let identity = format!(
+        r#"stat -c '%i' {ENGINE_FILE}; sha256sum < {ENGINE_FILE}; ls -A "$HOME/.local/share/drover/engine""#
+    );
+    let earlier = bare.says(&identity).await;
+
+    let listed = drover.sessions_list(machine).await.unwrap();
+    assert!(listed.outdated && listed.engine.is_none() && listed.sessions.is_empty());
+    drover
+        .machine_test(bare.dir.path(), bare.test())
+        .await
+        .unwrap();
+    drover.machine_reconnect(machine).await.unwrap();
+    assert_eq!(bare.says(&identity).await, earlier);
+
+    let forged = BundledEngine {
+        system: engine.system,
+        version: engine.version,
+        binary: engine.binary,
+        sha256: kept("0".repeat(64)),
+    };
+    let truncated = BundledEngine {
+        system: engine.system,
+        version: engine.version,
+        binary: &engine.binary[..engine.binary.len() / 2],
+        sha256: engine.sha256,
+    };
+    let impostor: &'static [u8] = b"#!/bin/sh\necho drover-engine 9.9.9 contract 1\n";
+    let another_version = BundledEngine {
+        system: engine.system,
+        version: engine.version,
+        binary: impostor,
+        sha256: sha256_of(impostor),
+    };
+    for refused in [&forged, &truncated, &another_version] {
+        let refusal = drover
+            .engine_install_from(machine, refused)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal.code(), "engine_install_failed");
+        assert_eq!(bare.says(&identity).await, earlier);
+    }
+    let older = BundledEngine {
+        system: engine.system,
+        version: "0.6.0",
+        binary: engine.binary,
+        sha256: engine.sha256,
+    };
+    drover.engine_install_from(machine, &older).await.unwrap();
+    assert_eq!(bare.says(&identity).await, earlier);
+
+    drover.engine_install_from(machine, engine).await.unwrap();
+    let placed = format!(
+        r#"sha256sum < {ENGINE_FILE}; stat -c '%a' {ENGINE_FILE}; ls -A "$HOME/.local/share/drover/engine""#
+    );
+    assert_eq!(
+        bare.says(&placed).await,
+        format!("{}  -\n700\ndrover-engine\n", engine.sha256)
+    );
+    let replaced = bare.says(&identity).await;
+    drover.engine_install_from(machine, engine).await.unwrap();
+    assert_eq!(bare.says(&identity).await, replaced);
+
+    let created = drover.session_create(machine, 80, 24).await.unwrap();
+    let tab = created.tabs[0].tmux_name.clone();
+    assert!(created.tabs[0].engine && created.tabs[0].state.is_none());
+    let (sink, bytes, _) = collector();
+    let terminal = drover
+        .terminal_open(machine, &tab, 80, 24, sink)
+        .await
+        .unwrap();
+    type_in(
+        drover,
+        terminal,
+        "printf '\\033]7501;state=blocked:kind=question:msg=c2VjcmV0\\007'; echo told-$((40+2))\n",
+    )
+    .await;
+    assert!(wait_for(&bytes, "told-42").await);
+    let waiting = tab_state(drover, machine, StateName::Waiting).await;
+    assert_eq!(waiting.kind, Some(StateKind::Question));
+    let listing = bare.says(&format!("{ENGINE_FILE} list")).await;
+    assert!(listing.contains("|waiting|question|") && !listing.contains("c2VjcmV0"));
+    type_in(drover, terminal, "printf '\\033]7501;state=done\\007'\n").await;
+    let done = tab_state(drover, machine, StateName::Done).await;
+    assert!(done.kind.is_none() && done.since != waiting.since);
+    assert_eq!(tab_state(drover, machine, StateName::Done).await, done);
+    drover.terminal_close(terminal).await.unwrap();
+
+    bare.close_every_tab().await;
+    bare.remove_the_engine().await;
+    assert_eq!(bare.says(FOOTPRINT).await, untouched);
 }
 
 async fn refused_install(bare: &Bench, engine: &BundledEngine, untouched: &str) {
@@ -789,12 +903,14 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
 
     let forged = BundledEngine {
         system: engine.system,
+        version: engine.version,
         binary: engine.binary,
         sha256: kept("0".repeat(64)),
     };
     refused_install(&bare, &forged, &untouched).await;
     let truncated = BundledEngine {
         system: engine.system,
+        version: engine.version,
         binary: &engine.binary[..engine.binary.len() / 2],
         sha256: engine.sha256,
     };
@@ -802,12 +918,14 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
     let impostor: &'static [u8] = b"#!/bin/sh\necho drover-engine 9.9.9 contract 2\n";
     let other_contract = BundledEngine {
         system: engine.system,
+        version: engine.version,
         binary: impostor,
         sha256: sha256_of(impostor),
     };
     refused_install(&bare, &other_contract, &untouched).await;
     let malformed = BundledEngine {
         system: engine.system,
+        version: engine.version,
         binary: engine.binary,
         sha256: "0; touch /tmp/drover-injected",
     };
@@ -821,6 +939,7 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
     );
     let elsewhere = BundledEngine {
         system: "Linux aarch64",
+        version: engine.version,
         binary: engine.binary,
         sha256: engine.sha256,
     };
@@ -1099,7 +1218,7 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
 async fn an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothing(dev: &Bench) {
     let drover = &dev.drover;
     let machine = dev.machine.as_str();
-    let listening = r#"grep -c " 00010000 .* /tmp/drover-$(id -u)/engine.sock$" /proc/net/unix"#;
+    let listening = r#"grep -c " 00010000 .* /tmp/drover-$(id -u)/2/engine.sock$" /proc/net/unix"#;
     assert_eq!(dev.says(listening).await, "1\n");
     let every_tab = dev.tabs().await;
     let gone = format!("rm {ENGINE_FILE} && echo gone");
@@ -1131,7 +1250,7 @@ async fn an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothin
     assert_eq!(dev.tabs().await, every_tab);
     assert_eq!(dev.says(&gone).await, "gone\n");
 
-    let killed = r#"pkill -9 -u "$(id -u)" -f '^/proc/self/exe serve$'; sleep 1; [ -S "/tmp/drover-$(id -u)/engine.sock" ] && echo stale; grep -c " /tmp/drover-$(id -u)/engine.sock$" /proc/net/unix"#;
+    let killed = r#"pkill -9 -u "$(id -u)" -f '^/proc/self/exe serve 2$'; sleep 1; [ -S "/tmp/drover-$(id -u)/2/engine.sock" ] && echo stale; grep -c " /tmp/drover-$(id -u)/2/engine.sock$" /proc/net/unix"#;
     assert_eq!(dev.says(killed).await, "stale\n0\n");
     assert_eq!(engine_state(drover, machine).await, Some("engine_required"));
     assert_eq!(dev.tabs().await, ["drv_mixed_bash_1"]);
