@@ -188,7 +188,9 @@ mod tests {
     use super::*;
     use crate::history::{BYTES_MAX, LINES_MAX, LINE_MAX};
     use crate::status::{Report, Reported};
+    #[cfg(target_os = "linux")]
     use std::fs;
+    #[cfg(target_os = "linux")]
     use std::time::Instant;
     use vt100::capture::{basic_formatted_to_plain, BasicFormattedCaptureRange};
 
@@ -234,6 +236,7 @@ mod tests {
         (output, lines)
     }
 
+    #[cfg(target_os = "linux")]
     fn thread_cpu_seconds() -> f64 {
         let stat = fs::read_to_string("/proc/thread-self/stat").unwrap();
         let fields: Vec<&str> = stat
@@ -361,6 +364,7 @@ mod tests {
         assert!(emulator.history().bytes() <= BYTES_MAX);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn measures_throughput_and_memory_of_a_full_history() {
         let mut emulator = Emulator::new(Size {

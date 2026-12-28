@@ -5,8 +5,13 @@ edition.workspace = true
 publish = false
 license.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
 vt100 = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+drover-winsys = { path = "../drover-winsys" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["event", "fs", "net", "process", "pty", "stdio", "termios"] }
 
 [dev-dependencies]

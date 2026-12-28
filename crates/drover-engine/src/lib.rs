@@ -1,20 +1,19 @@
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 #![forbid(unsafe_code)]
 
 pub mod cli;
-pub mod client;
-pub mod daemon;
 pub mod emulator;
 pub mod failure;
 pub mod history;
+pub mod mirror;
 pub mod names;
 pub mod outbox;
-pub mod procfs;
+mod platform;
 pub mod protocol;
-pub mod pty;
-pub mod runtime;
 pub mod scanner;
 pub mod status;
-pub mod tab;
+pub mod windows_text;
+
+pub use platform::*;
 
 pub const CONTRACT: u32 = 1;

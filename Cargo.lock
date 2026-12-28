@@ -1166,9 +1166,17 @@ name = "drover-engine"
 version = "0.9.0"
 dependencies = [
  "drover-core",
+ "drover-winsys",
  "rustix",
  "tempfile",
  "vt100",
+]
+
+[[package]]
+name = "drover-winsys"
+version = "0.9.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

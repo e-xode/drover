@@ -15,10 +15,11 @@ pub enum Failure {
     NotRunning,
     Unreachable,
     Protocol,
+    Confined,
     Io(io::ErrorKind),
 }
 
-const CODES: [(Failure, &str); 12] = [
+const CODES: [(Failure, &str); 13] = [
     (Failure::Usage, "usage"),
     (Failure::InvalidName, "invalid_name"),
     (Failure::InvalidInput, "invalid_input"),
@@ -31,6 +32,7 @@ const CODES: [(Failure, &str); 12] = [
     (Failure::NotRunning, "not_running"),
     (Failure::Unreachable, "unreachable"),
     (Failure::Protocol, "protocol"),
+    (Failure::Confined, "confined"),
 ];
 
 impl Failure {
@@ -74,6 +76,7 @@ impl From<io::Error> for Failure {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl From<rustix::io::Errno> for Failure {
     fn from(error: rustix::io::Errno) -> Self {
         Failure::Io(io::Error::from(error).kind())
@@ -84,12 +87,23 @@ pub fn report(error: impl fmt::Display) {
     eprintln!("drover-engine: {error}");
 }
 
-pub fn report_unless_closed(error: &io::Error) {
-    let closed = matches!(
+fn closed(error: &io::Error) -> bool {
+    matches!(
         error.kind(),
         io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::NotConnected
-    );
-    if !closed && error.raw_os_error() != Some(rustix::io::Errno::IO.raw_os_error()) {
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub fn report_unless_closed(error: &io::Error) {
+    if !closed(error) && error.raw_os_error() != Some(rustix::io::Errno::IO.raw_os_error()) {
+        report(error);
+    }
+}
+
+#[cfg(windows)]
+pub fn report_unless_closed(error: &io::Error) {
+    if !closed(error) {
         report(error);
     }
 }

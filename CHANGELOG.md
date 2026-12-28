@@ -6,6 +6,14 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The session engine also builds for Windows, where a tab runs PowerShell in a pseudoconsole and
+  is reached through a named pipe that only the same user, at the same integrity level, may
+  open. Nothing installs or uses it yet: the application still keeps its sessions on Linux
+  machines only. Its system calls live in a new crate, `drover-winsys`, the only place with
+  unsafe code.
+
 ### Changed
 
 - **Full screen** replaces the focus mode: the whole application takes the screen, with the list and

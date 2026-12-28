@@ -1,0 +1,60 @@
+name: engine windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-2022:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: engine-windows-2022
+
+      - name: Lint the Windows engine
+        run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
+
+      - name: Test the Windows engine, each test program started outside cargo
+        shell: powershell
+        run: ./tests/windows/run-tests.ps1
+
+      - name: Refuse other users and lower integrity levels
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./tests/windows/foreign-peers.ps1
+
+  windows-2025:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: engine-windows-2025
+
+      - name: Lint the Windows engine
+        run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
+
+      - name: Test the Windows engine, each test program started outside cargo
+        shell: powershell
+        run: ./tests/windows/run-tests.ps1
+
+      - name: Refuse other users and lower integrity levels
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./tests/windows/foreign-peers.ps1

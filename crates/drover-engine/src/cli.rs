@@ -1,12 +1,16 @@
+#[cfg(windows)]
+use crate::client::converse;
 use crate::client::{attach, ensure_running, Daemons, SERVE_COMMAND};
 use crate::daemon::serve;
 use crate::failure::Failure;
 use crate::history::LINES_MAX;
 use crate::protocol::{directory, history, number, position, tab_name, title, Request, Size};
+#[cfg(target_os = "linux")]
 use crate::pty::{become_shell, OWN_EXECUTABLE, SHELL_COMMAND};
 use crate::runtime::GENERATION;
 use crate::tab::now;
 use crate::CONTRACT;
+#[cfg(target_os = "linux")]
 use std::env;
 use std::process::ExitCode;
 
@@ -19,8 +23,21 @@ pub enum Command {
     Version,
     Serve,
     Daemon,
+    #[cfg(target_os = "linux")]
     Shell,
-    Attach { name: String, history: u32 },
+    #[cfg(target_os = "linux")]
+    Attach {
+        name: String,
+        history: u32,
+    },
+    #[cfg(windows)]
+    Frames {
+        name: String,
+        size: Size,
+        history: u32,
+    },
+    #[cfg(windows)]
+    Converse,
     Ask(Request),
 }
 
@@ -71,10 +88,24 @@ fn kept_lines(options: &[&str]) -> Result<u32, Failure> {
     Ok(lines.unwrap_or(LINES_MAX as u32))
 }
 
+#[cfg(target_os = "linux")]
 fn attachment(name: &str, options: &[&str]) -> Result<Command, Failure> {
     only(options, &["--history"])?;
     Ok(Command::Attach {
         name: tab_name(name)?,
+        history: kept_lines(options)?,
+    })
+}
+
+#[cfg(windows)]
+fn attachment(name: &str, options: &[&str]) -> Result<Command, Failure> {
+    let ["--frames", options @ ..] = options else {
+        return Err(Failure::Usage);
+    };
+    only(options, &["--cols", "--rows", "--history"])?;
+    Ok(Command::Frames {
+        name: tab_name(name)?,
+        size: size(options)?,
         history: kept_lines(options)?,
     })
 }
@@ -94,7 +125,10 @@ pub fn parse(arguments: &[&str]) -> Result<Command, Failure> {
         ["version"] => return Ok(Command::Version),
         [SERVE_COMMAND] => return Ok(Command::Serve),
         [SERVE_COMMAND, GENERATION] => return Ok(Command::Daemon),
+        #[cfg(target_os = "linux")]
         [SHELL_COMMAND] => return Ok(Command::Shell),
+        #[cfg(windows)]
+        ["ask"] => return Ok(Command::Converse),
         ["attach", name, options @ ..] => return attachment(name, options),
         ["list"] => Request::List,
         ["stop"] => Request::Stop,
@@ -140,10 +174,20 @@ fn send(request: &Request) -> Result<String, Failure> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn version() -> String {
     format!(
         "drover-engine {} contract {CONTRACT}\n",
         env!("CARGO_PKG_VERSION")
+    )
+}
+
+#[cfg(windows)]
+fn version() -> String {
+    format!(
+        "drover-engine {} contract {CONTRACT} build {}\n",
+        env!("CARGO_PKG_VERSION"),
+        crate::runtime::system_build()
     )
 }
 
@@ -157,14 +201,25 @@ fn ask(request: Request) -> Result<String, Failure> {
 fn perform(command: Command) -> Result<String, Failure> {
     match command {
         Command::Version => Ok(version()),
+        #[cfg(target_os = "linux")]
         Command::Shell => Err(become_shell().into()),
+        #[cfg(target_os = "linux")]
         Command::Attach { name, history } => attach(name, history).map(|()| String::new()),
+        #[cfg(windows)]
+        Command::Frames {
+            name,
+            size,
+            history,
+        } => attach(name, size, history).map(|()| String::new()),
+        #[cfg(windows)]
+        Command::Converse => converse(ask, &version()).map(|()| String::new()),
         Command::Ask(request) => ask(request),
         Command::Serve => ensure_running(),
         Command::Daemon => Err(Failure::Usage),
     }
 }
 
+#[cfg(target_os = "linux")]
 fn started_by_a_client() -> bool {
     env::args_os()
         .next()
@@ -185,7 +240,10 @@ fn run_daemon() -> ExitCode {
 pub fn run(arguments: Vec<String>) -> ExitCode {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let outcome = match parse(&words) {
+        #[cfg(target_os = "linux")]
         Ok(Command::Daemon) if started_by_a_client() => return run_daemon(),
+        #[cfg(windows)]
+        Ok(Command::Daemon) => return run_daemon(),
         Ok(command) => perform(command),
         Err(failure) => Err(failure),
     };
@@ -205,6 +263,7 @@ pub fn run(arguments: Vec<String>) -> ExitCode {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn commands_carry_names_and_choices() {
         let created = parse(&[
@@ -247,6 +306,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn no_command_takes_a_program_or_shell_text() {
         let refused: [&[&str]; 24] = [
@@ -288,5 +348,62 @@ mod tests {
         assert_eq!(Failure::NameTaken.exit_status(), 4);
         assert_eq!(Failure::NoDirectory.exit_status(), 5);
         assert_eq!(Failure::UnsafeRuntime.exit_status(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_command_carries_names_and_choices_only() {
+        let created = parse(&[
+            "new",
+            "drv_api_claude_1",
+            "--directory",
+            r"C:\work\it's & $(id)",
+        ]);
+        let expected = Request::New {
+            name: "drv_api_claude_1".into(),
+            directory: Some(r"C:\work\it's & $(id)".into()),
+            order: None,
+            size: Size { cols: 80, rows: 24 },
+        };
+        assert_eq!(created, Ok(Command::Ask(expected)));
+        let attached = parse(&[
+            "attach",
+            "drv_api_bash_1",
+            "--frames",
+            "--cols",
+            "120",
+            "--rows",
+            "40",
+            "--history",
+            "5000",
+        ]);
+        let expected = Command::Frames {
+            name: "drv_api_bash_1".into(),
+            size: Size {
+                cols: 120,
+                rows: 40,
+            },
+            history: 5000,
+        };
+        assert_eq!(attached, Ok(expected));
+        assert_eq!(parse(&["ask"]), Ok(Command::Converse));
+        assert_eq!(parse(&["serve", "2"]), Ok(Command::Daemon));
+        let refused: [&[&str]; 12] = [
+            &[],
+            &["run", "cmd"],
+            &["shell"],
+            &["ask", "list"],
+            &["attach", "drv_a_bash_1"],
+            &["attach", "drv_a_bash_1", "--history", "10"],
+            &["attach", "drv_a_bash_1", "--frames", "--directory", r"C:\"],
+            &["attach", "drv_a_bash_1;id", "--frames"],
+            &["new", "drv_a_bash_1", "--directory", "relative"],
+            &["new", "drv_a_bash_1", "--directory", "/srv/api"],
+            &["new", "drv_a_bash_1", "--shell", "cmd.exe"],
+            &["serve", "1"],
+        ];
+        for arguments in refused {
+            assert!(parse(arguments).is_err(), "{arguments:?}");
+        }
     }
 }
