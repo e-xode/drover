@@ -12,7 +12,7 @@ GNU General Public License, version 2 or later. Only their library search path i
 copyright notices are in usr/share/doc and the licence texts they refer to in
 usr/share/common-licenses, inside the AppImage. The libraries are separate files under usr/lib: the
 AppImage can be unpacked with --appimage-extract and a library replaced by a modified version. The
-.deb package contains none of them and uses those of the system.
+.deb and .rpm packages contain none of them and use those of the system.
 
 ================================================================================
 Components bundled with the installers

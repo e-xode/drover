@@ -1,6 +1,6 @@
 @use '../styles/variables' as *;
 
-.key-gate {
+.gate {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -18,8 +18,24 @@
     background: $color-surface;
   }
 
+  &__mark {
+    display: block;
+    margin-bottom: $space-4;
+  }
+
   &__title {
-    margin: 0 0 $space-3;
+    margin: 0 0 $space-2;
     font-size: $font-size-large;
+    font-weight: 600;
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .gate {
+    padding: $space-3;
+
+    &__card {
+      padding: $space-4;
+    }
   }
 }

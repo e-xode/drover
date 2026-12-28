@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { backend } from '../backend'
+import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { normalizeError } from '../shared/errors'
 import { IMPORT_KEY, keySource } from '../shared/keys'
 import { readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
@@ -9,9 +10,9 @@ import { inOrder } from '../shared/order'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
-import { nextWaiting } from '../shared/states'
 
 const POLL_INTERVAL_MS = 5000
+const SEEN_ONCE = ['done', 'failed']
 const DEFAULT_COLS = 120
 const DEFAULT_ROWS = 32
 
@@ -29,7 +30,8 @@ export const fleet = reactive({
   windows: {},
   selection: null,
   activeTab: {},
-  seen: readSeen()
+  seen: readSeen(),
+  collapsed: readCollapsed()
 })
 
 let pollTimer = null
@@ -132,14 +134,14 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       return
     }
     const finished = new Map(
-      sessions.flatMap((session) => session.tabs.filter((tab) => tab.state?.name === 'done').map((tab) => [seenKey(machineId, tab.tmuxName), tab.state.since]))
+      sessions.flatMap((session) => session.tabs.filter((tab) => SEEN_ONCE.includes(tab.state?.name)).map((tab) => [seenKey(machineId, tab.tmuxName), tab.state.since]))
     )
     keepSeen((key) => !key.startsWith(seenKey(machineId, '')) || finished.get(key) === state.seen[key])
   }
 
   function markSeen(machineId, tab) {
     const key = seenKey(machineId, tab.tmuxName)
-    if (tab.state?.name !== 'done' || state.seen[key] === tab.state.since) {
+    if (!SEEN_ONCE.includes(tab.state?.name) || state.seen[key] === tab.state.since) {
       return
     }
     state.seen[key] = tab.state.since
@@ -215,6 +217,16 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       state.keyError = normalizeError(error)
       throw error
     }
+  }
+
+  function fold(machineId, folded) {
+    const others = state.collapsed.filter((id) => id !== machineId)
+    state.collapsed = folded ? [...others, machineId] : others
+    writeCollapsed(state.collapsed, storage)
+  }
+
+  async function setLanguage(language) {
+    state.settings = await api.settingsLanguage(language)
   }
 
   function passesKeyGate() {
@@ -533,15 +545,6 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.activeTab[selectionKey(machineId, session)] = tmuxName
   }
 
-  function openNextWaiting() {
-    const target = nextWaiting(state)
-    if (target) {
-      select(target.machineId, target.session)
-      selectTab(target.machineId, target.session, target.tmuxName)
-    }
-    return target
-  }
-
   async function addSession(machineId) {
     const created = await api.sessionCreate(machineId, DEFAULT_COLS, DEFAULT_ROWS)
     await refreshSessions(machineId)
@@ -609,7 +612,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     select,
     selectTab,
     markSeen,
-    openNextWaiting,
+    setLanguage,
+    fold,
     addSession,
     addTab,
     renameTab,

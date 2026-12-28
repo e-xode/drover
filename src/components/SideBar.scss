@@ -46,17 +46,6 @@
     letter-spacing: 0.02em;
   }
 
-  &__waiting {
-    color: $color-text;
-    font-size: $font-size-small;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__waiting-mark {
-    color: $color-warning;
-  }
-
   &__list {
     flex: 1;
     margin-right: -$scroll-line;
@@ -69,12 +58,26 @@
   }
 
   &__footer {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
     padding: $space-3;
     border-top: 1px solid $color-border;
   }
 
   &__add {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__add-mark {
+    color: $color-text-muted;
+  }
+
+  &__settings {
+    width: $touch-target;
+    height: $touch-target;
+    min-height: $touch-target;
   }
 }
 
@@ -133,6 +136,15 @@
     border: 1px solid $color-border;
     border-radius: $radius-medium;
     line-height: $badge-size - 2;
+  }
+
+  &__slot {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: $icon-size;
+    height: $icon-size;
   }
 
   &__dot {

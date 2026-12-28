@@ -4,6 +4,52 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-28
+
+### Added
+
+- **Settings.** A button at the foot of the column, beside « Add a machine », opens a window
+  with the language (Automatic, English, Français) and the list of keyboard shortcuts, read
+  only. The language applies at once and is kept in `~/.drover/config.json`; Automatic follows
+  the language of the system. Not tried in an installed application: the preview only.
+- **The state marks move, a little.** A working tab shows its three stones for five seconds,
+  then goes down to one and back in five more; the top stone of a tab that waits for you lifts
+  briefly every three seconds; a failed tab dims slowly until its tab has been opened. One timer
+  drives every mark of the window. It stops when nothing moves, when the window is hidden and
+  when the system asks for reduced motion, where every mark stays still. Measured in the preview
+  only; whether a minimized window stops it on Windows is not tried.
+- **An `.rpm` package for Fedora and its relatives**, `Drover-<version>-1.x86_64.rpm`, beside the
+  `.deb` and the AppImage in each release, built by the same job and named in
+  `SHA256SUMS-linux`. Like the `.deb`, it carries none of the system libraries and is not
+  signed. It was installed with `dnf` in a Fedora 43 container and its libraries resolved;
+  the application was not run there, and no other `rpm` system was tried.
+
+### Changed
+
+- **A terminal that has nothing to show yet** shows the Drover mark alone, larger, its three
+  lines lighting up in turn, without « Attaching… »; still only when the wait lasts more than
+  150 ms. Under reduced motion the mark is still.
+- **State colours and their order.** Working is white, waiting amber, failed red. A finished tab
+  keeps its sprout once seen, in grey, until the tab works again, instead of losing it; a failed
+  tab that was opened stays red and still. A session and a machine show one state only, the
+  first of: failed, waiting, working, failed and seen, finished not seen, finished seen. A
+  failure already seen never hides a tab that waits for you or works. Waiting came before
+  failed, and finished before working.
+- **The state of a machine sits before its name**, folded or not, in the place of the connection
+  dot, which shows when the machine has no state. A machine that is offline shows a red dot and
+  no state.
+- **The « + » of a new tab follows the last tab** instead of sitting at the far right of the
+  bar. When the tabs are wider than the bar, and on a phone, it stays in view at the right.
+- **The first screens** (no key yet, key locked, key unreadable, key storage not answering) show
+  a small Drover mark, the title, the explanation in grey, then one button per line; « Skip this
+  step » is a quiet link under them.
+
+### Removed
+
+- **The counter of waiting sessions at the top of the column**, to the right of « Drover », and
+  its click that opened the next waiting session: too much on that line. The amber mark of each
+  session and machine says it, and on a phone the amber dot on the menu button stays.
+
 ## [0.10.4] - 2026-12-28
 
 ### Fixed

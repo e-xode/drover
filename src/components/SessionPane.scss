@@ -37,7 +37,7 @@
     position: relative;
     z-index: 1;
     display: flex;
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
     height: $tabbar-height + $scroll-grab-flat;
     margin-bottom: -$scroll-grab-flat;
@@ -48,7 +48,6 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: $space-1;
     padding: 0 $space-2;
   }
 
@@ -161,10 +160,6 @@
 
 @media (max-width: $breakpoint-narrow) {
   .session-pane {
-    &__bar {
-      flex-wrap: wrap;
-    }
-
     &__menu {
       display: inline-flex;
     }

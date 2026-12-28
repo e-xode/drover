@@ -1,7 +1,7 @@
 use crate::error::CoreError;
 use crate::keys::write_private;
 use crate::machines::{Entry, Machine, MachineChange};
-use crate::settings::Settings;
+use crate::settings::{Language, Settings};
 use crate::shelf::is_key_name;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -56,6 +56,16 @@ impl ConfigStore {
     pub fn settings(&self) -> Result<Settings, CoreError> {
         let _guard = self.lock()?;
         Ok(self.read()?.settings.unwrap_or_default())
+    }
+
+    pub fn set_language(&self, language: Language) -> Result<Settings, CoreError> {
+        let _guard = self.lock()?;
+        let mut config = self.read()?;
+        let settings = config.settings.get_or_insert_with(Settings::default);
+        settings.language = language;
+        let updated = settings.clone();
+        self.write(&config)?;
+        Ok(updated)
     }
 
     pub fn keys(&self) -> Result<Vec<String>, CoreError> {
@@ -509,6 +519,31 @@ mod tests {
         let ids: Vec<String> = store.list().unwrap().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["new", "old"]);
         assert!(!legacy.exists());
+    }
+
+    #[test]
+    fn the_language_is_changed_alone_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let store = ConfigStore::new(path.clone());
+        std::fs::write(
+            &path,
+            "{\"settings\": {\"language\": \"en\", \"terminal\": {\"fontSize\": 16}}}",
+        )
+        .unwrap();
+        store.add(sample("a")).unwrap();
+
+        let changed = store.set_language(Language::Fr).unwrap();
+        assert_eq!(changed.language, Language::Fr);
+        assert_eq!(changed.terminal.font_size, 16);
+        assert_eq!(store.settings().unwrap(), changed);
+        assert_eq!(store.list().unwrap().len(), 1);
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("\"language\": \"fr\""));
+
+        let automatic = ConfigStore::new(path).set_language(Language::Auto).unwrap();
+        assert_eq!(automatic.language, Language::Auto);
     }
 
     #[test]

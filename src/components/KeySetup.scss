@@ -12,4 +12,45 @@
     margin: $space-3 0 0;
     font-size: $font-size-small;
   }
+
+  &--gate {
+    p {
+      margin: 0;
+    }
+
+    p + p {
+      margin-top: $space-2;
+    }
+  }
+
+  &--gate .error-text {
+    margin-top: $space-2;
+  }
+
+  &--gate &__intro {
+    color: $color-text-muted;
+  }
+
+  &--gate &__fields {
+    margin-top: $space-4;
+  }
+
+  &--gate &__fields .field:last-child {
+    margin-bottom: 0;
+  }
+
+  &--gate &__actions {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    margin-top: $space-5;
+  }
+
+  &--gate &__skip {
+    align-self: center;
+    min-height: $touch-target;
+  }
+
+  &--gate &__hint {
+    margin-top: $space-3;
+  }
 }

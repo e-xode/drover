@@ -1,12 +1,11 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { errorKey } from '../shared/errors'
 import { isOffline } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
 import { moved } from '../shared/order'
-import { machineState, sessionState, waitingCount } from '../shared/states'
+import { machineState, sessionState } from '../shared/states'
 import { useDragOrder } from '../shared/useDragOrder'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
@@ -17,14 +16,11 @@ defineProps({
   canFullscreen: { type: Boolean, default: false },
   fullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['add-machine', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen'])
+const emit = defineEmits(['add-machine', 'open-settings', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen'])
 const { t, te } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
 const creating = ref(null)
-const collapsed = ref(readCollapsed())
-const waiting = computed(() => waitingCount(fleet))
-const nextLabel = computed(() => t('states.next', { count: waiting.value }, waiting.value))
 const MACHINES = 'machines'
 const SESSIONS = 'sessions:'
 const { drag, press, forgetDrag, filterClick } = useDragOrder(drop)
@@ -40,13 +36,11 @@ function drop({ group, id, targetId, after }) {
 }
 
 function isCollapsed(machineId) {
-  return collapsed.value.includes(machineId)
+  return fleet.collapsed.includes(machineId)
 }
 
 function setCollapsed(machineId, value) {
-  const others = collapsed.value.filter((id) => id !== machineId)
-  collapsed.value = value ? [...others, machineId] : others
-  writeCollapsed(collapsed.value)
+  actions.fold(machineId, value)
 }
 
 function unfold(machineId) {
@@ -134,14 +128,6 @@ function open(machineId, session) {
   emit('navigate')
 }
 
-function openNextWaiting() {
-  const target = actions.openNextWaiting()
-  if (target) {
-    setCollapsed(target.machineId, false)
-    emit('navigate')
-  }
-}
-
 function lacksDeviceKey(machineId) {
   const code = errorOf(machineId)?.code
   return ['key_missing', 'key_locked'].includes(code) || (code === 'key_store' && fleet.key.state !== 'ready')
@@ -207,6 +193,14 @@ function isListed(machineId) {
   return ['ok', 'busy'].includes(fleet.status[machineId]?.state)
 }
 
+function frontState(machineId) {
+  return isLost(machineId) ? null : machineState(fleet, machineId)
+}
+
+function dotOf(machineId) {
+  return isLost(machineId) ? 'error' : fleet.status[machineId]?.state || 'idle'
+}
+
 function offlineLabel(machine) {
   return t('machines.offlineRetry', { label: machine.label })
 }
@@ -216,10 +210,6 @@ function offlineLabel(machine) {
   <nav class="sidebar" :class="{ 'sidebar--dragging': drag }" :aria-label="t('sessions.menu')" @pointerdown.capture="forgetDrag" @click.capture="filterClick">
     <header class="sidebar__header">
       <span class="sidebar__brand">{{ t('app.name') }}</span>
-      <button v-if="waiting > 0" class="button button--ghost sidebar__waiting" type="button" :title="nextLabel" :aria-label="nextLabel" @click="openNextWaiting">
-        <AppIcon class="sidebar__waiting-mark" name="waiting" />
-        <span class="sidebar__waiting-count">{{ waiting }}</span>
-      </button>
       <button
         v-if="canFullscreen"
         class="button button--ghost button--icon"
@@ -245,7 +235,10 @@ function offlineLabel(machine) {
       >
         <header class="machine__header">
           <span v-if="!isRenaming(machine.id)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, MACHINES, machine.id)"><AppIcon name="grip" /></span>
-          <span class="machine__dot" :class="`machine__dot--${fleet.status[machine.id]?.state || 'idle'}`" aria-hidden="true"></span>
+          <span class="machine__slot">
+            <StateMark v-if="frontState(machine.id)" :name="frontState(machine.id)" />
+            <span v-else class="machine__dot" :class="`machine__dot--${dotOf(machine.id)}`" aria-hidden="true"></span>
+          </span>
           <InlineRename
             v-if="isRenaming(machine.id)"
             :value="machine.label"
@@ -256,10 +249,7 @@ function offlineLabel(machine) {
           />
           <span v-else class="machine__title" :title="machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`" @pointerdown="press($event, MACHINES, machine.id)" @dblclick="startRename(machine.id)">
             <span class="machine__label">{{ machine.label }}</span>
-            <template v-if="isCollapsed(machine.id) && isListed(machine.id)">
-              <span class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
-              <StateMark v-if="machineState(fleet, machine.id)" :name="machineState(fleet, machine.id)" />
-            </template>
+            <span v-if="isCollapsed(machine.id) && isListed(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
           </span>
           <button v-if="isLost(machine.id)" class="machine__offline" type="button" :title="offlineLabel(machine)" :aria-label="offlineLabel(machine)" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
             {{ t('machines.offline') }}
@@ -364,7 +354,11 @@ function offlineLabel(machine) {
     </div>
 
     <footer class="sidebar__footer">
-      <button class="button sidebar__add" type="button" @click="emit('add-machine')">{{ t('machines.add') }}</button>
+      <button class="button sidebar__add" type="button" @click="emit('add-machine')">
+        <AppIcon class="sidebar__add-mark" name="plus" />
+        {{ t('machines.add') }}
+      </button>
+      <button class="button button--ghost button--icon sidebar__settings" type="button" :title="t('settings.title')" :aria-label="t('settings.title')" @click="emit('open-settings')"><AppIcon name="settings" /></button>
     </footer>
   </nav>
 </template>

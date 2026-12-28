@@ -145,14 +145,15 @@
   "states": {
     "working": "Travaille",
     "waiting": "Vous attend",
-    "done": "A terminé",
+    "done": "A terminé, pas encore vu",
+    "seen": "A terminé, vu",
+    "failedSeen": "A échoué, vu",
     "failed": "A échoué",
     "waitingFor": {
       "permission": "Attend votre autorisation",
       "question": "Attend votre réponse",
       "auth": "Attend que vous vous connectiez"
-    },
-    "next": "Ouvrir la session qui vous attend | Ouvrir la suivante des {count} sessions qui vous attendent"
+    }
   },
   "kinds": { "claude": "Claude", "opencode": "OpenCode", "bash": "Bash", "powershell": "PowerShell" },
   "terminal": {
@@ -166,6 +167,25 @@
   "fullscreen": {
     "enter": "Plein écran (F11)",
     "leave": "Quitter le plein écran (F11)"
+  },
+  "settings": {
+    "title": "Réglages",
+    "language": "Langue",
+    "languages": { "auto": "Automatique", "en": "English", "fr": "Français" },
+    "languageInText": { "en": "anglais", "fr": "français" },
+    "autoHint": "Automatique : la langue du système, ici {language}.",
+    "shortcuts": "Raccourcis clavier",
+    "or": "ou",
+    "shortcutsHint": "Toutes les autres touches vont au programme du terminal.",
+    "shortcut": {
+      "fullscreen": "Plein écran",
+      "copy": "Copier la sélection",
+      "paste": "Coller",
+      "eraseWord": "Effacer le mot précédent",
+      "escape": "Fermer une fenêtre, annuler un renommage",
+      "enter": "Valider un renommage"
+    },
+    "key": { "ctrl": "Ctrl", "shift": "Maj", "backspace": "Retour arr.", "esc": "Échap", "enter": "Entrée" }
   },
   "privacy": {
     "open": "Politique de confidentialité",

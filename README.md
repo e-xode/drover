@@ -298,7 +298,7 @@ then add it in Drover with that port. This path has not been tried yet.
 | | Package | State |
 | --- | --- | --- |
 | Windows | installer | Tried, except what 0.10.0 adds there: this computer and a Windows PC over SSH. Released installers are code-signed. |
-| Linux | `.deb`, `.AppImage` | Built; little tried so far. |
+| Linux | `.deb`, `.AppImage`, `.rpm` | Built; little tried so far. |
 | Android | `.apk` (arm64) | An early version was built; not yet tried on a phone. Uses a single key, created in the application. |
 
 There is no macOS version.
@@ -312,11 +312,13 @@ Each version, from 0.10.1 on, is published on the
 | --- | --- |
 | `Drover_<version>_x64-setup.exe` | Windows x86_64, installer signed by E-XODE |
 | `Drover_<version>_amd64.deb` | Debian, Ubuntu and their relatives, x86_64, not signed |
+| `Drover-<version>-1.x86_64.rpm` | Fedora and its relatives, x86_64, not signed |
 | `Drover_<version>_amd64.AppImage` | other x86_64 Linux systems, not signed |
 | `SHA256SUMS-windows`, `SHA256SUMS-linux` | the SHA-256 of the files above |
 
 - **AppImage**: make the file executable before starting it,
   `chmod +x Drover_<version>_amd64.AppImage`.
+- **rpm**: `sudo dnf install ./Drover-<version>-1.x86_64.rpm`.
 - **Android** is not in the releases: [build the package](docs/building.md) yourself.
 - **To check a download**, put the checksum file in the same folder. On Linux, a line ending in
   `OK` for the file you took:
@@ -335,7 +337,7 @@ Each version, from 0.10.1 on, is published on the
 
   The checksums come from the same page as the files: they tell a damaged download, not a
   replaced release. The signature of the Windows installer names its publisher, E-XODE. The
-  `.deb` and the AppImage carry no signature: their checksum is all there is to check.
+  `.deb`, the `.rpm` and the AppImage carry no signature: their checksum is all there is to check.
 
 ## Configuration
 
@@ -360,7 +362,8 @@ Close Drover, edit, start it again.
 }
 ```
 
-- `language` is `auto`, `en` or `fr`.
+- `language` is `auto`, `en` or `fr`. It is the one setting the application writes itself, from
+  its settings window, while it runs.
 - Two optional keys under `terminal`, absent until you add them: `"cursorBlink": true` makes the
   cursor blink (it keeps the processor awake while nothing happens), and `"renderer": "dom"` stops
   the graphics card from drawing the visible terminal, if it shows wrong on your machine. A version

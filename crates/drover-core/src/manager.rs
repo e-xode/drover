@@ -16,7 +16,7 @@ use crate::machines::{
 use crate::names::{
     automatic_number, through_sh, tmux_name, validate_session_name, validate_tmux_name, TabKind,
 };
-use crate::settings::Settings;
+use crate::settings::{Language, Settings};
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
     parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe, TerminalOutput,
@@ -698,6 +698,10 @@ impl Drover {
 
     pub fn settings(&self) -> Result<Settings, CoreError> {
         self.config.settings()
+    }
+
+    pub fn set_language(&self, language: Language) -> Result<Settings, CoreError> {
+        self.config.set_language(language)
     }
 
     pub fn machines_list(&self) -> Result<Vec<Machine>, CoreError> {

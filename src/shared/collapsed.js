@@ -1,8 +1,12 @@
 const KEY = 'drover.collapsed'
 
 export function readCollapsed(storage) {
+  const store = storage ?? globalThis.localStorage
+  if (!store) {
+    return []
+  }
   try {
-    const ids = JSON.parse((storage ?? globalThis.localStorage).getItem(KEY) ?? '[]')
+    const ids = JSON.parse(store.getItem(KEY) ?? '[]')
     return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []
   } catch (err) {
     console.error(err)
