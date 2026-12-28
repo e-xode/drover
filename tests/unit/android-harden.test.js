@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hardenManifest, isHardened } from '../../scripts/android-harden.mjs'
+import { hardenManifest, isHardened, setTargetSdk } from '../../scripts/android-harden.mjs'
 
 const GENERATED = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -34,5 +34,23 @@ describe('Android manifest hardening', () => {
 
   it('refuses a manifest without an application element', () => {
     expect(() => hardenManifest('<manifest></manifest>')).toThrow()
+  })
+})
+
+describe('Android target API level', () => {
+  const GRADLE = 'android {\n    compileSdk = 37\n    defaultConfig {\n        minSdk = 24\n        targetSdk = 37\n    }\n}'
+
+  it('replaces the level the template targets and leaves the rest', () => {
+    const lowered = setTargetSdk(GRADLE, '36')
+    expect(lowered).toContain('targetSdk = 36')
+    expect(lowered).toContain('compileSdk = 37')
+    expect(lowered).toContain('minSdk = 24')
+    expect(setTargetSdk(lowered, 36)).toBe(lowered)
+  })
+
+  it('refuses a build file without a target, and a level that is not a number', () => {
+    expect(() => setTargetSdk('android {}', 36)).toThrow()
+    expect(() => setTargetSdk(GRADLE, undefined)).toThrow()
+    expect(() => setTargetSdk(GRADLE, '36; evil')).toThrow()
   })
 })

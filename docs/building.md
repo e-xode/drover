@@ -7,12 +7,14 @@ CI calls them too.
 | Target | Where | Command | Output |
 | --- | --- | --- | --- |
 | Linux (`.deb`, `.AppImage`) | development server | `./scripts/build-linux.sh` | `artifacts/linux/` |
-| Android (`.apk`, arm64) | development server | `./scripts/build-android.sh` | `artifacts/android/` |
+| Android (`.apk` and `.aab`, arm64) | development server | `./scripts/build-android.sh` | `artifacts/android/` |
 | Windows (NSIS `-setup.exe`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact, draft release |
 
 A version tag builds all three and creates a **draft** GitHub Release holding the Windows
 installer; `./scripts/release-upload.sh` adds the Linux and Android files built on the server. The
-Android package of the workflow is signed with a test key and never goes to a release.
+Android package of the workflow is signed with a test key and never goes to a release. The app
+bundle (`.aab`) is for Google Play only and never goes to a release either:
+[google-play.md](google-play.md).
 
 ## Build options
 
@@ -94,7 +96,7 @@ User level, no root:
 | Android Rust target | `rustup target add aarch64-linux-android` (the script does it) | about 100 MB, not measured |
 | JDK 17 | a Temurin archive unpacked under `~/.local/share/jdk-17`, `JAVA_HOME` pointing to it | about 320 MB unpacked, not measured |
 | Android command-line tools | archive from <https://developer.android.com/studio#command-line-tools-only> under `~/Android/Sdk/cmdline-tools/latest`, `ANDROID_HOME=~/Android/Sdk` | 172 MB download |
-| SDK platform, build-tools, platform-tools | `sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"` | 140 MB download |
+| SDK platform, build-tools, platform-tools | `sdkmanager "platforms;android-37" "build-tools;36.0.0" "platform-tools"` (Tauri compiles against API 37; the package targets 36) | 140 MB download for API 36, not measured for 37 |
 | NDK | `sdkmanager "ndk;28.2.13676358"` | 722 MB download, about 2.2 GB unpacked (not measured) |
 
 Download sizes come from Google's repository index on 2026-12-27.
@@ -112,20 +114,23 @@ Build directories, deleted by the scripts after use:
 
 `./scripts/build-android.sh` signs with the release keystore when it exists at
 `~/.config/drover/android-release.jks` (password in `android-release.password`, mode 600, same
-directory). Otherwise it signs with a throw-away test key and names the file `*-testkey.apk`: it
-installs, but the next build cannot update it in place, and it is never uploaded to a release.
+directory). Otherwise it signs with a throw-away test key and names the files `*-testkey.apk` and
+`*-testkey.aab`: the package installs, but the next build cannot update it in place, and neither
+file is ever uploaded to a release or to Google Play. The bundle is signed with `jarsigner`, the
+package with `apksigner`, both with the same key.
 
 `./scripts/android-keystore.sh` creates the release keystore once. Keep a copy somewhere safe:
 without it, an update cannot be installed over the application already on a phone. The keystore
 and its password never enter the repository or GitHub.
 
 The package is installed by opening the `.apk` on the phone (installation from this source has to
-be allowed once). Nothing goes through a store.
+be allowed once). Publication on Google Play is prepared, not done: [google-play.md](google-play.md).
 
 The build disables Android's system backup and device-to-device transfer for the application
 (`scripts/android-harden.mjs`, `src-tauri/android/data_extraction_rules.xml`), so that neither the
 encrypted device key nor the list of machines leaves the phone, and it fails if the finished
-package does not say so.
+package does not say so. The same script makes the package target API level 36, and the build
+fails if it targets another.
 
 ## Windows
 
