@@ -41,7 +41,7 @@ impl Runtime {
         let Some(pipe) = Pipe::connect(&self.leaf)? else {
             return Ok(None);
         };
-        if self.identity.trusts(&pipe.server()?) {
+        if pipe.reserved_for(&self.identity)? && self.identity.trusts(&pipe.server()?) {
             Ok(Some(pipe))
         } else {
             Err(Failure::UnsafeRuntime)

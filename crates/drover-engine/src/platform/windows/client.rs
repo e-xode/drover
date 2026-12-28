@@ -1,6 +1,6 @@
 use crate::daemon::{Stream, READY};
 use crate::failure::{report_unless_closed, Failure};
-use crate::protocol::{read_reply, Request, Size};
+use crate::protocol::{read_reply, Request, Size, REQUEST_MAX};
 use crate::runtime::{Runtime, GENERATION};
 use crate::windows_text::command_line;
 use drover_winsys::{confinement, start_detached, Confinement, Pipe};
@@ -153,19 +153,33 @@ fn answered(reply: Result<String, Failure>) -> String {
     }
 }
 
+fn next_line(input: &mut impl BufRead) -> Option<Result<String, Failure>> {
+    let mut line = String::new();
+    match input.take(REQUEST_MAX).read_line(&mut line) {
+        Ok(0) => return None,
+        Ok(_) => {}
+        Err(_) => return Some(Err(Failure::Protocol)),
+    }
+    if !line.ends_with('\n') {
+        if line.len() as u64 >= REQUEST_MAX {
+            return Some(Err(Failure::Protocol));
+        }
+        line.push('\n');
+    }
+    if line.ends_with("\r\n") {
+        line.truncate(line.len() - 2);
+        line.push('\n');
+    }
+    Some(Ok(line))
+}
+
 pub fn converse(
     ask: impl Fn(Request) -> Result<String, Failure>,
     version: &str,
 ) -> Result<(), Failure> {
-    let (input, mut output) = (BufReader::new(own(io::stdin())?), own(io::stdout())?);
-    for line in input.split(b'\n') {
-        let mut line = String::from_utf8(line?).map_err(|_| Failure::Protocol);
-        if let Ok(line) = &mut line {
-            if line.ends_with('\r') {
-                line.pop();
-            }
-            line.push('\n');
-        }
+    let (mut input, mut output) = (BufReader::new(own(io::stdin())?), own(io::stdout())?);
+    while let Some(line) = next_line(&mut input) {
+        let unreadable = line.is_err();
         let reply = match line {
             Ok(line) if line == VERSION_REQUEST => Ok(version.to_string()),
             Ok(line) => match Request::parse(&line) {
@@ -176,6 +190,9 @@ pub fn converse(
             Err(failure) => Err(failure),
         };
         output.write_all(answered(reply).as_bytes())?;
+        if unreadable {
+            break;
+        }
     }
     Ok(())
 }
@@ -195,5 +212,17 @@ mod tests {
             answered(Err(Failure::UnknownTab)),
             "no unknown_tab\n//end\n"
         );
+    }
+
+    #[test]
+    fn a_line_is_bounded_and_ends_the_conversation_when_it_is_not() {
+        let mut input = io::Cursor::new(b"list\r\nstop".to_vec());
+        assert_eq!(next_line(&mut input), Some(Ok("list\n".to_string())));
+        assert_eq!(next_line(&mut input), Some(Ok("stop\n".to_string())));
+        assert_eq!(next_line(&mut input), None);
+        let mut endless = io::Cursor::new(vec![b'a'; 2 * REQUEST_MAX as usize]);
+        assert_eq!(next_line(&mut endless), Some(Err(Failure::Protocol)));
+        let mut unreadable = io::Cursor::new(vec![0xff, b'\n']);
+        assert_eq!(next_line(&mut unreadable), Some(Err(Failure::Protocol)));
     }
 }

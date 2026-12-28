@@ -8,6 +8,11 @@ $Namespace = "peers-$PID"
 $Tab = 'drv_peers_bash_1'
 $OtherUser = 'dvpeer'
 $Failures = @()
+$CreatedUser = $false
+$AdministratorsSid = 'S-1-5-32-544'
+$Levels = @{ '4096' = 'low'; '8192' = 'medium'; '12288' = 'high'; '16384' = 'system' }
+
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'this script creates a local account: it runs on a GitHub Actions runner only' }
 
 function Say($Text) {
   Write-Host ''
@@ -24,15 +29,22 @@ function New-Secret {
 function Get-Probe($Leaf) {
   $Script = @"
 `$Pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', '$Leaf', [System.IO.Pipes.PipeDirection]::InOut)
-try { `$Pipe.Connect(5000); 'connected' } catch { 'refused: ' + `$_.Exception.GetType().Name } finally { `$Pipe.Dispose() }
+`$Answer = try { `$Pipe.Connect(5000); 'connected' } catch { 'refused: ' + `$_.Exception.GetType().Name } finally { `$Pipe.Dispose() }
+`$Rank = if ("`$(whoami /groups)" -match 'S-1-16-(\d+)') { `$Matches[1] } else { 'unknown' }
+"`$Rank;`$Answer"
 "@
   [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
 }
 
+function Get-Level($Got) {
+  $Rank = ("$Got".Trim() -split ';')[0]
+  if ($Levels.ContainsKey($Rank)) { $Levels[$Rank] } else { "unknown($Rank)" }
+}
+
 function Expect($Label, $Wanted, $Got) {
-  $Got = "$Got".Trim()
-  if ($Got -eq $Wanted) {
-    Write-Host "ok: $Label ($Got)"
+  $Answer = ("$Got".Trim() -split ';', 2)[-1]
+  if ($Answer -eq $Wanted) {
+    Write-Host "ok: $Label, probe at level $(Get-Level $Got) ($Answer)"
   } else {
     Write-Host "FAILED: $Label wanted '$Wanted', got '$Got'"
     $script:Failures += $Label
@@ -55,6 +67,7 @@ try {
   Say 'The same user at the same level reaches the pipe'
   $Same = & powershell -NoProfile -NonInteractive -EncodedCommand $Probe
   Expect 'same user' 'connected' $Same
+  $OwnLevel = Get-Level $Same
 
   Say 'The same user at a lower integrity level is refused'
   $Low = Join-Path $Work 'low-powershell.exe'
@@ -65,14 +78,24 @@ try {
   Expect 'lower integrity' 'refused: UnauthorizedAccessException' $Lower
 
   Say 'Another user is refused'
+  if (Get-LocalUser -Name $OtherUser -ErrorAction SilentlyContinue) { throw "the account $OtherUser already exists: not touched" }
   $Password = ConvertTo-SecureString (New-Secret) -AsPlainText -Force
   New-LocalUser -Name $OtherUser -Password $Password -AccountNeverExpires -PasswordNeverExpires | Out-Null
+  $CreatedUser = $true
+  Add-LocalGroupMember -SID $AdministratorsSid -Member $OtherUser
   $Credential = New-Object Management.Automation.PSCredential($OtherUser, $Password)
   $Answer = Join-Path $Work 'other.txt'
   Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Credential $Credential -WorkingDirectory $Work `
     -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', $Probe) `
     -RedirectStandardOutput $Answer -Wait -WindowStyle Hidden
-  Expect 'another user' 'refused: UnauthorizedAccessException' (Get-Content -Raw -LiteralPath $Answer)
+  $Other = Get-Content -Raw -LiteralPath $Answer
+  if ((Get-Level $Other) -eq $OwnLevel) {
+    Expect 'another user at the level of the daemon (proves the access list)' 'refused: UnauthorizedAccessException' $Other
+  } else {
+    Expect 'another user at another level (does not tell the access list from the label)' 'refused: UnauthorizedAccessException' $Other
+    Write-Host 'FAILED: the access list was not proved: the other user did not run at the level of the daemon'
+    $Failures += 'access list not proved'
+  }
 
   Say 'The tab is still listed'
   $Listed = & $Engine list
@@ -82,7 +105,7 @@ try {
   }
 } finally {
   & $Engine stop
-  Remove-LocalUser -Name $OtherUser -ErrorAction SilentlyContinue
+  if ($CreatedUser) { Remove-LocalUser -Name $OtherUser -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }
 

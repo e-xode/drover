@@ -113,7 +113,7 @@ fn text_of(sid: PSID) -> io::Result<String> {
     Ok(written)
 }
 
-fn level_of(sid: PSID) -> Level {
+pub(crate) fn level_of(sid: PSID) -> Level {
     let parts = unsafe { *GetSidSubAuthorityCount(sid) };
     if parts == 0 {
         return Level::Low;

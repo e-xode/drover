@@ -26,14 +26,8 @@ fn on_a_drive(value: &str) -> bool {
     letter && colon && rooted
 }
 
-fn on_a_share(value: &str) -> bool {
-    value
-        .strip_prefix(r"\\")
-        .is_some_and(|rest| rest.starts_with(|c: char| c.is_alphanumeric()))
-}
-
 pub fn absolute_directory(value: &str) -> bool {
-    (on_a_drive(value) || on_a_share(value))
+    on_a_drive(value)
         && value.len() <= DIRECTORY_MAX
         && !value.chars().any(|c| c.is_control() || c == '"')
 }
@@ -98,13 +92,8 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_is_absolute_on_a_drive_or_a_share() {
-        for accepted in [
-            r"C:\Users\dev",
-            "c:/work",
-            r"D:\it's; $(id) & whoami",
-            r"\\files.example.test\share\project",
-        ] {
+    fn a_folder_is_absolute_on_a_drive_and_never_on_a_share() {
+        for accepted in [r"C:\Users\dev", "c:/work", r"D:\it's; $(id) & whoami"] {
             assert!(absolute_directory(accepted), "{accepted:?}");
         }
         for refused in [
@@ -115,6 +104,9 @@ mod tests {
             r"\rooted",
             "/srv/api",
             r"\\",
+            r"\\files.example.test\share\project",
+            r"\\?\C:\work",
+            r"\\.\pipe\drover",
             "C:\\a\u{1b}[31m",
             "C:\\a\nb",
             "C:\\a\" & calc",

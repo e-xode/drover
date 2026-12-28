@@ -1,5 +1,6 @@
 use crate::handle::{failed, last, locked, owned, raw, wide};
-use crate::identity::{Identity, Sid};
+use crate::identity::{level_of, Identity, Sid};
+use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::mem::{replace, size_of, zeroed};
 use std::os::windows::io::OwnedHandle;
@@ -23,7 +24,7 @@ use windows_sys::Win32::Security::Authorization::{
 use windows_sys::Win32::Security::{
     AclSizeInformation, EqualSid, GetAce, GetAclInformation, RevertToSelf, ACCESS_ALLOWED_ACE, ACL,
     ACL_SIZE_INFORMATION, DACL_SECURITY_INFORMATION, LABEL_SECURITY_INFORMATION,
-    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -44,6 +45,10 @@ const BUFFER: u32 = 64 * 1024;
 const BUSY_WAIT: u32 = 2000;
 const BUSY_ATTEMPTS: u32 = 5;
 const ALLOWED: u8 = 0;
+const LABELLED: u8 = 0x11;
+const NO_WRITE_UP: u32 = 1;
+const HELD: u32 =
+    OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
 const WITHOUT_LIMIT: u32 = 0;
 
 fn path(leaf: &str) -> io::Result<Vec<u16>> {
@@ -65,8 +70,8 @@ fn rules(identity: &Identity) -> String {
 struct Descriptor(PSECURITY_DESCRIPTOR);
 
 impl Descriptor {
-    fn of(identity: &Identity) -> io::Result<Self> {
-        let text = wide(rules(identity))?;
+    fn written(rules: &str) -> io::Result<Self> {
+        let text = wide(rules)?;
         let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
         let converted = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -87,6 +92,51 @@ impl Drop for Descriptor {
     fn drop(&mut self) {
         unsafe { LocalFree(self.0) };
     }
+}
+
+struct Held {
+    descriptor: Descriptor,
+    owner: PSID,
+    granted: *mut ACL,
+    labels: *mut ACL,
+}
+
+struct Entry {
+    mask: u32,
+    holder: PSID,
+}
+
+fn only_entry(list: *mut ACL, kind: u8) -> io::Result<Option<Entry>> {
+    if list.is_null() {
+        return Ok(None);
+    }
+    let mut size: ACL_SIZE_INFORMATION = unsafe { zeroed() };
+    let counted = unsafe {
+        GetAclInformation(
+            list,
+            (&raw mut size).cast(),
+            size_of::<ACL_SIZE_INFORMATION>() as u32,
+            AclSizeInformation,
+        )
+    };
+    if counted == 0 {
+        return Err(last());
+    }
+    if size.AceCount != 1 {
+        return Ok(None);
+    }
+    let mut entry: *mut c_void = null_mut();
+    if unsafe { GetAce(list, 0, &mut entry) } == 0 {
+        return Err(last());
+    }
+    let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
+    if unsafe { (*entry).Header.AceType } != kind {
+        return Ok(None);
+    }
+    Ok(Some(Entry {
+        mask: unsafe { (*entry).Mask },
+        holder: unsafe { (&raw mut (*entry).SidStart).cast() },
+    }))
 }
 
 fn closed_or(code: u32) -> io::Error {
@@ -268,68 +318,54 @@ impl Pipe {
         client
     }
 
-    fn descriptor(&self, parts: u32) -> io::Result<(Descriptor, *mut ACL)> {
+    fn held(&self) -> io::Result<Held> {
         let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        let mut owner: PSID = null_mut();
         let mut granted: *mut ACL = null_mut();
+        let mut labels: *mut ACL = null_mut();
         let code = unsafe {
             GetSecurityInfo(
                 raw(&self.handle),
                 SE_KERNEL_OBJECT,
-                parts,
-                null_mut(),
+                HELD,
+                &mut owner,
                 null_mut(),
                 &mut granted,
-                null_mut(),
+                &mut labels,
                 &mut descriptor,
             )
         };
         if code != 0 {
             return Err(failed(code));
         }
-        Ok((Descriptor(descriptor), granted))
+        Ok(Held {
+            descriptor: Descriptor(descriptor),
+            owner,
+            granted,
+            labels,
+        })
     }
 
     pub fn reserved_for(&self, identity: &Identity) -> io::Result<bool> {
-        let (_descriptor, granted) = self.descriptor(DACL_SECURITY_INFORMATION)?;
-        if granted.is_null() {
-            return Ok(false);
-        }
-        let mut size: ACL_SIZE_INFORMATION = unsafe { zeroed() };
-        let counted = unsafe {
-            GetAclInformation(
-                granted,
-                (&raw mut size).cast(),
-                size_of::<ACL_SIZE_INFORMATION>() as u32,
-                AclSizeInformation,
-            )
-        };
-        if counted == 0 {
-            return Err(last());
-        }
-        if size.AceCount != 1 {
-            return Ok(false);
-        }
-        let mut entry = null_mut();
-        if unsafe { GetAce(granted, 0, &mut entry) } == 0 {
-            return Err(last());
-        }
-        let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
+        let held = self.held()?;
         let expected = Sid::of(&identity.sid)?;
-        let allowed = unsafe { (*entry).Header.AceType } == ALLOWED;
-        let holder = unsafe { (&raw mut (*entry).SidStart).cast() };
-        Ok(allowed && unsafe { EqualSid(holder, expected.pointer()) } != 0)
+        let own = |sid: PSID| !sid.is_null() && unsafe { EqualSid(sid, expected.pointer()) } != 0;
+        let owned = own(held.owner);
+        let granted = only_entry(held.granted, ALLOWED)?.is_some_and(|entry| own(entry.holder));
+        let labelled = only_entry(held.labels, LABELLED)?.is_some_and(|entry| {
+            entry.mask & NO_WRITE_UP != 0 && level_of(entry.holder) >= identity.level
+        });
+        Ok(owned && granted && labelled)
     }
 
     pub fn rules(&self) -> io::Result<String> {
-        let parts =
-            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
-        let (descriptor, _granted) = self.descriptor(parts)?;
+        let held = self.held()?;
         let mut text: *mut u16 = null_mut();
         let written = unsafe {
             ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                descriptor.0,
+                held.descriptor.0,
                 SDDL_REVISION_1,
-                parts,
+                HELD,
                 &mut text,
                 null_mut(),
             )
@@ -397,7 +433,7 @@ impl Listener {
 
     pub fn create(leaf: &str, identity: &Identity) -> io::Result<Option<Self>> {
         let path = path(leaf)?;
-        let descriptor = Descriptor::of(identity)?;
+        let descriptor = Descriptor::written(&rules(identity))?;
         let waiting = match Self::instance(&path, &descriptor, true) {
             Ok(waiting) => waiting,
             Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => {
@@ -413,6 +449,18 @@ impl Listener {
             descriptor,
             waiting,
         }))
+    }
+
+    #[cfg(test)]
+    fn unchecked(leaf: &str, rules: &str) -> io::Result<Self> {
+        let path = path(leaf)?;
+        let descriptor = Descriptor::written(rules)?;
+        let waiting = Self::instance(&path, &descriptor, true)?;
+        Ok(Self {
+            path,
+            descriptor,
+            waiting,
+        })
     }
 
     pub fn accept(&mut self) -> io::Result<Pipe> {
@@ -432,6 +480,7 @@ impl Listener {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::Level;
     use std::thread;
 
     fn leaf(word: &str) -> String {
@@ -467,6 +516,36 @@ mod tests {
         };
         assert!(!listener.waiting.reserved_for(&other).unwrap());
         assert!(Listener::create(&leaf, &own).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_pipe_with_other_rules_is_not_taken_for_the_engine() {
+        let own = Identity::current().unwrap();
+        let sid = &own.sid;
+        let label = own.level.label();
+        let mut foreign = vec![
+            format!("O:{sid}D:P(A;;GA;;;{sid})(A;;GA;;;WD)S:(ML;;NWNR;;;{label})"),
+            format!("O:{sid}D:P(A;;GA;;;WD)S:(ML;;NWNR;;;{label})"),
+            format!("O:{sid}D:P(A;;GA;;;{sid})"),
+            format!("O:{sid}D:P(A;;GA;;;{sid})S:(ML;;NR;;;{label})"),
+            format!("O:WDD:P(A;;GA;;;{sid})S:(ML;;NWNR;;;{label})"),
+        ];
+        if own.level > Level::Low {
+            foreign.push(format!("O:{sid}D:P(A;;GA;;;{sid})S:(ML;;NWNR;;;LW)"));
+        }
+        for (index, rules) in foreign.iter().enumerate() {
+            let leaf = leaf(&format!("foreign-{index}"));
+            let Ok(listener) = Listener::unchecked(&leaf, rules) else {
+                continue;
+            };
+            assert!(!listener.waiting.reserved_for(&own).unwrap(), "{rules}");
+            let client = Pipe::connect(&leaf).unwrap().unwrap();
+            assert!(!client.reserved_for(&own).unwrap(), "{rules}");
+        }
+        let leaf = leaf("genuine");
+        let _listener = Listener::create(&leaf, &own).unwrap().unwrap();
+        let client = Pipe::connect(&leaf).unwrap().unwrap();
+        assert!(client.reserved_for(&own).unwrap());
     }
 
     #[test]
