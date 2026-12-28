@@ -245,9 +245,9 @@ describe('the theme between two starts', () => {
 })
 
 describe('choosing a theme', () => {
-  async function started(search = '') {
+  async function started(search = '', initial = {}) {
     const api = createMockBackend(search)
-    const state = { settings: DEFAULT_SETTINGS, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, activeTab: {}, seen: {}, collapsed: [] }
+    const state = { settings: DEFAULT_SETTINGS, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, activeTab: {}, seen: {}, collapsed: [], ...initial }
     const actions = createFleetActions(api, state, memory())
     await actions.start()
     return { api, state, actions }
@@ -257,6 +257,13 @@ describe('choosing a theme', () => {
     expect((await started()).state.appearance).toEqual(shippedAppearance('night'))
     expect((await started('theme=modernDark')).state.appearance.name).toBe('modernDark')
     expect((await started('theme=sepia')).state.appearance.name).toBe('night')
+  })
+
+  it('hands over the theme read first, even the default one, to replace what start-up put back', async () => {
+    const initial = shippedAppearance('night')
+    const { state } = await started('', { appearance: initial })
+    expect(state.appearance).toEqual(initial)
+    expect(state.appearance).not.toBe(initial)
   })
 
   it('applies at once and is kept by the backend', async () => {

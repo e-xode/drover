@@ -232,10 +232,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.settings = await api.settingsLanguage(language)
   }
 
+  let appearanceRead = false
+
   function showAppearance(appearance) {
-    if (JSON.stringify(appearance) !== JSON.stringify(state.appearance)) {
+    if (!appearanceRead || JSON.stringify(appearance) !== JSON.stringify(state.appearance)) {
       state.appearance = appearance
     }
+    appearanceRead = true
   }
 
   async function readAppearance() {
