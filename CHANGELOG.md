@@ -20,11 +20,14 @@ All notable changes to Drover are documented here. The format follows
   function or a program of yours that comes first is never replaced. The execution policy is
   neither changed nor bypassed, and no profile or file is touched.
 - **What is still refused**: an install where `node.exe` is not beside `claude.cmd`, because that
-  file would then run a `node` found in whatever folder you are in; a `PATH` with a relative
+  file would then run a `node` found in whatever folder you are in. **This is the usual install**:
+  the installer of nodejs.org puts `node.exe` in `C:\Program Files\nodejs` and `npm install -g`
+  writes `claude.ps1` and `claude.cmd` into `%APPDATA%\npm`. There, type `claude.cmd` in a folder
+  you trust. Covered: the agent's files in the folder of `node.exe`. Also refused: a `PATH` with a relative
   folder or a network share before the agent; a tab opened before the update; a shell started
   inside the tab. The README lists them with what to do.
-- Not tried on a user's computer yet, and the Windows tests of this version were written without
-  a Windows machine: they run in the `engine windows` workflow.
+- Not tried on a user's computer yet. The `engine windows` workflow tests it in PowerShell 7 and
+  in Windows PowerShell 5.1; the `AllSigned` case is not tested.
 
 ### Changed
 

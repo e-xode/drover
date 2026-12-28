@@ -422,6 +422,7 @@ fn an_agent_starts_where_the_policy_refuses_its_script() {
 }
 
 const TYPED_AGENTS: [&str; 3] = ["claude", "opencode", "opencode2"];
+const SHELL_EDITION: &str = "Write-Output (\"shell-\" + $PSVersionTable.PSVersion.Major + \"-\" + $PSVersionTable.PSEdition)\r";
 const NO_ALIAS: &str = "Write-Output (\"aliases-\" + @(Get-Alias -Name claude, opencode, opencode2 -ErrorAction Ignore).Count)\r";
 
 fn installed_as_scripts(folder: &Path, with_runtime: bool) {
@@ -437,29 +438,55 @@ fn installed_as_scripts(folder: &Path, with_runtime: bool) {
     }
 }
 
-fn shell_tab(engine: &Engine, programs: &Path, policy: &str) -> Client {
+#[derive(Clone, Copy)]
+enum Shell {
+    Newest,
+    WindowsPowerShell,
+}
+
+struct ShellTab {
+    client: Client,
+    _engine: Engine,
+    _without_newer_shell: TempDir,
+}
+
+fn shell_tab(shell: Shell, programs: &Path, policy: &str) -> ShellTab {
+    let engine = Engine::new();
+    let without_newer_shell = tempfile::tempdir().unwrap();
     let usual = env::var_os("PATH").unwrap_or_default();
     let folders = [programs.to_path_buf()]
         .into_iter()
         .chain(env::split_paths(&usual));
-    let created = engine
-        .command(&["new", TAB, "--directory", &engine.folder()])
+    let mut command = engine.command(&["new", TAB, "--directory", &engine.folder()]);
+    command
         .env("PATH", env::join_paths(folders).unwrap())
-        .env(POLICY_VARIABLE, policy)
-        .output()
-        .unwrap();
+        .env(POLICY_VARIABLE, policy);
+    if let Shell::WindowsPowerShell = shell {
+        command
+            .env("ProgramFiles", without_newer_shell.path())
+            .env_remove("PSModulePath");
+    }
+    let created = command.output().unwrap();
     let errors = String::from_utf8_lossy(&created.stderr);
     assert!(created.status.success(), "{errors}");
-    Client::attach(engine, TAB, USUAL)
+    let mut client = Client::attach(&engine, TAB, USUAL);
+    if let Shell::WindowsPowerShell = shell {
+        client.send(SHELL_EDITION);
+        client.wait_for("shell-5-Desktop");
+    }
+    ShellTab {
+        client,
+        _engine: engine,
+        _without_newer_shell: without_newer_shell,
+    }
 }
 
-#[test]
-fn a_typed_agent_runs_its_batch_file_where_the_policy_refuses_its_script() {
-    let engine = Engine::new();
+fn a_typed_agent_runs_its_batch_file_in(shell: Shell) {
     let home = tempfile::tempdir().unwrap();
     let programs = home.path().join("it's here");
     installed_as_scripts(&programs, true);
-    let mut client = shell_tab(&engine, &programs, "Restricted");
+    let mut tab = shell_tab(shell, &programs, "Restricted");
+    let client = &mut tab.client;
     client.send("Write-Output (\"kept-\" + ($null -eq $policy) + ($null -eq $word))\r");
     client.wait_for("kept-TrueTrue");
     for word in TYPED_AGENTS {
@@ -473,25 +500,44 @@ fn a_typed_agent_runs_its_batch_file_where_the_policy_refuses_its_script() {
     client.wait_for("policy-Restricted");
 }
 
-#[test]
-fn nothing_is_aliased_without_the_runtime_beside_or_where_scripts_may_run() {
-    let alone = Engine::new();
+fn nothing_is_aliased_in(shell: Shell) {
     let home = tempfile::tempdir().unwrap();
     installed_as_scripts(home.path(), false);
-    let mut client = shell_tab(&alone, home.path(), "Restricted");
-    client.send(NO_ALIAS);
-    client.wait_for("aliases-0");
-    client.send("claude\r");
-    client.send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
-    client.wait_for("refused-UnauthorizedAccess");
-    assert!(!client.text().contains("claude-batch-42"));
-    let allowed = Engine::new();
+    let mut alone = shell_tab(shell, home.path(), "Restricted");
+    alone.client.send(NO_ALIAS);
+    alone.client.wait_for("aliases-0");
+    alone.client.send("claude\r");
+    alone
+        .client
+        .send("Write-Output (\"refused-\" + $Error[0].FullyQualifiedErrorId)\r");
+    alone.client.wait_for("refused-UnauthorizedAccess");
+    assert!(!alone.client.text().contains("claude-batch-42"));
     let home = tempfile::tempdir().unwrap();
     installed_as_scripts(home.path(), true);
-    let mut client = shell_tab(&allowed, home.path(), "Bypass");
-    client.send(NO_ALIAS);
-    client.wait_for("aliases-0");
-    client.send("claude\r");
-    client.wait_for("claude-script-42");
-    assert!(!client.text().contains("claude-batch-42"));
+    let mut allowed = shell_tab(shell, home.path(), "Bypass");
+    allowed.client.send(NO_ALIAS);
+    allowed.client.wait_for("aliases-0");
+    allowed.client.send("claude\r");
+    allowed.client.wait_for("claude-script-42");
+    assert!(!allowed.client.text().contains("claude-batch-42"));
+}
+
+#[test]
+fn a_typed_agent_runs_its_batch_file_where_the_policy_refuses_its_script() {
+    a_typed_agent_runs_its_batch_file_in(Shell::Newest);
+}
+
+#[test]
+fn a_typed_agent_runs_its_batch_file_in_windows_powershell_5() {
+    a_typed_agent_runs_its_batch_file_in(Shell::WindowsPowerShell);
+}
+
+#[test]
+fn nothing_is_aliased_without_the_runtime_beside_or_where_scripts_may_run() {
+    nothing_is_aliased_in(Shell::Newest);
+}
+
+#[test]
+fn nothing_is_aliased_in_windows_powershell_5_without_the_runtime_or_where_scripts_may_run() {
+    nothing_is_aliased_in(Shell::WindowsPowerShell);
 }

@@ -181,6 +181,11 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   - the `.cmd` file and `node.exe` are both in the folder of that script.
 
   What does not work, and is left as it is:
+  - **the usual install of Node.js with `npm install -g`**: the installer of nodejs.org puts
+    `node.exe` in `C:\Program Files\nodejs` and lets `npm` write `claude.ps1` and `claude.cmd`
+    into `%APPDATA%\npm`, so `node.exe` is not beside them. This common layout is **not
+    covered**: `claude` is still refused there. Type `claude.cmd` (or `opencode.cmd`) instead,
+    in a folder you trust;
   - **an install without `node.exe` beside `claude.cmd`** (`npm` with a prefix of its own, `nvm`
     or `fnm` layouts where the global folder is not the one of `node.exe`): the `.cmd` file would
     start `node` by name, and `cmd` looks in the current folder first, so a file named `node` in
@@ -193,6 +198,8 @@ Windows PC reached over SSH has not been tried on a real PC yet.
   - a tab that was already open, and a PowerShell you start inside the tab (`powershell`,
     `pwsh`): the alias lives in the first shell only;
   - a script refused for another reason (a downloaded file under `RemoteSigned`).
+
+  The `AllSigned` case is written but not tested.
 
   The execution policy is neither changed nor bypassed, for the tab or for anything else: scripts
   stay refused, your profile and your files are not touched, and `Get-Alias claude` shows the
