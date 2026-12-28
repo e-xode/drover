@@ -1058,12 +1058,13 @@ impl Machine {
 
 #[test]
 fn a_console_file_is_checked_placed_kept_and_replaced_only_by_an_update() {
-    use drover_core::windows_cli::{console_script, read_placed};
+    use drover_core::windows_cli::{console_script, line_count, read_placed};
     let name = "conpty.dll";
     let brought: Vec<u8> = (0..=255u8).cycle().take(7001).collect();
-    let other = b"another library".to_vec();
-    let placing = console_script(name, &digest(&brought), false).unwrap();
-    let replacing = console_script(name, &digest(&brought), true).unwrap();
+    let other: Vec<u8> = brought.iter().rev().copied().collect();
+    let lines = line_count(&brought);
+    let placing = console_script(name, &digest(&brought), false, lines).unwrap();
+    let replacing = console_script(name, &digest(&brought), true, lines).unwrap();
 
     let machine = Machine(tempfile::tempdir().unwrap());
     let file = machine.folder().join(name);
