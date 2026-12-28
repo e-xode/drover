@@ -13,6 +13,7 @@ const listed = ref(null)
 const opened = ref(false)
 const busy = ref(false)
 const error = ref('')
+const updated = ref(false)
 
 const offered = computed(() => (listed.value?.hooks || []).filter((hook) => hook.standing !== 'unsupported'))
 const refusal = computed(() => (listed.value?.refused ? t(`hooks.refused.${listed.value.refused}`) : ''))
@@ -38,8 +39,9 @@ function set(hook, installed) {
   return ask(() => actions.setHook(props.machineId, hook.agent, installed))
 }
 
-function update() {
-  return ask(() => actions.updateEngineForHooks(props.machineId))
+async function update() {
+  await ask(() => actions.updateEngineForHooks(props.machineId))
+  updated.value = !error.value
 }
 </script>
 
@@ -72,6 +74,7 @@ function update() {
       </li>
       <li v-if="!offered.length" class="muted">{{ t('hooks.noneHere') }}</li>
     </ul>
+    <p v-if="updated" class="agent-hooks__after" role="status">{{ t('hooks.afterUpdate') }}</p>
     <p v-if="refusal" class="error-text" role="alert">{{ refusal }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
   </section>

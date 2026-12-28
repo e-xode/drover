@@ -136,7 +136,8 @@
     "intro": "Quand l'un de ces agents ne dit pas lui-même ce qu'il fait, un hook dans ses propres réglages peut le faire. Drover l'écrit sur cette machine quand vous le demandez, pour tous les onglets de ce compte, et le retire de la même façon.",
     "asking": "Question posée à la machine…",
     "engineAbsent": "Il faut le moteur Drover sur cette machine.",
-    "engineOutdated": "Le moteur de cette machine est plus ancien que cette fonction.",
+    "engineOutdated": "Le moteur de cette machine est plus ancien que cette fonction. Après la mise à jour, les onglets déjà ouverts sur cette machine restent avec l'ancien moteur : fermez-les tous, puis ouvrez-en de nouveaux.",
+    "afterUpdate": "Le moteur est à jour. Fermez tous les onglets de cette machine, puis ouvrez-en de nouveaux : ceux ouverts avant restent avec l'ancien moteur, sans les hooks ni les nouveaux noms.",
     "install": "Installer",
     "noneHere": "Aucun de ces agents ne peut recevoir de hook sur cette machine.",
     "standing": {
