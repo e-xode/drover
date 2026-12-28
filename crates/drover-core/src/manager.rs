@@ -23,6 +23,7 @@ use crate::ssh::{
     TerminalReader, TerminalWriter,
 };
 use crate::tmux::{self, Listing, Session, Tab};
+use crate::watch::Watch;
 use crate::windows_cli::{self, Remote, Shell};
 use russh::keys::{PrivateKey, PublicKey};
 use serde::Serialize;
@@ -310,6 +311,7 @@ pub struct Drover {
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
     refusals: Refusals,
+    watches: std::sync::Mutex<HashMap<String, Watch>>,
     offered: Option<&'static str>,
     local: Option<Arc<LocalEngine>>,
     carried: Vec<&'static str>,
@@ -325,6 +327,7 @@ impl Drover {
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
             refusals: Refusals::default(),
+            watches: std::sync::Mutex::new(HashMap::new()),
             offered: bundled_system(),
             local: None,
             carried: bundled_systems(),
@@ -955,9 +958,38 @@ impl Drover {
         if let Way::Asked(asker) = self.way(machine_id).await? {
             return self.asked_list(&asker).await;
         }
-        let command = tmux::list_command(self.offered);
+        let asked = self.watching(machine_id, |watch| watch.asks(Instant::now()))?;
+        let command = if asked {
+            tmux::list_command_asking_claude(self.offered)
+        } else {
+            tmux::list_command(self.offered)
+        };
         let output = self.run(machine_id, &command).await?;
-        tmux::parse_list(&output)
+        let (mut listing, glance) = tmux::read_list(&output)?;
+        self.watching(machine_id, |watch| {
+            watch.follow(&mut listing, asked, &glance)
+        })?;
+        Ok(listing)
+    }
+
+    async fn sessions_at_a_click(&self, machine_id: &str) -> Result<Listing, CoreError> {
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            return self.asked_list(&asker).await;
+        }
+        let command = tmux::list_command(self.offered);
+        tmux::parse_list(&self.run(machine_id, &command).await?)
+    }
+
+    fn watching<T>(
+        &self,
+        machine_id: &str,
+        look: impl FnOnce(&mut Watch) -> T,
+    ) -> Result<T, CoreError> {
+        let mut watches = self
+            .watches
+            .lock()
+            .map_err(|_| CoreError::Io("the states of the tabs are unavailable".to_string()))?;
+        Ok(look(watches.entry(machine_id.to_string()).or_default()))
     }
 
     pub async fn session_rename(
@@ -973,7 +1005,7 @@ impl Drover {
         if automatic_number(name).is_some() {
             return Err(CoreError::InvalidName(name.to_string()));
         }
-        let sessions = whole(self.sessions_list(machine_id).await?)?;
+        let sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
         if sessions.iter().any(|known| known.name == name) {
             return Err(CoreError::SessionExists);
         }
@@ -1005,7 +1037,7 @@ impl Drover {
         machine_id: &str,
         names: &[String],
     ) -> Result<(), CoreError> {
-        let mut sessions = whole(self.sessions_list(machine_id).await?)?;
+        let mut sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
         if sessions.is_empty() {
             return Ok(());
         }
@@ -1082,7 +1114,7 @@ impl Drover {
     }
 
     async fn sessions_for_a_new_tab(&self, machine_id: &str) -> Result<Vec<Session>, CoreError> {
-        let listing = self.sessions_list(machine_id).await?;
+        let listing = self.sessions_at_a_click(machine_id).await?;
         match listing.engine {
             Some(refusal) => Err(refusal),
             None => Ok(listing.sessions),
@@ -1115,6 +1147,7 @@ impl Drover {
                     directory: directory.unwrap_or_default().to_string(),
                     engine: true,
                     state: None,
+                    pid: None,
                 }),
             };
         }
@@ -1139,6 +1172,7 @@ impl Drover {
             directory: directory.unwrap_or_default().to_string(),
             engine: !tmux::started_in_tmux(&output),
             state: None,
+            pid: None,
         })
     }
 
@@ -1426,15 +1460,18 @@ mod tests {
                 .listed(Ok(format!("{}\n", said(version))), Ok(rows.to_string()))
                 .unwrap()
         };
-        assert!(listed("0.10.0").outdated);
-        assert!(!listed("0.10.1").outdated);
-        assert_eq!(
-            asker.judged(Some(&said("0.10.0")), "0.10.1").unwrap(),
-            Survey::Replaceable((0, 10, 0))
-        );
+        assert!(listed("0.10.0").outdated && listed("0.10.1").outdated);
+        assert!(!listed("0.10.2").outdated);
+        for (installed, version) in [("0.10.0", (0, 10, 0)), ("0.10.1", (0, 10, 1))] {
+            assert_eq!(
+                asker.judged(Some(&said(installed)), "0.10.2").unwrap(),
+                Survey::Replaceable(version)
+            );
+        }
         for (installed, offered) in [
+            ("0.10.2", "0.10.2"),
+            ("0.10.2", "0.10.1"),
             ("0.10.1", "0.10.1"),
-            ("0.10.1", "0.10.0"),
             ("0.10.0", "0.10.0"),
         ] {
             assert_eq!(
@@ -1443,7 +1480,7 @@ mod tests {
                 "{installed} {offered}"
             );
         }
-        assert_eq!(asker.judged(None, "0.10.1").unwrap(), Survey::Absent);
+        assert_eq!(asker.judged(None, "0.10.2").unwrap(), Survey::Absent);
     }
 
     #[tokio::test]

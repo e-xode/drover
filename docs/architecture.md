@@ -34,7 +34,7 @@ On Linux the keychain receives text only, `encode_unprotected`: a Secret Service
 as `text/plain`, and KWallet does not give back bytes that are not UTF-8. Entries in binary form
 written by earlier versions are still read (`decode_stored`). A key that does not read back as
 written is rolled back at once: the previous entry is restored, or the new one deleted, so that a
-failed attempt leaves nothing behind. An entry that exists but cannot be decoded is the state
+failed attempt leaves no entry behind. An entry that exists but cannot be decoded is the state
 `unreadable`: it is replaced by a new key only on the user's explicit request, and a key that
 decodes is never replaced by a new one.
 
@@ -148,8 +148,11 @@ as a child process. One conversation (`drover-engine ask`) stays open and answer
 every action; a terminal is a second process, `attach --frames`, whose input carries keys and
 sizes in frames. This needs the engine of 0.10.0 (`engine_cli::CONVERSING`): an older file is
 listed as to update, and each listing starts it once to ask its version. A Windows engine, on this
-computer or over SSH, is to update below 0.10.1 (`windows_cli::NEEDED`), the first that starts an
-agent where a script would be refused. The core offers this
+computer or over SSH, is to update below 0.10.2 (`windows_cli::NEEDED`), the first whose
+PowerShell tab runs a typed `claude` where its script would be refused: the shell is started with
+`-NoExit -Command` and the fixed text of `windows_text::session_aliases` when
+`windows_text::words_behind_scripts` finds such an install, and with `-NoLogo` alone otherwise.
+The core offers this
 computer only where the application carries the engine of the system it runs on (`Drover::
 on_this_computer`): Linux x86_64 desktops, and the Windows application. It is listed once at most.
 
@@ -203,6 +206,56 @@ output for its history (`Capture::unhandled_osc`), and the bytes still reach the
 
 A state is what a program wrote, not a fact checked by Drover: any program, or a file shown with
 `cat`, can write one. It is displayed and nothing acts on it.
+
+### States of a Claude Code tab in tmux
+
+tmux passes no status report on, so for a tab that tmux keeps the core asks Claude Code
+(`tmux::list_command_asking_claude`, `watch.rs`). The engine and the interface take no part in it.
+
+- **The pid**: the foreground line of a listing ends with the pid of the program in front,
+  `__drover_foreground|<tty>|<claude|opencode>|<pid>`. `Tab.pid` holds it for a Claude Code tab and
+  is never serialised.
+- **The question**: when the core asks for it, the listing ends its tmux part with
+  `timeout -k 1 3 <claude> agents --json </dev/null 2>/dev/null`, run from `/` with
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (without it each call opens connections), never
+  with `--all`. `<claude>` is `command -v claude` when that is a path, else
+  `$HOME/.local/bin/claude`. Without `timeout`, or without that file, nothing runs. The script is
+  constant: no value of the interface or of the machine reaches it.
+- **Bounded**: Claude Code is stopped after 3 seconds and killed one second later. The reader of
+  its answer runs under `timeout -k 1 5`, reads the pipe as it comes (`-W interactive`, passed only when
+  `awk -W version` names `mawk`, which otherwise waits for the end of the input) and leaves as soon as the array is
+  closed, so a child
+  that Claude Code left with the pipe open holds nothing: the listing is held about 5 seconds at
+  most, and nothing of the question is tied to the output of the listing.
+- **What leaves the machine**: a constant `awk` program reads the answer as JSON, strings and
+  nesting included, and prints `__drover_agent|<pid>|<busy|waiting|idle>|<permission|question|>`
+  for each object of the top-level array whose `pid` is a number and whose `status` is one of
+  those three words. `waitingFor` gives the kind: `permission prompt` and `sandbox request` are
+  `permission`, `input needed` is `question`, anything else is no kind. `cwd`, `name`,
+  `sessionId` and every other field stay on the machine and are never logged. A closed array
+  is followed by `__drover_agents`: without that line the question got no answer.
+- **When**: only in the listing the interface asks for (`sessions_list`), never in the one that
+  precedes a rename, an ordering or a new tab; at most every 15 seconds per machine
+  (`watch::INTERVAL`), and only if the listing before it showed a tmux tab with Claude Code in
+  front. No timer: the interface already lists every 5 seconds, so a state is up to about 20
+  seconds late. After three questions in a row that brought no answer, or an answer without any
+  watched pid, the next ones are 10 minutes apart until one brings a state or another Claude
+  Code comes in front of a tab.
+- **What is shown**: `busy` is `working`, `waiting` is `waiting` with its kind, `idle` is `done`
+  only after `working` or `waiting` was observed for that pid, as the engine does with a
+  reported `idle`. A pid the answer does not hold, or one with an unknown status, shows nothing
+  and forgets what was observed. A question without an answer (timeout, error) changes nothing:
+  the last state stays, so one slow answer does not lose `working`. `since` is the clock of the machine at the listing
+  that saw the change, in milliseconds.
+- **What is kept**: per machine, in memory, the last state of each watched pid. It is kept
+  between two questions, follows a tab that is renamed, and goes when another pid is in front
+  of the tab or when Drover stops. A record of the engine always wins, and a tab the engine
+  keeps is never given a state this way.
+
+Limits: `done` exists only if Drover was running while the work went on; a session waiting for a
+scheduled wake-up is `idle` for Claude Code and so looks finished; OpenCode has no such command
+and shows nothing in tmux; a folder name with a line break can write one of these lines, like
+any program can write a state.
 
 ### Two daemons after an update
 
@@ -375,6 +428,9 @@ its engine installed or updated), `?latency=<ms>`. A new machine whose host star
 - `crates/drover-core` unit tests: names and quoting, tmux and engine commands with shell
   characters in every value, the digest and the list of systems of an installation, the
   replacement of an engine run under `sh` (a refusal leaves the file as it was), state lines,
+  the question to Claude Code run under `sh` with a stand-in `claude` (hostile folder and name,
+  one-line answer, a hang, a `claude` deaf to the first signal, one that leaves a child, no
+  `claude`, no `timeout`) and the states that follow from its answers,
   parsing, key storage, the
   authorisation command, editing a machine, the pauses after refusals.
 - `crates/drover-core/tests/ssh_integration.rs`, run by `scripts/test-ssh.sh` against a throw-away
@@ -382,7 +438,8 @@ its engine installed or updated), `?latency=<ms>`. A new machine whose host star
   reattach from a fresh process, refusal of an unknown device key and of a wrong host key, a key
   tried without saving anything, missing `tmux`, a single authentication for a refused machine, and
   a server that hangs up at the first refused key. The `tmux` scenarios run through a `Drover`
-  that offers no engine, as on a system without one. With the engine, on a user without `tmux`: a
+  that offers no engine, as on a system without one; one of them runs a stand-in `claude` in a
+  tmux tab and reads its state, through a rename, with the number of questions counted. With the engine, on a user without `tmux`: a
   listing writes nothing and creation is refused, a wrong digest, a cut copy and another contract
   leave nothing behind, the engine is installed on request and keeps sessions, a flood in one tab is
   held back and does not delay another; on a user with `tmux`: tmux tabs stay usable before and

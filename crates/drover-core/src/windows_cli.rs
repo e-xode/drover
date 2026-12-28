@@ -5,7 +5,7 @@ use crate::names::through_sh;
 use crate::ssh::ExecOutput;
 
 pub const SYSTEM: &str = "Windows x86_64";
-pub const NEEDED: Version = (0, 10, 1);
+pub const NEEDED: Version = (0, 10, 2);
 pub const COMMAND_MAX: usize = 8000;
 const PROBE_MARKER: &str = "__drover_system";
 const HOME_SYSTEMS: [&str; 3] = ["MINGW", "MSYS", "CYGWIN"];

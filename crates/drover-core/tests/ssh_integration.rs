@@ -109,6 +109,45 @@ async fn wait_session(drover: &Drover, machine: &str, ready: impl Fn(&Session) -
     panic!("the session never got there: {last:?}");
 }
 
+const CLAUDE_INTERVAL_SECONDS: u64 = 15;
+const FAKE_CLAUDE: &str = r#"mkdir -p ~/.local/bin && cat > /tmp/claude <<'EOF'
+#!/bin/bash
+if [ "$1" = agents ]; then
+  echo "$PWD $* $CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" >> /tmp/claude.asked
+  printf '[{"pid":%s,"cwd":"/tmp/a\\"b","name":"n|x","sessionId":"s","status":"busy"}]' "$(cat /tmp/claude.pid)"
+  exit
+fi
+echo $$ > /tmp/claude.pid
+sleep 60
+EOF
+chmod +x /tmp/claude && ln -sf /tmp/claude ~/.local/bin/claude && /tmp/claude
+"#;
+
+async fn a_tmux_tab_tells_what_its_claude_does(drover: &Drover, machine: &str) -> u64 {
+    for _ in 0..100 {
+        let started = Instant::now();
+        let sessions = sessions_of(drover, machine).await;
+        let with_the_question = started.elapsed();
+        let Some(state) = sessions[0].tabs[0].state else {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        assert_eq!((state.name, state.kind), (StateName::Working, None));
+        let mut without_the_question = Vec::new();
+        for _ in 0..5 {
+            let started = Instant::now();
+            let again = sessions_of(drover, machine).await;
+            without_the_question.push(started.elapsed());
+            assert_eq!(again[0].tabs[0].state, Some(state));
+        }
+        eprintln!(
+            "listing over SSH: {with_the_question:?} with the question to Claude Code, without it {without_the_question:?}"
+        );
+        return state.since;
+    }
+    panic!("the tmux tab never told what its Claude Code does");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let Some(target) = target() else {
@@ -158,7 +197,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let automatic_tab = created.tabs[0].tmux_name.clone();
     assert_eq!(automatic_tab, "drv_auto--1_bash_1");
 
-    let (sink, _, _) = collector();
+    let (sink, typed, _) = collector();
     let shell = drover
         .terminal_open(&machine.id, &automatic_tab, 80, 24, sink)
         .await
@@ -190,14 +229,23 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     assert_eq!(second.directory, "/tmp/été dir");
 
     drover
-        .terminal_write(
-            shell,
-            b"printf '#!/bin/bash\\nsleep 60\\n' > /tmp/claude && chmod +x /tmp/claude && /tmp/claude\n"
-                .to_vec(),
-        )
+        .terminal_write(shell, FAKE_CLAUDE.as_bytes().to_vec())
         .await
         .unwrap();
     wait_session(&drover, &machine.id, |s| s.tabs[0].kind == TabKind::Claude).await;
+    let working_since = a_tmux_tab_tells_what_its_claude_does(&drover, &machine.id).await;
+    let watched = Instant::now();
+    let clicking = tmux_only(dir.path());
+    clicking.key_unlock("integration passphrase").unwrap();
+    assert_eq!(
+        sessions_of(&clicking, &machine.id).await[0].tabs[0].state,
+        None
+    );
+    clicking
+        .sessions_order(&machine.id, &["auto--1".to_string()])
+        .await
+        .unwrap();
+    clicking.reset_connections().await;
 
     drover
         .session_rename(&machine.id, "auto--1", "demo")
@@ -205,6 +253,13 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         .unwrap();
     let renamed = drover.sessions_list(&machine.id).await.unwrap().sessions;
     assert_eq!(renamed.len(), 1);
+    assert_eq!(
+        renamed[0].tabs[0]
+            .state
+            .map(|state| (state.name, state.since)),
+        Some((StateName::Working, working_since))
+    );
+    assert_eq!(renamed[0].tabs[1].state, None);
     assert_eq!(
         (renamed[0].name.as_str(), renamed[0].label.as_str()),
         ("demo", "demo")
@@ -219,16 +274,22 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     let second_name = "drv_demo_bash_2".to_string();
 
     drover.terminal_write(shell, vec![3]).await.unwrap();
-    wait_session(&drover, &machine.id, |s| s.tabs[0].kind == TabKind::Bash).await;
+    let stopped = wait_session(&drover, &machine.id, |s| s.tabs[0].kind == TabKind::Bash).await;
+    assert_eq!(stopped.tabs[0].state, None);
+    let allowed = 1 + watched.elapsed().as_secs() / CLAUDE_INTERVAL_SECONDS;
     drover
         .terminal_write(
             shell,
-            "cd /tmp && rm -f /tmp/claude && rmdir '/tmp/été dir'\n"
-                .as_bytes()
-                .to_vec(),
+            "echo asked-$(($(wc -l < /tmp/claude.asked) <= ALLOWED))-times-$(grep -vc '^/ agents --json 1$' /tmp/claude.asked)-wrongly; cd /tmp && rm -f /tmp/claude /tmp/claude.pid /tmp/claude.asked ~/.local/bin/claude && rmdir '/tmp/été dir'\n"
+                .replace("ALLOWED", &allowed.to_string())
+                .into_bytes(),
         )
         .await
         .unwrap();
+    assert!(
+        wait_for(&typed, "asked-1-times-0-wrongly").await,
+        "Claude Code was asked too often, or not as the listing must ask it"
+    );
     wait_session(&drover, &machine.id, |s| s.tabs[0].directory == "/tmp").await;
     assert!(matches!(
         drover

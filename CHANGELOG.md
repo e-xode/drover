@@ -4,10 +4,61 @@ All notable changes to Drover are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.10.2] - 2026-12-28
+
+### Added
+
+- **A Claude Code tab kept by tmux shows whether it is working, waiting for you or done.** tmux
+  passes no status report on, so these tabs showed nothing. While it lists the sessions of a
+  machine that has such a tab, and at most every 15 seconds, Drover now runs
+  `claude agents --json` on that machine, stopped after 3 seconds and with
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; a rename, an ordering or a new tab never waits for
+  it, and after three questions that brought nothing it asks only every 10 minutes. Of the answer, only the process number, the
+  status and the kind of a wait leave the machine: no folder, no session name, no session
+  identifier. The limits: a state can be up to about 20 seconds late, and stays as it was when
+  Claude Code does not answer; done is shown only if
+  Drover was running and saw the work; a session that waits for a scheduled wake-up looks
+  finished; OpenCode shows nothing in a tmux tab; nothing either without `timeout` on the
+  machine (macOS by default) or without `claude` on the `PATH` or in `~/.local/bin`. A tab kept
+  by the engine is unchanged, and this change does not touch the engine. Not tried on a user's machine yet.
+
+### Changed
+
+- A Windows engine of 0.10.0 or 0.10.1 is shown as to update, on this computer and on a Windows
+  PC over SSH, and the click replaces it. Close the tabs of that PC so that the new engine takes
+  over. Linux machines are not asked to update.
+- Where an agent installed as a script is found, the PowerShell of a tab is started with
+  `-NoExit -Command`; elsewhere it is started as before.
+- **The key is no longer required to open Drover.** The first screen offers to create the key or
+  to skip this step; This computer works without it. A remote machine asks for it when you add
+  the machine, where you can create the key, import yours or pick a key for that machine alone,
+  and a machine that waits for the key says so in the sidebar with a button to set it up.
+- When the key is locked, unreadable or its storage does not answer, Drover can be opened without
+  it for this time.
 
 ### Fixed
 
+- **On Windows, `claude` typed in a PowerShell tab starts Claude Code where PowerShell refuses
+  scripts.** 0.10.1 did not fix this: it changed the word the engine types into a Claude or
+  OpenCode tab, and the interface only opens PowerShell tabs, where you type the word yourself.
+  `npm` installs `claude.ps1` beside `claude.cmd`, PowerShell prefers the script and the default
+  execution policy of Windows PowerShell refuses it. The Windows engine now starts the PowerShell
+  of a tab with a few fixed lines that make `claude`, `opencode` and `opencode2` aliases of their
+  `.cmd` file, for that tab only, when PowerShell itself, after your profile, would reach such a
+  script, the policy in force is `Restricted` (or `AllSigned` and the script has no valid
+  signature), and the `.cmd` file and `node.exe` are in the folder of the script. An alias, a
+  function or a program of yours that comes first is never replaced. The execution policy is
+  neither changed nor bypassed, and no profile or file is touched.
+- **What is still refused**: an install where `node.exe` is not beside `claude.cmd`, because that
+  file would then run a `node` found in whatever folder you are in. **This is the usual install**:
+  the installer of nodejs.org puts `node.exe` in `C:\Program Files\nodejs` and `npm install -g`
+  writes `claude.ps1` and `claude.cmd` into `%APPDATA%\npm`. There, type `claude.cmd` in a folder
+  you trust. Covered: the agent's files in the folder of `node.exe`. Also refused: a `PATH` with a relative
+  folder or a network share before the agent; a tab opened before the update; a shell started
+  inside the tab. The README lists them with what to do.
+- Not tried on a user's computer yet. The `engine windows` workflow tests it in a tab of
+  PowerShell 7 and in a Windows PowerShell 5.1 started the way a tab starts it; the `AllSigned`
+  case is not tested.
 - **On Linux, the first start no longer stops at "This device already has a key".** Drover handed
   the key to the system keychain in a binary form; a keychain that keeps text only, as KWallet
   does, gave back something else, the damaged entry stayed, and every new attempt to create or
@@ -17,15 +68,6 @@ All notable changes to Drover are documented here. The format follows
 - A stored key that cannot be read is said so, with the choice to replace it by a new key, after a
   confirmation, or by a key you already have. A key that can be read is never replaced by a new
   one.
-
-### Changed
-
-- **The key is no longer required to open Drover.** The first screen offers to create the key or
-  to skip this step; This computer works without it. A remote machine asks for it when you add
-  the machine, where you can create the key, import yours or pick a key for that machine alone,
-  and a machine that waits for the key says so in the sidebar with a button to set it up.
-- When the key is locked, unreadable or its storage does not answer, Drover can be opened without
-  it for this time.
 
 ## [0.10.1] - 2026-12-28
 
