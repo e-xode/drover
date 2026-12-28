@@ -97,7 +97,7 @@
     "hostKeyNewTrust": "I checked on the machine, trust this key",
     "rename": "New name of the machine",
     "removeKey": "Its SSH key, used by no other machine, is deleted from Drover’s keychain. Your key file is not changed.",
-    "needs": "A Linux or macOS machine with an SSH server. On an x86_64 Linux server, Drover offers to install its session engine; the others still need tmux.",
+    "needs": "A Linux, macOS or Windows machine with an SSH server. On an x86_64 Linux server or Windows PC, Drover offers to install its session engine; the others still need tmux.",
     "identityTitle": "Is it really your machine?",
     "identityIntro": "{host} answered. Before sending it anything, make sure it is yours.",
     "identityRun": "1. On that machine (not here), open a terminal and run:",

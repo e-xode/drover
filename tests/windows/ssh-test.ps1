@@ -61,8 +61,11 @@ function New-TestUser($Name, $GroupSid) {
 }
 
 function New-HostKey($Keygen, $Path) {
-  $Made = Start-Process -FilePath $Keygen -ArgumentList "-q -t ed25519 -N `"`" -C drover-ssh-test -f `"$Path`"" -Wait -NoNewWindow -PassThru
-  if ($Made.ExitCode -ne 0) { throw "the host key was not generated: $($Made.ExitCode)" }
+  $Made = Start-Process -FilePath $Keygen -ArgumentList "-q -t ed25519 -N `"`" -C drover-ssh-test -f `"$Path`"" -NoNewWindow -PassThru
+  $null = $Made.Handle
+  $Made.WaitForExit()
+  $Written = (Test-Path -LiteralPath $Path) -and (Test-Path -LiteralPath "$Path.pub")
+  if ($Made.ExitCode -ne 0 -or -not $Written) { throw "the host key was not generated: $($Made.ExitCode)" }
 }
 
 function Test-Port($Port) {

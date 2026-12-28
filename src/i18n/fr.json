@@ -97,7 +97,7 @@
     "hostKeyNewTrust": "J’ai vérifié sur la machine, faire confiance à cette clé",
     "rename": "Nouveau nom de la machine",
     "removeKey": "Sa clé SSH, qu’aucune autre machine n’utilise, est supprimée du trousseau de Drover. Votre fichier de clé n’est pas modifié.",
-    "needs": "Une machine Linux ou macOS avec un serveur SSH. Sur un serveur Linux x86_64, Drover propose d’installer son moteur de sessions ; les autres ont encore besoin de tmux.",
+    "needs": "Une machine Linux, macOS ou Windows avec un serveur SSH. Sur un serveur Linux ou un PC Windows x86_64, Drover propose d’installer son moteur de sessions ; les autres ont encore besoin de tmux.",
     "identityTitle": "Est-ce bien votre machine ?",
     "identityIntro": "{host} a répondu. Avant de lui envoyer quoi que ce soit, assurez-vous que c’est la vôtre.",
     "identityRun": "1. Sur cette machine (pas ici), ouvrez un terminal et lancez :",
