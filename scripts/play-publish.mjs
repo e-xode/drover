@@ -172,7 +172,7 @@ async function sendListing({ request, headers, packageName, edit, listing }) {
     }
   }
   await request(`${API}/${packageName}/edits/${edit}/details`, { method: 'PATCH', headers, json: listing.details })
-  return `listing in ${listing.locales.map((locale) => locale.language).join(', ')}`
+  return `store listing of the whole application, on every track, in ${listing.locales.map((locale) => locale.language).join(', ')}`
 }
 
 export async function publish({ request, token, packageName, bundle, track, status, listing, withListing, commit }) {

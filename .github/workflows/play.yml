@@ -9,7 +9,7 @@ on:
         type: string
         default: ''
       listing:
-        description: Send the store listing of store/google-play
+        description: Send the store listing of store/google-play (with commit, it replaces the public listing of the whole application, not only the internal track)
         type: boolean
         default: false
       status:
@@ -47,6 +47,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - name: A commit needs an environment that waits for a reviewer
+        if: inputs.commit
+        run: |
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/google-play" -q '[.protection_rules[].type] | join(" ")')"
+          case " $rules " in *" required_reviewers "*) ;; *) echo "the environment google-play has no required reviewer: nothing is committed"; exit 1 ;; esac
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Take the app bundle of the installers run
         if: inputs.run_id != ''
         run: |

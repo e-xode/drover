@@ -51,6 +51,14 @@ On an older WebView these values are zero and the bars may cover the edges of th
 
 In this order. Each is done once.
 
+**Create the protected environment `google-play` (step 6, first point) before setting any `PLAY_*`
+variable.** The variables are what switches the workflow on, and GitHub creates a missing
+environment by itself, without any protection: with the variables set and no protected
+environment, a run with `commit` would reach Google Play with nobody's approval. The workflow
+guards against it: before a commit it reads the environment and stops unless it has a required
+reviewer. That reading uses the read access to Actions the job already has; it has not been tried
+on a real run, and when it cannot read the environment it stops too.
+
 ### 1. Create the application in Play Console
 
 All apps > Create app. Package name `dev.exode.drover`: it can never be changed. The Google Play
@@ -122,9 +130,10 @@ The exact labels are those of the console.
 
 ### 6. In the GitHub repository
 
-- Settings > Environments > New environment `google-play`: deployment branch `main` only, and
-  yourself as required reviewer, so that each run waits for your approval.
-- Settings > Secrets and variables > Actions > Variables (not secrets, they are identifiers):
+- **First**, Settings > Environments > New environment `google-play`: deployment branch `main`
+  only, and yourself as required reviewer, so that each run waits for your approval.
+- **Only then**, Settings > Secrets and variables > Actions > Variables (not secrets, they are
+  identifiers):
   - `PLAY_WORKLOAD_IDENTITY_PROVIDER`:
     `projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/drover`
   - `PLAY_SERVICE_ACCOUNT`: `drover-play@PROJECT_ID.iam.gserviceaccount.com`
@@ -144,7 +153,9 @@ PLAY_ACCESS_TOKEN="$(gcloud auth print-access-token \
 ```
 
 Your Google account needs the role *Service Account Token Creator* on that service account for
-this. Without `--commit`, Google validates the change and it is discarded. With `--commit` it is
+this. `--listing` is not limited to the internal track: once committed, it replaces the store listing of
+the whole application (texts, icon, feature graphic, website), the one the public sees when the
+application is published. Without `--commit`, Google validates the change and it is discarded. With `--commit` it is
 kept: the release is created as a **draft** on the internal test track, to be rolled out from the
 console; `--status completed` rolls it out to the internal testers at once. Users of the API report
 that an application never published accepts draft releases only; Google's pages do not say.
