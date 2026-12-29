@@ -33,6 +33,7 @@ function setup(search = '', storage = undefined) {
     peeked: [],
     quiet: [],
     noticeSettings: DEFAULT_NOTICES,
+    dictationLanguage: 'auto',
     notices: [],
     resumes: 0,
     leftAt: 0
@@ -56,6 +57,14 @@ function counted(api, name) {
 }
 
 describe('fleet store', () => {
+  it('keeps the chosen dictation language on the device', () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    actions.setDictationLanguage('fr')
+    expect(state.dictationLanguage).toBe('fr')
+    expect(storage.getItem('drover.dictation')).toBe('fr')
+  })
+
   it('tells whether any machine is kept, without the key and without contacting one', async () => {
     const kept = setup('?key=missing')
     const contacted = counted(kept.api, 'sessionsList')

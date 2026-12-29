@@ -10,7 +10,8 @@ const REAL = {
   'drover.notices': '{"shown":false,"states":[]}',
   'drover.theme': '{"scheme":"dark","variables":{}}',
   'drover.keys': '{"agent":true,"shell":false}',
-  'drover.keySkipped': 'missing'
+  'drover.keySkipped': 'missing',
+  'drover.dictation': 'fr'
 }
 
 function storageOf(entries) {
@@ -32,7 +33,8 @@ async function useEverything() {
   const theme = await import('../../src/shared/theme')
   const keyRow = await import('../../src/shared/keyRow')
   const keySkipped = await import('../../src/shared/keySkipped')
-  const read = [collapsed.readCollapsed(), hidden.readHidden(), seen.readSeen(), quiet.readQuiet(), keySkipped.readKeySkipped()]
+  const dictation = await import('../../src/shared/dictationLanguage')
+  const read = [collapsed.readCollapsed(), hidden.readHidden(), seen.readSeen(), quiet.readQuiet(), keySkipped.readKeySkipped(), dictation.readDictationLanguage()]
   collapsed.writeCollapsed(['m3'])
   hidden.writeHidden(['m3/nightly'])
   seen.writeSeen({ 'm3/drv_nightly_claude_1': 2 })
@@ -41,6 +43,7 @@ async function useEverything() {
   theme.applyAppearance(theme.shippedAppearance('day'), { style: { setProperty: () => {} } })
   keyRow.toggleRow('claude')
   keySkipped.writeKeySkipped(false)
+  dictation.writeDictationLanguage('en')
   return { read, after: collapsed.readCollapsed() }
 }
 
@@ -65,7 +68,7 @@ describe('what the interface keeps on the device', () => {
   it('is left byte for byte as it was by the demonstration, which keeps its own in memory', async () => {
     const { local, read, after } = await demonstrationOr(true)
     expect(Object.fromEntries(local.kept)).toEqual(REAL)
-    expect(read).toEqual([[], [], {}, [], false])
+    expect(read).toEqual([[], [], {}, [], false, 'auto'])
     expect(after).toEqual(['m3'])
   })
 
@@ -74,6 +77,8 @@ describe('what the interface keeps on the device', () => {
     expect(read[0]).toEqual(['m1'])
     expect(local.kept.get('drover.collapsed')).toBe('["m3"]')
     expect(local.kept.has('drover.keySkipped')).toBe(false)
+    expect(read[5]).toBe('fr')
+    expect(local.kept.get('drover.dictation')).toBe('en')
   })
 
   it('is reached through one module only', () => {
