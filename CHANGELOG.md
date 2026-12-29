@@ -6,6 +6,16 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-29
+
+### Fixed
+
+- **"Retry" on a frozen terminal shows what it did.** When the machine still could not be reached,
+  the attempt failed within milliseconds and the card looked untouched. "Reconnecting…" now stays
+  long enough to be seen, a line says when the machine still does not answer, and a failed tap no
+  longer pushes the next automatic try further away. Tried with preview data in a headless
+  Chromium with emulated touch, not on a phone nor with a real machine.
+
 ## [0.19.0] - 2026-12-29
 
 ### Fixed

@@ -10,6 +10,10 @@ export function retriesAlone(status) {
   return status?.state === 'busy' || (status?.state === 'error' && RETRIED_ALONE.has(status.error?.code))
 }
 
+export function mayPass(code) {
+  return RETRIED_ALONE.has(code)
+}
+
 export function retryDelay(failures) {
   return MACHINE_RETRY_DELAYS_MS[Math.min(failures, MACHINE_RETRY_DELAYS_MS.length) - 1]
 }
@@ -23,6 +27,13 @@ export function afterExit({ lost, failure, stopped, attempts }) {
     return { state: 'failed', retryIn: null }
   }
   return { state: lost || failure ? 'lost' : 'ended', retryIn: PANE_RETRY_DELAYS_MS[attempts] }
+}
+
+export function afterAsked(status, stopped) {
+  if (status?.state !== 'error') {
+    return null
+  }
+  return { cause: status.error.code, ...afterExit({ lost: false, failure: status.error, stopped, attempts: 0 }) }
 }
 
 export function openingState(state) {

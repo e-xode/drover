@@ -103,6 +103,7 @@
     font-weight: 600;
   }
 
+  &__unanswered,
   &__frozen {
     margin: 0;
     color: $color-text-muted;
