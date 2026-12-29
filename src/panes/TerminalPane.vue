@@ -11,6 +11,7 @@ import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
+import { statusReportHandler } from '../shared/statusReport'
 import { oneLine } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import AppIcon from '../components/AppIcon.vue'
@@ -25,6 +26,7 @@ import { createTouchScroll } from './touchScroll'
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
 const CLIPBOARD_REQUEST = 52
+const STATUS_REPORT = 7501
 
 const props = defineProps({
   machineId: { type: String, required: true },
@@ -342,6 +344,7 @@ onMounted(() => {
   selection = selectionCopier(terminal, copyWhenShown)
   terminal.onSelectionChange(selection.changed)
   window.addEventListener('mouseup', onPointerReleased)
+  terminal.parser.registerOscHandler(STATUS_REPORT, statusReportHandler(() => actions.stateReported(props.machineId)))
   terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
   grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize })

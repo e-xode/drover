@@ -1109,3 +1109,34 @@ describe('the order of the tabs of a session', () => {
     expect(names()).toEqual([second, first])
   })
 })
+
+describe('a status report seen in a terminal', () => {
+  it('reads the sessions of that machine at once, then at most once a second', async () => {
+    vi.useFakeTimers()
+    let time = 10000
+    const state = reactive({ machines: [{ id: 'm1' }], sessions: {}, status: {} })
+    const sessionsList = vi.fn(async () => ({ sessions: [] }))
+    const actions = createFleetActions({ sessionsList }, state, memory(), () => time)
+    const listed = () => sessionsList.mock.calls.length
+    const pass = async (ms) => {
+      time += ms
+      await vi.advanceTimersByTimeAsync(ms)
+    }
+    actions.stateReported('m1')
+    actions.stateReported('m1')
+    await pass(0)
+    const first = listed()
+    actions.stateReported('m1')
+    actions.stateReported('m1')
+    await pass(999)
+    expect(listed()).toBe(first)
+    await pass(1)
+    expect(listed()).toBe(first + 1)
+    await pass(5000)
+    expect([first, listed(), vi.getTimerCount()]).toEqual([1, 2, 0])
+    actions.stateReported('gone')
+    await pass(0)
+    expect(listed()).toBe(2)
+    vi.useRealTimers()
+  })
+})

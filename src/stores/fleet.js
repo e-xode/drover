@@ -17,6 +17,7 @@ import { customOf, shippedAppearance } from '../shared/theme'
 import { CUSTOM, DEFAULT_THEME } from '../shared/themes'
 
 const POLL_INTERVAL_MS = 5000
+const REPORT_GAP_MS = 1000
 const SEEN_ONCE = ['done', 'failed']
 const DEFAULT_COLS = 120
 const DEFAULT_ROWS = 32
@@ -58,6 +59,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   const reconnecting = {}
   const installing = {}
   const stamps = {}
+  const reportTimers = {}
+  const reportReads = {}
 
   function placed(machineId, sessions) {
     const names = pendingOrder[machineId]
@@ -72,6 +75,20 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     const turn = (writing[machineId] || Promise.resolve()).then(write)
     writing[machineId] = turn.catch((error) => console.error(error))
     return turn
+  }
+
+  function stateReported(machineId) {
+    if (reportTimers[machineId]) {
+      return
+    }
+    const wait = Math.max(0, (reportReads[machineId] ?? -Infinity) + REPORT_GAP_MS - clock())
+    reportTimers[machineId] = setTimeout(() => {
+      delete reportTimers[machineId]
+      reportReads[machineId] = clock()
+      if (state.machines.some((machine) => machine.id === machineId)) {
+        refreshSessions(machineId).catch((error) => console.error(error))
+      }
+    }, wait)
   }
 
   function refreshSessions(machineId) {
@@ -850,6 +867,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     orderTabs,
     trustHostKey,
     refreshSessions,
+    stateReported,
     linkLost,
     select,
     selectTab,

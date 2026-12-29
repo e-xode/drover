@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readOpenRows, tabGroup, toggleRow } from '../../src/shared/keyRow'
+import { statusReportHandler } from '../../src/shared/statusReport'
 import { createTapGuard } from '../../src/shared/tapGuard'
 import { leaveTextField } from '../../src/shared/focus'
 
@@ -44,5 +45,15 @@ describe('an armed Ctrl', () => {
     expect(left).toBe(0)
     leaveTextField(held(false))
     expect(left).toBe(1)
+  })
+})
+
+describe('a status report in the terminal', () => {
+  it('is told without being read, and the question about them is not', () => {
+    let told = 0
+    const handle = statusReportHandler(() => (told += 1))
+    expect(handle('state=working')).toBe(true)
+    expect(handle('?')).toBe(true)
+    expect(told).toBe(1)
   })
 })

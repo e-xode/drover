@@ -60,6 +60,9 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
+- A state that a program in a terminal reports there is shown within about a second: the sessions of
+  that machine are read again at once instead of at the next 5-second read, at most once a second.
+  States reported by a hook still come with the 5-second read.
 - On a touch screen, arriving on a session keeps the terminal's focus without opening the on-screen
   keyboard; a tap on the terminal opens it.
 
