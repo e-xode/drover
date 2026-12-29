@@ -413,8 +413,15 @@ function offlineLabel(machine) {
                 <span class="shelf__chevron"><AppIcon name="chevron" /></span>
               </button>
             </li>
-            <li v-else class="machine__session" :class="dragClasses(SESSIONS + machine.id, row.session.name)" :data-drag-group="SESSIONS + machine.id" :data-drag-id="row.session.name">
-              <span v-if="!isRenaming(machine.id, row.session.name)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, SESSIONS + machine.id, row.session.name)"><AppIcon name="grip" /></span>
+            <li
+              v-else
+              class="machine__session"
+              :class="row.aside ? null : dragClasses(SESSIONS + machine.id, row.session.name)"
+              :data-drag-group="row.aside ? undefined : SESSIONS + machine.id"
+              :data-drag-id="row.aside ? undefined : row.session.name"
+            >
+              <span v-if="row.aside" class="grip" aria-hidden="true"></span>
+              <span v-else-if="!isRenaming(machine.id, row.session.name)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, SESSIONS + machine.id, row.session.name)"><AppIcon name="grip" /></span>
               <div v-if="isRenaming(machine.id, row.session.name)" class="session session--renaming">
                 <InlineRename
                   :value="row.session.label"
@@ -431,7 +438,7 @@ function offlineLabel(machine) {
                   type="button"
                   :aria-current="isSelected(machine.id, row.session.name) ? 'true' : undefined"
                   @click="open(machine.id, row.session.name)"
-                  @pointerdown="press($event, SESSIONS + machine.id, row.session.name)"
+                  @pointerdown="row.aside || press($event, SESSIONS + machine.id, row.session.name)"
                   @dblclick="startRename(machine.id, row.session.name)"
                 >
                   <span class="session__name">{{ row.session.label }}</span>

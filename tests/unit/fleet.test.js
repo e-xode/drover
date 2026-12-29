@@ -478,6 +478,20 @@ describe('hidden sessions', () => {
     expect(state.selection).toEqual({ machineId: 'm1', session: 'backend' })
   })
 
+  it('are forgotten for a machine whose address or account changes, and kept when only its name does', async () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    await actions.start()
+    actions.hide('m1', 'api')
+    actions.hide('m2', 'logs')
+    const [machine] = state.machines
+    await actions.saveMachine({ machine, form: { ...formOf(machine), label: 'Forge' }, selection: { choice: '' } })
+    expect(readHidden(storage)).toEqual(['m1/api', 'm2/logs'])
+    const renamed = state.machines[0]
+    await actions.saveMachine({ machine: renamed, form: { ...formOf(renamed), user: 'other' }, selection: { choice: '' } })
+    expect(readHidden(storage)).toEqual(['m2/logs'])
+  })
+
   it('fold their list again when the last one returns to the column', async () => {
     const { state, actions } = setup('', memory())
     await actions.start()

@@ -188,6 +188,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     keepHidden(state.hidden.filter((key) => !key.startsWith(hiddenKey(machineId, '')) || listed.has(key)))
   }
 
+  function forgetHiddenOf(machineId) {
+    keepHidden(state.hidden.filter((key) => !key.startsWith(hiddenKey(machineId, ''))))
+  }
+
   function hide(machineId, session) {
     const key = hiddenKey(machineId, session)
     keepHidden([...state.hidden.filter((item) => item !== key), key])
@@ -407,7 +411,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     delete state.engine[machineId]
     delete retries[machineId]
     keepSeen((key) => !key.startsWith(seenKey(machineId, '')))
-    keepHidden(state.hidden.filter((key) => !key.startsWith(hiddenKey(machineId, ''))))
+    forgetHiddenOf(machineId)
     reconcileSelection()
   }
 
@@ -494,6 +498,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
       delete state.sessions[machine.id]
+      forgetHiddenOf(machine.id)
     }
     if (!moved && hostKey && hostKey !== machine.hostKey) {
       replaceMachine(await api.machineTrustHostKey(machine.id, hostKey))
