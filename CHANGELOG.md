@@ -116,9 +116,9 @@ All notable changes to Drover are documented here. The format follows
 - **Android: the package is in the release.** A version tag builds the Android package (arm64),
   signs it with Drover's release key and attaches `Drover_<version>_arm64.apk` and
   `SHA256SUMS-android`, when the repository holds that key; without it, or when the Android build
-  fails, the release is published without Android, never with a test key. A package of 0.15.0 or earlier was signed with a
-  throw-away key and cannot be updated in place: uninstall it first, which erases Drover's data
-  on the phone, its key included. Proven: the signing step, on the 0.15.0 test package with a
+  fails, the release is published without Android, never with a test key. A test package of
+  0.15.0 or earlier carries the earlier identifier: the new one installs beside it and starts
+  empty. Remove the old one once your machines accept the new key. Proven: the signing step, on the 0.15.0 test package with a
   throw-away key, and its refusals. Not tried: a release run with the key, and the package on a
   phone.
 - **Arch Linux: a recipe for the AUR**, `drover-bin`, that a release will publish by itself.

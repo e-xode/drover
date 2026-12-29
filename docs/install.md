@@ -27,10 +27,9 @@ Each version, from 0.10.1 on, is published on the
 - **rpm**: `sudo dnf install ./Drover-<version>-1.x86_64.rpm`.
 - **AppImage**: releases up to 0.15.0 carry one; later ones do not. Use a package or a repository
   below.
-- **Android**: open the `.apk` on the phone and allow the installation from that source. A
-  package of 0.15.0 or earlier was signed with a throw-away test key: Android refuses to install
-  a release over it. Uninstall it first, which erases Drover's data on the phone, its key
-  included: the machines then have to accept the new key.
+- **Android**: open the `.apk` on the phone and allow the installation from that source. A test
+  package of 0.15.0 or earlier is another application for Android: the new one installs beside it
+  and starts empty. Remove the old one once your machines accept the new key.
 - **To check a download**, put the checksum file in the same folder. On Linux, a line ending in
   `OK` for the file you took:
 
