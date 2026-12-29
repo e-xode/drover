@@ -150,6 +150,43 @@ describe('the dictation plugin', () => {
     expect(recording).toMatch(/private fun fallBack\(\): Boolean \{\s*if \(languages\.isEmpty\(\) \|\| stopping \|\| over\) return false\s*languages = emptyList\(\)[^}]*renew\(\)\s*listenAnew\(\)/)
   })
 
+  it('gives each recogniser a listener that is deaf once it has been replaced', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    const ears = recording.slice(recording.indexOf('private inner class Ears('))
+    const callbacks = ears.split('override fun ').slice(1)
+    expect(recording).toContain('get() = !over && of === recognizer')
+    expect(recording).toContain('next.setRecognitionListener(Ears(next))')
+    expect(recording.split('setRecognitionListener(')).toHaveLength(2)
+    expect(recording.split('createSpeechRecognizer(context)')).toHaveLength(recording.split('heardBy(SpeechRecognizer.').length)
+    expect(callbacks).toHaveLength(11)
+    for (const callback of callbacks) {
+      expect(callback).toMatch(/^on\w+\([^)]*\) (\{\}|\{\s*if \((!current\) return|current\) ))/)
+    }
+  })
+
+  it('stops detecting until restart on a failure, or on two silent attempts in a row', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(plugin).toMatch(/^private var detectionFailed = false$/m)
+    expect(plugin.split('detectionFailed = false')).toHaveLength(2)
+    expect(plugin).toContain('private const val SILENT_ATTEMPTS = 2')
+    expect(plugin).toContain('Ending.HEARD -> silentInARow = 0')
+    expect(plugin).toContain('Ending.NOTHING -> if (++silentInARow >= SILENT_ATTEMPTS) detectionFailed = true')
+    expect(plugin).toContain('Ending.FAILED -> detectionFailed = true')
+    expect(plugin).toContain('if (detectionFailed) emptyList() else spokenLanguages(')
+    expect(plugin).toContain('if (windowDetects) judge(ending)')
+    expect(plugin).toContain('Activity.RESULT_CANCELED -> invoke.resolve(JSObject())')
+  })
+
+  it('does not hold a recording the user interrupted against detection', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(read('src-tauri/android/DictationPlugin.kt')).toContain('recording?.leave()')
+    expect(recording).toContain('if (languages.isNotEmpty() && tellsAboutDetection(ending)) judged(ending)')
+    expect(recording).toContain('val interrupted = left || (stopping && !spoke)')
+    expect(recording).toContain('Ending.NOTHING -> begun && !interrupted')
+    expect(recording).toContain('Ending.FAILED -> !interrupted')
+    expect(recording).toContain('Ending.DROPPED -> false')
+  })
+
   it('records from a source copied with it, frees the recogniser and logs nothing', () => {
     const recording = read('src-tauri/android/Recording.kt')
     expect(recording).toContain('package net.e_xode.drover\n')

@@ -26,6 +26,11 @@ import java.util.Locale
 private const val MICROPHONE = "microphone"
 private const val SILENCE_MS = 6_000
 
+private const val SILENT_ATTEMPTS = 2
+
+private var detectionFailed = false
+private var silentInARow = 0
+
 @InvokeArg
 class DictationAsked {
   var language: String? = null
@@ -36,7 +41,6 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private var recording: Recording? = null
   private var outcome: ((Invoke) -> Unit)? = null
   private var waiting: Invoke? = null
-  private var plainNext = false
   private var windowDetects = false
 
   @Command
@@ -53,22 +57,20 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
           ?.firstOrNull()
           ?.takeIf { it.isNotBlank() }
         if (text == null) {
-          windowMissed()
+          judgeWindow(Ending.NOTHING)
           nothingHeard(invoke)
         } else {
+          judgeWindow(Ending.HEARD)
           val answer = JSObject()
           answer.put("text", text)
           invoke.resolve(answer)
         }
       }
       RecognizerIntent.RESULT_NO_MATCH -> {
-        windowMissed()
+        judgeWindow(Ending.NOTHING)
         nothingHeard(invoke)
       }
-      Activity.RESULT_CANCELED -> {
-        windowMissed()
-        invoke.resolve(JSObject())
-      }
+      Activity.RESULT_CANCELED -> invoke.resolve(JSObject())
       else -> if (windowDetects) openPlainWindow(invoke) else invoke.reject("the speech service did not answer", "failed")
     }
   }
@@ -86,12 +88,21 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private fun openPlainWindow(invoke: Invoke) {
-    windowMissed()
+    judgeWindow(Ending.FAILED)
     openWindow(invoke, emptyList())
   }
 
-  private fun windowMissed() {
-    if (windowDetects) plainNext = true
+  private fun judgeWindow(ending: Ending) {
+    if (windowDetects) judge(ending)
+  }
+
+  private fun judge(ending: Ending) {
+    when (ending) {
+      Ending.HEARD -> silentInARow = 0
+      Ending.NOTHING -> if (++silentInARow >= SILENT_ATTEMPTS) detectionFailed = true
+      Ending.FAILED -> detectionFailed = true
+      Ending.DROPPED -> {}
+    }
   }
 
   @Command
@@ -141,7 +152,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   override fun onPause(activity: AppCompatActivity) {
-    recording?.let { if (it.begun) it.stop() else it.cancel() }
+    recording?.leave()
   }
 
   override fun onDestroy(activity: AppCompatActivity) {
@@ -150,7 +161,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
 
   private fun record(invoke: Invoke) {
     var begun = false
-    val next = Recording(activity, listening(invoke), languagesFor(invoke), { plainNext = true }, {
+    val next = Recording(activity, listening(invoke), languagesFor(invoke), ::judge, {
       begun = true
       activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       state(invoke, "recording")
@@ -204,11 +215,8 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.reject("nothing was heard", "nothing")
   }
 
-  private fun languagesFor(invoke: Invoke): List<String> {
-    val plain = plainNext
-    plainNext = false
-    return if (plain) emptyList() else spokenLanguages(invoke.parseArgs(DictationAsked::class.java).language)
-  }
+  private fun languagesFor(invoke: Invoke): List<String> =
+    if (detectionFailed) emptyList() else spokenLanguages(invoke.parseArgs(DictationAsked::class.java).language)
 
   private fun spokenLanguages(asked: String?): List<String> {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || tag(asked) != null) return emptyList()

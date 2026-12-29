@@ -14,7 +14,8 @@ All notable changes to Drover are documented here. The format follows
   automatic, from Android 14, Drover asks the phone's speech service to tell which language is spoken,
   among the phone's preferred languages, French and English, and to switch to it: French spoken with
   Drover in English came out as wrong English. Where the service fails on that request, Drover asks
-  again as before. A language chosen in Drover, and Android 13 or earlier, work as they did.
+  again as before. After such a failure, or two dictations in a row that hear nothing, Drover asks as
+  before until it is restarted. A language chosen in Drover, and Android 13 or earlier, work as they did.
 
 Not tried on a phone: whether a speech service follows this request at all, and how well it recognises
 the language, is not known yet.
