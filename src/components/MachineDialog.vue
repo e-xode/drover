@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
-import { isKeySelectionComplete, isLastUseOfKey, keyStanding, needsDeviceKey, newKeySelection } from '../shared/keys'
+import { IMPORT_KEY, isKeySelectionComplete, isLastUseOfKey, keyStanding, needsDeviceKey, newKeySelection } from '../shared/keys'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AgentHooks from './AgentHooks.vue'
@@ -162,6 +162,10 @@ async function fail(err) {
     windows.value = 'shell'
   } else if (code === 'host_key_changed' && editing && !moved.value) {
     emit('review-host-key', current.value)
+  } else if (code === 'key_file_unreadable' && fleet.key.deviceLock && selection.value.choice === IMPORT_KEY) {
+    Object.assign(selection.value, { path: '', filePassphrase: '' })
+    step.value = 'form'
+    error.value = t(errorKey(err))
   } else {
     const silent = step.value === 'authorize' && refused && ['unreachable', 'timeout'].includes(code)
     error.value = t(silent ? 'machines.maybeBlocked' : errorKey(err))
@@ -261,11 +265,7 @@ function remove() {
 <template>
   <DeviceKeyDialog v-if="showingKey" @close="showingKey = false" />
   <BaseDialog v-else :title="title" @close="emit('close')">
-    <template v-if="removing">
-      <p>{{ t('machines.removeConfirm', { label: current.label }) }}</p>
-      <p v-if="isLastUseOfKey(fleet.machines, current)">{{ t('machines.removeKey') }}</p>
-    </template>
-    <form v-else-if="step === 'form'" id="machine-form" @submit.prevent="submit">
+    <form v-show="!removing && step === 'form'" id="machine-form" @submit.prevent="submit">
       <fieldset v-if="canBeLocal" class="machine-dialog__kinds" role="radiogroup" :aria-label="t('machines.kind')" :disabled="busy">
         <label class="machine-dialog__kind">
           <input v-model="local" type="radio" name="machine-kind" :value="false" @change="forget" />
@@ -319,6 +319,10 @@ function remove() {
         {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
       </p>
     </form>
+    <template v-if="removing">
+      <p>{{ t('machines.removeConfirm', { label: current.label }) }}</p>
+      <p v-if="isLastUseOfKey(fleet.machines, current)">{{ t('machines.removeKey') }}</p>
+    </template>
     <template v-else-if="step === 'identity'">
       <p>{{ t('machines.identityIntro', { host: values.host }) }}</p>
       <HostKeyCheck v-model:pasted="pasted" :presented="probe" />
@@ -342,7 +346,7 @@ function remove() {
       <p class="machine-dialog__step">{{ t('machines.authorizeTest') }}</p>
       <p v-if="refusedAt" class="error-text" role="alert">{{ t('machines.stillRefused', { time: refusedAt, user: values.user }) }}</p>
     </template>
-    <template v-else>
+    <template v-else-if="step === 'engine'">
       <p>{{ t(localId ? 'machines.engineIntroLocal' : 'machines.engineIntro') }}</p>
       <p v-if="!localId && !onWindows" class="machine-dialog__step">{{ t('machines.engineKeeps') }}</p>
     </template>

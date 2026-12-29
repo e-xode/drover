@@ -142,6 +142,7 @@ export function createMockBackend(search) {
   const approves = !['off', 'weak'].includes(approval)
   const moves = params.get('move') || ''
   let moveFailed = false
+  let pickedLive = false
   const pickEncrypted = params.get('pick') === 'locked'
   const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params) }
   const canImport = params.get('import') !== 'off' && phone !== 'nolock'
@@ -302,7 +303,7 @@ export function createMockBackend(search) {
   }
 
   function readKeyFile(path, filePassphrase) {
-    if (path.includes('missing')) {
+    if (path.includes('missing') || (path === PICKED_PATH && !pickedLive)) {
       return 'key_file_unreadable'
     }
     if (path.endsWith('.pub')) {
@@ -366,8 +367,13 @@ export function createMockBackend(search) {
       key.state = 'ready'
       return status()
     },
-    keyPick: async () => ({ path: PICKED_PATH, name: 'id_atelier', encrypted: pickEncrypted, algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT }),
-    keyPickDrop: async () => undefined,
+    async keyPick() {
+      pickedLive = true
+      return { path: PICKED_PATH, name: 'id_atelier', encrypted: pickEncrypted, algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT }
+    },
+    async keyPickDrop() {
+      pickedLive = false
+    },
     keyCandidates: async () => CANDIDATES.map((candidate) => ({ ...candidate })),
     async keyImport({ path, filePassphrase, passphrase, replace }) {
       if (key.state !== 'missing' && !replace) {
@@ -380,6 +386,7 @@ export function createMockBackend(search) {
       if (key.needsPassphrase && (passphrase || '').length < 8) {
         return fail('passphrase_too_short')
       }
+      pickedLive &&= path !== PICKED_PATH
       key.state = 'ready'
       key.publicKey = IMPORTED_KEY
       return status()
@@ -396,6 +403,7 @@ export function createMockBackend(search) {
         stored = { name, publicKey: IMPORTED_KEY, installCommand: installLine(IMPORTED_KEY) }
         storedKeys.push(stored)
       }
+      pickedLive &&= path !== PICKED_PATH
       return { ...stored }
     },
     async keyPreview({ path, filePassphrase }) {
