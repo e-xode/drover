@@ -204,6 +204,7 @@
     "addTab": "Ajouter un onglet",
     "closeTab": "Arrêter cet onglet",
     "tabMoved": "{tab} : position {position} sur {count}",
+    "moved": "{name} : position {position} sur {count}",
     "menu": "Machines et sessions",
     "menuWaiting": "Machines et sessions : {count} session vous attend | Machines et sessions : {count} sessions vous attendent",
     "rename": "Nouveau nom de la session",
@@ -295,7 +296,8 @@
     "keys": "Touches",
     "write": "Écrire",
     "stop": "Arrêter",
-    "dictate": "Dicter"
+    "dictate": "Dicter",
+    "inserted": "Texte inséré sans être envoyé : ↵ l’envoie."
   },
   "fullscreen": {
     "enter": "Plein écran (F11)",

@@ -1,7 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
-import { isCopyShortcut, isFindShortcut, isFullscreenShortcut, keepFindBarClosed, wordEditSequence } from '../../src/shared/keyboard'
+import { isCopyShortcut, isFindShortcut, isFullscreenShortcut, keepFindBarClosed, moveStep, wordEditSequence } from '../../src/shared/keyboard'
 
 describe('keyboard', () => {
+  it('moves one place with Alt and the arrows of the list, and nothing else', () => {
+    const alt = (key, more) => ({ key, altKey: true, ...more })
+    expect(moveStep(alt('ArrowLeft'))).toBe(-1)
+    expect(moveStep(alt('ArrowRight'))).toBe(1)
+    expect(moveStep(alt('ArrowUp'))).toBe(0)
+    expect(moveStep(alt('ArrowUp'), 'y')).toBe(-1)
+    expect(moveStep(alt('ArrowDown'), 'y')).toBe(1)
+    expect(moveStep(alt('ArrowLeft'), 'y')).toBe(0)
+    expect(moveStep(alt('ArrowDown', { shiftKey: true }), 'y')).toBe(0)
+    expect(moveStep({ key: 'ArrowDown' }, 'y')).toBe(0)
+  })
+
   it('turns Ctrl+Backspace into a word erase and leaves Ctrl+Delete to the terminal', () => {
     expect(wordEditSequence({ ctrlKey: true, key: 'Backspace' })).toBe('\x17')
     expect(wordEditSequence({ ctrlKey: true, key: 'Delete' })).toBeNull()

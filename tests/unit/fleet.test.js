@@ -435,6 +435,30 @@ describe('fleet store', () => {
     expect(state.machines.map((machine) => machine.id)).toEqual(['m1', 'm2', 'm3'])
   })
 
+  it('keeps the latest session order while an earlier one is still being written', async () => {
+    const api = createMockBackend('')
+    const writes = []
+    api.sessionsOrder = () => new Promise((resolve, reject) => writes.push({ resolve, reject }))
+    const state = setup().state
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    const names = () => state.sessions.m1.map((session) => session.name)
+    const first = actions.orderSessions('m1', ['web-front', 'api'])
+    const second = actions.orderSessions('m1', ['api', 'web-front'])
+    const third = actions.orderSessions('m1', ['web-front', 'api'])
+    await vi.waitFor(() => expect(writes).toHaveLength(1))
+    writes[0].reject({ code: 'unreachable' })
+    await expect(first).rejects.toMatchObject({ code: 'unreachable' })
+    expect(names()).toEqual(['web-front', 'api'])
+    await vi.waitFor(() => expect(writes).toHaveLength(2))
+    writes[1].resolve()
+    await second
+    expect(names()).toEqual(['web-front', 'api'])
+    await vi.waitFor(() => expect(writes).toHaveLength(3))
+    writes[2].resolve()
+    await third
+  })
+
   it('renames a tab, restores its default name when emptied, and refuses a bad one', async () => {
     const { state, actions } = setup()
     await actions.start()

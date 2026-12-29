@@ -26,7 +26,7 @@ const props = defineProps({
   state: { type: String, default: null },
   keysOpen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['report', 'keys'])
+const emit = defineEmits(['report', 'inserted-only', 'keys'])
 const { t } = useI18n()
 const area = ref(null)
 const listening = ref(false)
@@ -69,6 +69,7 @@ watch(
 
 function press(sequence) {
   if (guard.accepts()) {
+    emit('inserted-only', false)
     props.pane?.sendKey?.(sequence)
   }
 }
@@ -97,6 +98,7 @@ function fit() {
 }
 
 function write(event) {
+  emit('inserted-only', false)
   keepDraft(props.draftId, event.target.value)
 }
 
@@ -108,10 +110,12 @@ async function send() {
   if (!text || sending.value) {
     return
   }
+  const saidInsert = props.waiting
   sending.value = true
-  const waiting = await props.readWaiting()
+  emit('inserted-only', false)
+  const held = await props.readWaiting()
   sending.value = false
-  if (!pane?.submit?.(text, { enter: !waiting })) {
+  if (!pane?.submit?.(text, { enter: !held })) {
     emit('report', 'errors.terminal_not_found')
     return
   }
@@ -121,6 +125,7 @@ async function send() {
     keepDraft(id, '')
   }
   emit('report', '')
+  emit('inserted-only', held === 'unread' && !saidInsert && props.draftId === id)
 }
 
 async function dictate() {

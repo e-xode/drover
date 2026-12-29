@@ -9,7 +9,7 @@ import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
 import { tabLabel } from '../shared/names'
-import { draftId, keepDraft } from '../shared/prompt'
+import { draftId, holdReason, keepDraft } from '../shared/prompt'
 import { within } from '../shared/within'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
@@ -41,6 +41,7 @@ const CLOSE_GUARD_MS = 500
 const SETTLE_BOUND_MS = 1000
 const closing = ref(false)
 const error = ref('')
+const insertedOnly = ref(false)
 const settled = ref(false)
 let settleBound = null
 
@@ -56,12 +57,10 @@ const waiting = computed(() => waitingCount(fleet))
 const menuLabel = computed(() => (waiting.value > 0 ? t('sessions.menuWaiting', { count: waiting.value }, waiting.value) : t('sessions.menu')))
 
 const strip = ref(null)
-const slot = ref(null)
 const moved = ref('')
 const tabIds = () => props.session.tabs.map((tab) => tab.tmuxName)
 const drag = useDragSlot({
-  list: strip,
-  slot,
+  scroller: strip,
   ids: () => tabIds().join(' '),
   onDrop: reorder,
   onSettle: (focused) => {
@@ -70,8 +69,6 @@ const drag = useDragSlot({
     }
   }
 })
-const { lifted, gliding } = drag
-
 async function reorder(names) {
   error.value = ''
   try {
@@ -117,6 +114,10 @@ function settle() {
 
 watch(() => [props.session, props.activeTab, props.visible], seeActiveTab)
 watch(() => props.activeTab, settle)
+watch(
+  () => props.activeTab,
+  () => (insertedOnly.value = false)
+)
 onMounted(() => {
   document.addEventListener('visibilitychange', seeActiveTab)
   settleBound = setTimeout(settle, SETTLE_BOUND_MS)
@@ -184,6 +185,11 @@ function rename(tab, title) {
   return endRename(() => actions.renameTab(props.machine.id, tab.tmuxName, title))
 }
 
+function sendKey(sequence) {
+  insertedOnly.value = false
+  activePane.value?.sendKey?.(sequence)
+}
+
 function toggleKeys() {
   if (!toggleRow(activeKind.value)) {
     activePane.value?.disarmCtrl?.()
@@ -194,14 +200,14 @@ async function readState(machineId, tmuxName) {
   await actions.refreshSessions(machineId)
   await nextTick()
   const tab = props.session.tabs.find((item) => item.tmuxName === tmuxName)
-  return fleet.status[machineId]?.state !== 'ok' || !tab || tab.state?.name === 'waiting'
+  return holdReason(fleet.status[machineId]?.state, tab)
 }
 
 async function readWaiting() {
   if (activeKind.value === 'bash') {
-    return false
+    return ''
   }
-  return within(readState(props.machine.id, props.activeTab), STATE_READ_MS, true)
+  return within(readState(props.machine.id, props.activeTab), STATE_READ_MS, 'unread')
 }
 
 function report(key) {
@@ -230,18 +236,17 @@ async function stop(tab) {
       <div
         ref="strip"
         class="session-pane__tabs scroll-edge"
-        :class="{ 'session-pane__tabs--dragging': lifted, 'session-pane__tabs--gliding': gliding }"
         role="tablist"
         @click.capture="drag.filterClick"
       >
-        <span ref="slot" class="session-pane__slot" aria-hidden="true"></span>
+        <span class="session-pane__slot" data-drag-slot aria-hidden="true"></span>
         <div
           v-for="tab in session.tabs"
           :key="tab.tmuxName"
           class="tab"
-          :class="{ 'tab--active': tab.tmuxName === activeTab, 'tab--lifted': tab.tmuxName === lifted }"
+          :class="{ 'tab--active': tab.tmuxName === activeTab }"
           :data-drag-id="tab.tmuxName"
-          @pointerdown="(event) => drag.start(event, tab.tmuxName)"
+          @pointerdown="drag.start"
         >
           <InlineRename
             v-if="renaming === tab.tmuxName"
@@ -280,6 +285,7 @@ async function stop(tab) {
     <SessionNotice v-if="visible" line />
 
     <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
+    <p v-if="insertedOnly" class="session-pane__notice muted" role="status">{{ t('prompt.inserted') }}</p>
 
     <div class="session-pane__body">
       <div v-for="tab in opened" v-show="tab.tmuxName === activeTab" :key="tab.tmuxName" class="session-pane__view" role="tabpanel">
@@ -297,12 +303,12 @@ async function stop(tab) {
     <KeyBar
       v-if="keysOpen"
       :ctrl-armed="Boolean(activePane?.ctrlArmed)"
-      @key="(sequence) => activePane?.sendKey?.(sequence)"
+      @key="sendKey"
       @ctrl="activePane?.armCtrl?.()"
       @keyboard="activePane?.openKeyboard?.()"
     />
 
-    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" :read-waiting="readWaiting" :state="lineState(activeItem)" :keys-open="keysOpen" @report="report" @keys="toggleKeys" />
+    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" :read-waiting="readWaiting" :state="lineState(activeItem)" :keys-open="keysOpen" @report="report" @inserted-only="(value) => (insertedOnly = value)" @keys="toggleKeys" />
   </section>
 </template>
 

@@ -1,3 +1,4 @@
+@use '../styles/drag';
 @use '../styles/variables' as *;
 
 %count {
@@ -47,10 +48,31 @@
   }
 
   &__list {
+    position: relative;
     flex: 1;
     margin-right: -$scroll-line;
     padding: $space-2 $scroll-line $space-2 $space-2;
-    overflow-y: scroll;
+    overflow: hidden scroll;
+    touch-action: pan-y;
+
+    &[data-dragging],
+    &[data-dragging] * {
+      cursor: grabbing;
+    }
+
+    &[data-dragging] [data-drag-id]:not([data-drag-lifted]),
+    &[data-gliding] [data-drag-lifted] {
+      transition: transform $transition-fast;
+    }
+  }
+
+  &__imprint {
+    position: absolute;
+    top: 0;
+    right: $scroll-line;
+    left: $space-2;
+
+    @include drag.imprint;
   }
 
   &__empty {
@@ -120,9 +142,25 @@
     border-color: $color-border-strong;
   }
 
+  &:not(&--collapsed, [data-drag-carried]) &__count {
+    display: none;
+  }
+
+  &[data-drag-carried] > :not(&__header),
+  &[data-drag-carried] &__edit {
+    display: none;
+  }
+
+  &[data-drag-lifted] {
+    @include drag.lifted;
+
+    transform-origin: right center;
+  }
+
   &__title {
     display: flex;
     flex: 1;
+    align-self: stretch;
     align-items: center;
     gap: $space-2;
     min-width: 0;
@@ -265,9 +303,19 @@
   }
 
   &__sessions {
+    position: relative;
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  &__imprint {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+
+    @include drag.imprint;
   }
 
   &__session {
@@ -288,61 +336,20 @@
     &:focus-within .session__count {
       visibility: hidden;
     }
-  }
-}
 
-.machine,
-.machine__session {
-  &.is-dragged {
-    opacity: $opacity-dragged;
-  }
+    &[data-drag-lifted] {
+      @include drag.lifted;
 
-  &.is-before::before,
-  &.is-after::after {
-    position: absolute;
-    right: 0;
-    left: 0;
-    height: $drop-line;
-    background: $color-accent;
-    content: '';
-  }
+      transform-origin: right center;
 
-  &.is-before::before {
-    top: 0;
+      .session__count {
+        background: $color-border;
+      }
+    }
   }
-
-  &.is-after::after {
-    bottom: 0;
-  }
-}
-
-.grip {
-  display: none;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: $touch-target;
-  min-height: $touch-target;
-  color: $color-text-muted;
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: none;
 }
 
 @media (any-pointer: coarse) {
-  .grip {
-    display: flex;
-  }
-
-  .machine__session .session {
-    padding-left: $space-2;
-  }
-
-  .machine__session .session--selected::before,
-  .machine__session .shelf--current::before {
-    left: $mark-inset-tight;
-  }
-
   .machine__session .session__aside {
     position: static;
     width: $touch-target;
@@ -362,13 +369,7 @@
 
   .machine__session .shelf {
     min-height: $touch-target;
-    padding-left: $touch-target + $space-2;
   }
-}
-
-.sidebar--dragging,
-.sidebar--dragging * {
-  cursor: grabbing;
 }
 
 .session {
@@ -522,7 +523,14 @@
 @media (prefers-reduced-motion: reduce) {
   .machine__toggle .app-icon,
   .shelf__chevron .app-icon,
-  .session__aside {
+  .session__aside,
+  .sidebar__list[data-dragging] [data-drag-id]:not([data-drag-lifted]),
+  .sidebar__list[data-gliding] [data-drag-lifted] {
     transition: none;
+  }
+
+  .machine[data-drag-lifted],
+  .machine__session[data-drag-lifted] {
+    scale: none;
   }
 }

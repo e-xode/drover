@@ -6,6 +6,21 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Machines and sessions are dragged like tabs.** The item lifts and follows the pointer, the
+  others slide aside and its place is drawn; the list scrolls near its edges and Escape puts the
+  item back. A machine is carried as its header and session count; a session stays in its machine.
+  The six-dot grip is gone: on a touch screen, keep a finger still on a machine name or a session,
+  then drag; a finger that moves first scrolls. Alt+Up and Alt+Down move a focused session, or a
+  machine from a button of its header. Tried in a headless Chromium with preview data, with
+  emulated touch: not on a real Windows computer, in the Linux application or on a phone.
+
+### Fixed
+
+- On the input line of a touch screen, when Send inserts the text without Enter because the states
+  could not be read in time or the machine does not answer, a line now says so and that ↵ sends it.
+
 ## [0.17.0] - 2026-12-29
 
 ### Added

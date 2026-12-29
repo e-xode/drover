@@ -727,12 +727,16 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     try {
       await inTurn(machineId, () => api.sessionsOrder(machineId, names))
     } catch (error) {
-      delete pendingOrder[machineId]
-      state.sessions[machineId] = inOrder(state.sessions[machineId] || [], previous, 'name')
+      if (pendingOrder[machineId] === names) {
+        delete pendingOrder[machineId]
+        state.sessions[machineId] = inOrder(state.sessions[machineId] || [], previous, 'name')
+      }
       throw error
     }
     await refreshSessions(machineId)
-    delete pendingOrder[machineId]
+    if (pendingOrder[machineId] === names) {
+      delete pendingOrder[machineId]
+    }
   }
 
   async function orderTabs(machineId, session, names) {

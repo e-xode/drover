@@ -1,15 +1,17 @@
 <script setup>
 import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { movedTo } from '../shared/dragGeometry'
 import { errorKey } from '../shared/errors'
+import { moveStep } from '../shared/keyboard'
 import { isHidden } from '../shared/hidden'
 import { machineKeyNeed } from '../shared/keys'
 import { isOffline } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
-import { moved } from '../shared/order'
+import { woven } from '../shared/order'
 import { isQuiet } from '../shared/quiet'
 import { asideMark, machineFinished, machineState, sessionFinished, sessionState } from '../shared/states'
-import { useDragOrder } from '../shared/useDragOrder'
+import { useDragSlot } from '../shared/useDragSlot'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
@@ -26,22 +28,63 @@ const renaming = ref(null)
 const failure = ref(null)
 const creating = ref(null)
 const settingsButton = ref(null)
-const MACHINES = 'machines'
-const SESSIONS = 'sessions:'
 const SHELF = ':hidden'
 const REPEAT_GUARD_MS = 500
 const list = ref(null)
+const announced = ref('')
 let guardedUntil = 0
-const { drag, press, forgetDrag, filterClick } = useDragOrder(drop)
+const drag = useDragSlot({ scroller: list, axis: 'y', ids: listedRows, onDrop: drop })
 
-function drop({ group, id, targetId, after }) {
-  if (group === MACHINES) {
-    const ids = moved(fleet.machines.map((machine) => machine.id), id, targetId, after)
-    return ids && attempt(id, () => actions.orderMachines(ids))
+function listedRows() {
+  return JSON.stringify(fleet.machines.map((machine) => [machine.id, isCollapsed(machine.id), rowsOf(machine.id).map((row) => row.key)]))
+}
+
+function drop(order, container, id) {
+  const machineId = container.dataset.dragMachine
+  return machineId ? reorderSessions(machineId, order) : reorderMachines(id, order)
+}
+
+function reorderMachines(machineId, ids) {
+  return attempt(machineId, () => actions.orderMachines(ids))
+}
+
+function reorderSessions(machineId, shown) {
+  const names = woven(
+    sessionsOf(machineId).map((session) => session.name),
+    shown
+  )
+  return attempt(machineId, () => actions.orderSessions(machineId, names))
+}
+
+async function shift(event, ids, id, name, reorder) {
+  const step = moveStep(event, 'y')
+  if (!step || renaming.value) {
+    return
   }
-  const machineId = group.slice(SESSIONS.length)
-  const names = moved((fleet.sessions[machineId] || []).map((session) => session.name), id, targetId, after)
-  return names && attempt(machineId, () => actions.orderSessions(machineId, names))
+  event.preventDefault()
+  const from = ids.indexOf(id)
+  const to = from + step
+  if (from < 0 || to < 0 || to >= ids.length) {
+    return
+  }
+  announced.value = t('sessions.moved', { name, position: to + 1, count: ids.length })
+  const focused = event.target
+  reorder(movedTo(ids, from, to))
+  await nextTick()
+  focused.focus()
+  focused.scrollIntoView({ block: 'nearest' })
+}
+
+function shiftMachine(event, machine) {
+  const ids = fleet.machines.map((item) => item.id)
+  return shift(event, ids, machine.id, machine.label, (order) => reorderMachines(machine.id, order))
+}
+
+function shiftSession(event, machineId, row) {
+  const names = rowsOf(machineId)
+    .filter((item) => item.session && !item.aside)
+    .map((item) => item.key)
+  return shift(event, names, row.session.name, row.session.label, (order) => reorderSessions(machineId, order))
 }
 
 function isCollapsed(machineId) {
@@ -134,19 +177,11 @@ function filterSidebarClick(event) {
     event.stopPropagation()
     return
   }
-  filterClick(event)
+  drag.filterClick(event)
 }
 
 function tabCount(session) {
   return t('sessions.tabs', { count: session.tabs.length }, session.tabs.length)
-}
-
-function dragClasses(group, id) {
-  if (drag.value?.group !== group) {
-    return null
-  }
-  const target = drag.value.targetId === id && drag.value.id !== id
-  return { 'is-dragged': drag.value.id === id, 'is-before': target && !drag.value.after, 'is-after': target && drag.value.after }
 }
 
 function startRename(machineId, session = '') {
@@ -292,7 +327,7 @@ function offlineLabel(machine) {
 </script>
 
 <template>
-  <nav class="sidebar" :class="{ 'sidebar--dragging': drag }" :aria-label="t('sessions.menu')" @pointerdown.capture="forgetDrag" @click.capture="filterSidebarClick">
+  <nav class="sidebar" :aria-label="t('sessions.menu')" @pointerdown.capture="drag.forget" @click.capture="filterSidebarClick">
     <header class="sidebar__header">
       <span class="sidebar__brand">{{ t('app.name') }}</span>
       <button
@@ -308,18 +343,17 @@ function offlineLabel(machine) {
     </header>
 
     <div ref="list" class="sidebar__list scroll-edge">
+      <span class="sidebar__imprint" data-drag-slot aria-hidden="true"></span>
       <p v-if="fleet.machines.length === 0" class="sidebar__empty muted">{{ t('machines.empty') }}</p>
 
       <section
         v-for="machine in fleet.machines"
         :key="machine.id"
         class="machine"
-        :class="[dragClasses(MACHINES, machine.id), { 'machine--collapsed': isCollapsed(machine.id), 'machine--current': isCollapsed(machine.id) && fleet.selection?.machineId === machine.id }]"
-        :data-drag-group="MACHINES"
+        :class="{ 'machine--collapsed': isCollapsed(machine.id), 'machine--current': isCollapsed(machine.id) && fleet.selection?.machineId === machine.id }"
         :data-drag-id="machine.id"
       >
-        <header class="machine__header">
-          <span v-if="!isRenaming(machine.id)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, MACHINES, machine.id)"><AppIcon name="grip" /></span>
+        <header class="machine__header" @keydown="shiftMachine($event, machine)">
           <span class="machine__slot">
             <StateMark v-if="frontState(machine.id)" :name="frontState(machine.id)" :finished="machineFinished(fleet, machine.id)" />
             <span v-else class="machine__dot" :class="`machine__dot--${dotOf(machine)}`" aria-hidden="true"></span>
@@ -332,9 +366,9 @@ function offlineLabel(machine) {
             @submit="(label) => renameMachine(machine.id, label)"
             @cancel="renaming = null"
           />
-          <span v-else class="machine__title" :title="machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`" @pointerdown="press($event, MACHINES, machine.id)" @dblclick="startRename(machine.id)">
+          <span v-else class="machine__title" :title="machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`" @pointerdown="drag.start" @dblclick="startRename(machine.id)">
             <span class="machine__label">{{ machine.label }}</span>
-            <span v-if="isCollapsed(machine.id) && isListed(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
+            <span v-if="isListed(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
             <span v-if="isQuiet(fleet, machine.id)" class="machine__quiet" role="img" :aria-label="t('notices.quiet')" :title="t('notices.quiet')"><AppIcon name="quiet" /></span>
           </span>
           <button v-if="isLost(machine.id)" class="machine__offline" type="button" :title="offlineLabel(machine)" :aria-label="offlineLabel(machine)" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
@@ -342,7 +376,7 @@ function offlineLabel(machine) {
             <AppIcon name="retry" />
           </button>
           <button v-else class="button button--ghost button--icon" type="button" :title="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
-          <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
+          <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon machine__edit" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
           <button
             class="button button--ghost button--icon machine__toggle"
             type="button"
@@ -408,7 +442,8 @@ function offlineLabel(machine) {
           <button class="button" type="button" @click="failure = null">{{ t('common.close') }}</button>
         </div>
 
-        <ul v-if="!isCollapsed(machine.id)" class="machine__sessions">
+        <ul v-if="!isCollapsed(machine.id)" class="machine__sessions" :data-drag-machine="machine.id">
+          <li class="machine__imprint" data-drag-slot aria-hidden="true"></li>
           <template v-for="row in rowsOf(machine.id)" :key="row.key">
             <li v-if="!row.session" class="machine__session">
               <button
@@ -428,12 +463,9 @@ function offlineLabel(machine) {
             <li
               v-else
               class="machine__session"
-              :class="row.aside ? null : dragClasses(SESSIONS + machine.id, row.session.name)"
-              :data-drag-group="row.aside ? undefined : SESSIONS + machine.id"
               :data-drag-id="row.aside ? undefined : row.session.name"
+              @keydown="row.aside || shiftSession($event, machine.id, row)"
             >
-              <span v-if="row.aside" class="grip" aria-hidden="true"></span>
-              <span v-else-if="!isRenaming(machine.id, row.session.name)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, SESSIONS + machine.id, row.session.name)"><AppIcon name="grip" /></span>
               <div v-if="isRenaming(machine.id, row.session.name)" class="session session--renaming">
                 <InlineRename
                   :value="row.session.label"
@@ -450,7 +482,7 @@ function offlineLabel(machine) {
                   type="button"
                   :aria-current="isSelected(machine.id, row.session.name) ? 'true' : undefined"
                   @click="open(machine.id, row.session.name)"
-                  @pointerdown="row.aside || press($event, SESSIONS + machine.id, row.session.name)"
+                  @pointerdown="row.aside || drag.start($event)"
                   @dblclick="startRename(machine.id, row.session.name)"
                 >
                   <span class="session__name">{{ row.session.label }}</span>
@@ -466,6 +498,8 @@ function offlineLabel(machine) {
         </ul>
       </section>
     </div>
+
+    <span class="visually-hidden" aria-live="polite">{{ announced }}</span>
 
     <SessionNotice @click="guardRepeatedClick" @opened="emit('navigate')" />
 
