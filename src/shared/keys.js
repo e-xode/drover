@@ -30,7 +30,10 @@ export function keySetupTitle(state, mode, { offer = false, keyError = null } = 
   return (offer && mode === 'form' && OFFER_TITLES[state]) || SETUP_TITLES[state] || 'key.dialogTitle'
 }
 
-export function machineKeyNeed(code, key, keyError) {
+export function machineKeyNeed(code, key, keyError, ownKey = '') {
+  if (ownKey) {
+    return ''
+  }
   if (code !== 'key_store') {
     return MACHINE_NEEDS[code] || ''
   }

@@ -56,6 +56,14 @@ describe('a device without a usable key', () => {
     expect(machineKeyNeed('auth_failed', { state: 'missing' }, null)).toBe('')
   })
 
+  it('never says of a machine with its own key that it is set to the key of Drover', () => {
+    expect(machineKeyNeed('key_store', { state: 'unreadable' }, null, 'id_work')).toBe('')
+    expect(machineKeyNeed('key_store', { state: 'missing' }, null, 'id_work')).toBe('')
+    expect(machineKeyNeed('key_store', { state: 'ready' }, { code: 'key_store' }, 'id_work')).toBe('')
+    expect(machineKeyNeed('key_missing', { state: 'missing' }, null, 'id_work')).toBe('')
+    expect(machineKeyNeed('key_store', { state: 'unreadable' }, null, '')).toBe('none')
+  })
+
   it('says that machines use their own keys only when every remote one does', () => {
     expect(everyMachineHasItsKey([{ key: 'work' }, { local: true }])).toBe(true)
     expect(everyMachineHasItsKey([{ key: 'work' }, { key: '' }])).toBe(false)

@@ -219,6 +219,24 @@ describe('fleet store', () => {
     }
   })
 
+  it('imports over an entry that is not a key only while it is still one, and never over a key that works', async () => {
+    const request = { path: '~/.ssh/id_ed25519', filePassphrase: '', passphrase: null, replace: true }
+    const { state, api, actions } = setup('?key=unreadable')
+    await actions.start()
+    await api.keyCreate(null, true)
+    const imports = counted(api, 'keyImport')
+    expect(state.key.state).toBe('unreadable')
+    await expect(actions.importKey(request, 'unreadable')).rejects.toMatchObject({ code: 'key_exists' })
+    expect(imports).toHaveLength(0)
+    expect(state.key.state).toBe('ready')
+    expect(state.key.publicKey).toContain('drover')
+
+    const other = setup('?key=unreadable')
+    await other.actions.start()
+    await other.actions.importKey(request, 'unreadable')
+    expect(other.state.key.state).toBe('ready')
+  })
+
   it('skips a locked key for this run only', async () => {
     const storage = memory()
     storage.setItem('drover.keySkipped', '1')

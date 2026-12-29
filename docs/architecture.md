@@ -25,10 +25,14 @@ file otherwise. It is recorded next to the application's data (`device_key.stora
 revisited: a keychain that stops answering is an error shown to the user, never a reason to create
 or look for another key. The interface only ever receives the public key.
 
-The key is optional at start: the first screen offers to create it or to skip the step, and the
-skip is remembered on the device (`drover.keySkipped`) while no key exists. Without the key, This
-computer works and a remote machine waits for it; the key is then set up from the machine dialog
-or from the machine's notice in the sidebar.
+The key is optional at start: the first screen offers to create it or to continue without it, and
+that choice is remembered on the device (`drover.keySkipped` holds the state it was made for,
+`missing` or `unreadable`) until a key exists or the state changes. Continuing writes and deletes
+nothing. A key behind a passphrase and a key storage that does not answer are skipped for one run
+only, and their screens offer no creation and no replacement. Without the key, This computer works
+and a remote machine set to it waits for it; the key is then set up from the settings window
+("Drover's key": its state and one button), from the machine dialog or from the machine's notice
+in the sidebar.
 
 On Linux the keychain receives text only, `encode_unprotected`: a Secret Service keeps the entry
 as `text/plain`, and KWallet does not give back bytes that are not UTF-8. Entries in binary form
@@ -36,7 +40,9 @@ written by earlier versions are still read (`decode_stored`). A key that does no
 written is rolled back at once: the previous entry is restored, or the new one deleted, so that a
 failed attempt leaves no entry behind. An entry that exists but cannot be decoded is the state
 `unreadable`: it is replaced by a new key only on the user's explicit request, and a key that
-decodes is never replaced by a new one.
+decodes is never replaced by a new one. An import over such an entry is confirmed like any
+replacement, and the interface reads the state again just before it: the core itself does not
+tell an unreadable entry from a key when an import asks to replace.
 
 Import: Rust lists the private keys of `~/.ssh` and reads the chosen file; the interface sends a
 path and passphrases, never key material. The current key is replaced only on explicit request,
