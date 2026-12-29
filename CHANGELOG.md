@@ -6,6 +6,19 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-30
+
+### Added
+
+- **A dictation language, apart from Drover's.** In Settings, General, on a phone that dictates,
+  choose English or French for what you say, whatever language Drover is shown in. On the first phone
+  tried, the automatic detection of 0.21.0 did not work: with Drover in English, French spoken still
+  came out as English. On a phone whose speech service ignores the automatic request, choose the
+  language there. "Automatic" keeps what 0.21.0 did.
+
+The setting was tried with preview data in a headless Chromium with emulated touch. It was not tried
+on a phone.
+
 ## [0.21.0] - 2026-12-29
 
 ### Added

@@ -42,6 +42,7 @@ const family = ref(FAMILIES[0])
 const paged = ref(false)
 const familyTabs = []
 const backButton = ref(null)
+const dictates = backend.dictates()
 const busy = ref(false)
 const error = ref('')
 const shortcuts = computed(() => shortcutsFor({ fullscreen: props.canFullscreen }))
@@ -233,23 +234,34 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </button>
         </div>
         <div id="settings-page" class="settings__page scroll-edge" role="tabpanel" :aria-labelledby="`settings-family-${family}`">
-          <section v-if="family === 'general'" class="settings__field">
-            <h3 class="settings__label">{{ t('settings.language') }}</h3>
-            <div class="choices" role="group" :aria-label="t('settings.language')">
-              <button
-                v-for="language in LANGUAGES"
-                :key="language"
-                class="choice"
-                type="button"
-                :aria-pressed="language === fleet.settings.language"
-                @click="choose(language)"
-              >
-                {{ t(`settings.languages.${language}`) }}
-              </button>
-            </div>
-            <p v-if="fleet.settings.language === 'auto'" class="settings__hint">{{ t('settings.autoHint', { language: systemLanguage }) }}</p>
-            <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-          </section>
+          <template v-if="family === 'general'">
+            <section class="settings__field">
+              <h3 class="settings__label">{{ t('settings.language') }}</h3>
+              <div class="choices" role="group" :aria-label="t('settings.language')">
+                <button
+                  v-for="language in LANGUAGES"
+                  :key="language"
+                  class="choice"
+                  type="button"
+                  :aria-pressed="language === fleet.settings.language"
+                  @click="choose(language)"
+                >
+                  {{ t(`settings.languages.${language}`) }}
+                </button>
+              </div>
+              <p v-if="fleet.settings.language === 'auto'" class="settings__hint">{{ t('settings.autoHint', { language: systemLanguage }) }}</p>
+              <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+            </section>
+            <section v-if="dictates" class="settings__field">
+              <h3 class="settings__label">{{ t('settings.dictationLanguage') }}</h3>
+              <div class="choices" role="group" :aria-label="t('settings.dictationLanguage')">
+                <button v-for="language in LANGUAGES" :key="language" class="choice" type="button" :aria-pressed="language === fleet.dictationLanguage" @click="actions.setDictationLanguage(language)">
+                  {{ t(`settings.languages.${language}`) }}
+                </button>
+              </div>
+              <p v-if="fleet.dictationLanguage === 'auto'" class="settings__hint">{{ t('settings.dictationAutoHint') }}</p>
+            </section>
+          </template>
           <section v-else-if="family === 'appearance'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.theme.label') }}</h3>
             <ThemeChooser @edit="emit('edit-colours')" />

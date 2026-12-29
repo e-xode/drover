@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { backend } from '../backend'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
+import { readDictationLanguage, writeDictationLanguage } from '../shared/dictationLanguage'
 import { normalizeError } from '../shared/errors'
 import { hiddenKey, readHidden, writeHidden } from '../shared/hidden'
 import { IMPORT_KEY, keySource } from '../shared/keys'
@@ -45,6 +46,7 @@ export const fleet = reactive({
   peeked: [],
   quiet: readQuiet(),
   noticeSettings: readNoticeSettings(),
+  dictationLanguage: readDictationLanguage(),
   notices: [],
   resumes: 0,
   leftAt: 0
@@ -263,6 +265,11 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   function setNotices(change) {
     state.noticeSettings = { ...state.noticeSettings, ...change }
     writeNoticeSettings(state.noticeSettings, storage)
+  }
+
+  function setDictationLanguage(language) {
+    state.dictationLanguage = language
+    writeDictationLanguage(language, storage)
   }
 
   function setQuiet(machineId, quiet) {
@@ -1017,6 +1024,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     openNotice,
     closeNotice,
     setNotices,
+    setDictationLanguage,
     setQuiet,
     addSession,
     addTab,

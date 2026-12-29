@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from '../backend'
 import { paneFor } from '../panes'
+import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey } from '../shared/errors'
 import { lineState } from '../shared/lineState'
 import { rowOpen, toggleRow } from '../shared/keyRow'
@@ -227,7 +228,7 @@ const {
   keeps,
   delivers
 } = useDictation({
-  dictate: (events) => backend.dictate(fleet.settings.language, events),
+  dictate: (events) => backend.dictate(spokenLanguage(fleet.dictationLanguage, fleet.settings.language), events),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
   shown: shownTab,

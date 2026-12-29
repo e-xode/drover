@@ -1,6 +1,6 @@
 # Drover privacy policy
 
-Last updated: 2026-12-29. [Version française](#politique-de-confidentialité-de-drover) below.
+Last updated: 2026-12-30. [Version française](#politique-de-confidentialité-de-drover) below.
 
 Drover is published by **E-XODE**, which you can reach through <https://www.e-xode.net>. This policy
 covers the Drover application on Android (`net.e_xode.drover`), Windows and Linux. It describes what
@@ -29,7 +29,8 @@ you add.
 - The list of your machines: name, address, port, user, verified host key and the name of the key
   a machine uses.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
-  last theme is also kept in the local storage of the application, to show it from start-up.
+  last theme is also kept in the local storage of the application, to show it from start-up, and so
+  is the dictation language (`drover.dictation`).
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
   the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`) and the names of the sessions you hid from the
   column, in the local storage of the application (`drover.hidden`). The states you want a notice
@@ -84,9 +85,9 @@ that address.
 On Android, when you tap the microphone shown on the agent's prompt, Drover asks the phone's speech
 service to listen, until you tap the red square, leave Drover or stay silent, and for five minutes at
 most. That service may send the audio to its publisher, under its own rules and your settings. From
-Android 14, when Drover's language is automatic, the speech service also receives the phone's
-preferred languages plus French and English, to tell which one is spoken. Drover
-receives the text only: it neither receives nor keeps the audio. It puts the text in the terminal of
+Android 14, when Drover's language and the dictation language are both automatic, the speech service
+also receives the phone's preferred languages plus French and English, to tell which one is spoken.
+Drover receives the text only: it neither receives nor keeps the audio. It puts the text in the terminal of
 the tab where you tapped, so the text reaches that machine as soon as it is inserted. Drover presses
 no Enter by itself: the program there acts on it when you confirm, with the arrow that appears on the
 prompt of Claude Code or OpenCode, or with your keyboard. A program that does not take
@@ -145,7 +146,7 @@ public.
 
 # Politique de confidentialité de Drover
 
-Dernière mise à jour : 2026-12-29.
+Dernière mise à jour : 2026-12-30.
 
 Drover est édité par **E-XODE**, que vous pouvez joindre par <https://www.e-xode.net>. Cette
 politique porte sur l'application Drover pour Android (`net.e_xode.drover`), Windows et Linux. Elle
@@ -177,7 +178,7 @@ aux machines que vous ajoutez.
   clé qu'une machine utilise.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
-  démarrage.
+  démarrage, de même que la langue de dictée (`drover.dictation`).
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
   sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`) et le nom des sessions que vous avez masquées de la colonne,
   dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
@@ -237,8 +238,8 @@ Drover lui-même ne demande rien à cette adresse.
 Sur Android, quand vous touchez le micro affiché sur l'invite de l'agent, Drover demande au service
 vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez
 le silence, et cinq minutes au plus. Ce service peut envoyer le son à son éditeur, selon ses propres
-règles et vos réglages. À partir d'Android 14, quand la langue de Drover est automatique, le service
-vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour
+règles et vos réglages. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont
+toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour
 reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Il
 place le texte dans le terminal de l'onglet où vous avez touché le micro : le texte atteint donc
 cette machine dès qu'il est inséré. Drover n'appuie pas sur Entrée de lui-même : le programme agit
