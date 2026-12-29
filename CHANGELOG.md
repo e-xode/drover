@@ -17,8 +17,17 @@ All notable changes to Drover are documented here. The format follows
   read; an agent that reports no state is not checked. With OpenCode, a prompt emptied from another
   device keeps the arrow.
 
-Tried with preview data in a headless Chromium with emulated touch: not tried on a phone, nor with a
-real Claude Code or OpenCode session.
+### Fixed
+
+- **Android: dictation follows the language you speak, not only the phone's.** With Drover's language on
+  automatic, from Android 14, Drover asks the phone's speech service to tell which language is spoken,
+  among the phone's preferred languages, French and English, and to switch to it: French spoken with
+  Drover in English came out as wrong English. Where the service fails on that request, Drover asks
+  again as before. A language chosen in Drover, and Android 13 or earlier, work as they did.
+
+The send arrow was tried with preview data in a headless Chromium with emulated touch. Nothing here
+was tried on a phone or with a real Claude Code or OpenCode session: whether a speech service follows
+the language request at all, and how well it then recognises, is not known yet.
 
 ## [0.20.0] - 2026-12-29
 

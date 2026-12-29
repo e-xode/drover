@@ -216,7 +216,8 @@ with a small card that appears after half a second; the red message, Retry and t
 of the column come after that. After a reattachment the card stays until the first bytes arrive.
 An attachment that has not returned after 20 seconds, or an attached terminal that has drawn
 nothing 20 seconds after it, is given up and closed, and the red card offers Retry. The card a tap
-on Retry asked for lasts 20 seconds at most.
+on Retry asked for lasts 20 seconds; where the list of the
+machine fails meanwhile, it can stay about half a minute.
 A line warns when something typed just before or during the cut may not have reached the machine;
 nothing is kept or sent again.
 
@@ -624,6 +625,15 @@ window is used instead where the permission was refused, the phone has no recogn
 may use, or the recogniser fails before it is ready; after a recording that failed with nothing
 heard, the next tap opens it. Timers run only while a recording does, and no audio, text or error
 detail is logged.
+
+A language chosen in Drover is asked of the speech service. With the automatic one, from Android 14,
+none is asked: the request, in the recording and in the speech window, enables language detection and
+switching (high precision) among the phone's languages, plus French and English where missing. The
+phone's on-device recogniser makes the recording only when it says within a second that it has the
+phone's first language and at least one other of these installed, and is then limited to the installed
+ones; Drover asks for no model download. A recording that fails with this request starts again at once
+with the default recogniser and the plain request, a speech window that fails is opened again the same
+way, and after an attempt that heard nothing or failed, the next tap is made without detection.
 `TerminalPane` shows the real program through xterm.js. A
 future conversation view replaces the entry for a kind without touching the rest.
 
