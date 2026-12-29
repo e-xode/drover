@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-29
+
 ### Fixed
 
 - **"Retry" on a frozen terminal shows what it did.** When the machine still could not be reached,
