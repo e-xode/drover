@@ -4,6 +4,11 @@
   display: flex;
   height: 100%;
 
+  &--demo {
+    height: calc(100% - #{$touch-target});
+    contain: layout;
+  }
+
   &__sidebar {
     flex: none;
   }

@@ -1,0 +1,20 @@
+@use '../styles/variables' as *;
+
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+  height: $touch-target;
+  padding: 0 $space-2 0 $space-4;
+  background: $color-surface-raised;
+  background: color-mix(in srgb, #{$color-warning} #{$banner-tint}, #{$color-surface});
+  color: $color-text;
+  color: color-mix(in srgb, #{$color-warning} #{$banner-ink}, #{$color-text});
+  font-size: $font-size-small;
+
+  &__leave {
+    flex: none;
+    color: $color-text;
+  }
+}

@@ -22,11 +22,11 @@ function fail(code, message) {
   return Promise.reject({ code, message: message || code })
 }
 
-function tab(session, kind, index, idleSeconds, directory = '/home/dev', engine = true) {
+export function tab(session, kind, index, idleSeconds, directory = '/home/dev', engine = true) {
   return { tmuxName: `drv_${session}_${kind}_${index}`, kind, index, attached: false, idleSeconds, title: '', directory, engine, state: null }
 }
 
-function inState(name, kind, since, item) {
+export function inState(name, kind, since, item) {
   return { ...item, state: { name, kind: kind || null, since } }
 }
 
@@ -34,7 +34,7 @@ function running(kind, item) {
   return { ...item, kind }
 }
 
-function machine(id, label, host, user) {
+export function machine(id, label, host, user) {
   return { id, label, host, port: 22, user, hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT, local: false }
 }
 
@@ -151,7 +151,7 @@ function copyOf(custom) {
   return { base: custom.base, ui: { ...custom.ui }, terminal: { ...custom.terminal } }
 }
 
-export function createMockBackend(search) {
+export function createMockBackend(search, world = {}) {
   const params = new URLSearchParams(search)
   const key = {
     state: params.get('key') || 'ready',
@@ -166,17 +166,19 @@ export function createMockBackend(search) {
   let moveFailed = false
   let pickedLive = false
   const pickEncrypted = params.get('pick') === 'locked'
-  const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params) }
+  const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params), ...world.settings }
   const canImport = params.get('import') !== 'off' && phone !== 'nolock'
   const ownKey = params.get('keys') === 'own' ? 'id_work' : ''
-  const machines = params.has('empty')
-    ? []
-    : [
-        machine('m1', 'Dev server', 'dev.example.test', 'dev'),
-        machine('m2', 'Staging', 'staging.example.test', 'deploy'),
-        machine('m3', 'Laptop', 'laptop.example.test', 'me')
-      ]
-  const sessions = {
+  const machines =
+    world.machines ??
+    (params.has('empty')
+      ? []
+      : [
+          machine('m1', 'Dev server', 'dev.example.test', 'dev'),
+          machine('m2', 'Staging', 'staging.example.test', 'deploy'),
+          machine('m3', 'Laptop', 'laptop.example.test', 'me')
+        ])
+  const sessions = world.sessions ?? {
     m1: [
       { name: 'api', label: 'api', tabs: [inState('working', '', 1000, tab('api', 'claude', 1, 4)), tab('api', 'bash', 2, 300)] },
       { name: 'web-front', label: 'web-front', tabs: [inState('waiting', 'permission', 1001, tab('web-front', 'opencode', 1, 900))] }

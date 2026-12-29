@@ -1,8 +1,8 @@
 import { ref } from 'vue'
 import { isFullscreenShortcut } from './keyboard'
 
-export function useFullscreen({ apply, userAgent }) {
-  const available = !/android/i.test(userAgent)
+export function useFullscreen({ apply, userAgent, enabled = true }) {
+  const available = enabled && !/android/i.test(userAgent)
   const fullscreen = ref(false)
 
   async function toggle() {

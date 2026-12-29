@@ -1,6 +1,7 @@
 <script setup>
 import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { demo } from '../shared/demo'
 import { movedTo } from '../shared/dragGeometry'
 import { errorKey } from '../shared/errors'
 import { moveStep } from '../shared/keyboard'
@@ -22,7 +23,7 @@ defineProps({
   canFullscreen: { type: Boolean, default: false },
   fullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['add-machine', 'open-settings', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen'])
+const emit = defineEmits(['add-machine', 'open-settings', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen', 'try-demo'])
 const { t, te } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
@@ -344,7 +345,10 @@ function offlineLabel(machine) {
 
     <div ref="list" class="sidebar__list scroll-edge">
       <span class="sidebar__imprint" data-drag-slot aria-hidden="true"></span>
-      <p v-if="fleet.machines.length === 0" class="sidebar__empty muted">{{ t('machines.empty') }}</p>
+      <template v-if="fleet.machines.length === 0">
+        <p class="sidebar__empty muted">{{ t('machines.empty') }}</p>
+        <button class="button button--link sidebar__demo" type="button" @click="emit('try-demo')">{{ t('demo.try') }}</button>
+      </template>
 
       <section
         v-for="machine in fleet.machines"
@@ -376,7 +380,7 @@ function offlineLabel(machine) {
             <AppIcon name="retry" />
           </button>
           <button v-else class="button button--ghost button--icon" type="button" :title="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
-          <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon machine__edit" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
+          <button v-if="!demo && !isCollapsed(machine.id)" class="button button--ghost button--icon machine__edit" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
           <button
             class="button button--ghost button--icon machine__toggle"
             type="button"
@@ -504,7 +508,7 @@ function offlineLabel(machine) {
     <SessionNotice @click="guardRepeatedClick" @opened="emit('navigate')" />
 
     <footer class="sidebar__footer">
-      <button class="button sidebar__add" type="button" @click="emit('add-machine')">
+      <button v-if="!demo" class="button sidebar__add" type="button" @click="emit('add-machine')">
         <AppIcon class="sidebar__add-mark" name="plus" />
         {{ t('machines.add') }}
       </button>

@@ -1,0 +1,162 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const SOURCES = new URL('../../src/', import.meta.url)
+const SHOP = 'drv_boutique_claude_1'
+const SHELL = 'drv_boutique_bash_2'
+
+const CALLS = {
+  openLink: ['https://example.test/'],
+  keyStatus: [],
+  keyCreate: ['a passphrase', false],
+  keyUnlock: ['a passphrase'],
+  keyPick: [],
+  keyPickDrop: [],
+  keyCandidates: [],
+  keyImport: [{ path: '/tmp/id_example', filePassphrase: '', passphrase: '', replace: true }],
+  keyList: [],
+  keyAdd: [{ path: '/tmp/id_example', filePassphrase: '' }],
+  keyPreview: [{ path: '/tmp/id_example', filePassphrase: '' }],
+  keyRelease: ['id_example'],
+  machineTest: [{ host: 'new.example.test', port: 22, user: 'demo' }],
+  machineUpdate: ['m1', { host: 'dev.example.test', port: 22, user: 'demo' }],
+  machineReconnect: ['m1'],
+  settingsGet: [],
+  settingsLanguage: ['en'],
+  themeGet: [],
+  themeChoose: ['day'],
+  themeCustomize: [{}],
+  machinesList: [],
+  machineProbe: ['new.example.test', 22],
+  machineAdd: [{ label: 'New', host: 'new.example.test', port: 22, user: 'demo' }],
+  localAvailable: [],
+  machineAddLocal: ['This computer'],
+  machineRemove: ['m3'],
+  machineTrustHostKey: ['m1'],
+  imageUpload: ['m1', new Uint8Array([1])],
+  dictates: [],
+  dictate: ['en'],
+  windowFullscreen: [true],
+  engineInstall: ['m1'],
+  engineUpdate: ['m1'],
+  hooksList: ['m1'],
+  hookSet: ['m1', 'grok', true],
+  sessionsList: ['m1'],
+  machineRename: ['m1', 'Renamed'],
+  sessionRename: ['m2', 'recherche', 'search-two'],
+  machinesOrder: [['m2', 'm1']],
+  sessionsOrder: ['m1', ['api-clients', 'boutique']],
+  tabsOrder: ['m1', 'boutique', [SHELL, SHOP]],
+  sessionCreate: ['m1', 80, 24],
+  tabCreate: ['m1', 'boutique', 'opencode', SHOP, 80, 24],
+  tabRename: ['m1', SHOP, 'Renamed'],
+  tabKill: ['m1', SHELL],
+  terminalOpen: ['m1', SHOP, 80, 24, { onData: () => {}, onExit: () => {} }]
+}
+
+function storageOf(entries) {
+  const kept = new Map(Object.entries(entries))
+  return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) }
+}
+
+function recordNetwork(reached) {
+  const record =
+    (name, answer) =>
+    (...args) => {
+      reached.push([name, ...args])
+      return answer
+    }
+  const recorded = (name) =>
+    class {
+      constructor(...args) {
+        reached.push([name, ...args])
+      }
+    }
+  vi.stubGlobal('window', globalThis)
+  vi.stubGlobal('fetch', record('fetch', Promise.resolve()))
+  vi.stubGlobal('XMLHttpRequest', recorded('XMLHttpRequest'))
+  vi.stubGlobal('WebSocket', recorded('WebSocket'))
+  vi.stubGlobal('EventSource', recorded('EventSource'))
+  vi.stubGlobal('open', record('open'))
+  vi.stubGlobal('navigator', { language: 'fr-FR', userAgent: 'Mozilla/5.0 (Linux; Android 14; wv)', sendBeacon: record('sendBeacon', true) })
+  vi.stubGlobal('__TAURI_INTERNALS__', { invoke: record('invoke', Promise.resolve()), transformCallback: record('transformCallback', 1) })
+}
+
+async function opened(flag) {
+  const reached = []
+  vi.resetModules()
+  recordNetwork(reached)
+  vi.stubGlobal('sessionStorage', storageOf(flag ? { 'drover.demo': '{"language":"fr"}' } : {}))
+  const { backend, openBackend } = await import('../../src/backend')
+  await openBackend()
+  return { backend, reached }
+}
+
+function importsFrom(file, seen = new Set()) {
+  if (seen.has(file.href)) {
+    return []
+  }
+  seen.add(file.href)
+  const source = readFileSync(file, 'utf8')
+  return [...source.matchAll(/(?:from\s+|import\(\s*|import\s+)'([^']+)'/g)].flatMap(([, name]) => {
+    if (!name.startsWith('.')) {
+      return [name]
+    }
+    const found = ['', '.js', '/index.js'].map((end) => new URL(`${name}${end}`, file)).find(isFile)
+    return found.pathname.endsWith('.js') ? [name, ...importsFrom(found, seen)] : [name]
+  })
+}
+
+function isFile(url) {
+  try {
+    readFileSync(url)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function sourcesUnder(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? sourcesUnder(new URL(`${entry.name}/`, directory)) : [new URL(entry.name, directory)]
+  )
+}
+
+describe('the demonstration stays on the device', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('reaches neither the network nor the core, whatever is called', async () => {
+    vi.useFakeTimers()
+    const { backend, reached } = await opened(true)
+    expect(Object.keys(CALLS).sort()).toEqual(Object.keys(backend).sort())
+    for (const [name, args] of Object.entries(CALLS)) {
+      const result = await Promise.resolve(backend[name](...args)).catch((error) => error)
+      if (name === 'terminalOpen') {
+        await result.write(new TextEncoder().encode('https://example.test/\r'))
+        await result.resize(40, 24)
+        await vi.runAllTimersAsync()
+        await result.close()
+      }
+    }
+    expect(reached).toEqual([])
+  })
+
+  it('would be seen calling the core without the demonstration', async () => {
+    const { backend, reached } = await opened(false)
+    await backend.keyStatus()
+    expect(reached.map(([name, command]) => [name, command])).toEqual([['invoke', 'key_status']])
+  })
+
+  it('imports nothing of Tauri, which only the native backend does', () => {
+    const imported = importsFrom(new URL('backend/demo.js', SOURCES))
+    expect(imported).toContain('./mock')
+    expect(imported.filter((name) => name.startsWith('@tauri-apps') || name.endsWith('tauri'))).toEqual([])
+    const native = sourcesUnder(SOURCES)
+      .filter((file) => /\.(js|vue)$/.test(file.pathname) && readFileSync(file, 'utf8').includes('@tauri-apps'))
+      .map((file) => file.pathname.slice(SOURCES.pathname.length))
+    expect(native).toEqual(['backend/tauri.js'])
+  })
+})

@@ -1,7 +1,9 @@
+import { defaultStorage } from './storage'
+
 const KEY = 'drover.collapsed'
 
 export function readCollapsed(storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return []
   }
@@ -16,7 +18,7 @@ export function readCollapsed(storage) {
 
 export function writeCollapsed(ids, storage) {
   try {
-    ;(storage ?? globalThis.localStorage).setItem(KEY, JSON.stringify(ids))
+    ;(storage ?? defaultStorage()).setItem(KEY, JSON.stringify(ids))
   } catch (err) {
     console.error(err)
   }

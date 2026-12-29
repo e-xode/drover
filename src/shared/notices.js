@@ -1,6 +1,7 @@
 import { isHidden } from './hidden'
 import { isQuiet } from './quiet'
 import { mostUrgent, tabState } from './states'
+import { defaultStorage } from './storage'
 
 const KEY = 'drover.notices'
 const LONG_MS = 8000
@@ -10,7 +11,7 @@ export const NOTICE_STATES = ['waiting', 'failed', 'done']
 export const DEFAULT_NOTICES = Object.freeze({ shown: true, states: NOTICE_STATES })
 
 export function readNoticeSettings(storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return DEFAULT_NOTICES
   }
@@ -27,7 +28,7 @@ export function readNoticeSettings(storage) {
 }
 
 export function writeNoticeSettings(settings, storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return
   }

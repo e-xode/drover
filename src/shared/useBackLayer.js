@@ -14,6 +14,7 @@ function backStack() {
 }
 
 export function useBackLayer(active, close, rank = OVERLAY_LAYER) {
+  backStack()
   let release = null
   let gone = false
 

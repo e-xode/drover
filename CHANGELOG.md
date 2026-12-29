@@ -6,6 +6,15 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Try Drover without a machine.** While no machine is added, a link on the first screen and in the
+  empty list opens a demonstration: invented machines, sessions in several states, and prepared
+  answers to what you type. A banner says that nothing is real and leaves it. The demonstration
+  contacts no machine, opens no web page, and changes neither your settings, your keys nor your
+  machines. Dictation and adding a machine are not part of it. Tried in a headless Chromium: not on
+  a phone, nor in the Windows or Linux application.
+
 ## [0.18.1] - 2026-12-29
 
 ### Fixed

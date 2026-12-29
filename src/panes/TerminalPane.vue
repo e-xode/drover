@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../shared/clipboard'
 import { usePulseWhile } from '../shared/usePulse'
+import { demo } from '../shared/demo'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
@@ -140,7 +141,7 @@ async function launch(address) {
     await backend.openLink(address)
   } catch (err) {
     console.error(err)
-    statusError.value = 'about.openFailed'
+    statusError.value = demo ? 'demo.noLink' : 'about.openFailed'
   }
 }
 

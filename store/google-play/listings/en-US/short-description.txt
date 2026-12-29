@@ -1,1 +1,1 @@
-Your servers and the sessions of your coding agents, in one list.
+Your servers and the sessions of your agents, in one list.

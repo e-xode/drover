@@ -1,3 +1,5 @@
+import { defaultStorage } from './storage'
+
 const KEY = 'drover.keySkipped'
 const REMEMBERED = ['missing', 'unreadable']
 const EARLIER = { 1: 'missing' }
@@ -7,7 +9,7 @@ export function isSkipRemembered(state) {
 }
 
 export function readKeySkipped(storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return ''
   }
@@ -22,7 +24,7 @@ export function readKeySkipped(storage) {
 }
 
 export function writeKeySkipped(state, storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return
   }

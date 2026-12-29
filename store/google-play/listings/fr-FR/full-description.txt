@@ -1,4 +1,4 @@
-Drover est un client SSH pour les personnes qui font travailler des agents de code sur leurs propres serveurs. Il réunit toutes vos machines et toutes leurs sessions dans une seule liste, à un geste du terminal où l'agent travaille.
+Drover est un client SSH pour les personnes qui font travailler des agents sur leurs propres serveurs. Il réunit toutes vos machines et toutes leurs sessions dans une seule liste, à un geste du terminal où l'agent travaille.
 
 Il vous faut un serveur SSH à vous, et les agents que vous voulez y lancer. Drover ne fournit ni serveur, ni agent, ni abonnement.
 

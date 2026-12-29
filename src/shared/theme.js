@@ -1,4 +1,5 @@
 import { cssVariables, isColour, luminance } from './colours'
+import { defaultStorage } from './storage'
 import { CUSTOM, DEFAULT_THEME, SHIPPED, SHIPPED_NAMES, TOKEN_GROUPS } from './themes'
 
 const SCHEME_TOKEN = 'surface'
@@ -87,7 +88,7 @@ export function applyAppearance(appearance, root = globalThis.document?.document
   }
   root.style.colorScheme = appearance.scheme
   try {
-    ;(storage ?? globalThis.localStorage).setItem(KEPT, JSON.stringify({ scheme: appearance.scheme, variables }))
+    ;(storage ?? defaultStorage()).setItem(KEPT, JSON.stringify({ scheme: appearance.scheme, variables }))
   } catch (err) {
     console.error(err)
   }

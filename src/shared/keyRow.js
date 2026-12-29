@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { defaultStorage } from './storage'
 
 const KEY = 'drover.keys'
 const SHELL_KIND = 'bash'
@@ -8,7 +9,7 @@ export function tabGroup(kind) {
 }
 
 export function readOpenRows(storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return {}
   }
@@ -23,7 +24,7 @@ export function readOpenRows(storage) {
 
 export function writeOpenRows(rows, storage) {
   try {
-    ;(storage ?? globalThis.localStorage).setItem(KEY, JSON.stringify(rows))
+    ;(storage ?? defaultStorage()).setItem(KEY, JSON.stringify(rows))
   } catch (err) {
     console.error(err)
   }

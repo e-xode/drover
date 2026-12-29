@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from '../backend'
 import { resolveLocale } from '../i18n'
+import { demo } from '../shared/demo'
 import { PROJECT_LINKS, PUBLISHER_LINK, VERSION, addressOf } from '../shared/about'
 import { errorKey } from '../shared/errors'
 import { everyMachineHasItsKey, keyStanding } from '../shared/keys'
@@ -18,7 +19,7 @@ import LicencesDialog from './LicencesDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ThemeChooser from './ThemeChooser.vue'
 
-const FAMILIES = ['general', 'appearance', 'notifications', 'keyboard', 'deviceKey', 'about']
+const FAMILIES = ['general', 'appearance', 'notifications', 'keyboard', 'deviceKey', 'about'].filter((name) => !demo || name !== 'deviceKey')
 const LINK_GROUPS = [
   { name: 'project', links: PROJECT_LINKS },
   { name: 'publisher', links: [PUBLISHER_LINK] }
@@ -333,7 +334,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                   </button>
                 </li>
               </ul>
-              <p v-if="linkFailed" class="error-text" role="alert">{{ t('about.openFailed') }}</p>
+              <p v-if="linkFailed" class="error-text" role="alert">{{ t(demo ? 'demo.noLink' : 'about.openFailed') }}</p>
             </section>
           </template>
         </div>
