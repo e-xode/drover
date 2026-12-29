@@ -76,8 +76,9 @@ All notable changes to Drover are documented here. The format follows
     machine, and a machine that had its own key gets its file chosen again.
   - A phone without a screen lock, or before Android 11, keeps the passphrase and a single key;
     the screen says that a lock removes the passphrase.
-  - The Android package gains the normal permission `USE_BIOMETRIC` and one transparent activity,
-    both from the official Tauri biometric plugin, and no other permission.
+  - The Android package gains the normal permissions `USE_BIOMETRIC` and `USE_FINGERPRINT` (its older
+    name, declared by Android's biometric library) and one transparent activity, from the official
+    Tauri biometric plugin, and no other permission.
   - Not tried: everything on a real phone, among which whether the phone's Keystore keeps the key
     in secure hardware, a face unlock that Android classes as weak (the code would still open the
     keys), real file pickers and the names they give, adding a fingerprint, changing the code.

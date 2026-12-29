@@ -71,7 +71,7 @@ reports that the store provides to publishers.
 ## Permissions on Android
 
 Internet access, to reach your machines, and the use of the fingerprint reader
-(`USE_BIOMETRIC`), to show the system sheet that asks for your fingerprint or the phone's code. No
+(`USE_BIOMETRIC`, and its older name `USE_FINGERPRINT`), to show the system sheet that asks for your fingerprint or the phone's code. No
 storage permission: only the file you choose in the phone's file picker is read.
 
 ## Retention and deletion
@@ -184,7 +184,7 @@ E-XODE peut voir les statistiques et les rapports d'erreurs que la boutique four
 ## Autorisations sur Android
 
 L'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte
-(`USE_BIOMETRIC`), pour afficher la fenêtre du système qui demande votre empreinte ou le code du
+(`USE_BIOMETRIC`, et son ancien nom `USE_FINGERPRINT`), pour afficher la fenêtre du système qui demande votre empreinte ou le code du
 téléphone. Aucune autorisation de stockage : seul le fichier que vous choisissez dans le sélecteur
 du téléphone est lu.
 
