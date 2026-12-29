@@ -12,8 +12,9 @@ All notable changes to Drover are documented here. The format follows
 
 - **An input line under the terminal on a touch screen, with its microphone.** Write or dictate
   there, read it over, then send: the text is pasted into the terminal as one paste, then Enter.
-  While the tab waits for you, the text is inserted without Enter, so that it never confirms the
-  highlighted choice. The line grows up to five lines over the terminal, which keeps its size. Each
+  While the tab waits for you, the text is inserted without Enter; on an agent tab the states are
+  read again just before sending. A prompt the agent has not reported, or an agent that reports
+  none, can still receive the Enter. The line grows up to five lines over the terminal, which keeps its size. Each
   tab keeps its own unsent text, in memory only. Typing in the terminal works as before.
   - At the left of the line, a button unfolds the row of keys: Esc, Ctrl, Tab, Shift+Tab, the four
     arrows and Enter. The row is folded at first, and remembered apart for agent tabs and shell
@@ -26,7 +27,8 @@ All notable changes to Drover are documented here. The format follows
   - On Android, the microphone opens the speech service of the phone and puts the text in the line,
     never sending it by itself. Drover asks for no microphone permission.
   - An armed Ctrl key is now filled with the accent colour, and acts on the first letter typed even
-    when the phone's keyboard holds it in a word being composed.
+    when the phone's keyboard holds it in a word being composed. A digit or an accent typed while it
+    is armed is dropped; Enter, a word and a paste go through.
   - A choice prompt that ignores pasted text also ignores what is inserted while it waits, and the
     states are refreshed every few seconds: a prompt that has just appeared may not be known yet.
 

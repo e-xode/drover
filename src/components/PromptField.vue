@@ -22,6 +22,7 @@ const props = defineProps({
   draftId: { type: String, required: true },
   pane: { type: Object, default: null },
   waiting: { type: Boolean, default: false },
+  readWaiting: { type: Function, required: true },
   state: { type: String, default: null },
   keysOpen: { type: Boolean, default: false }
 })
@@ -31,6 +32,7 @@ const area = ref(null)
 const listening = ref(false)
 const dictates = backend.dictates()
 const draft = computed(() => draftOf(props.draftId))
+const sending = ref(false)
 const ready = computed(() => Boolean(typedText(draft.value)))
 const sendLabel = computed(() => t(props.waiting ? 'prompt.insert' : 'prompt.send'))
 
@@ -98,18 +100,26 @@ function write(event) {
   keepDraft(props.draftId, event.target.value)
 }
 
-function send() {
-  const text = typedText(draft.value)
-  if (!text) {
+async function send() {
+  const id = props.draftId
+  const pane = props.pane
+  const written = draft.value
+  const text = typedText(written)
+  if (!text || sending.value) {
     return
   }
-  if (!props.pane?.submit?.(text, { enter: !props.waiting })) {
+  sending.value = true
+  const waiting = await props.readWaiting()
+  sending.value = false
+  if (!pane?.submit?.(text, { enter: !waiting })) {
     emit('report', 'errors.terminal_not_found')
     return
   }
   guard.swap()
   writing.value = false
-  keepDraft(props.draftId, '')
+  if (draftOf(id) === written) {
+    keepDraft(id, '')
+  }
   emit('report', '')
 }
 
@@ -167,7 +177,7 @@ onBeforeUnmount(() => clearTimeout(stopTimer))
           </button>
         </div>
       </div>
-      <button v-if="ready" class="prompt__round prompt__action prompt__send" type="submit" :title="sendLabel" :aria-label="sendLabel" @mousedown.prevent>
+      <button v-if="ready" class="prompt__round prompt__action prompt__send" type="submit" :disabled="sending" :title="sendLabel" :aria-label="sendLabel" @mousedown.prevent>
         <AppIcon name="send" />
       </button>
       <button v-else-if="stopping" class="prompt__round prompt__action prompt__stop" type="button" :disabled="stopRests" :title="t('prompt.stop')" :aria-label="t('prompt.stop')" @mousedown.prevent @click="stop">

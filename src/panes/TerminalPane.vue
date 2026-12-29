@@ -10,7 +10,7 @@ import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
-import { controlByte, textToBytes } from '../shared/bytes'
+import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
 import { statusReportHandler } from '../shared/statusReport'
 import { oneLine } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
@@ -78,8 +78,9 @@ function takeControl(text) {
   const control = controlByte(text)
   if (control) {
     send(control)
+    return true
   }
-  return true
+  return isOneCharacter(text)
 }
 
 function onInput(text) {

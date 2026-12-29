@@ -46,3 +46,7 @@ export function controlByte(character) {
   }
   return String.fromCharCode(code - 96)
 }
+
+export function isOneCharacter(text) {
+  return [...text].length === 1 && text >= ' ' && text !== '\x7f'
+}

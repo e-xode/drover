@@ -10,6 +10,7 @@ import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
 import { tabLabel } from '../shared/names'
 import { draftId, keepDraft } from '../shared/prompt'
+import { within } from '../shared/within'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useDragSlot } from '../shared/useDragSlot'
@@ -21,6 +22,8 @@ import KeyBar from './KeyBar.vue'
 import PromptField from './PromptField.vue'
 import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
+
+const STATE_READ_MS = 3000
 
 const props = defineProps({
   machine: { type: Object, required: true },
@@ -187,6 +190,20 @@ function toggleKeys() {
   }
 }
 
+async function readState(machineId, tmuxName) {
+  await actions.refreshSessions(machineId)
+  await nextTick()
+  const tab = props.session.tabs.find((item) => item.tmuxName === tmuxName)
+  return fleet.status[machineId]?.state !== 'ok' || !tab || tab.state?.name === 'waiting'
+}
+
+async function readWaiting() {
+  if (activeKind.value === 'bash') {
+    return false
+  }
+  return within(readState(props.machine.id, props.activeTab), STATE_READ_MS, true)
+}
+
 function report(key) {
   error.value = key ? t(key) : ''
 }
@@ -285,7 +302,7 @@ async function stop(tab) {
       @keyboard="activePane?.openKeyboard?.()"
     />
 
-    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" :state="lineState(activeItem)" :keys-open="keysOpen" @report="report" @keys="toggleKeys" />
+    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" :read-waiting="readWaiting" :state="lineState(activeItem)" :keys-open="keysOpen" @report="report" @keys="toggleKeys" />
   </section>
 </template>
 
