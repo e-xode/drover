@@ -9,7 +9,7 @@ agent is working.
 **[Download the latest release](https://github.com/e-xode/drover/releases/latest)** for Windows
 and Linux.
 
-![Drover: four machines and their sessions on the left, each marked as working, waiting, done or failed; on the right, the Claude Code, OpenCode and Bash tabs of the selected session, with Claude Code at work in the terminal](docs/images/overview.png)
+![Demo with preview data: machines and their sessions on the left; a session starts waiting and a notice says so, one click opens it, and the question is answered](docs/images/demo.png)
 
 ## Why
 
@@ -89,8 +89,14 @@ how to check a download.
 - [The session engine](docs/session-engine.md): install, update, removal, sessions kept by `tmux`.
 - [Agents](docs/agents.md): names, states and the optional hooks, agent by agent.
 - [Configuration](docs/configuration.md): the one file behind the settings.
+- [Roadmap](docs/roadmap.md): what is planned.
 - [Architecture](docs/architecture.md), [building](docs/building.md),
   [privacy policy](docs/privacy.md), [changelog](CHANGELOG.md).
+
+## Support
+
+Drover is free and MIT licensed: every feature, and none is reserved for sponsors. If it serves
+you, you can [sponsor it on GitHub](https://github.com/sponsors/e-xode).
 
 ## Contributing and licence
 
