@@ -14,11 +14,15 @@ All notable changes to Drover are documented here. The format follows
   prompt of Claude Code or OpenCode, an arrow appears at the right of the prompt and the mic moves
   beside it; a tap sends. The arrow goes away as soon as you type or press a key in the terminal.
   Nothing is sent to an agent known to be waiting for an answer, nor to one whose state could not be
-  read; an agent that reports no state is not checked. With OpenCode, a prompt emptied from another
-  device keeps the arrow.
+  read; an agent that reports no state is not checked. The arrow does not know what another device
+  did to the prompt: it may stay and send what is there now, with OpenCode even once the prompt was
+  emptied, with Claude Code when Drover did not see it empty, as for a tab that was not on screen.
 
 ### Fixed
 
+- **A dictation is no longer pasted when the machine's engine stops answering.** Drover took a tab
+  whose states could not be read for one that was not waiting. The text is now kept, for a tab that
+  has reported its state before, until the states can be read again.
 - **Android: dictation follows the language you speak, not only the phone's.** With Drover's language on
   automatic, from Android 14, Drover asks the phone's speech service to tell which language is spoken,
   among the phone's preferred languages, French and English, and to switch to it: French spoken with

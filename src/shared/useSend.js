@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-export function useSend({ readHold, panes, tabs, shown, report }) {
+export function useSend({ readHold, reports, panes, shown, report }) {
   const sending = ref(false)
 
   async function read(tmuxName) {
@@ -19,7 +19,7 @@ export function useSend({ readHold, panes, tabs, shown, report }) {
     }
     sending.value = true
     report('')
-    const reported = Boolean(tabs().find((item) => item.tmuxName === tmuxName)?.state)
+    const reported = reports(tmuxName)
     const held = await read(tmuxName)
     sending.value = false
     if (held === 'waiting' || shown() !== asked) {

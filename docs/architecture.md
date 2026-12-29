@@ -591,18 +591,22 @@ place while a finger is on it, and nothing of xterm.js can lie above it: the ter
 stacking context of its own.
 
 Once a dictated text is pasted into a tab of Claude Code or OpenCode, an arrow sends it with one
-Enter. It takes the mic's place at the edge and the mic stands beside it; while dictating, the square
-stands there too and the edge stays empty, so that the square is never where the arrow appears.
-`src/shared/sendOffer.js` holds whether it is offered: any key, input or paste in the terminal, a key
-of the row or of the answers, a lost connection or a change of the program in the tab withdraws it,
-and so does, for Claude Code, a prompt seen empty after it was seen with words (dim text and the
-cursor do not count). An empty prompt of OpenCode is not told apart, so a prompt emptied from
-another device leaves the arrow. `src/shared/useSend.js` reads the states again first and sends
-nothing to a tab that waits, nor to one that reports states and could not be read; an agent that
-reports none is not guarded. With two controls, the free width asked of a row is that of both;
-where Claude Code's box has no such row, they go on its bottom rule. `src/shared/useSpotPresses.js`
-ignores for half a second a tap on the mic or the arrow after what is in the two places changed,
-never one on the square. The keyboard is not opened.
+Enter. It takes the mic's place at the edge and the mic stands beside it; while dictating, the
+square stands there too and the edge stays empty, so that the square is never where the arrow
+appears. `src/shared/sendControl.js` holds whether it is offered: any key, input or paste in the
+terminal, a key of the row or of the answers, a lost connection or a change of the program in the
+tab withdraws it, and so does, for Claude Code, a prompt seen empty after it was seen with words
+(dim text and the cursor do not count). An empty prompt of OpenCode is not told apart, and a tab
+that is not on screen is not read, so a prompt changed from another device may keep the arrow.
+`src/shared/useSend.js` reads the states again first and sends nothing to a tab that waits, nor to
+one that reports states and could not be read; an agent that reports none is not guarded.
+`src/shared/holdRead.js` is that read, shared with dictation: the states could not be read when the
+machine did not answer, and for a tab of the engine when the engine did not (every refusal but
+`engine_required` and `engine_unusable`). Its tabs then show no state, so the store remembers which
+tabs have reported one. With two controls, the free width asked of a row is that of both; where
+Claude Code's box has no such row, they go on its bottom rule. `src/shared/useSpotPresses.js`
+ignores for half a second a tap on the mic or the arrow once they are drawn, given a place again, or
+after what is in the two places changed, never one on the square. The keyboard is not opened.
 
 `src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
 then the backend's `dictate`, which says when it records. The square, a change of tab or session,

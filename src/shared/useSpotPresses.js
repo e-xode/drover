@@ -8,9 +8,9 @@ export function useSpotPresses({ live, dictate, stop, send }) {
   const guard = createTapGuard()
 
   watch(
-    () => `${shown.value.paired} ${shown.value.arrow} ${shown.value.recording}`,
+    () => `${Boolean(shown.value.place)} ${shown.value.paired} ${shown.value.arrow} ${shown.value.recording}`,
     () => guard.swap(),
-    { flush: 'sync' }
+    { flush: 'sync', immediate: true }
   )
 
   function pressOf(act) {

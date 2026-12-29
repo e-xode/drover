@@ -11,7 +11,7 @@ import { arrivals, currentNotice, isSameTab, readNoticeSettings, standing, tabSt
 import { inOrder } from '../shared/order'
 import { readQuiet, writeQuiet } from '../shared/quiet'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
-import { withKnownEngineTabs } from '../shared/sessions'
+import { listsEngineTabs, withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 import { customOf, shippedAppearance } from '../shared/theme'
 import { CUSTOM, DEFAULT_THEME } from '../shared/themes'
@@ -63,6 +63,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   const reconnecting = {}
   const installing = {}
   const stamps = {}
+  const reporting = new Set()
   const reportTimers = {}
   const reportReads = {}
   const graces = {}
@@ -198,9 +199,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function showListing(machineId, { sessions, engine, outdated, windowsBuild }) {
     const refusal = engine && normalizeError(engine)
-    const complete = !refusal || ['engine_required', 'engine_unusable'].includes(refusal.code)
-    const shown = complete ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
+    const shown = listsEngineTabs(refusal) ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
+    noteReporting(machineId, sessions)
     endGrace(machineId)
     state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated) }
     if (!refusal) {
@@ -212,6 +213,20 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       forgetHidden(machineId, sessions)
       announce(machineId, sessions)
     }
+  }
+
+  function noteReporting(machineId, sessions) {
+    sessions.flatMap((session) => session.tabs.filter((tab) => tab.state)).forEach((tab) => reporting.add(seenKey(machineId, tab.tmuxName)))
+  }
+
+  function reportsStates(machineId, tmuxName) {
+    return reporting.has(seenKey(machineId, tmuxName))
+  }
+
+  function renameReporting(machineId, session, name) {
+    const before = seenKey(machineId, `drv_${session}_`)
+    const moved = [...reporting].filter((key) => key.startsWith(before))
+    moved.forEach((key) => reporting.add(seenKey(machineId, `drv_${name}_`) + key.slice(before.length)))
   }
 
   function announce(machineId, sessions) {
@@ -884,6 +899,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     renameSeen(machineId, session, name)
     renameHidden(machineId, session, name)
     renameStamps(machineId, session, name)
+    renameReporting(machineId, session, name)
     const previousKey = selectionKey(machineId, session)
     const activeTab = state.activeTab[previousKey]
     if (activeTab) {
@@ -985,6 +1001,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     trustHostKey,
     refreshSessions,
     stateReported,
+    reportsStates,
     linkLost,
     select,
     selectTab,

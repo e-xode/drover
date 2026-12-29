@@ -1,5 +1,11 @@
 import { inOrder } from './order'
 
+const LISTS_EVERY_ENGINE_TAB = ['engine_required', 'engine_unusable']
+
+export function listsEngineTabs(refusal) {
+  return !refusal || LISTS_EVERY_ENGINE_TAB.includes(refusal.code)
+}
+
 export function byCreation(tabs) {
   return [...tabs].sort((a, b) => a.index - b.index || a.tmuxName.localeCompare(b.tmuxName))
 }

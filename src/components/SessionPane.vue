@@ -11,9 +11,9 @@ import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
 import { paneCovered } from '../shared/overlays'
 import { tabLabel } from '../shared/names'
-import { draftId, holdReason, keepDraft } from '../shared/prompt'
+import { createHoldRead } from '../shared/holdRead'
+import { draftId, keepDraft } from '../shared/prompt'
 import { keepsControl, offersSend } from '../shared/promptControl'
-import { within } from '../shared/within'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useAgentControls } from '../shared/useAgentControls'
@@ -30,8 +30,6 @@ import KeyBar from './KeyBar.vue'
 import PromptSpot from './PromptSpot.vue'
 import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
-
-const STATE_READ_MS = 3000
 
 const props = defineProps({
   machine: { type: Object, required: true },
@@ -199,19 +197,13 @@ function toggleKeys() {
   }
 }
 
-async function readState(machineId, tmuxName) {
-  await actions.refreshSessions(machineId)
-  await nextTick()
-  const tab = props.session.tabs.find((item) => item.tmuxName === tmuxName)
-  return holdReason(fleet.status[machineId]?.state, tab)
-}
-
-async function readHold(tmuxName) {
-  if (props.session.tabs.find((item) => item.tmuxName === tmuxName)?.kind === 'bash') {
-    return ''
-  }
-  return within(readState(props.machine.id, tmuxName), STATE_READ_MS, 'unread')
-}
+const held = createHoldRead({
+  machineId: () => props.machine.id,
+  tabs: () => props.session.tabs,
+  refresh: (machineId) => actions.refreshSessions(machineId),
+  status: (machineId) => fleet.status[machineId],
+  reportedBefore: (machineId, tmuxName) => actions.reportsStates(machineId, tmuxName)
+})
 
 function report(key) {
   error.value = key ? t(key) : ''
@@ -239,7 +231,7 @@ const {
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
   shown: shownTab,
-  readHold,
+  ...held,
   panes: () => panes.value,
   scope: () => `${props.machine.id}/${props.session.name}`,
   tabs: () => props.session.tabs,
@@ -249,9 +241,8 @@ const {
 })
 useBackLayer(() => recording.value, cancelDictation)
 const { sending, submit } = useSend({
-  readHold,
+  ...held,
   panes: () => panes.value,
-  tabs: () => props.session.tabs,
   shown: () => (listening.value ? '' : shownTab()),
   report
 })
