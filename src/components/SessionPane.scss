@@ -78,6 +78,18 @@
     padding: 0 $space-2;
   }
 
+  &__keys {
+    position: relative;
+    display: none;
+    align-self: center;
+    margin: 0 $space-1 0 auto;
+
+    &--open {
+      background: $color-surface-raised;
+      color: $color-accent;
+    }
+  }
+
   &__notice {
     display: flex;
     flex-wrap: wrap;
@@ -210,5 +222,11 @@
     &__menu {
       display: inline-flex;
     }
+  }
+}
+
+@media (pointer: coarse) {
+  .session-pane__keys {
+    display: inline-flex;
   }
 }

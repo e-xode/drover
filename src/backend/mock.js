@@ -119,10 +119,15 @@ function tmuxSessions() {
   ]
 }
 
-function banner(tmuxName) {
+function claudePrompt(cols) {
+  const rule = `\x1b[38;5;244m${'─'.repeat(cols)}\x1b[0m`
+  return [rule, '❯ ', rule, '  ? for shortcuts\x1b[2A\r\x1b[2C']
+}
+
+function banner(tmuxName, cols) {
   const kind = tmuxName.split('_')[2]
   const lines = {
-    claude: ['\x1b[38;5;208m✻\x1b[0m Welcome to Claude Code (preview data, no machine is contacted)', '', '> '],
+    claude: ['\x1b[38;5;208m✻\x1b[0m Welcome to Claude Code (preview data, no machine is contacted)', '', ...claudePrompt(cols)],
     opencode: ['\x1b[1mopencode\x1b[0m (preview data, no machine is contacted)', '', '> '],
     bash: ['dev@preview:~/workspace$ ']
   }
@@ -539,7 +544,9 @@ export function createMockBackend(search) {
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
     dictates: () => params.get('dictate') !== 'off',
     async dictate(language) {
+      const held = globalThis.document?.activeElement
       await wait()
+      held?.focus?.()
       const outcome = params.get('dictate')
       if (outcome === 'unavailable') {
         return fail('dictation_unavailable')
@@ -706,7 +713,7 @@ export function createMockBackend(search) {
         await wait()
         return fail('timeout')
       }
-      setTimeout(() => handlers.onData(textToBytes(banner(tmuxName))), Number(params.get('attach') || 30))
+      setTimeout(() => handlers.onData(textToBytes(banner(tmuxName, cols))), Number(params.get('attach') || 30))
       if (drops) {
         dropped.add(tmuxName)
         setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)

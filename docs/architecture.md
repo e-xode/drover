@@ -541,9 +541,22 @@ longer reaches the remote program as a control character.
 
 `src/panes/index.js` returns the component that displays a tab. Contract: props `machineId`, `tab`
 (`tmuxName`, `kind`, `index`), `active`; optional exposed methods `sendKey(sequence)`, `armCtrl()`,
-`disarmCtrl()`, `openKeyboard()`, `ctrlArmed`, used by the touch key bar, and
-`submit(text, { enter })` and `attached`, used by the input line of a touch screen. That line pastes the text as one paste, then presses Enter, except
-when the tab's state is waiting; it grows over the terminal without changing its size.
+`disarmCtrl()`, `openKeyboard()`, `ctrlArmed`, used by the touch key bar, and `spot`, `hush()`,
+`insert(text)` and `attached`, used by the mic of a touch screen.
+
+A touch screen has no text field of Drover's: the program's own prompt is the input line.
+`src/panes/promptSpot.js` says where the mic (and the stop button of an agent at work) goes over the
+terminal, as a sibling of it, so that a tap on it never reaches the terminal. It knows the input box
+of two agents, from their screens: Claude Code, the lowest `❯` (or `!`) row between two rules, and
+OpenCode, the block of `┃` rows closed by `╹▀`. The mic sits at the right end of the first row of
+that box, and above it when the typed text comes under it. Any other screen (a menu, a shell, a
+history scrolled back, another agent) gets the bottom right of the terminal. Only the pane on screen
+looks, after a drawing of the terminal, at the rows that drawing changed; no timer runs.
+
+`src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
+then the backend's `dictate`. The text is pasted into the terminal of the tab where the mic was
+tapped, never followed by Enter. While that tab waits for an answer (its states are read again just
+before) or its terminal is not attached, the text is kept in memory and pasted afterwards.
 `TerminalPane` shows the real program through xterm.js. A
 future conversation view replaces the entry for a kind without touching the rest.
 

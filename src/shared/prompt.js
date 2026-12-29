@@ -44,3 +44,7 @@ export function holdReason(status, tab) {
 export function oneLine(text) {
   return text.replace(/\s*\n\s*/g, ' ')
 }
+
+export function spaced(text, before) {
+  return before.trim() ? ` ${text}` : text
+}

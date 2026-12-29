@@ -37,9 +37,9 @@ you add.
   themselves are made on the device, from the state of your sessions, and are not kept.
   Removing a machine, or changing its address or its account, erases the names hidden for it.
 
-Terminal content is kept in memory only, while it is displayed; so is the text you are writing in
-the input line of a touch screen, until you send it. On Android, Drover keeps all of
-this out of the system backup and out of a transfer to another device.
+Terminal content is kept in memory only, while it is displayed; so is a dictated text that cannot
+be inserted yet (the tab waits for your answer, or its connection is down), until it is. On Android,
+Drover keeps all of this out of the system backup and out of a transfer to another device.
 
 ## What is sent, and to whom
 
@@ -70,10 +70,11 @@ the system for no other address; the site then receives what any site receives f
 under its own rules. Without a click, nothing happens. The privacy policy and the licences shown on
 that page are read from the application itself.
 
-On Android, the microphone of the input line opens the speech service of your phone, only when you
-tap it. That service records what you say and may send the audio to its publisher, under its own
-rules and your settings. Drover receives the text only, never the audio: it puts it in the input
-line, where you read it, and it reaches a machine only when you send it.
+On Android, the microphone shown on the agent's prompt opens the speech service of your phone, only
+when you tap it. That service records what you say and may send the audio to its publisher, under its
+own rules and your settings. Drover receives the text only, never the audio: it puts it in the
+terminal of the tab where you tapped, so the text reaches that machine as soon as it is inserted.
+Drover presses no Enter: the program there acts on it when you confirm.
 
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
 publishers.

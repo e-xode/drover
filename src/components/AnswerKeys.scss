@@ -1,0 +1,27 @@
+@use '../styles/variables' as *;
+
+.answer-keys {
+  display: none;
+  gap: $space-1;
+  padding: $space-1;
+  border-top: 1px solid $color-border;
+  background: $color-surface;
+
+  &__key {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: $action-target;
+    padding: 0;
+    border: 1px solid $color-border;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+    font-family: $font-mono;
+    font-size: $font-size-small;
+  }
+}
+
+@media (pointer: coarse) {
+  .answer-keys {
+    display: flex;
+  }
+}

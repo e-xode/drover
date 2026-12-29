@@ -8,6 +8,22 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
+- **One input on a phone: the agent's own prompt, with the mic at its right.** The "Type here…"
+  field under the terminal is gone. Tap the prompt to type, as in the terminal. The mic sits at the
+  right of the prompt of Claude Code and OpenCode, and moves above it when what is typed comes under
+  it; on any other screen (menu, shell, scrolled history, another agent) it stays at the bottom right
+  of the terminal. Tapping it opens no keyboard.
+  - A dictated text is put into the terminal of the tab where you tapped the mic, without Enter. You
+    no longer read it over in a field first: it reaches the machine at once, and the program acts on
+    it when you press ↵. If that tab waits for your answer or has lost its connection, the text is
+    kept and put in afterwards; a line says so. A prompt that ignores pasted text and that the agent
+    has not reported still loses it.
+  - While an agent works, a stop button sits beside the mic. While it waits for you, the mic is
+    hidden and a row under the terminal holds 1, 2, 3, ↑, ↓, ↵ and Esc.
+  - The button of the other keys moved to the right of the tab bar.
+  - Tried with preview data and screens captured from Claude Code 2.1.358 and OpenCode 2.6.7 in a
+    headless Chromium with emulated touch: not on a phone, not with the Android speech service, not
+    with OpenCode 1.x.
 - **Machines and sessions are dragged like tabs.** The item lifts and follows the pointer, the
   others slide aside and its place is drawn; the list scrolls near its edges and Escape puts the
   item back. A machine is carried as its header and session count; a session stays in its machine.
@@ -15,11 +31,6 @@ All notable changes to Drover are documented here. The format follows
   then drag; a finger that moves first scrolls. Alt+Up and Alt+Down move a focused session, or a
   machine from a button of its header. Tried in a headless Chromium with preview data, with
   emulated touch: not on a real Windows computer, in the Linux application or on a phone.
-
-### Fixed
-
-- On the input line of a touch screen, when Send inserts the text without Enter because the states
-  could not be read in time or the machine does not answer, a line now says so and that ↵ sends it.
 
 ## [0.17.0] - 2026-12-29
 
