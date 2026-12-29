@@ -44,8 +44,9 @@ otherwise. Moving to 37 means adding the permission, its request and its explana
 
 Tauri draws the application under the status and navigation bars. The interface keeps clear of them
 with the `safe-area-inset-*` values that the Android WebView gives to pages: from WebView 136 for a
-full-screen WebView, and from 139 the keyboard resizes the visible area
-([window insets in WebView](https://developer.android.com/develop/ui/views/layout/webapps/understand-window-insets)).
+full-screen WebView
+([window insets in WebView](https://developer.android.com/develop/ui/views/layout/webapps/understand-window-insets)). The WebView keeps its height when the keyboard opens, so the
+activity (`src-tauri/android/MainActivity.kt`) shrinks it by the keyboard's height.
 On an older WebView these values are zero and the bars may cover the edges of the interface.
 
 ## Steps only the owner can do

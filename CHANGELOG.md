@@ -51,6 +51,8 @@ All notable changes to Drover are documented here. The format follows
 
 ### Fixed
 
+- On Android, the on-screen keyboard covered the bottom of the terminal, where an agent's prompt is:
+  the application is now resized above it.
 - While dictating or composing text on a phone, the text being composed wraps inside the terminal
   instead of running off the screen on one line.
 - Tapping a key of the key bar or another tab while text was being composed lost that text: it is

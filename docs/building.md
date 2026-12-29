@@ -273,7 +273,8 @@ be allowed once). Publication on Google Play is prepared, not done: [google-play
 The build disables Android's system backup and device-to-device transfer for the application
 (`scripts/android-harden.mjs`, `src-tauri/android/data_extraction_rules.xml`), so that neither the
 encrypted device key nor the list of machines leaves the phone, and it fails if the finished
-package does not say so. The same script makes the package target API level 36, and the build
+package does not say so. It also replaces the generated activity so that the application is resized
+above the on-screen keyboard. The same script makes the package target API level 36, and the build
 fails if it targets another.
 
 ## Windows

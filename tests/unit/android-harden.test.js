@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hardenManifest, isHardened, setTargetSdk } from '../../scripts/android-harden.mjs'
+import { activitySource, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk } from '../../scripts/android-harden.mjs'
 
 const GENERATED = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -52,5 +52,43 @@ describe('Android target API level', () => {
     expect(() => setTargetSdk('android {}', 36)).toThrow()
     expect(() => setTargetSdk(GRADLE, undefined)).toThrow()
     expect(() => setTargetSdk(GRADLE, '36; evil')).toThrow()
+  })
+})
+
+describe('the application above the on-screen keyboard', () => {
+  const template = `package net.e_xode.drover
+
+import android.os.Bundle
+import androidx.activity.enableEdgeToEdge
+
+class MainActivity : TauriActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+  }
+}
+`
+  const ours = `package net.e_xode.drover
+
+class MainActivity : TauriActivity() {
+  private fun keepAboveKeyboard(content: View) {}
+}
+`
+
+  it('asks the system to resize the activity, once', () => {
+    const resized = resizeForKeyboard(GENERATED)
+    expect(resized).toContain('android:windowSoftInputMode="adjustResize" android:name=".MainActivity"')
+    expect(resizeForKeyboard(resized)).toBe(resized)
+    expect(resizeForKeyboard(resized.replace('adjustResize', 'adjustPan'))).toBe(resized)
+    expect(() => resizeForKeyboard(GENERATED.replace('.MainActivity', '.Other'))).toThrow()
+  })
+
+  it('replaces the generated activity, keeps its package and refuses an unknown one', () => {
+    const replaced = activitySource(template.replace('net.e_xode.drover', 'net.example.test'), ours)
+    expect(replaced).toContain('package net.example.test')
+    expect(replaced).toContain('keepAboveKeyboard')
+    expect(activitySource(replaced, ours)).toBe(replaced)
+    expect(() => activitySource(template.replace('}\n}', '}\n  override fun onStop() {}\n}'), ours)).toThrow()
+    expect(() => activitySource('class Other', ours)).toThrow()
   })
 })
