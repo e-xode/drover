@@ -1,7 +1,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { backend } from '../backend'
 import { resolveLocale } from '../i18n'
+import { PROJECT_LINKS, PUBLISHER_LINK, VERSION, addressOf } from '../shared/about'
 import { errorKey } from '../shared/errors'
 import { everyMachineHasItsKey, keyStanding } from '../shared/keys'
 import { neighbour } from '../shared/roving'
@@ -9,9 +11,16 @@ import { NAMED_KEYS, shortcutsFor } from '../shared/shortcuts'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
+import LicencesDialog from './LicencesDialog.vue'
+import PrivacyDialog from './PrivacyDialog.vue'
 import ThemeChooser from './ThemeChooser.vue'
 
-const FAMILIES = ['general', 'appearance', 'keyboard', 'deviceKey']
+const FAMILIES = ['general', 'appearance', 'keyboard', 'deviceKey', 'about']
+const LINK_GROUPS = [
+  { name: 'project', links: PROJECT_LINKS },
+  { name: 'publisher', links: [PUBLISHER_LINK] }
+]
+const NOTICES = ['privacy', 'licences']
 const LANGUAGES = ['auto', 'en', 'fr']
 const KEY_ACTIONS = { none: 'key.createDrover', ready: 'settings.deviceKey.show', locked: 'key.unlock' }
 const KEY_STATES = { none: 'settings.deviceKey.none', locked: 'settings.deviceKey.locked', silent: 'key.keychainTitle' }
@@ -21,7 +30,7 @@ const props = defineProps({
   canFullscreen: { type: Boolean, default: false }
 })
 const emit = defineEmits(['close', 'edit-colours'])
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const family = ref(FAMILIES[0])
 const paged = ref(false)
 const familyTabs = []
@@ -31,6 +40,8 @@ const error = ref('')
 const shortcuts = computed(() => shortcutsFor({ fullscreen: props.canFullscreen }))
 const showingKey = ref(false)
 const asking = ref(false)
+const notice = ref('')
+const linkFailed = ref(false)
 const standing = computed(() => keyStanding(fleet.key, fleet.keyError))
 const keyAction = computed(() => KEY_ACTIONS[standing.value] || 'common.retry')
 function keptLabel() {
@@ -55,7 +66,8 @@ const summaries = computed(() => ({
   general: t(`settings.languages.${fleet.settings.language}`),
   appearance: t(`settings.theme.names.${fleet.appearance.name}`),
   keyboard: '',
-  deviceKey: KEY_SUMMARIES[standing.value] ? t(KEY_SUMMARIES[standing.value]) : ''
+  deviceKey: KEY_SUMMARIES[standing.value] ? t(KEY_SUMMARIES[standing.value]) : '',
+  about: VERSION
 }))
 
 function keyLabel(key) {
@@ -99,7 +111,7 @@ async function onRailKeydown(event) {
 }
 
 function onKeydown(event) {
-  if (event.key === 'Escape' && !showingKey.value) {
+  if (event.key === 'Escape' && !showingKey.value && !notice.value) {
     emit('close')
   }
 }
@@ -128,6 +140,22 @@ async function closeKey() {
   focusFamily()
 }
 
+async function closeNotice() {
+  notice.value = ''
+  await nextTick()
+  focusFamily()
+}
+
+async function openLink(name) {
+  linkFailed.value = false
+  try {
+    await backend.openLink(addressOf(name, locale.value))
+  } catch (err) {
+    console.error(err)
+    linkFailed.value = true
+  }
+}
+
 async function choose(language) {
   if (busy.value || language === fleet.settings.language) {
     return
@@ -152,6 +180,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <template>
   <DeviceKeyDialog v-if="showingKey" @close="closeKey" />
+  <PrivacyDialog v-else-if="notice === 'privacy'" @close="closeNotice" />
+  <LicencesDialog v-else-if="notice === 'licences'" @close="closeNotice" />
   <div v-else class="settings" :class="{ 'settings--paged': paged }" role="dialog" aria-modal="true" :aria-label="t('settings.title')">
     <div class="settings__panel">
       <header class="settings__header">
@@ -221,7 +251,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </ul>
             <p class="settings__hint">{{ t('settings.shortcutsHint') }}</p>
           </section>
-          <section v-else class="settings__field">
+          <section v-else-if="family === 'deviceKey'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.deviceKey.label') }}</h3>
             <div class="settings__line">
               <span>{{ t(keyState) }}</span>
@@ -230,6 +260,40 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             <p v-if="fleet.key.moveFailed" class="settings__hint">{{ t('settings.deviceKey.moveFailed') }}</p>
             <p v-if="ownKeysOnly" class="settings__hint">{{ t('settings.deviceKey.hint') }}</p>
           </section>
+          <template v-else>
+            <div class="settings__field">
+              <p class="settings__product">{{ t('app.name') }}</p>
+              <p class="settings__purpose">{{ t('about.purpose') }}</p>
+              <i18n-t class="settings__release" keypath="about.release" tag="p" scope="global">
+                <template #version><span class="settings__version">{{ VERSION }}</span></template>
+              </i18n-t>
+            </div>
+            <section v-for="group in LINK_GROUPS" :key="group.name" class="settings__field">
+              <h3 class="settings__label">{{ t(`about.groups.${group.name}`) }}</h3>
+              <ul class="settings__keys">
+                <li v-for="link in group.links" :key="link.name">
+                  <button class="settings__row" type="button" :title="t('about.opens')" @click="openLink(link.name)">
+                    <span class="settings__row-name">{{ t(`about.links.${link.name}`) }}</span>
+                    <span class="settings__where settings__where--wide">{{ link.where }}</span>
+                    <span v-if="link.narrow" class="settings__where settings__where--narrow">{{ link.narrow }}</span>
+                    <AppIcon class="settings__row-mark" name="out" />
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="settings__field">
+              <h3 class="settings__label">{{ t('about.groups.notices') }}</h3>
+              <ul class="settings__keys">
+                <li v-for="name in NOTICES" :key="name">
+                  <button class="settings__row" type="button" @click="notice = name">
+                    <span class="settings__row-name">{{ t(`about.notices.${name}`) }}</span>
+                    <AppIcon class="settings__row-mark settings__row-mark--inside" name="chevron" />
+                  </button>
+                </li>
+              </ul>
+              <p v-if="linkFailed" class="error-text" role="alert">{{ t('about.openFailed') }}</p>
+            </section>
+          </template>
         </div>
       </div>
     </div>

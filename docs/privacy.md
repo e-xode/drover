@@ -58,6 +58,14 @@ If you give a machine by name, your device asks its usual DNS service for the ad
 machine is saved, Drover contacts the address you typed to read its host key, then logs in there
 with the user name you gave and the key of the device, to check that the machine accepts it.
 
+The « About » page of the settings has links: the source code, the contribution guide and the
+release notes of your version on `github.com`, and the page of Drover on `www.e-xode.net`. A click
+on one of them asks the system to open your browser at that fixed address, which carries no
+identifier and no tracking parameter. Drover itself makes no request to these sites, and can ask
+the system for no other address; the site then receives what any site receives from your browser,
+under its own rules. Without a click, nothing happens. The privacy policy and the licences shown on
+that page are read from the application itself.
+
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
 publishers.
 
@@ -170,6 +178,14 @@ Si vous désignez une machine par un nom, votre appareil demande son adresse à 
 habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse que vous avez saisie pour
 lire sa clé d'hôte, puis s'y connecte avec le nom d'utilisateur donné et la clé de l'appareil, pour
 vérifier que la machine l'accepte.
+
+La page « À propos » des réglages comporte des liens : le code source, le guide de contribution et
+les nouveautés de votre version sur `github.com`, et la page de Drover sur `www.e-xode.net`. Un clic
+sur l'un d'eux demande au système d'ouvrir votre navigateur à cette adresse fixe, qui ne porte ni
+identifiant ni paramètre de suivi. Drover lui-même n'adresse aucune requête à ces sites, et ne peut
+demander au système aucune autre adresse ; le site reçoit alors ce que tout site reçoit de votre
+navigateur, selon ses propres règles. Sans clic, il ne se passe rien. La politique de
+confidentialité et les licences affichées sur cette page sont lues dans l'application elle-même.
 
 Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
 de leurs propres éditeurs.
