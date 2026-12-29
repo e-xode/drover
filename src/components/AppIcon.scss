@@ -20,6 +20,10 @@
     stroke: none;
   }
 
+  &__lit {
+    opacity: 0;
+  }
+
   &__ink {
     stroke: currentColor;
     stroke-dasharray: $ink-dash;

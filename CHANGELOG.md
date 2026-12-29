@@ -23,9 +23,10 @@ All notable changes to Drover are documented here. The format follows
   - With reduced motion asked from the system, nothing moves and each mark is whole in its
     colour. Nothing runs when no such mark is shown or when the window is hidden.
   - Smooth motion costs more than the jumps it replaces. Measured in a headless browser on the
-    development server with ten marks on screen, the main thread of the page goes from 0.24 % to
-    2.6 % of a core while marks move, and stays at 0.03 % when none does. Not tried on Windows,
-    in the Linux application or on Android.
+    development server with about ten marks on screen, the main thread of the page goes from
+    0.2 % of a core to 0.6 % when only working marks move, their fade being left to the
+    compositor, and to 2.3 % when waiting or failed marks are drawn; it stays at 0.03 % when
+    none moves. Not tried on Windows, in the Linux application or on Android.
 
 - **Drover's own key is optional, and start-up says what is true.** The first screen asks
   "A key for Drover?" once: create one, or continue with your own keys. The choice is kept and the

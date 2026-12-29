@@ -52,19 +52,20 @@ $arrival: (
     }
   }
 
-  &--working :deep(.app-icon__full) {
-    transition: fill $state-fade linear;
+  &--working :deep(.app-icon__lit) {
+    color: $color-text;
+    transition: opacity $state-fade linear;
   }
 }
 
-:root[data-step='1'] .state-mark--working :deep(.app-icon__part--1),
-:root[data-step='2'] .state-mark--working :deep(.app-icon__part--1),
-:root[data-step='2'] .state-mark--working :deep(.app-icon__part--2),
-:root[data-step='3'] .state-mark--working :deep(.app-icon__full),
-:root[data-step='4'] .state-mark--working :deep(.app-icon__part--2),
-:root[data-step='4'] .state-mark--working :deep(.app-icon__part--3),
-:root[data-step='5'] .state-mark--working :deep(.app-icon__part--3) {
-  fill: $color-text;
+:root[data-step='1'] .state-mark--working :deep(.app-icon__lit--1),
+:root[data-step='2'] .state-mark--working :deep(.app-icon__lit--1),
+:root[data-step='2'] .state-mark--working :deep(.app-icon__lit--2),
+:root[data-step='3'] .state-mark--working :deep(.app-icon__lit),
+:root[data-step='4'] .state-mark--working :deep(.app-icon__lit--2),
+:root[data-step='4'] .state-mark--working :deep(.app-icon__lit--3),
+:root[data-step='5'] .state-mark--working :deep(.app-icon__lit--3) {
+  opacity: 1;
 }
 
 @each $name, $stroke in $strokes {
@@ -118,8 +119,8 @@ $arrival: (
     animation: none;
   }
 
-  .state-mark--working :deep(.app-icon__full) {
-    fill: $color-text;
+  .state-mark--working :deep(.app-icon__lit) {
+    opacity: 1;
     transition: none;
   }
 

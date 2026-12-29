@@ -48,6 +48,10 @@ function line(top) {
 
 const MARK = ['M3.5 3h.6a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-.6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', line(3), line(6.7), line(10.4)]
 
+export const LIT = {
+  working: PEBBLES
+}
+
 export const PARTS = {
   working: PEBBLES,
   mark: MARK,
