@@ -77,7 +77,7 @@ Delete them to remove everything.
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
 folder `~/.cache/drover`, the hooks you asked for (« Remove » in the window of the machine, or
 delete `~/.copilot/hooks/drover.json` and `~/.grok/hooks/drover.json`) and, if it is installed, the
-engine (the [README](../README.md) says how).
+engine ([session-engine.md](session-engine.md#removing-the-engine) says how).
 
 ## Children
 
@@ -180,8 +180,8 @@ Supprimez-les pour tout retirer.
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
 `~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, les hooks que vous avez demandés
 (« Retirer » dans la fenêtre de la machine, ou supprimez `~/.copilot/hooks/drover.json` et
-`~/.grok/hooks/drover.json`) et, s'il est installé, le moteur (la marche à suivre est dans le
-[README](../README.md)).
+`~/.grok/hooks/drover.json`) et, s'il est installé, le moteur (la marche à suivre est dans
+[session-engine.md](session-engine.md#removing-the-engine)).
 
 ## Enfants
 

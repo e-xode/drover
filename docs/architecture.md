@@ -472,7 +472,7 @@ every x86_64 Linux machine among them finds and uses the file from then on.
    removes the temporary file and leaves the engine in place as it was. A running daemon keeps the
    program it was started from, and its tabs.
 
-Removing it is done by hand (`README.md`); the interface has no command for it yet.
+Removing it is done by hand (`docs/session-engine.md`); the interface has no command for it yet.
 
 ## Pasted images
 
@@ -554,7 +554,7 @@ its engine installed or updated), `?latency=<ms>`. A new machine whose host star
   leave nothing behind, the engine is installed on request and keeps sessions, a flood in one tab is
   held back and does not delay another; on a user with `tmux`: tmux tabs stay usable before and
   after the installation, nothing new starts without the engine, and a removed file, installed
-  again, gives its sessions back. Both end by the removal the README gives.
+  again, gives its sessions back. Both end by the removal `docs/session-engine.md` gives.
 - `crates/drover-core/tests/windows_ssh.rs`, run by hand in the `engine windows` workflow
   (`tests/windows/ssh-test.ps1`) against the OpenSSH server of a Windows runner and against a
   pinned Win32-OpenSSH, with cmd, Windows PowerShell and Git Bash as default shell, for an
