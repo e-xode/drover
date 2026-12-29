@@ -1154,9 +1154,10 @@ dependencies = [
 
 [[package]]
 name = "drover"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
+ "dirs",
  "drover-core",
  "serde",
  "tauri",
@@ -1169,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "drover-core"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "android-native-keyring-store",
  "keyring",
@@ -1187,7 +1188,7 @@ dependencies = [
 
 [[package]]
 name = "drover-engine"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "drover-core",
  "drover-winsys",
@@ -1199,7 +1200,7 @@ dependencies = [
 
 [[package]]
 name = "drover-winsys"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]

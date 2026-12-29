@@ -415,7 +415,7 @@
     "permissionsTitle": "Permissions",
     "permissions": "On Android, Drover asks for Internet access, to reach your machines, and for the use of the fingerprint reader, to ask you to open its keys: it sees neither your fingerprint nor your code. It asks for no storage access: a key file you choose in the phone's file picker is read once, and nothing else is.",
     "deletionTitle": "Deletion",
-    "deletion": "Removing a machine in Drover erases its record on this device; its sessions go on on the machine. On Android, clearing the application's data or uninstalling it deletes everything kept on the device, key included. On a computer, the machines and the settings are in the file ~/.drover/config.json, the keys in the system keychain and, when a passphrase protects the key, in the application data folder dev.exode.drover (under ~/.local/share on Linux, %APPDATA% on Windows). What is on your machines is yours to delete: Drover's line in ~/.ssh/authorized_keys, the folder ~/.cache/drover and the engine.",
+    "deletion": "Removing a machine in Drover erases its record on this device; its sessions go on on the machine. On Android, clearing the application's data or uninstalling it deletes everything kept on the device, key included. On a computer, the machines and the settings are in the file ~/.drover/config.json, the keys in the system keychain and, when a passphrase protects the key, in the application data folder net.e-xode.drover (under ~/.local/share on Linux, %APPDATA% on Windows). What is on your machines is yours to delete: Drover's line in ~/.ssh/authorized_keys, the folder ~/.cache/drover and the engine.",
     "page": "This policy is published, with its date, at:"
   },
   "errors": {

@@ -12,7 +12,7 @@ De vrais terminaux
 Chaque onglet est un terminal complet. Une barre ajoute Ctrl, Échap, Tab et les flèches au clavier du téléphone. Vous lancez ce que vous voulez : Claude Code, OpenCode ou un simple shell.
 
 Votre clé reste sur l'appareil
-Drover crée une clé SSH propre à ce téléphone. Elle est enregistrée chiffrée par une phrase de passe que vous choisissez et saisissez au démarrage. La partie privée n'est jamais envoyée. L'identité de chaque serveur est vérifiée à chaque connexion ; si elle change, rien n'est envoyé avant votre décision.
+Drover crée une clé SSH propre à ce téléphone, ou utilise celles que vous choisissez dans vos fichiers. Elles sont chiffrées par le téléphone et s'ouvrent avec votre empreinte ou son code ; sans verrouillage d'écran, par une phrase de passe que vous choisissez. La partie privée n'est jamais envoyée. L'identité de chaque serveur est vérifiée à chaque connexion ; si elle change, rien n'est envoyé avant votre décision.
 
 Pas de compte, pas de publicité, pas de suivi
 Drover se connecte directement à vos machines. Aucun serveur intermédiaire, aucune mesure d'audience.

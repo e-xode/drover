@@ -88,6 +88,10 @@ export function readBundle(path) {
   return readFileSync(path)
 }
 
+export function androidPackage(identifier) {
+  return identifier.replaceAll('-', '_')
+}
+
 export function trackName(wanted, available) {
   return wanted === 'internal' && !available.includes('internal') && available.includes('qa') ? 'qa' : wanted
 }
@@ -225,7 +229,7 @@ async function main() {
   const result = await publish({
     request,
     token: await accessToken(process.env, request),
-    packageName: JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8')).identifier,
+    packageName: androidPackage(JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8')).identifier),
     bundle,
     track: values.track,
     status: values.status,

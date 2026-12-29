@@ -2,4 +2,4 @@ Première version sur Google Play.
 - Toutes vos machines et leurs sessions dans une liste
 - Des terminaux complets, avec une barre de touches pour le téléphone
 - L'état de chaque session, quand l'agent le signale
-- Une clé SSH créée sur l'appareil, chiffrée par votre phrase de passe
+- Des clés SSH ouvertes par votre empreinte ou le code du téléphone
