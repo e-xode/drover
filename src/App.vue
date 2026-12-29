@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from './backend'
+import BaseDialog from './components/BaseDialog.vue'
 import DeviceKeyDialog from './components/DeviceKeyDialog.vue'
 import GateCard from './components/GateCard.vue'
 import HostKeyDialog from './components/HostKeyDialog.vue'
@@ -10,6 +11,7 @@ import MachineDialog from './components/MachineDialog.vue'
 import SessionPane from './components/SessionPane.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import SideBar from './components/SideBar.vue'
+import ThemeEditor from './components/ThemeEditor.vue'
 import { resolveLocale } from './i18n'
 import { errorKey } from './shared/errors'
 import { keptSessions } from './shared/kept'
@@ -17,6 +19,7 @@ import { isKeychainSilent } from './shared/keys'
 import { selectionKey } from './shared/names'
 import { movingStates } from './shared/states'
 import { applyAppearance } from './shared/theme'
+import { CUSTOM } from './shared/themes'
 import { useFullscreen } from './shared/useFullscreen'
 import { useWindowPulse } from './shared/usePulse'
 import { actions, fleet, findSession, startPolling, stopPolling } from './stores/fleet'
@@ -24,6 +27,7 @@ import { actions, fleet, findSession, startPolling, stopPolling } from './stores
 const { t, locale } = useI18n()
 const keychainSilent = computed(() => isKeychainSilent(fleet.startupError) && Boolean(fleet.keyError))
 const dialog = ref(null)
+const editingColours = ref(false)
 const menuOpen = ref(true)
 const sidebar = ref(null)
 const recent = ref([])
@@ -51,7 +55,29 @@ function keepsHidden(machineId) {
 }
 
 function openDialog(name, machine) {
+  editingColours.value = false
   dialog.value = { name, machine: machine || null }
+}
+
+async function backToSettingsButton() {
+  await nextTick()
+  sidebar.value?.focusSettings()
+}
+
+function closeSettings() {
+  dialog.value = null
+  backToSettingsButton()
+}
+
+function editColours() {
+  dialog.value = null
+  menuOpen.value = false
+  editingColours.value = true
+}
+
+function closeColours() {
+  editingColours.value = false
+  backToSettingsButton()
 }
 
 watch(
@@ -142,8 +168,15 @@ onBeforeUnmount(() => {
       @changed="(id) => sidebar?.unfold(id)"
       @review-host-key="(machine) => openDialog('host-key', machine)"
     />
-    <SettingsDialog v-if="dialog?.name === 'settings'" :can-fullscreen="canFullscreen" @close="dialog = null" />
+    <SettingsDialog v-if="dialog?.name === 'settings'" :can-fullscreen="canFullscreen" @close="closeSettings" @edit-colours="editColours" />
+    <ThemeEditor v-if="editingColours && fleet.appearance.name === CUSTOM" @close="closeColours" />
     <DeviceKeyDialog v-if="dialog?.name === 'device-key'" @close="dialog = null" />
+    <BaseDialog v-if="fleet.keyRefusal" :title="t('key.dialogTitle')" @close="actions.dismissKeyRefusal()">
+      <p class="app__refusal" role="alert">{{ t(errorKey(fleet.keyRefusal)) }}</p>
+      <template #actions>
+        <button class="button" type="button" @click="actions.dismissKeyRefusal()">{{ t('common.close') }}</button>
+      </template>
+    </BaseDialog>
     <HostKeyDialog v-if="dialog?.name === 'host-key'" :machine="dialog.machine" @close="dialog = null" />
   </div>
 </template>
