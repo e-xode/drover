@@ -17,7 +17,7 @@ All notable changes to Drover are documented here. The format follows
   that way on screen (hidden target, lines a program broke itself, a name in another alphabet), a
   dialog shows it in full, with its host, before it opens; for broken lines it also offers the
   address of the touched line alone, since the join can be wrong. Other schemes, user names in
-  an address and invisible characters are refused. An address with concealed text, or text of a colour
+  an address and invisible characters are refused. An address at the top of the screen that may have started above it, one with concealed text, or text of a colour
   barely different from its background, is shown in that dialog first; so is every address of a tab where a
   program changed the terminal's colours, and one longer than the rows Drover joins. The dialog's
   buttons ignore a tap for half a second. Drover may therefore ask the system to open any
@@ -32,7 +32,9 @@ All notable changes to Drover are documented here. The format follows
   right of the prompt of Claude Code and OpenCode, and moves above it when what is typed comes under
   it; on any other screen (menu, shell, scrolled history, another agent) it stays at the bottom right
   of the terminal. Tapping it opens no keyboard.
-  - A dictated text is put into the terminal of the tab where you tapped the mic, without Enter. You
+  - A dictated text is put into the terminal of the tab where you tapped the mic, without Enter (a
+    program that does not take pasted text as one block, a pager or a one-key question, acts on it
+    as on typing). You
     no longer read it over in a field first: it reaches the machine at once, and the program acts on
     it when you press ↵. If that tab waits for your answer, has lost its connection or, for an
     agent that reports states, if they cannot be read, the text is kept and put in afterwards; a

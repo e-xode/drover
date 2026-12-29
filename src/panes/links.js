@@ -72,6 +72,8 @@ function logicalLine(buffer, cols, row, { acrossBreaks, hidden }) {
     top -= 1
   }
   const above = joinAt(read(top - 1), read(top), acrossBreaks)
+  const lead = top === 0 ? DECORATION.exec(read(0)?.text ?? '')[0].length : null
+
   let text = ''
   const cells = []
   let skip = above ?? 0
@@ -84,7 +86,7 @@ function logicalLine(buffer, cols, row, { acrossBreaks, hidden }) {
     cutBelow = next !== null && y - row >= ROWS_AROUND
     skip = cutBelow ? null : next
   }
-  return { text, cells, cutAbove: above !== null, cutBelow }
+  return { text, cells, cutAbove: above !== null, lead, cutBelow }
 }
 
 function crossesBreak(buffer, { start, end }) {
@@ -97,8 +99,10 @@ function crossesBreak(buffer, { start, end }) {
 }
 
 export function linksAt(buffer, cols, row, { acrossBreaks = true, hidden = nothingHidden } = {}) {
-  const { text, cells, cutAbove, cutBelow } = logicalLine(buffer, cols, row, { acrossBreaks, hidden })
-  const cut = ({ index, 0: found }) => (cutAbove && !SEPARATOR.test(text.slice(0, index))) || (cutBelow && index + found.length === text.length)
+  const { text, cells, cutAbove, lead, cutBelow } = logicalLine(buffer, cols, row, { acrossBreaks, hidden })
+  const headless = (index) => lead !== null && index > lead && !SEPARATOR.test(text.slice(lead, index))
+  const cut = ({ index, 0: found }) =>
+    headless(index) || (cutAbove && !SEPARATOR.test(text.slice(0, index))) || (cutBelow && index + found.length === text.length)
   return [...text.matchAll(ADDRESS)]
     .map((match) => {
       const address = trimAddress(match[0])

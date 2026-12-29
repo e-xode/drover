@@ -155,6 +155,13 @@ describe('the addresses of a row', () => {
     expect(pressedLink(screen, COLS, 0, link.text)).toEqual({ shown: null })
   })
 
+  it('do not take as shown what may have started above the top of the screen', () => {
+    const tail = 'to=https://other.test/'
+    expect(pressedLink(buffer(tail), COLS, 0, 'https://other.test/')).toEqual({ shown: null })
+    expect(pressedLink(buffer('  https://other.test/'), COLS, 0, 'https://other.test/')).toEqual({ shown: 'https://other.test/' })
+    expect(pressedLink(buffer('see https://other.test/'), COLS, 0, 'https://other.test/')).toEqual({ shown: 'https://other.test/' })
+  })
+
   it('do not take as shown what starts above the rows that are joined', () => {
     const wrapped = (text) => ({ text, wrapped: true })
     const above = [full('https://example.test/?to='), ...Array.from({ length: 30 }, () => wrapped('b'.repeat(COLS)))]

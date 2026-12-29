@@ -83,7 +83,8 @@ On Android, the microphone shown on the agent's prompt opens the speech service 
 when you tap it. That service records what you say and may send the audio to its publisher, under its
 own rules and your settings. Drover receives the text only, never the audio: it puts it in the
 terminal of the tab where you tapped, so the text reaches that machine as soon as it is inserted.
-Drover presses no Enter: the program there acts on it when you confirm.
+Drover presses no Enter: the program there acts on it when you confirm. A program that does not take
+pasted text as one block (a pager, a yes or no question in one key) acts on it as on typing.
 
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
 publishers.
@@ -178,8 +179,8 @@ aux machines que vous ajoutez.
   gardés. Retirer une machine, ou changer son
   adresse ou son compte, efface les noms masqués pour elle.
 
-Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage ; le texte que vous
-écrivez dans la ligne de saisie d'un écran tactile aussi, jusqu'à son envoi. Sur Android, Drover
+Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage ; le texte dicté qui ne peut pas encore être inséré
+aussi, jusqu'à son insertion. Sur Android, Drover
 tient tout cela hors de la sauvegarde du système et hors d'un transfert vers un autre appareil.
 
 ## Ce qui est envoyé, et à qui
@@ -209,16 +210,27 @@ vérifier que la machine l'accepte.
 La page « À propos » des réglages comporte des liens : le code source, le guide de contribution et
 les nouveautés de votre version sur `github.com`, et la page de Drover sur `www.e-xode.net`. Un clic
 sur l'un d'eux demande au système d'ouvrir votre navigateur à cette adresse fixe, qui ne porte ni
-identifiant ni paramètre de suivi. Drover lui-même n'adresse aucune requête à ces sites, et ne peut
-demander au système aucune autre adresse ; le site reçoit alors ce que tout site reçoit de votre
+identifiant ni paramètre de suivi. Drover lui-même n'adresse aucune requête à ces sites ; le site reçoit alors ce que tout site reçoit de votre
 navigateur, selon ses propres règles. Sans clic, il ne se passe rien. La politique de
 confidentialité et les licences affichées sur cette page sont lues dans l'application elle-même.
 
-Sur Android, le micro de la ligne de saisie ouvre le service vocal de votre téléphone, seulement
+Un lien web écrit dans un terminal, par un programme que vous lancez, s'ouvre dans votre navigateur
+seulement quand vous faites Ctrl+clic dessus (sur un écran tactile, quand vous le touchez). Ce peut
+être n'importe quelle adresse `http` ou `https`, telle que ce programme l'a écrite, paramètres
+compris : le site la reçoit comme pour tout lien que vous suivez. Drover vous montre d'abord
+l'adresse complète et son hôte quand elle n'est pas écrite ainsi à l'écran (lien dont la cible est
+cachée, adresse que le programme a coupée sur plusieurs lignes ou en partie masquée, nom dans un
+autre alphabet, et tout lien d'un onglet où un programme a changé les couleurs du terminal), et
+refuse les autres protocoles, un nom d'utilisateur dans l'adresse et les caractères invisibles.
+Drover lui-même ne demande rien à cette adresse.
+
+Sur Android, le micro affiché sur l'invite de l'agent ouvre le service vocal de votre téléphone, seulement
 quand vous le touchez. Ce service enregistre ce que vous dites et peut envoyer le son à son
 éditeur, selon ses propres règles et vos réglages. Drover ne reçoit que le texte, jamais le son :
-il le place dans la ligne de saisie, où vous le relisez, et ce texte n'atteint une machine que
-lorsque vous l'envoyez.
+il le place dans le terminal de l'onglet où vous l'avez touché : le texte atteint donc cette machine
+dès qu'il est inséré. Drover n'appuie pas sur Entrée : le programme agit quand vous validez. Un
+programme qui ne reçoit pas un texte collé d'un seul bloc (un pageur, une question à une touche)
+agit dessus comme sur une frappe.
 
 Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
 de leurs propres éditeurs.
