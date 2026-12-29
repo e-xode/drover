@@ -284,13 +284,15 @@
     "esc": "Esc",
     "tab": "Tab",
     "ctrl": "Ctrl",
-    "enter": "Enter"
+    "enter": "Enter",
+    "keyboard": "Open the keyboard"
   },
   "prompt": {
     "placeholder": "Type here…",
     "label": "Message to the terminal",
     "send": "Send",
     "insert": "Insert without confirming",
+    "keys": "Keys",
     "dictate": "Dictate"
   },
   "fullscreen": {

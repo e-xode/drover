@@ -10,9 +10,10 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps({
   draftId: { type: String, required: true },
   pane: { type: Object, default: null },
-  waiting: { type: Boolean, default: false }
+  waiting: { type: Boolean, default: false },
+  keysOpen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['report'])
+const emit = defineEmits(['report', 'keys'])
 const { t } = useI18n()
 const area = ref(null)
 const listening = ref(false)
@@ -66,6 +67,9 @@ onMounted(fit)
 
 <template>
   <form class="prompt" @submit.prevent="send">
+    <button class="prompt__keys" :class="{ 'prompt__keys--open': keysOpen }" type="button" :aria-expanded="keysOpen" :title="t('prompt.keys')" :aria-label="t('prompt.keys')" @mousedown.prevent @click="emit('keys')">
+      <AppIcon name="keyboard" />
+    </button>
     <div class="prompt__room">
       <div class="prompt__field">
         <textarea

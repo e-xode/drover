@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
+import { rowOpen, toggleRow } from '../shared/keyRow'
 import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
@@ -40,6 +41,8 @@ const settled = ref(false)
 let settleBound = null
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
+const activeKind = computed(() => props.session.tabs.find((tab) => tab.tmuxName === props.activeTab)?.kind)
+const keysOpen = computed(() => rowOpen(activeKind.value))
 const waitsForHim = computed(() => props.session.tabs.find((tab) => tab.tmuxName === props.activeTab)?.state?.name === 'waiting')
 const opened = computed(() => openTabs(byCreation(props.session.tabs), props.activeTab, { settled: settled.value }))
 const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
@@ -176,6 +179,12 @@ function rename(tab, title) {
   return endRename(() => actions.renameTab(props.machine.id, tab.tmuxName, title))
 }
 
+function toggleKeys() {
+  if (!toggleRow(activeKind.value)) {
+    activePane.value?.disarmCtrl?.()
+  }
+}
+
 function report(key) {
   error.value = key ? t(key) : ''
 }
@@ -267,12 +276,14 @@ async function stop(tab) {
     </div>
 
     <KeyBar
+      v-if="keysOpen"
       :ctrl-armed="Boolean(activePane?.ctrlArmed)"
       @key="(sequence) => activePane?.sendKey?.(sequence)"
       @ctrl="activePane?.armCtrl?.()"
+      @keyboard="activePane?.openKeyboard?.()"
     />
 
-    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" @report="report" />
+    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" :keys-open="keysOpen" @report="report" @keys="toggleKeys" />
   </section>
 </template>
 

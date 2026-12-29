@@ -284,13 +284,15 @@
     "esc": "Échap",
     "tab": "Tab",
     "ctrl": "Ctrl",
-    "enter": "Entrée"
+    "enter": "Entrée",
+    "keyboard": "Ouvrir le clavier"
   },
   "prompt": {
     "placeholder": "Écrire ici…",
     "label": "Message pour le terminal",
     "send": "Envoyer",
     "insert": "Insérer sans valider",
+    "keys": "Touches",
     "dictate": "Dicter"
   },
   "fullscreen": {

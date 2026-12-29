@@ -1,29 +1,64 @@
 <script setup>
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { controlByte } from '../shared/bytes'
+import { createTapGuard } from '../shared/tapGuard'
 
-defineProps({
+const props = defineProps({
   ctrlArmed: { type: Boolean, default: false }
 })
-const emit = defineEmits(['key', 'ctrl'])
+const emit = defineEmits(['key', 'ctrl', 'keyboard'])
 const { t } = useI18n()
+const guard = createTapGuard()
 
-const KEYS = [
-  { id: 'esc', label: 'keys.esc', sequence: '\x1b' },
-  { id: 'tab', label: 'keys.tab', sequence: '\t' },
-  { id: 'up', text: '↑', sequence: '\x1b[A' },
-  { id: 'down', text: '↓', sequence: '\x1b[B' },
-  { id: 'left', text: '←', sequence: '\x1b[D' },
-  { id: 'right', text: '→', sequence: '\x1b[C' },
-  { id: 'enter', text: '↵', title: 'keys.enter', sequence: '\r' }
+const CTRL = { id: 'ctrl', label: 'keys.ctrl', act: () => emit('ctrl') }
+
+function sending(id, sequence, shown) {
+  return { id, ...shown, act: () => emit('key', sequence) }
+}
+
+const PLAIN = [
+  sending('esc', '\x1b', { label: 'keys.esc' }),
+  CTRL,
+  sending('tab', '\t', { label: 'keys.tab' }),
+  sending('shift-tab', '\x1b[Z', { text: '⇧Tab' }),
+  sending('left', '\x1b[D', { text: '←' }),
+  sending('right', '\x1b[C', { text: '→' }),
+  sending('up', '\x1b[A', { text: '↑' }),
+  sending('down', '\x1b[B', { text: '↓' }),
+  sending('enter', '\r', { text: '↵', title: 'keys.enter' })
 ]
+
+const CONTROLLED = [
+  CTRL,
+  ...['C', 'D', 'R', 'O', 'B', 'L', 'Z'].map((letter) => sending(`ctrl-${letter}`, controlByte(letter), { text: letter })),
+  { id: 'keyboard', text: 'abc', title: 'keys.keyboard', act: () => emit('keyboard') }
+]
+
+const keys = computed(() => (props.ctrlArmed ? CONTROLLED : PLAIN))
+
+watch(() => props.ctrlArmed, guard.swap, { flush: 'sync' })
+
+function press(key) {
+  if (guard.accepts()) {
+    key.act()
+  }
+}
 </script>
 
 <template>
-  <div class="key-bar scroll-edge">
-    <button class="key-bar__key" :class="{ 'key-bar__key--armed': ctrlArmed }" type="button" :aria-pressed="ctrlArmed" @click="emit('ctrl')">
-      {{ t('keys.ctrl') }}
-    </button>
-    <button v-for="key in KEYS" :key="key.id" class="key-bar__key" type="button" :aria-label="key.title && t(key.title)" @click="emit('key', key.sequence)">
+  <div class="key-bar">
+    <button
+      v-for="key in keys"
+      :key="key.id"
+      class="key-bar__key"
+      :class="{ 'key-bar__key--armed': key.id === 'ctrl' && ctrlArmed }"
+      type="button"
+      :aria-label="key.title && t(key.title)"
+      :aria-pressed="key.id === 'ctrl' ? ctrlArmed : undefined"
+      @mousedown.prevent
+      @click="press(key)"
+    >
       {{ key.text || t(key.label) }}
     </button>
   </div>

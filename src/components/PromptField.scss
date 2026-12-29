@@ -49,6 +49,7 @@
     resize: none;
   }
 
+  &__keys,
   &__mic,
   &__send {
     display: inline-flex;
@@ -60,6 +61,16 @@
     padding: 0;
     border: 0;
     border-radius: 50%;
+  }
+
+  &__keys {
+    background: transparent;
+    color: $color-text-muted;
+
+    &--open {
+      background: $color-surface-raised;
+      color: $color-accent;
+    }
   }
 
   &__mic {

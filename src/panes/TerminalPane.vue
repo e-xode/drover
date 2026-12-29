@@ -7,7 +7,7 @@ import { backend } from '../backend'
 import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../shared/clipboard'
 import { usePulseWhile } from '../shared/usePulse'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
-import { focusTerminal, muteKeyboard, unmuteKeyboard } from '../shared/focus'
+import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
@@ -69,7 +69,7 @@ function send(text) {
 }
 
 function takeControl(text) {
-  if (!ctrlArmed.value) {
+  if (!ctrlArmed.value || text.startsWith('\x1b')) {
     return false
   }
   ctrlArmed.value = false
@@ -77,7 +77,7 @@ function takeControl(text) {
   if (control) {
     send(control)
   }
-  return Boolean(control)
+  return true
 }
 
 function onInput(text) {
@@ -368,6 +368,7 @@ watch(
   () => props.active,
   async (active) => {
     if (!active) {
+      ctrlArmed.value = false
       touchScroll.stop()
       terminal.blur()
       gpu.release()
@@ -438,12 +439,14 @@ defineExpose({
   },
   armCtrl() {
     ctrlArmed.value = isAttached() && !ctrlArmed.value
-    unmuteKeyboard(terminal?.textarea)
     if (ctrlArmed.value) {
-      terminal.focus()
-    } else {
-      focus()
+      leaveTextField()
     }
+  },
+  openKeyboard() {
+    unmuteKeyboard(terminal.textarea)
+    terminal.blur()
+    terminal.focus()
   },
   disarmCtrl() {
     ctrlArmed.value = false

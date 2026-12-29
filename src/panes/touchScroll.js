@@ -92,7 +92,7 @@ export function createTouchScroll(
       touch = null
       return
     }
-    const { identifier, clientX, clientY } = event.touches[0]
+    const { identifier, clientY } = event.touches[0]
     dragged = caught
     rest = 0
     reported = 0

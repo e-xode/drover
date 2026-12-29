@@ -13,6 +13,10 @@ All notable changes to Drover are documented here. The format follows
   While the tab waits for you, the text is inserted without Enter, so that it never confirms the
   highlighted choice. The line grows up to five lines over the terminal, which keeps its size. Each
   tab keeps its own unsent text, in memory only. Typing in the terminal works as before.
+  - At the left of the line, a button unfolds the row of keys: Esc, Ctrl, Tab, Shift+Tab, the four
+    arrows and Enter. The row is folded at first, and remembered apart for agent tabs and shell
+    tabs. Tapping Ctrl puts C, D, R, O, B, L, Z in its place without opening the keyboard; "abc"
+    opens it for another letter. A new set of keys ignores taps for half a second.
   - On Android, the microphone opens the speech service of the phone and puts the text in the line,
     never sending it by itself. Drover asks for no microphone permission.
   - An armed Ctrl key is now filled with the accent colour, and acts on the first letter typed even
@@ -53,8 +57,6 @@ All notable changes to Drover are documented here. The format follows
   - Notices follow the states, so an agent that reports none causes none. Tried with preview data
     in a headless browser only: not with a real agent, nor on Windows, in the Linux application or
     on Android.
-
-- On a touch screen, the key bar has an Enter key (↵).
 
 ### Changed
 
