@@ -17,8 +17,9 @@ All notable changes to Drover are documented here. The format follows
   A terminal that does not attach, or stays blank, for 20 seconds gets the red message and "Retry".
 - **Drover checks the connection as soon as you return.** When the window shows again, the network comes
   back or a computer wakes, each remote machine is asked for a sign of life and reconnected if none
-  comes within 3 seconds; a connection that is sending an image or the engine is left alone. A link
-  lost while Drover is hidden is not retried until you are back.
+  comes within 3 seconds; a connection that is sending an image or the engine, or in the middle of a
+  change (a tab or a session created, renamed, moved or closed), is left alone. A link lost while
+  Drover is hidden is not retried until you are back.
 - **A line tells you when something you typed may be lost.** If you typed just before or during a cut,
   Drover asks you to check the screen. Nothing is kept or sent a second time.
 

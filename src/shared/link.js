@@ -80,6 +80,14 @@ export function within(pending, tooLate = () => {}, ms = GRACE_MS) {
   return Promise.race([pending, limit]).finally(() => clearTimeout(timer))
 }
 
+export function boundWait(tooLong, ms = GRACE_MS) {
+  let timer = null
+  return (waiting) => {
+    clearTimeout(timer)
+    timer = waiting ? setTimeout(tooLong, ms) : null
+  }
+}
+
 export function openingState(state) {
   return VEILED.has(state) ? 'reconnecting' : 'connecting'
 }

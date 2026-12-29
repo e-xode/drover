@@ -9,7 +9,7 @@ import { usePulseWhile } from '../shared/usePulse'
 import { demo } from '../shared/demo'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
-import { afterAsked, afterExit, afterReturn, afterStall, attemptsAfter, exitCause, isTyped, mayBeUnsent, mayPass, openingState, reattachPlan, reattaches, stillAttached, veilOf, within } from '../shared/link'
+import { afterAsked, afterExit, afterReturn, afterStall, attemptsAfter, boundWait, exitCause, isTyped, mayBeUnsent, mayPass, openingState, reattachPlan, reattaches, stillAttached, veilOf, within } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
 import { statusReportHandler } from '../shared/statusReport'
@@ -91,6 +91,8 @@ let droppedAt = 0
 let cut = {}
 let relisting = false
 let redrawn = null
+let resumesAtAsk = 0
+const boundAsked = boundWait(askedTooLong)
 
 function send(text) {
   if (connection) {
@@ -155,6 +157,7 @@ function dropSilent() {
   noteCut()
   connection = null
   attachedAt = null
+  ctrlArmed.value = false
   grid.detached()
   endRedraw()
   silent.close().catch((err) => console.error(err))
@@ -169,6 +172,14 @@ function boundRedraw(opened) {
       giveUp(resumesBefore)
     }
   })
+}
+
+function askedTooLong() {
+  unanswered.value = true
+  if (redrawing.value) {
+    dropSilent()
+  }
+  giveUp(resumesAtAsk)
 }
 
 function tellWhatMayBeUnsent() {
@@ -446,7 +457,7 @@ async function connect() {
   outgoing = createWriteQueue((bytes) => opened.write(bytes))
   grid.attached(size, (cols, rows) => opened.resize(cols, rows))
   const held = Boolean(veilBox.value?.contains(document.activeElement))
-  redrawing.value = state.value === 'reconnecting' && !drawn
+  redrawing.value = openingState(state.value) === 'reconnecting' && !drawn
   if (redrawing.value) {
     boundRedraw(opened)
   } else {
@@ -471,6 +482,7 @@ function pause(duration) {
 async function reconnectNow() {
   attempts = 0
   clearTimeout(retryTimer)
+  resumesAtAsk = fleet.resumes
   asked.value = true
   state.value = 'reconnecting'
   veilBox.value?.focus()
@@ -597,6 +609,8 @@ watch(
 
 watch([() => props.tab.kind, () => props.tab.engine], () => spotWatcher?.refresh())
 
+watch(asked, boundAsked)
+
 watch(coversTheTerminal, (covers) => {
   if (covers) {
     holdFocus()
@@ -618,6 +632,7 @@ watch(
       connect()
       return
     }
+    asked.value = false
     cause.value = next.cause
     state.value = next.state
   }
@@ -647,6 +662,7 @@ watch(
 onBeforeUnmount(() => {
   disposed = true
   redrawn?.()
+  boundAsked(false)
   clearTimeout(retryTimer)
   clearTimeout(resizeTimer)
   observer?.disconnect()

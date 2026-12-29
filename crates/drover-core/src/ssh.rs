@@ -283,16 +283,16 @@ async fn send_input(command: &RunningCommand, input: Option<Vec<u8>>) -> Result<
     Ok(())
 }
 
-struct Uploading<'a>(&'a AtomicU64);
+pub(crate) struct Held<'a>(&'a AtomicU64);
 
-impl<'a> Uploading<'a> {
-    fn counted(uploads: &'a AtomicU64) -> Self {
-        uploads.fetch_add(1, Ordering::SeqCst);
-        Self(uploads)
+impl<'a> Held<'a> {
+    fn counted(holds: &'a AtomicU64) -> Self {
+        holds.fetch_add(1, Ordering::SeqCst);
+        Self(holds)
     }
 }
 
-impl Drop for Uploading<'_> {
+impl Drop for Held<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
@@ -302,7 +302,8 @@ pub struct Connection {
     handle: Handle<Verifier>,
     windows: bool,
     heard: Arc<AtomicU64>,
-    uploads: AtomicU64,
+    holds: AtomicU64,
+    given_up: AtomicBool,
     gone: watch::Sender<bool>,
 }
 
@@ -350,7 +351,8 @@ impl Connection {
             handle,
             windows,
             heard: Arc::new(AtomicU64::new(0)),
-            uploads: AtomicU64::new(0),
+            holds: AtomicU64::new(0),
+            given_up: AtomicBool::new(false),
             gone: watch::channel(false).0,
         })
     }
@@ -372,21 +374,33 @@ impl Connection {
         matches!(answered, Ok(Ok(()))) && !self.handle.is_closed()
     }
 
-    fn is_uploading(&self) -> bool {
-        self.uploads.load(Ordering::SeqCst) > 0
+    pub(crate) fn hold(&self) -> Held<'_> {
+        Held::counted(&self.holds)
+    }
+
+    pub(crate) fn is_held(&self) -> bool {
+        self.holds.load(Ordering::SeqCst) > 0
+    }
+
+    pub(crate) fn give_up(&self) {
+        self.given_up.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn was_given_up(&self) -> bool {
+        self.given_up.load(Ordering::SeqCst)
     }
 
     pub async fn answers_now(&self) -> bool {
         if self.is_closed() {
             return false;
         }
-        if self.is_uploading() {
+        if self.is_held() {
             return true;
         }
         let heard = self.heard.load(Ordering::SeqCst);
         let answered = self.answers_a_ping(WAKE_PATIENCE).await;
         let silence = judge_silence(answered, heard, self.heard.load(Ordering::SeqCst));
-        silence == Silence::Busy || (self.is_uploading() && !self.is_closed())
+        silence == Silence::Busy || (self.is_held() && !self.is_closed())
     }
 
     async fn after_silence(&self, patience: Duration) -> CoreError {
@@ -418,8 +432,13 @@ impl Connection {
         self.within(EXEC_TIMEOUT, PING_TIMEOUT, work).await
     }
 
+    pub async fn change(&self, command: &str) -> Result<ExecOutput, CoreError> {
+        let _held = self.hold();
+        self.exec(command).await
+    }
+
     pub async fn upload(&self, command: &str, data: Vec<u8>) -> Result<ExecOutput, CoreError> {
-        let _uploading = Uploading::counted(&self.uploads);
+        let _held = self.hold();
         self.exec_with_input(command, data).await
     }
 

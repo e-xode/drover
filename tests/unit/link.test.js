@@ -7,6 +7,7 @@ import {
   afterReturn,
   afterStall,
   attemptsAfter,
+  boundWait,
   exitCause,
   inGrace,
   isOffline,
@@ -297,6 +298,29 @@ describe('a terminal that gives no sign', () => {
       expect(veilOf(next.state, next.cause, status)).toMatchObject({ calm: false, retrying: false, message: 'errors.timeout' })
     }
     expect(openingState(next.state)).toBe('reconnecting')
+  })
+
+  it('keeps the card a tap on Retry asked for no longer than 20 seconds', async () => {
+    const tooLong = vi.fn()
+    const asked = boundWait(tooLong)
+    asked(true)
+    await vi.advanceTimersByTimeAsync(GRACE_MS - 1)
+    expect(tooLong).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(tooLong).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('waits for nothing once the tap was answered, and starts over at the next one', async () => {
+    const tooLong = vi.fn()
+    const asked = boundWait(tooLong)
+    asked(true)
+    await vi.advanceTimersByTimeAsync(GRACE_MS - 1)
+    asked(false)
+    expect(vi.getTimerCount()).toBe(0)
+    asked(true)
+    await vi.advanceTimersByTimeAsync(GRACE_MS - 1)
+    expect(tooLong).not.toHaveBeenCalled()
   })
 
   it('is attached again instead when the application came back meanwhile', () => {

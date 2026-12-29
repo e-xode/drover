@@ -215,7 +215,8 @@ For the first 20 seconds of such a failure the interface says only that it is re
 with a small card that appears after half a second; the red message, Retry and the offline mark
 of the column come after that. After a reattachment the card stays until the first bytes arrive.
 An attachment that has not returned after 20 seconds, or an attached terminal that has drawn
-nothing 20 seconds after it, is given up and closed, and the red card offers Retry.
+nothing 20 seconds after it, is given up and closed, and the red card offers Retry. The card a tap
+on Retry asked for lasts 20 seconds at most.
 A line warns when something typed just before or during the cut may not have reached the machine;
 nothing is kept or sent again.
 
@@ -224,8 +225,10 @@ the window shows again, when the system says the network is back, or when the fi
 finds that it slept for more than 15 seconds, the interface looks at every remote machine again:
 `machine_check` sends one SSH ping on the connection that is held and closes it if neither a
 reply nor a terminal byte arrives within 3 seconds (`ssh.rs`), then the machine is listed. A
-connection that is sending a file (a pasted image, the engine) is kept without being asked: the
-ping would wait behind it. The check opens no connection and does not lift the latch of a refused attempt. A machine that
+connection that is sending a file (a pasted image, the engine) or waiting for a command that changes
+the machine (a tab or a session created, renamed, ordered or closed, a hook) is kept without being
+asked: closing it could cut the change in half, and a change the check finds cut is not sent a
+second time. Reads and listings keep no link. The check opens no connection and does not lift the latch of a refused attempt. A machine that
 refused the key or whose host key changed, and this computer, are left alone.
 
 ## This computer

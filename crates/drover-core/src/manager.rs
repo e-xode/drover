@@ -22,8 +22,8 @@ use crate::names::{
 use crate::settings::{Language, Settings};
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
-    parse_host_key, probe_host_key, Connection, ExecOutput, HostKeyInfo, Probe, TerminalOutput,
-    TerminalReader, TerminalWriter,
+    parse_host_key, probe_host_key, Connection, ExecOutput, Held, HostKeyInfo, Probe,
+    TerminalOutput, TerminalReader, TerminalWriter,
 };
 use crate::theme::{Appearance, CustomTheme, ThemeName};
 use crate::tmux::{self, Listing, Session, Tab};
@@ -108,6 +108,28 @@ enum Way {
     Asked(Asker),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Effect {
+    Reads,
+    Changes,
+}
+
+async fn executed(
+    connection: &Connection,
+    command: &str,
+    effect: Effect,
+) -> Result<ExecOutput, CoreError> {
+    match effect {
+        Effect::Reads => connection.exec(command).await,
+        Effect::Changes => connection.change(command).await,
+    }
+}
+
+fn may_run_again(connection: &Connection, effect: Effect) -> bool {
+    let broken = connection.is_closed() || !connection.has_terminals();
+    broken && !(effect == Effect::Changes && connection.was_given_up())
+}
+
 async fn locally<T: Send + 'static>(
     engine: &Arc<LocalEngine>,
     patience: Duration,
@@ -125,6 +147,13 @@ async fn locally<T: Send + 'static>(
 }
 
 impl Asker {
+    fn hold(&self) -> Option<Held<'_>> {
+        match self {
+            Asker::Windows(connection, _) => Some(connection.hold()),
+            Asker::Local(_) => None,
+        }
+    }
+
     async fn ask(&self, requests: Vec<String>) -> Result<Vec<Reply>, CoreError> {
         match self {
             Asker::Local(engine) => {
@@ -575,9 +604,14 @@ impl Drover {
             return Ok(());
         };
         if !connection.answers_now().await {
-            self.drop_broken(id, &connection).await;
+            self.give_up(id, &connection).await;
         }
         Ok(())
+    }
+
+    async fn give_up(&self, id: &str, silent: &Arc<Connection>) {
+        silent.give_up();
+        self.drop_broken(id, silent).await;
     }
 
     pub async fn machine_test(&self, home: &Path, test: MachineTest) -> Result<(), CoreError> {
@@ -925,15 +959,28 @@ impl Drover {
     }
 
     async fn run(&self, machine_id: &str, script: &str) -> Result<String, CoreError> {
+        self.sent(machine_id, script, Effect::Reads).await
+    }
+
+    async fn change(&self, machine_id: &str, script: &str) -> Result<String, CoreError> {
+        self.sent(machine_id, script, Effect::Changes).await
+    }
+
+    async fn sent(
+        &self,
+        machine_id: &str,
+        script: &str,
+        effect: Effect,
+    ) -> Result<String, CoreError> {
         let command = through_sh(script);
         let command = command.as_str();
         let mut connection = self.connection(machine_id).await?;
-        let output = match connection.exec(command).await {
+        let output = match executed(&connection, command, effect).await {
             Ok(output) => output,
-            Err(CoreError::Ssh(_)) if connection.is_closed() || !connection.has_terminals() => {
+            Err(CoreError::Ssh(_)) if may_run_again(&connection, effect) => {
                 self.drop_broken(machine_id, &connection).await;
                 connection = self.connection(machine_id).await?;
-                connection.exec(command).await?
+                executed(&connection, command, effect).await?
             }
             Err(err) => return Err(err),
         };
@@ -985,16 +1032,22 @@ impl Drover {
     pub async fn hooks(&self, machine_id: &str, change: HookChange) -> Result<Hooks, CoreError> {
         let told = match self.way(machine_id).await? {
             Way::Sh => {
-                self.run(machine_id, &engine_cli::hooks_command(change))
-                    .await?
-            }
-            Way::Asked(asker) => match asker.ask(ask::hooks(change)).await {
-                Ok(replies) => hooks::told(&replies),
-                Err(CoreError::EngineRequired | CoreError::EngineUnusable) => {
-                    format!("{}\n", hooks::NO_ENGINE_MARKER)
+                let command = engine_cli::hooks_command(change);
+                match change {
+                    Some(_) => self.change(machine_id, &command).await?,
+                    None => self.run(machine_id, &command).await?,
                 }
-                Err(err) => return Err(err),
-            },
+            }
+            Way::Asked(asker) => {
+                let _held = change.and_then(|_| asker.hold());
+                match asker.ask(ask::hooks(change)).await {
+                    Ok(replies) => hooks::told(&replies),
+                    Err(CoreError::EngineRequired | CoreError::EngineUnusable) => {
+                        format!("{}\n", hooks::NO_ENGINE_MARKER)
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
         };
         Ok(hooks::read(&told))
     }
@@ -1171,10 +1224,11 @@ impl Drover {
                 let renamed = tmux_name(name, created.kind, created.index)?;
                 pairs.push((tab.tmux_name.clone(), renamed));
             }
+            let _held = asker.hold();
             return asker.done(ask::rename(&pairs)?).await;
         }
         let command = tmux::rename_command(name, &current.tabs)?;
-        let output = self.run(machine_id, &command).await?;
+        let output = self.change(machine_id, &command).await?;
         if output
             .lines()
             .any(|line| line.trim() == tmux::NAME_TAKEN_MARKER)
@@ -1227,13 +1281,14 @@ impl Drover {
                 .into_iter()
                 .map(|(position, names)| ask::order(position, &names))
                 .collect::<Result<Vec<_>, _>>()?;
+            let _held = asker.hold();
             let replies = asker.ask(requests).await?;
             return replies
                 .into_iter()
                 .try_for_each(|reply| ask::accepted(reply).map(drop));
         }
         let command = tmux::order_command(sessions)?;
-        tmux::refusal(&self.run(machine_id, &command).await?)
+        tmux::refusal(&self.change(machine_id, &command).await?)
     }
 
     pub async fn session_create(
@@ -1303,6 +1358,7 @@ impl Drover {
         let created = validate_tmux_name(&name)?;
         if let Way::Asked(asker) = self.way(machine_id).await? {
             let request = ask::new_tab(&name, directory, order, cols, rows)?;
+            let _held = asker.hold();
             return match asker.one(request).await? {
                 Err(code) if code == ask::DIRECTORY_MISSING => Err(CoreError::DirectoryMissing(
                     directory.unwrap_or_default().to_string(),
@@ -1323,7 +1379,7 @@ impl Drover {
             };
         }
         let command = tmux::create_command(&name, directory, order, cols, rows, self.offered)?;
-        let output = self.run(machine_id, &command).await?;
+        let output = self.change(machine_id, &command).await?;
         tmux::refusal(&output)?;
         if output
             .lines()
@@ -1355,20 +1411,22 @@ impl Drover {
         title: &str,
     ) -> Result<(), CoreError> {
         if let Way::Asked(asker) = self.way(machine_id).await? {
+            let _held = asker.hold();
             return asker.done(ask::title(tmux_name, title)?).await;
         }
         let command = tmux::title_command(tmux_name, title)?;
-        tmux::refusal(&self.run(machine_id, &command).await?)
+        tmux::refusal(&self.change(machine_id, &command).await?)
     }
 
     pub async fn tab_kill(&self, machine_id: &str, tmux_name: &str) -> Result<(), CoreError> {
         if let Way::Asked(asker) = self.way(machine_id).await? {
+            let _held = asker.hold();
             return match asker.one(ask::kill(tmux_name)?).await? {
                 Err(code) if code == ask::UNKNOWN_TAB => Ok(()),
                 reply => ask::accepted(reply).map(drop),
             };
         }
-        self.run(machine_id, &tmux::kill_command(tmux_name)?)
+        self.change(machine_id, &tmux::kill_command(tmux_name)?)
             .await?;
         Ok(())
     }
@@ -1525,6 +1583,7 @@ async fn close_entry<T, Closing: Future<Output = ()>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hooks::{HookAction, HookAgent};
     use crate::keys::SelectedStore;
     use crate::stub_machine::StubMachine;
     use std::time::{Duration, Instant};
@@ -1775,6 +1834,184 @@ mod tests {
             Err(CoreError::AuthFailed)
         ));
         assert_eq!(accepted.load(Ordering::SeqCst), 0);
+    }
+
+    const SOON: Duration = Duration::from_millis(400);
+    const LISTED: &str = "//|drv_a_bash_1|0|5|1|/dev/pts/1|bash|||/home/dev\n";
+
+    #[derive(Debug, Clone, Copy)]
+    enum Asked {
+        List,
+        HookStates,
+        HookChange,
+        SessionCreate,
+        TabCreate,
+        SessionRename,
+        SessionsOrder,
+        TabsOrder,
+        TabRename,
+        TabKill,
+    }
+
+    const READS: [(Asked, u16); 2] = [(Asked::List, 0), (Asked::HookStates, 0)];
+
+    const CHANGES: [(Asked, u16); 8] = [
+        (Asked::HookChange, 0),
+        (Asked::SessionCreate, 1),
+        (Asked::TabCreate, 1),
+        (Asked::SessionRename, 1),
+        (Asked::SessionsOrder, 1),
+        (Asked::TabsOrder, 1),
+        (Asked::TabRename, 0),
+        (Asked::TabKill, 0),
+    ];
+
+    async fn asked(drover: &Drover, id: &str, what: Asked) -> Result<(), CoreError> {
+        let tabs = ["drv_a_bash_1".to_string()];
+        let install = Some((HookAction::Install, HookAgent::Copilot));
+        match what {
+            Asked::List => drover.sessions_list(id).await.map(drop),
+            Asked::HookStates => drover.hooks(id, None).await.map(drop),
+            Asked::HookChange => drover.hooks(id, install).await.map(drop),
+            Asked::SessionCreate => drover.session_create(id, 80, 24).await.map(drop),
+            Asked::TabCreate => drover
+                .tab_create(id, "a", TabKind::Bash, None, 80, 24)
+                .await
+                .map(drop),
+            Asked::SessionRename => drover.session_rename(id, "a", "b").await,
+            Asked::SessionsOrder => drover.sessions_order(id, &["a".to_string()]).await,
+            Asked::TabsOrder => drover.tabs_order(id, "a", &tabs).await,
+            Asked::TabRename => drover.tab_rename(id, "drv_a_bash_1", "title").await,
+            Asked::TabKill => drover.tab_kill(id, "drv_a_bash_1").await,
+        }
+    }
+
+    async fn sent_and_waiting(
+        stub: &StubMachine,
+        pending: &mut (impl Future<Output = Result<(), CoreError>> + Unpin),
+        commands: u64,
+        what: Asked,
+    ) {
+        let done = tokio::time::timeout(SOON, pending).await;
+        assert!(done.is_err(), "{what:?} ended: {done:?}");
+        assert_eq!(stub.commands(), commands, "{what:?}");
+    }
+
+    async fn holds_while_waiting(stub: StubMachine, what: Asked, answered: u16) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut drover, _) = plain_drover(dir.path());
+        drover.carried = vec![windows_cli::SYSTEM];
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let connection = drover.connection(&machine.id).await.unwrap();
+        stub.hang_after(answered.into());
+        let mut pending = Box::pin(asked(&drover, &machine.id, what));
+        sent_and_waiting(&stub, &mut pending, u64::from(answered) + 1, what).await;
+        let held = connection.is_held();
+        drop(pending);
+        assert!(!connection.is_held(), "{what:?}");
+        held
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_command_that_changes_a_machine_holds_its_link_and_no_read_does() {
+        let cases = READS
+            .iter()
+            .map(|case| (case, false))
+            .chain(CHANGES.iter().map(|case| (case, true)));
+        for (&(what, before), changes) in cases {
+            let stub = StubMachine::start().await;
+            stub.answer_with(LISTED);
+            let held = holds_while_waiting(stub, what, before).await;
+            assert_eq!(held, changes, "{what:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_same_is_true_of_a_windows_machine() {
+        let engine = "drover-engine 9.9.9 contract 1 build 26100";
+        let rows = "//|drv_a_bash_1|0|5|1|||||C:\\work";
+        let replies = format!("ok\n{engine}\n//end\nok\n{rows}\n//end\n");
+        let probe = 1;
+        let cases = READS
+            .iter()
+            .map(|case| (case, false))
+            .chain(CHANGES.iter().map(|case| (case, true)));
+        for (&(what, before), changes) in cases {
+            let stub = StubMachine::start_windows().await;
+            stub.answer_with(&replies);
+            let held = holds_while_waiting(stub, what, before + probe).await;
+            assert_eq!(held, changes, "{what:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_check_keeps_the_link_while_a_change_is_in_flight() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let (sink, exits) = exit_collector();
+        drover
+            .terminal_open(&machine.id, "drv_a_bash_1", 80, 24, sink)
+            .await
+            .unwrap();
+        stub.hang_commands();
+        let mut kill = Box::pin(asked(&drover, &machine.id, Asked::TabKill));
+        sent_and_waiting(&stub, &mut kill, 1, Asked::TabKill).await;
+        stub.freeze();
+
+        drover.machine_check(&machine.id).await.unwrap();
+        let link = drover.link(&machine.id).await;
+        assert!(link.lock().await.connection.is_some());
+        assert!(exits.lock().unwrap().is_empty());
+
+        drop(kill);
+        drover.machine_check(&machine.id).await.unwrap();
+        assert!(link.lock().await.connection.is_none());
+        assert_eq!(exits_after(&exits, 1).await, vec![true]);
+    }
+
+    #[tokio::test]
+    async fn a_change_on_a_link_given_up_by_the_check_is_not_sent_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let connection = drover.connection(&machine.id).await.unwrap();
+        stub.hang_commands();
+        let mut kill = Box::pin(asked(&drover, &machine.id, Asked::TabKill));
+        sent_and_waiting(&stub, &mut kill, 1, Asked::TabKill).await;
+
+        drover.give_up(&machine.id, &connection).await;
+
+        let outcome = tokio::time::timeout(SOON, &mut kill).await;
+        assert!(matches!(outcome, Ok(Err(CoreError::Ssh(_)))), "{outcome:?}");
+        assert_eq!((stub.commands(), stub.connections()), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn a_read_on_a_link_given_up_by_the_check_is_sent_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let connection = drover.connection(&machine.id).await.unwrap();
+        stub.hang_commands();
+        let mut listing = Box::pin(asked(&drover, &machine.id, Asked::List));
+        sent_and_waiting(&stub, &mut listing, 1, Asked::List).await;
+
+        drover.give_up(&machine.id, &connection).await;
+
+        sent_and_waiting(&stub, &mut listing, 2, Asked::List).await;
+        assert_eq!(stub.connections(), 2);
     }
 
     #[tokio::test]
