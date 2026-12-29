@@ -161,13 +161,13 @@ remains `machine_trust_host_key`.
 
 ## Refused connections
 
-A server that bans repeated failures (fail2ban and the like) must not see them:
+Drover does not repeat a refused attempt on its own, which a server that bans repeated failures
+(fail2ban and the like) would punish:
 
 - after a refusal, the machine is latched: tabs and listings get the same error without touching
   the network, until Retry (`machine_reconnect`), an edit of its connection or a change of the
   device key;
-- three refusals within ten minutes for one host and port, tests included, give `attempts_paused`
-  without connecting. A success forgets them, and so does restarting Drover.
+- what the user asks again is tried again: Drover counts no refusals and imposes no wait.
 
 ## Sessions and tabs
 
@@ -658,7 +658,7 @@ stays in memory there. Adding and editing a machine, and the device key, are not
   one-line answer, a hang, a `claude` deaf to the first signal, one that leaves a child, no
   `claude`, no `timeout`) and the states that follow from its answers,
   parsing, key storage, the
-  authorisation command, editing a machine, the pauses after refusals.
+  authorisation command, editing a machine, the wait for the user after a refusal.
 - `crates/drover-core/tests/ssh_integration.rs`, run by `scripts/test-ssh.sh` against a throw-away
   SSH server in a container: key authorisation, host key check, session creation, output, detach,
   reattach from a fresh process, refusal of an unknown device key and of a wrong host key, a key

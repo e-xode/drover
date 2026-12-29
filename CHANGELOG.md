@@ -6,6 +6,13 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+
+- **The ten-minute pause after three refused connections.** It gave no countdown, did not count the
+  time a phone spent asleep, and closing Drover was the only way to end it sooner. A refused machine
+  is still left alone until you act: Drover does not try again on its own. A server that bans
+  repeated failures may now block your address if you keep trying with a key it refuses.
+
 ### Added
 
 - **Try Drover without a machine.** While no machine is added, a link on the first screen and in the

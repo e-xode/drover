@@ -13,8 +13,8 @@ describe('link of a machine', () => {
     expect(retriesAlone({ state: 'busy', error: null })).toBe(true)
   })
 
-  it('never retries alone a refused key, a host key to check or a pause', () => {
-    for (const code of ['auth_failed', 'host_key_changed', 'host_key_unknown', 'key_unknown', 'attempts_paused', 'windows_machine', 'tmux_missing']) {
+  it('never retries alone a refused key or a host key to check', () => {
+    for (const code of ['auth_failed', 'host_key_changed', 'host_key_unknown', 'key_unknown', 'windows_machine', 'tmux_missing']) {
       expect(retriesAlone(failed(code)), code).toBe(false)
     }
     expect(retriesAlone({ state: 'loading', error: { code: 'timeout' } })).toBe(false)
