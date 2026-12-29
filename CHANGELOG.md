@@ -32,6 +32,13 @@ All notable changes to Drover are documented here. The format follows
   machine from a button of its header. Tried in a headless Chromium with preview data, with
   emulated touch: not on a real Windows computer, in the Linux application or on a phone.
 
+### Fixed
+
+- On a touch screen, dragging a finger scrolled Claude Code very slowly. In a tab kept by Drover's
+  engine, one line of finger travel now sends it one wheel report instead of one for three lines.
+  Other tabs keep one for three, tmux moving five lines on each. Short swipes in the same direction
+  now add up. Not tried on a phone.
+
 ## [0.17.0] - 2026-12-29
 
 ### Added

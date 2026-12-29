@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createTouchScroll } from '../../src/panes/touchScroll'
+import { createTouchScroll, rowsPerReport } from '../../src/panes/touchScroll'
 
-function setup({ mouse = 'none', buffer = 'normal', top = 0, bottom = 1000 } = {}) {
+function setup({ mouse = 'none', buffer = 'normal', top = 0, bottom = 1000, rowsForReport } = {}) {
   const listeners = {}
   const wheels = []
   const frames = new Map()
@@ -23,6 +23,7 @@ function setup({ mouse = 'none', buffer = 'normal', top = 0, bottom = 1000 } = {
     }
   }
   const scroll = createTouchScroll(terminal, {
+    rowsForReport,
     requestFrame: (step) => {
       next += 1
       frames.set(next, step)
@@ -95,6 +96,80 @@ describe('finger scrolling', () => {
     move(300, 200)
     expect(wheels).toEqual([1, 1, -1, -1])
     expect(lines()).toBe(0)
+  })
+
+  it('sends one report a row to Claude Code in a tab of the engine, one for three elsewhere', () => {
+    expect(rowsPerReport({ engine: true, kind: 'claude' })).toBe(1)
+    expect(rowsPerReport({ engine: false, kind: 'claude' })).toBe(3)
+    expect(rowsPerReport({ engine: true, kind: 'opencode' })).toBe(3)
+    expect(rowsPerReport({ engine: true, kind: 'bash' })).toBe(3)
+    const { down, move, wheels } = setup({ mouse: 'vt200', buffer: 'alternate', rowsForReport: () => 1 })
+    down(300)
+    move(240, 200)
+    expect(wheels).toEqual([1, 1, 1])
+    move(280, 200)
+    expect(wheels).toEqual([1, 1, 1, -1, -1])
+  })
+
+  it('reads the ratio at each gesture', () => {
+    let ratio = 3
+    const { down, move, up, wheels } = setup({ mouse: 'vt200', buffer: 'alternate', rowsForReport: () => ratio })
+    down(300)
+    move(240, 200)
+    up()
+    expect(wheels).toEqual([1])
+    ratio = 1
+    down(300)
+    move(260, 200)
+    expect(wheels).toEqual([1, 1, 1])
+  })
+
+  function swipe(state, from, to, after = 100) {
+    state.clock.time += after
+    state.down(from)
+    state.move(to, 200)
+    state.up()
+  }
+
+  it('adds up short swipes in the same direction', () => {
+    const state = setup({ mouse: 'vt200', buffer: 'alternate' })
+    swipe(state, 300, 275)
+    expect(state.wheels).toEqual([])
+    swipe(state, 300, 275)
+    expect(state.wheels).toEqual([])
+    swipe(state, 300, 275)
+    expect(state.wheels).toEqual([1])
+    const fine = setup()
+    swipe(fine, 300, 290)
+    swipe(fine, 300, 290)
+    expect(fine.lines()).toBe(1)
+  })
+
+  it('forgets the remainder on a reversal or after a pause', () => {
+    const reversed = setup({ mouse: 'vt200', buffer: 'alternate' })
+    swipe(reversed, 300, 260)
+    swipe(reversed, 300, 340)
+    expect(reversed.wheels).toEqual([])
+    swipe(reversed, 300, 320)
+    expect(reversed.wheels).toEqual([-1])
+    const paused = setup({ mouse: 'vt200', buffer: 'alternate' })
+    swipe(paused, 300, 260)
+    swipe(paused, 300, 260, 2000)
+    expect(paused.wheels).toEqual([])
+  })
+
+  it('keeps the ratio through the momentum', () => {
+    const counts = [1, 3].map((ratio) => {
+      const state = setup({ mouse: 'vt200', buffer: 'alternate', rowsForReport: () => ratio })
+      state.down(500)
+      state.move(440)
+      state.move(380)
+      state.up()
+      state.run()
+      return state.wheels.length
+    })
+    expect(counts[0]).toBeGreaterThan(20)
+    expect(Math.abs(counts[0] - counts[1] * 3)).toBeLessThan(3)
   })
 
   it('sends one wheel step per row on the alternate screen, without momentum', () => {

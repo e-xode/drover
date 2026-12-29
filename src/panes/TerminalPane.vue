@@ -23,7 +23,7 @@ import { createGpuRenderer } from './gpuRenderer'
 import { createPaneGrid } from './paneGrid'
 import { createSpotWatcher } from './promptSpot'
 import { terminalOptions, themeOptions } from './terminalOptions'
-import { createTouchScroll } from './touchScroll'
+import { createTouchScroll, rowsPerReport } from './touchScroll'
 
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
@@ -374,7 +374,7 @@ onMounted(() => {
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)
-  touchScroll = createTouchScroll(terminal)
+  touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
   composition = createComposition(terminal, { coarse, intercept: takeControl })
   if (coarse) {
     spotWatcher = watchPrompt()
