@@ -34,10 +34,44 @@ struct TerminalExit {
     lost: bool,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const KEYCHAIN_SERVICE: &str = "dev.exode.drover";
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const RENAMING_PATIENCE: drover_core::data_folders::Patience =
+    drover_core::data_folders::Patience {
+        attempts: 10,
+        pause: std::time::Duration::from_millis(200),
+    };
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn settle_data_folders<R: tauri::Runtime>(context: &mut tauri::Context<R>) {
+    use drover_core::data_folders::{settle, Home, EARLIER_IDENTIFIER};
+    let roots = [dirs::data_local_dir(), dirs::data_dir()];
+    let settled = settle(
+        roots.into_iter().flatten(),
+        &context.config().identifier,
+        RENAMING_PATIENCE,
+    );
+    for remark in &settled.remarks {
+        eprintln!("{remark}");
+    }
+    if settled.home == Home::Earlier {
+        context.config_mut().identifier = EARLIER_IDENTIFIER.to_string();
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn settle_data_folders<R: tauri::Runtime>(
+    _context: &mut tauri::Context<R>,
+) -> Result<(), CoreError> {
+    Ok(())
+}
+
 fn build_vault(data_dir: &Path) -> DeviceKeyVault {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let keychain: Option<Box<dyn SecretStore>> = Some(Box::new(
-        drover_core::keys::KeyringStore::new("dev.exode.drover", "device-key"),
+        drover_core::keys::KeyringStore::new(KEYCHAIN_SERVICE, "device-key"),
     ));
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let keychain: Option<Box<dyn SecretStore>> = None;
@@ -64,7 +98,7 @@ fn config_store(_app: &tauri::App, data_dir: &Path) -> tauri::Result<ConfigStore
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn with_machine_keys(drover: Drover) -> Drover {
     drover.with_shelf(Box::new(drover_core::shelf::KeychainShelf::new(
-        "dev.exode.drover",
+        KEYCHAIN_SERVICE,
     )))
 }
 
@@ -460,6 +494,8 @@ async fn terminal_close(drover: Shared<'_>, id: u64) -> Result<(), CoreError> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    settle_data_folders(&mut context);
     tauri::Builder::default()
         .plugin(
             tauri_plugin_opener::Builder::new()
@@ -519,6 +555,6 @@ pub fn run() {
             terminal_resize,
             terminal_close
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Drover");
 }

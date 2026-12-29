@@ -1,8 +1,8 @@
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { accessToken, publish, readBundle, readListing, trackName } from '../../scripts/play-publish.mjs'
+import { accessToken, androidPackage, publish, readBundle, readListing, trackName } from '../../scripts/play-publish.mjs'
 
 const STORE = join(import.meta.dirname, '..', '..', 'store', 'google-play')
 const scratch = []
@@ -29,7 +29,7 @@ function recorder(answers = {}) {
 }
 
 function summary(calls) {
-  return calls.map(({ method = 'GET', url }) => `${method} ${url.replace(/^https:\/\/androidpublisher\.googleapis\.com/, '').replace('/androidpublisher/v3/applications/dev.exode.drover', '')}`)
+  return calls.map(({ method = 'GET', url }) => `${method} ${url.replace(/^https:\/\/androidpublisher\.googleapis\.com/, '').replace('/androidpublisher/v3/applications/net.e_xode.drover', '')}`)
 }
 
 const LISTING = {
@@ -40,7 +40,7 @@ const LISTING = {
 function order(overrides = {}) {
   return {
     token: 'token',
-    packageName: 'dev.exode.drover',
+    packageName: 'net.e_xode.drover',
     bundle: Buffer.from('bundle'),
     track: 'internal',
     status: 'draft',
@@ -175,5 +175,14 @@ describe('publication', () => {
     const { calls, request } = recorder(answers)
     await expect(publish(order({ request, status: 'inProgress' }))).rejects.toThrow(/status/)
     expect(calls).toEqual([])
+  })
+})
+
+describe('the Android package name', () => {
+  it('is the application identifier with no hyphen, as the generated Android project has it', () => {
+    const { identifier } = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'src-tauri', 'tauri.conf.json'), 'utf8'))
+    expect(identifier).toBe('net.e-xode.drover')
+    expect(androidPackage(identifier)).toBe('net.e_xode.drover')
+    expect(androidPackage(identifier)).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/)
   })
 })

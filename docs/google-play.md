@@ -61,8 +61,13 @@ on a real run, and when it cannot read the environment it stops too.
 
 ### 1. Create the application in Play Console
 
-All apps > Create app. Package name `dev.exode.drover`: it can never be changed. The Google Play
+All apps > Create app. Package name `net.e_xode.drover`: it can never be changed. The Google Play
 Developer API cannot create an application.
+
+The name is the identifier of `src-tauri/tauri.conf.json`, `net.e-xode.drover`, with its hyphen
+turned into an underscore: an Android package name takes no hyphen, and Tauri makes that
+replacement when it generates the Android project. `scripts/play-publish.mjs` makes the same one
+(`androidPackage`), so the name it sends is the one of the bundle.
 
 ### 2. The upload key
 
