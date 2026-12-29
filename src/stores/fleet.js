@@ -130,6 +130,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   function waitLonger(machineId) {
+    if (clock() < retries[machineId]?.from) {
+      return
+    }
     const failures = (retries[machineId]?.failures || 0) + 1
     retries[machineId] = { failures, from: clock() + retryDelay(failures) - POLL_INTERVAL_MS / 2 }
   }

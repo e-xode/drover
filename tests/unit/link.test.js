@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { afterExit, attemptsAfter, exitCause, isOffline, openingState, reattachPlan, reattaches, retriesAlone, retryDelay, stillAttached, veilOf } from '../../src/shared/link'
+import { afterAsked, afterExit, attemptsAfter, exitCause, isOffline, mayPass, openingState, reattachPlan, reattaches, retriesAlone, retryDelay, stillAttached, veilOf } from '../../src/shared/link'
 
 function failed(code) {
   return { state: 'error', error: { code, message: '' } }
@@ -81,6 +81,21 @@ describe('link of a terminal', () => {
     expect(veilOf('lost', exitCause({ lost: true, failure: { code: 'unreachable' } }), 'timeout').message).toBe('errors.unreachable')
     expect(veilOf('failed', exitCause({ lost: false, failure: null }), 'timeout').message).toBe('terminal.ended')
     expect(veilOf('failed', exitCause({ lost: false, failure: new Error('odd') }), undefined).message).toBe('errors.unknown')
+  })
+
+  it('attaches after an asked attempt unless the machine failed it', () => {
+    for (const state of ['ok', 'busy', 'loading']) {
+      expect(afterAsked({ state, error: null }, false), state).toBe(null)
+    }
+    expect(afterAsked(undefined, false)).toBe(null)
+  })
+
+  it('stays lost after an asked attempt that got no answer, or gives up on what trying cannot change', () => {
+    expect(afterAsked(failed('unreachable'), false)).toEqual({ cause: 'unreachable', state: 'lost', retryIn: 1500 })
+    expect(afterAsked(failed('auth_failed'), true)).toEqual({ cause: 'auth_failed', state: 'failed', retryIn: null })
+    expect(mayPass('unreachable')).toBe(true)
+    expect(mayPass('auth_failed')).toBe(false)
+    expect(mayPass('')).toBe(false)
   })
 
   it('waits the first delay before it reattaches to a machine that came back, and counts that attempt', () => {

@@ -992,6 +992,20 @@ describe('link of a machine', () => {
     expect([asked('m4'), asked('m3')]).toEqual([1, 1])
   })
 
+  it('does not wait longer for failures that arrive while it is already waiting', async () => {
+    const { actions, asked, pollAt } = timed('?lost=1')
+    await actions.start()
+    await pollAt(0)
+    for (let failure = 0; failure < 4; failure += 1) {
+      await actions.refreshSessions('m11')
+    }
+    const before = asked('m11')
+    await pollAt(2000)
+    expect(asked('m11')).toBe(before)
+    await pollAt(5000)
+    expect(asked('m11')).toBe(before + 1)
+  })
+
   it('lists a machine that came back at every tick again', async () => {
     const { state, actions, asked, pollAt } = timed('?lost=back')
     await actions.start()

@@ -279,6 +279,7 @@
     "reconnecting": "Reconnecting…",
     "ended": "This terminal stopped and could not be attached again.",
     "frozen": "This screen is frozen. What you type is not sent.",
+    "stillUnanswered": "Tried again: still no answer. Drover keeps trying.",
     "sendingImage": "Sending the image to the machine…"
   },
   "keys": {

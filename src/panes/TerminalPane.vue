@@ -9,7 +9,7 @@ import { usePulseWhile } from '../shared/usePulse'
 import { demo } from '../shared/demo'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
-import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
+import { afterAsked, afterExit, attemptsAfter, exitCause, mayPass, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
 import { statusReportHandler } from '../shared/statusReport'
@@ -30,6 +30,7 @@ import { createTouchScroll, rowsPerReport } from './touchScroll'
 
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
+const RETRY_SHOWN_MS = 800
 const CLIPBOARD_REQUEST = 52
 const STATUS_REPORT = 7501
 
@@ -48,6 +49,8 @@ const veilBox = ref(null)
 const state = ref('connecting')
 const cause = ref('')
 const veil = computed(() => veilOf(state.value, cause.value, fleet.status[props.machineId]?.error?.code))
+const unanswered = ref(false)
+const stillUnanswered = computed(() => unanswered.value && mayPass(cause.value) && fleet.status[props.machineId]?.state !== 'ok')
 const ctrlArmed = ref(false)
 const sendingImage = ref(false)
 const statusError = ref('')
@@ -264,6 +267,15 @@ function start() {
   }
 }
 
+function follow(next) {
+  state.value = next.state
+  if (next.retryIn !== null) {
+    clearTimeout(retryTimer)
+    retryTimer = setTimeout(connect, next.retryIn)
+    attempts += 1
+  }
+}
+
 async function onExit({ failure = null, lost = false } = {}) {
   connection = null
   ctrlArmed.value = false
@@ -285,13 +297,7 @@ async function onExit({ failure = null, lost = false } = {}) {
   }
   const status = fleet.status[props.machineId]
   const stopped = stopsRetrying(failure) || stopsTab(status?.error || status?.needs, props.tab)
-  const next = afterExit({ lost, failure, stopped, attempts })
-  state.value = next.state
-  if (next.retryIn !== null) {
-    clearTimeout(retryTimer)
-    retryTimer = setTimeout(connect, next.retryIn)
-    attempts += 1
-  }
+  follow(afterExit({ lost, failure, stopped, attempts }))
 }
 
 async function connect() {
@@ -342,6 +348,7 @@ async function connect() {
   grid.attached(asked, (cols, rows) => opened.resize(cols, rows))
   const held = Boolean(veilBox.value?.contains(document.activeElement))
   state.value = 'attached'
+  unanswered.value = false
   attachedAt = Date.now()
   resize()
   followFrame()
@@ -351,13 +358,28 @@ async function connect() {
   }
 }
 
+function pause(duration) {
+  return new Promise((resolve) => setTimeout(resolve, duration))
+}
+
 async function reconnectNow() {
   attempts = 0
   clearTimeout(retryTimer)
   state.value = 'reconnecting'
   veilBox.value?.focus()
-  await actions.reconnect(props.machineId)
-  connect()
+  await Promise.all([actions.reconnect(props.machineId), pause(RETRY_SHOWN_MS)])
+  if (disposed) {
+    return
+  }
+  const status = fleet.status[props.machineId]
+  const missed = afterAsked(status, stopsTab(status?.error, props.tab))
+  if (!missed) {
+    connect()
+    return
+  }
+  cause.value = missed.cause
+  unanswered.value = true
+  follow(missed)
 }
 
 function focus() {
@@ -563,6 +585,7 @@ defineExpose({
     <div v-if="veil" ref="veilBox" class="terminal-pane__veil" tabindex="-1" role="alert">
       <div class="terminal-pane__lost">
         <p class="terminal-pane__reason">{{ t(veil.message) }}</p>
+        <p v-if="stillUnanswered" class="terminal-pane__unanswered">{{ t('terminal.stillUnanswered') }}</p>
         <p class="terminal-pane__frozen">{{ t('terminal.frozen') }}</p>
         <button class="button terminal-pane__retry" type="button" :disabled="veil.retrying" @click="reconnectNow">
           {{ veil.retrying ? t('terminal.reconnecting') : t('common.retry') }}
