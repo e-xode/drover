@@ -6,6 +6,13 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-29
+
+### Fixed
+
+- **The Android package is in the release.** 0.16.0 was published without it: the check of its
+  signature could not read what the signing tool now writes, and refused a package.
+
 ## [0.16.0] - 2026-12-29
 
 ### Changed
