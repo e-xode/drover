@@ -226,3 +226,12 @@ button {
 .muted {
   color: $color-text-muted;
 }
+
+.visually-hidden {
+  position: absolute;
+  width: $offscreen-size;
+  height: $offscreen-size;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -203,6 +203,7 @@
     "empty": "Choisissez une session à gauche, ou créez-en une sur une machine.",
     "addTab": "Ajouter un onglet",
     "closeTab": "Arrêter cet onglet",
+    "tabMoved": "{tab} : position {position} sur {count}",
     "menu": "Machines et sessions",
     "menuWaiting": "Machines et sessions : {count} session vous attend | Machines et sessions : {count} sessions vous attendent",
     "rename": "Nouveau nom de la session",
@@ -395,12 +396,16 @@
       "copy": "Copier la sélection",
       "paste": "Coller",
       "eraseWord": "Effacer le mot précédent",
+      "moveTab": "Déplacer l’onglet qui a le focus",
       "escape": "Fermer une fenêtre, annuler un renommage",
       "enter": "Valider un renommage"
     },
     "key": {
       "ctrl": "Ctrl",
       "shift": "Maj",
+      "alt": "Alt",
+      "left": "Gauche",
+      "right": "Droite",
       "backspace": "Retour arr.",
       "esc": "Échap",
       "enter": "Entrée"

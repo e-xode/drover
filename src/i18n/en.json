@@ -203,6 +203,7 @@
     "empty": "Select a session on the left, or create one on a machine.",
     "addTab": "Add a tab",
     "closeTab": "Stop this tab",
+    "tabMoved": "{tab}: position {position} of {count}",
     "menu": "Machines and sessions",
     "menuWaiting": "Machines and sessions: {count} session waits for you | Machines and sessions: {count} sessions wait for you",
     "rename": "New name of the session",
@@ -395,12 +396,16 @@
       "copy": "Copy the selection",
       "paste": "Paste",
       "eraseWord": "Erase the previous word",
+      "moveTab": "Move the focused tab",
       "escape": "Close a window, cancel a rename",
       "enter": "Confirm a rename"
     },
     "key": {
       "ctrl": "Ctrl",
       "shift": "Shift",
+      "alt": "Alt",
+      "left": "Left",
+      "right": "Right",
       "backspace": "Backspace",
       "esc": "Esc",
       "enter": "Enter"

@@ -76,6 +76,7 @@ export function createTauriBackend() {
     sessionRename: (machineId, session, name) => invoke('session_rename', { machineId, session, name }),
     machinesOrder: (ids) => invoke('machines_order', { ids }),
     sessionsOrder: (machineId, names) => invoke('sessions_order', { machineId, names }),
+    tabsOrder: (machineId, session, names) => invoke('tabs_order', { machineId, session, names }),
     sessionCreate: (machineId, cols, rows) => invoke('session_create', { machineId, cols, rows }),
     tabCreate: (machineId, session, kind, fromTab, cols, rows) =>
       invoke('tab_create', { machineId, session, kind, fromTab: fromTab || null, cols, rows }),

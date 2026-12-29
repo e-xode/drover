@@ -157,6 +157,8 @@ pub struct Tab {
     pub state: Option<TabState>,
     #[serde(skip)]
     pub pid: Option<u32>,
+    #[serde(skip)]
+    pub order: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -359,6 +361,7 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
             } else {
                 TabKind::Bash
             });
+        let order = order.parse().ok().filter(|position| *position > 0);
         let tab = Tab {
             tmux_name: name.to_string(),
             kind,
@@ -370,8 +373,8 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
             engine: from_engine,
             state: None,
             pid: pid.filter(|_| agent(leader.trim()) == Some(TabKind::Claude)),
+            order,
         };
-        let order = order.parse().ok().filter(|position| *position > 0);
         match sessions.iter_mut().find(|s| s.name == tab_name.session) {
             Some(session) => {
                 session.order = session.order.into_iter().chain(order).min();
@@ -392,6 +395,11 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
     }
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
     label_sessions(&mut sessions);
+    for session in &mut sessions {
+        session
+            .tabs
+            .sort_by_key(|tab| tab.order.unwrap_or(u32::MAX));
+    }
     sessions.sort_by_key(|session| session.order.unwrap_or(u32::MAX));
     let outdated = engine.is_none() && engine_cli::outdated(output);
     let listing = Listing {
@@ -427,6 +435,45 @@ pub fn next_index(sessions: &[Session], session: &str) -> u32 {
         .max()
         .unwrap_or(0)
         + 1
+}
+
+const ORDER_SPAN: u32 = 1000;
+
+fn in_creation_order(tabs: &[Tab]) -> bool {
+    tabs.windows(2)
+        .all(|pair| (pair[0].index, &pair[0].tmux_name) <= (pair[1].index, &pair[1].tmux_name))
+}
+
+pub fn order_writes(sessions: &[Session]) -> Vec<(u32, Vec<&str>)> {
+    let mut writes: Vec<(u32, Vec<&str>)> = Vec::new();
+    for (position, session) in (1u32..).zip(sessions) {
+        let first = position.saturating_mul(ORDER_SPAN);
+        let arranged = !in_creation_order(&session.tabs);
+        for (place, tab) in (1u32..).zip(&session.tabs) {
+            let number = if arranged {
+                first.saturating_add(place.min(ORDER_SPAN - 1))
+            } else {
+                first
+            };
+            match writes.last_mut() {
+                Some((last, names)) if *last == number => names.push(&tab.tmux_name),
+                _ => writes.push((number, vec![&tab.tmux_name])),
+            }
+        }
+    }
+    writes
+}
+
+pub fn next_order(sessions: &[Session], session: &str) -> Option<u32> {
+    let current = sessions.iter().find(|s| s.name == session)?;
+    let highest = current.tabs.iter().filter_map(|tab| tab.order).max()?;
+    if current.tabs.iter().all(|tab| tab.order == Some(highest)) {
+        return Some(highest);
+    }
+    let last_of_span = (highest / ORDER_SPAN)
+        .saturating_mul(ORDER_SPAN)
+        .saturating_add(ORDER_SPAN - 1);
+    Some(highest.saturating_add(1).min(last_of_span))
 }
 
 pub fn create_command(
@@ -513,15 +560,8 @@ pub fn rename_command(session: &str, tabs: &[Tab]) -> Result<String, CoreError> 
 
 pub fn order_command(sessions: &[Session]) -> Result<String, CoreError> {
     let mut writes = Vec::new();
-    for (position, session) in (1..).zip(sessions) {
-        let names: Vec<&str> = session
-            .tabs
-            .iter()
-            .map(|tab| tab.tmux_name.as_str())
-            .collect();
-        if !names.is_empty() {
-            writes.push(engine_cli::order_command(position, &names)?);
-        }
+    for (position, names) in order_writes(sessions) {
+        writes.push(engine_cli::order_command(position, &names)?);
         for name in names {
             writes.push(format!(
                 "{{ ! tmux has-session -t '={name}' 2>/dev/null || tmux set-option -t '={name}:' @drover_order {position}; }}"
@@ -839,9 +879,9 @@ mod tests {
         ));
         sessions.reverse();
         let command = order_command(&sessions).unwrap();
-        assert!(command.contains("set-option -t '=drv_web_bash_1:' @drover_order 1; } && "));
-        assert!(command.contains("set-option -t '=drv_web_claude_2:' @drover_order 1; } && "));
-        assert!(command.ends_with("set-option -t '=drv_api_bash_1:' @drover_order 2; }"));
+        assert!(command.contains("set-option -t '=drv_web_bash_1:' @drover_order 1000; } && "));
+        assert!(command.contains("set-option -t '=drv_web_claude_2:' @drover_order 1000; } && "));
+        assert!(command.ends_with("set-option -t '=drv_api_bash_1:' @drover_order 2000; }"));
         sessions[0].tabs[0].tmux_name = "main;id".to_string();
         assert!(order_command(&sessions).is_err());
     }
@@ -977,7 +1017,71 @@ mod tests {
             ordered("drv_web_claude_2", "", "/srv")
         ));
         let command = order_command(&sessions).unwrap();
-        assert!(command.contains("{ [ -z \"$e\" ] || \"$e\" order 1 drv_web_bash_1 drv_web_claude_2 2>/dev/null || :; } && { ! tmux has-session -t '=drv_web_bash_1' 2>/dev/null || "));
+        assert!(command.contains("{ [ -z \"$e\" ] || \"$e\" order 1000 drv_web_bash_1 drv_web_claude_2 2>/dev/null || :; } && { ! tmux has-session -t '=drv_web_bash_1' 2>/dev/null || "));
+    }
+
+    #[test]
+    fn a_rearranged_session_gives_each_tab_its_own_number() {
+        let sessions = listing(&format!(
+            "{}{}{}",
+            ordered("drv_web_bash_1", "1002", "/srv/first"),
+            ordered("drv_web_claude_2", "1001", "/srv/second"),
+            ordered("drv_api_bash_1", "2000", "/srv")
+        ));
+        assert_eq!(
+            order_writes(&sessions),
+            [
+                (1001, vec!["drv_web_claude_2"]),
+                (1002, vec!["drv_web_bash_1"]),
+                (2000, vec!["drv_api_bash_1"]),
+            ]
+        );
+        let command = order_command(&sessions).unwrap();
+        assert!(command.contains("\"$e\" order 1001 drv_web_claude_2 2>/dev/null"));
+        assert!(command.contains("\"$e\" order 1002 drv_web_bash_1 2>/dev/null"));
+        let mut hostile = sessions.clone();
+        hostile[0].tabs[1].tmux_name = "main;id".to_string();
+        assert!(order_command(&hostile).is_err());
+    }
+
+    #[test]
+    fn moving_a_tab_does_not_rename_its_session() {
+        let rows = format!(
+            "{}{}",
+            ordered("drv_auto--1_bash_1", "1002", "/srv/first"),
+            ordered("drv_auto--1_bash_2", "1001", "/srv/second")
+        );
+        let sessions = listing(&rows);
+        assert_eq!(sessions[0].label, "first");
+        assert_eq!(sessions[0].order, Some(1001));
+        assert_eq!(sessions[0].tabs[0].tmux_name, "drv_auto--1_bash_2");
+    }
+
+    #[test]
+    fn a_new_tab_lands_after_the_last_one() {
+        let together = listing(&format!(
+            "{}{}",
+            ordered("drv_web_bash_1", "3000", "/srv"),
+            ordered("drv_web_bash_2", "3000", "/srv")
+        ));
+        assert_eq!(next_order(&together, "web"), Some(3000));
+        let arranged = listing(&format!(
+            "{}{}",
+            ordered("drv_web_bash_1", "3002", "/srv"),
+            ordered("drv_web_bash_2", "3001", "/srv")
+        ));
+        assert_eq!(next_order(&arranged, "web"), Some(3003));
+        let full = listing(&format!(
+            "{}{}",
+            ordered("drv_web_bash_1", "3999", "/srv"),
+            ordered("drv_web_bash_2", "3001", "/srv")
+        ));
+        assert_eq!(next_order(&full, "web"), Some(3999));
+        assert_eq!(next_order(&arranged, "other"), None);
+        assert_eq!(
+            next_order(&listing(&ordered("drv_web_bash_1", "", "/srv")), "web"),
+            None
+        );
     }
 
     #[test]

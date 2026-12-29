@@ -8,6 +8,15 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
+- **Drag the tabs of a session to reorder them.** The tab lifts and follows the pointer, its
+  neighbours open its place, and that place is drawn. On a touch screen, press and hold a tab, then
+  move it; a quick swipe still scrolls the tab bar. With the keyboard, Alt + Left or Right moves the
+  focused tab one place.
+  - The order is kept on the machine that runs the session, as the order of the sessions is: another
+    device shows it at its next list, and it lasts as long as the session.
+  - Tried with preview data in a headless browser and in the test container only: not on Windows, in
+    the Linux application or on an Android phone.
+
 - **A notice when a session needs you and is not on screen.** When a session starts waiting for
   you, fails or finishes, one notice shows its state, its name and its machine, and for a wait what
   it waits for (permission, answer, sign-in). It never shows anything of the terminal.

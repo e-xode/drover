@@ -603,6 +603,16 @@ export function createMockBackend(search) {
       }
       sessions[machineId] = inOrder(sessions[machineId] || [], names, 'name')
     },
+    async tabsOrder(machineId, session, names) {
+      if (hidesSessions(machineId)) {
+        return fail(hidesSessions(machineId))
+      }
+      const target = (sessions[machineId] || []).find((item) => item.name === session)
+      if (!target) {
+        return fail('invalid_input')
+      }
+      target.tabs = inOrder(target.tabs, names, 'tmuxName')
+    },
     async machineRename(machineId, label) {
       const machine = machines.find((item) => item.id === machineId)
       machine.label = label

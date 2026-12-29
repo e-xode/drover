@@ -3,9 +3,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
+import { movedTo } from '../shared/dragGeometry'
+import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
 import { tabLabel } from '../shared/names'
+import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
+import { useDragSlot } from '../shared/useDragSlot'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
@@ -34,11 +38,58 @@ const settled = ref(false)
 let settleBound = null
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
-const opened = computed(() => openTabs(props.session.tabs, props.activeTab, { settled: settled.value }))
+const opened = computed(() => openTabs(byCreation(props.session.tabs), props.activeTab, { settled: settled.value }))
 const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
 const root = ref(null)
 const waiting = computed(() => waitingCount(fleet))
 const menuLabel = computed(() => (waiting.value > 0 ? t('sessions.menuWaiting', { count: waiting.value }, waiting.value) : t('sessions.menu')))
+
+const strip = ref(null)
+const slot = ref(null)
+const moved = ref('')
+const tabIds = () => props.session.tabs.map((tab) => tab.tmuxName)
+const drag = useDragSlot({
+  list: strip,
+  slot,
+  ids: () => tabIds().join(' '),
+  onDrop: reorder,
+  onSettle: (focused) => {
+    if (focused?.closest('.session-pane__body')) {
+      activePane.value?.focus?.()
+    }
+  }
+})
+const { lifted, gliding } = drag
+
+async function reorder(names) {
+  error.value = ''
+  try {
+    await actions.orderTabs(props.machine.id, props.session.name, names)
+  } catch (err) {
+    console.error(err)
+    error.value = t(errorKey(err))
+  }
+}
+
+async function shift(event, tab) {
+  const step = moveStep(event)
+  if (!step) {
+    return
+  }
+  event.preventDefault()
+  const names = tabIds()
+  const from = names.indexOf(tab.tmuxName)
+  const to = from + step
+  if (to < 0 || to >= names.length) {
+    return
+  }
+  moved.value = t('sessions.tabMoved', { tab: label(tab), position: to + 1, count: names.length })
+  reorder(movedTo(names, from, to))
+  await nextTick()
+  const button = strip.value?.querySelector(`[data-drag-id="${CSS.escape(tab.tmuxName)}"] .tab__select`)
+  button?.focus()
+  button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
 
 async function seeActiveTab() {
   await nextTick()
@@ -138,11 +189,26 @@ async function stop(tab) {
         <AppIcon name="menu" />
         <span v-if="waiting > 0" class="session-pane__pip" aria-hidden="true"></span>
       </button>
-      <div class="session-pane__tabs scroll-edge" role="tablist">
-        <div v-for="tab in session.tabs" :key="tab.tmuxName" class="tab" :class="{ 'tab--active': tab.tmuxName === activeTab }">
+      <div
+        ref="strip"
+        class="session-pane__tabs scroll-edge"
+        :class="{ 'session-pane__tabs--dragging': lifted, 'session-pane__tabs--gliding': gliding }"
+        role="tablist"
+        @click.capture="drag.filterClick"
+      >
+        <span ref="slot" class="session-pane__slot" aria-hidden="true"></span>
+        <div
+          v-for="tab in session.tabs"
+          :key="tab.tmuxName"
+          class="tab"
+          :class="{ 'tab--active': tab.tmuxName === activeTab, 'tab--lifted': tab.tmuxName === lifted }"
+          :data-drag-id="tab.tmuxName"
+          @pointerdown="(event) => drag.start(event, tab.tmuxName)"
+        >
           <InlineRename
             v-if="renaming === tab.tmuxName"
             class="tab__rename"
+            data-drag-block
             :value="label(tab)"
             :label="t('sessions.renameTab')"
             :maxlength="64"
@@ -159,13 +225,15 @@ async function stop(tab) {
             :aria-selected="tab.tmuxName === activeTab"
             @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
             @dblclick="renaming = tab.tmuxName"
+            @keydown="(event) => shift(event, tab)"
           >
             <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" :finished="finishedTabs(fleet, machine.id, [tab])" />
             <span class="tab__title">{{ label(tab) }}</span>
           </button>
-          <button class="tab__close" type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
+          <button class="tab__close" data-drag-block type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
         </div>
       </div>
+      <span class="visually-hidden" aria-live="polite">{{ moved }}</span>
       <div class="session-pane__add">
         <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
       </div>

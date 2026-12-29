@@ -589,6 +589,16 @@ async fn sessions_order(
 }
 
 #[tauri::command]
+async fn tabs_order(
+    drover: Shared<'_>,
+    machine_id: String,
+    session: String,
+    names: Vec<String>,
+) -> Result<(), CoreError> {
+    drover.tabs_order(&machine_id, &session, &names).await
+}
+
+#[tauri::command]
 async fn session_rename(
     drover: Shared<'_>,
     machine_id: String,
@@ -773,6 +783,7 @@ pub fn run() {
             machine_rename,
             machines_order,
             sessions_order,
+            tabs_order,
             session_rename,
             session_create,
             tab_create,

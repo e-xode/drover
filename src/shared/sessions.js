@@ -1,5 +1,7 @@
-function byIndex(a, b) {
-  return a.index - b.index || a.tmuxName.localeCompare(b.tmuxName)
+import { inOrder } from './order'
+
+export function byCreation(tabs) {
+  return [...tabs].sort((a, b) => a.index - b.index || a.tmuxName.localeCompare(b.tmuxName))
 }
 
 export function withKnownEngineTabs(listed, known) {
@@ -14,7 +16,8 @@ export function withKnownEngineTabs(listed, known) {
     }
     const target = sessions.find((item) => item.name === session.name)
     if (target) {
-      target.tabs = [...target.tabs, ...kept].sort(byIndex)
+      const before = session.tabs.map((tab) => tab.tmuxName)
+      target.tabs = inOrder([...target.tabs, ...kept], before, 'tmuxName')
     } else {
       sessions.splice(position, 0, { ...session, tabs: kept })
     }

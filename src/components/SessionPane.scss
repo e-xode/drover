@@ -42,6 +42,43 @@
     height: $tabbar-height + $scroll-grab-flat;
     margin-bottom: -$scroll-grab-flat;
     overflow: scroll hidden;
+    touch-action: pan-x;
+
+    &--dragging {
+      cursor: grabbing;
+
+      .tab__select {
+        cursor: grabbing;
+      }
+
+      .tab {
+        transition: transform $transition-fast;
+      }
+
+      .tab--lifted {
+        transition: none;
+      }
+
+      .session-pane__slot {
+        display: block;
+      }
+    }
+
+    &--gliding .tab--lifted {
+      transition: transform $transition-fast;
+    }
+  }
+
+  &__slot {
+    position: absolute;
+    top: $space-1;
+    bottom: $space-1 + $scroll-grab-flat;
+    left: 0;
+    display: none;
+    border: 1px solid $color-border-strong;
+    border-radius: $radius-small;
+    background: $color-bg;
+    pointer-events: none;
   }
 
   &__add {
@@ -81,6 +118,7 @@
   align-items: center;
   border-right: 1px solid $color-border;
   color: $color-text-muted;
+  user-select: none;
 
   &--active {
     position: relative;
@@ -99,6 +137,17 @@
       background: $color-text;
       content: '';
     }
+  }
+
+  &--lifted {
+    position: relative;
+    z-index: 2;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+    color: $color-text;
+    outline: 1px solid $color-border-strong;
+    outline-offset: -1px;
+    scale: $drag-lift-scale;
   }
 
   &__select {
@@ -155,6 +204,17 @@
       color: $color-danger;
       opacity: 1;
     }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-pane__tabs--dragging .tab,
+  .session-pane__tabs--gliding .tab--lifted {
+    transition: none;
+  }
+
+  .tab--lifted {
+    scale: none;
   }
 }
 

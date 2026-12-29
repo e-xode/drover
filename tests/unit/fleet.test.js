@@ -1049,3 +1049,63 @@ describe('keys under the screen lock of a phone', () => {
     expect(opened).toMatchObject({ state: 'ready', moveFailed: true, needsPassphrase: true, deviceLock: false })
   })
 })
+
+describe('the order of the tabs of a session', () => {
+  async function opened(search = '') {
+    const { state, api, actions } = setup(search, memory())
+    await actions.start()
+    await actions.refreshSessions('m1')
+    const names = () => state.sessions.m1.find((session) => session.name === 'api').tabs.map((tab) => tab.tmuxName)
+    return { state, api, actions, names }
+  }
+
+  it('is shown at once and read back from the machine', async () => {
+    const { actions, names } = await opened()
+    const [first, second] = names()
+    const saving = actions.orderTabs('m1', 'api', [second, first])
+    expect(names()).toEqual([second, first])
+    await saving
+    expect(names()).toEqual([second, first])
+  })
+
+  it('comes back when the machine refuses it', async () => {
+    const { api, actions, names } = await opened()
+    const before = names()
+    api.tabsOrder = async () => Promise.reject({ code: 'machine_busy' })
+    await expect(actions.orderTabs('m1', 'api', [...before].reverse())).rejects.toMatchObject({ code: 'machine_busy' })
+    expect(names()).toEqual(before)
+  })
+
+  it('writes two quick moves one after the other and keeps the last', async () => {
+    const { api, actions, names } = await opened()
+    const [first, second] = names()
+    const writes = counted(api, 'tabsOrder')
+    const forth = actions.orderTabs('m1', 'api', [second, first])
+    const back = actions.orderTabs('m1', 'api', [first, second])
+    await Promise.all([forth, back])
+    expect(writes.map((call) => call[2])).toEqual([
+      [second, first],
+      [first, second]
+    ])
+    expect(names()).toEqual([first, second])
+  })
+
+  it('holds while a list read before the write comes in', async () => {
+    const { api, actions, names } = await opened()
+    const [first, second] = names()
+    let release
+    const held = api.tabsOrder
+    api.tabsOrder = async (...args) => {
+      await new Promise((resolve) => {
+        release = resolve
+      })
+      return held(...args)
+    }
+    const saving = actions.orderTabs('m1', 'api', [second, first])
+    await actions.refreshSessions('m1')
+    expect(names()).toEqual([second, first])
+    release()
+    await saving
+    expect(names()).toEqual([second, first])
+  })
+})

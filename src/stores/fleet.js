@@ -51,6 +51,8 @@ let pollTimer = null
 export function createFleetActions(api = backend, state = fleet, storage = undefined, clock = Date.now) {
   const retries = {}
   const pendingOrder = {}
+  const pendingTabs = {}
+  const writing = {}
   const listing = {}
   const listingNext = {}
   const reconnecting = {}
@@ -59,7 +61,17 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function placed(machineId, sessions) {
     const names = pendingOrder[machineId]
-    return names ? inOrder(sessions, names, 'name') : sessions
+    const ordered = names ? inOrder(sessions, names, 'name') : sessions
+    return ordered.map((session) => {
+      const tabs = pendingTabs[selectionKey(machineId, session.name)]
+      return tabs ? { ...session, tabs: inOrder(session.tabs, tabs, 'tmuxName') } : session
+    })
+  }
+
+  function inTurn(machineId, write) {
+    const turn = (writing[machineId] || Promise.resolve()).then(write)
+    writing[machineId] = turn.catch((error) => console.error(error))
+    return turn
   }
 
   function refreshSessions(machineId) {
@@ -694,7 +706,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     pendingOrder[machineId] = names
     state.sessions[machineId] = placed(machineId, state.sessions[machineId] || [])
     try {
-      await api.sessionsOrder(machineId, names)
+      await inTurn(machineId, () => api.sessionsOrder(machineId, names))
     } catch (error) {
       delete pendingOrder[machineId]
       state.sessions[machineId] = inOrder(state.sessions[machineId] || [], previous, 'name')
@@ -702,6 +714,28 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     await refreshSessions(machineId)
     delete pendingOrder[machineId]
+  }
+
+  async function orderTabs(machineId, session, names) {
+    const key = selectionKey(machineId, session)
+    const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
+    const previous = (listed?.tabs || []).map((tab) => tab.tmuxName)
+    pendingTabs[key] = names
+    state.sessions[machineId] = placed(machineId, state.sessions[machineId] || [])
+    try {
+      await inTurn(machineId, () => api.tabsOrder(machineId, session, names))
+    } catch (error) {
+      if (pendingTabs[key] === names) {
+        pendingTabs[key] = previous
+        state.sessions[machineId] = placed(machineId, state.sessions[machineId] || [])
+        delete pendingTabs[key]
+      }
+      throw error
+    }
+    await refreshSessions(machineId)
+    if (pendingTabs[key] === names) {
+      delete pendingTabs[key]
+    }
   }
 
   async function renameSession(machineId, session, name) {
@@ -813,6 +847,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     renameSession,
     orderMachines,
     orderSessions,
+    orderTabs,
     trustHostKey,
     refreshSessions,
     linkLost,

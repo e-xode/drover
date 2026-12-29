@@ -1245,22 +1245,40 @@ impl Drover {
                 .position(|name| *name == session.name)
                 .unwrap_or(names.len())
         });
+        self.write_order(machine_id, &sessions).await
+    }
+
+    pub async fn tabs_order(
+        &self,
+        machine_id: &str,
+        session: &str,
+        names: &[String],
+    ) -> Result<(), CoreError> {
+        let mut sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
+        let Some(arranged) = sessions.iter_mut().find(|known| known.name == session) else {
+            return Err(CoreError::InvalidInput("session".to_string()));
+        };
+        arranged.tabs.sort_by_key(|tab| {
+            names
+                .iter()
+                .position(|name| *name == tab.tmux_name)
+                .unwrap_or(names.len())
+        });
+        self.write_order(machine_id, &sessions).await
+    }
+
+    async fn write_order(&self, machine_id: &str, sessions: &[Session]) -> Result<(), CoreError> {
         if let Way::Asked(asker) = self.way(machine_id).await? {
-            let mut requests = Vec::new();
-            for (position, session) in (1..).zip(&sessions) {
-                let names: Vec<&str> = session
-                    .tabs
-                    .iter()
-                    .map(|tab| tab.tmux_name.as_str())
-                    .collect();
-                requests.push(ask::order(position, &names)?);
-            }
+            let requests = tmux::order_writes(sessions)
+                .into_iter()
+                .map(|(position, names)| ask::order(position, &names))
+                .collect::<Result<Vec<_>, _>>()?;
             let replies = asker.ask(requests).await?;
             return replies
                 .into_iter()
                 .try_for_each(|reply| ask::accepted(reply).map(drop));
         }
-        let command = tmux::order_command(&sessions)?;
+        let command = tmux::order_command(sessions)?;
         tmux::refusal(&self.run(machine_id, &command).await?)
     }
 
@@ -1306,7 +1324,7 @@ impl Drover {
             .map(|tab| tab.directory.clone());
         let index = tmux::next_index(&existing, session);
         let name = tmux_name(session, kind, index)?;
-        let order = current.and_then(|s| s.order);
+        let order = tmux::next_order(&existing, session);
         self.start_tab(machine_id, name, directory.as_deref(), order, cols, rows)
             .await
     }
@@ -1346,6 +1364,7 @@ impl Drover {
                     engine: true,
                     state: None,
                     pid: None,
+                    order,
                 }),
             };
         }
@@ -1371,6 +1390,7 @@ impl Drover {
             engine: !tmux::started_in_tmux(&output),
             state: None,
             pid: None,
+            order,
         })
     }
 
