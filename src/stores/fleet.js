@@ -3,7 +3,7 @@ import { backend } from '../backend'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { normalizeError } from '../shared/errors'
 import { IMPORT_KEY, keySource } from '../shared/keys'
-import { readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
+import { isSkipRemembered, readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
 import { retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
 import { inOrder } from '../shared/order'
@@ -208,8 +208,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   function adoptKey(key) {
     state.key = key
     state.keyError = null
-    if (key.state !== 'missing') {
-      writeKeySkipped(false, storage)
+    if (readKeySkipped(storage) !== key.state) {
+      writeKeySkipped('', storage)
     }
   }
 
@@ -262,12 +262,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function start() {
-    state.startupError = null
-    state.keyError = null
+    let keyAsked = false
     try {
       await readAppearance()
+      keyAsked = true
       await readKey()
-      state.keySkipped = state.key.state === 'missing' && readKeySkipped(storage)
+      state.startupError = null
+      state.keySkipped = readKeySkipped(storage) === state.key.state
       if (passesKeyGate()) {
         await listMachines()
         state.ready = true
@@ -275,6 +276,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       }
     } catch (error) {
       state.startupError = normalizeError(error)
+      if (!keyAsked) {
+        state.keyError = null
+      }
     }
     state.ready = true
   }
@@ -289,8 +293,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function skipKey() {
-    if (state.key.state === 'missing' && !state.keyError) {
-      writeKeySkipped(true, storage)
+    if (!state.keyError && isSkipRemembered(state.key.state)) {
+      writeKeySkipped(state.key.state, storage)
     }
     state.keySkipped = true
     state.startupError = null
@@ -314,7 +318,15 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     await reloadMachines()
   }
 
-  async function importKey(request) {
+  async function stillInState(expected) {
+    await readKey()
+    return state.key.state === expected
+  }
+
+  async function importKey(request, expected = '') {
+    if (expected && !(await stillInState(expected))) {
+      throw { code: 'key_exists', message: 'the key changed since it was shown' }
+    }
     adoptKey(await api.keyImport(request))
     state.status = {}
     await reloadMachines()

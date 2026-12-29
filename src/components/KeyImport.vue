@@ -21,6 +21,7 @@ const refusal = ref('')
 const busy = ref(false)
 const error = ref('')
 
+const leftover = computed(() => fleet.key.state === 'unreadable')
 const mismatch = computed(() => repeat.value !== '' && repeat.value !== passphrase.value)
 const blocked = computed(
   () =>
@@ -39,16 +40,21 @@ async function submit() {
   busy.value = true
   refusal.value = ''
   error.value = ''
+  const shown = leftover.value ? fleet.key.state : ''
   try {
-    await actions.importKey({
-      path: path.value,
-      filePassphrase: filePassphrase.value,
-      passphrase: fleet.key.needsPassphrase ? passphrase.value : null,
-      replace: props.replacing
-    })
+    await actions.importKey(
+      {
+        path: path.value,
+        filePassphrase: filePassphrase.value,
+        passphrase: fleet.key.needsPassphrase ? passphrase.value : null,
+        replace: props.replacing
+      },
+      shown
+    )
     emit('done')
   } catch (err) {
     console.error(err)
+    confirmed.value = false
     refusal.value = normalizeError(err).code
     error.value = t(errorKey(err))
   }
@@ -78,7 +84,7 @@ async function submit() {
 
     <label v-if="replacing" class="key-import__choice">
       <input v-model="confirmed" type="checkbox" />
-      <span>{{ t('key.replaceConfirm') }}</span>
+      <span>{{ t(leftover ? 'key.replaceEntryConfirm' : 'key.replaceConfirm') }}</span>
     </label>
 
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
+import { isKeychainSilent, keyStanding } from '../shared/keys'
 import { actions, fleet } from '../stores/fleet'
 import KeyImport from './KeyImport.vue'
 
@@ -10,6 +11,7 @@ const MIN_PASSPHRASE = 8
 const props = defineProps({
   gate: { type: Boolean, default: false }
 })
+const emit = defineEmits(['cancel'])
 const mode = defineModel('mode', { type: String, default: 'form' })
 const { t } = useI18n()
 const passphrase = ref('')
@@ -18,21 +20,25 @@ const busy = ref(false)
 const error = ref('')
 
 const state = computed(() => fleet.key.state)
-const replacing = computed(() => mode.value === 'replace')
-const creating = computed(() => state.value === 'missing' || replacing.value)
+const silent = computed(() => isKeychainSilent(fleet.keyError))
+const absent = computed(() => keyStanding(fleet.key, fleet.keyError) === 'none')
+const leftover = computed(() => state.value === 'unreadable')
+const offering = computed(() => props.gate && absent.value && mode.value === 'form')
+const creating = computed(() => absent.value && !offering.value)
 const unlocking = computed(() => state.value === 'locked')
+const ownKeys = computed(() => fleet.key.canImport)
+const inKeychain = computed(() => fleet.key.storage === 'keyring')
 const asksPassphrase = computed(() => fleet.key.needsPassphrase && (creating.value || unlocking.value))
 const mismatch = computed(() => creating.value && repeat.value !== '' && repeat.value !== passphrase.value)
 const blocked = computed(
   () => busy.value || (asksPassphrase.value && (passphrase.value.length < MIN_PASSPHRASE || (creating.value && repeat.value !== passphrase.value)))
 )
-const offersImport = computed(() => fleet.key.canImport && !(props.gate && state.value === 'missing'))
-const hint = computed(() => (fleet.key.canImport && !fleet.key.needsPassphrase ? 'key.skipHint' : 'key.skipHintLater'))
-const submitLabel = computed(() => {
-  if (replacing.value) {
-    return 'key.replaceNewSubmit'
+const offersImport = computed(() => fleet.key.canImport && (!props.gate || (creating.value && leftover.value)))
+const continueLabel = computed(() => {
+  if (ownKeys.value) {
+    return 'key.continueOwn'
   }
-  return { missing: 'key.create', locked: 'key.unlock' }[state.value] || 'key.replaceNew'
+  return leftover.value ? 'key.continueNone' : 'key.later'
 })
 
 function show(next) {
@@ -44,7 +50,7 @@ function show(next) {
 
 async function readAgain() {
   try {
-    await actions.refreshKey()
+    await (fleet.startupError ? actions.start() : actions.refreshKey())
   } catch (err) {
     console.error(err)
   }
@@ -68,25 +74,44 @@ async function refused(err) {
   }
 }
 
-async function submit() {
-  if (state.value === 'unreadable' && !replacing.value) {
-    show('replace')
-    return
-  }
+async function attempt(change) {
   busy.value = true
   error.value = ''
   try {
-    if (creating.value) {
-      await actions.createKey(fleet.key.needsPassphrase ? passphrase.value : null, replacing.value)
-    } else {
-      await actions.unlockKey(passphrase.value)
-    }
+    await change()
     show('form')
   } catch (err) {
     console.error(err)
     await refused(err)
   }
   busy.value = false
+}
+
+function create() {
+  return attempt(() => actions.createKey(fleet.key.needsPassphrase ? passphrase.value : null, leftover.value))
+}
+
+function begin() {
+  if (leftover.value || fleet.key.needsPassphrase) {
+    show('create')
+    return null
+  }
+  return create()
+}
+
+function submit() {
+  if (offering.value) {
+    return null
+  }
+  return creating.value ? create() : attempt(() => actions.unlockKey(passphrase.value))
+}
+
+function leave() {
+  if (props.gate) {
+    show('form')
+  } else {
+    emit('cancel')
+  }
 }
 
 function skip() {
@@ -96,19 +121,42 @@ function skip() {
 
 <template>
   <div v-if="fleet.keyError" class="key-setup" :class="{ 'key-setup--gate': gate }">
-    <p class="error-text" role="alert">{{ t(errorKey(fleet.keyError)) }}</p>
-    <p class="muted">{{ t('key.storeUnavailable') }}</p>
+    <p v-if="silent" class="key-setup__intro">{{ t('key.keychainIntro') }}</p>
+    <template v-else>
+      <p class="error-text" role="alert">{{ t(errorKey(fleet.keyError)) }}</p>
+      <p class="muted">{{ t('key.storeUnavailable') }}</p>
+    </template>
     <div class="key-setup__actions">
-      <button class="button" type="button" :disabled="busy" @click="retry">{{ t('common.retry') }}</button>
+      <button class="button button--primary" type="button" :disabled="busy" @click="retry">{{ t('common.retry') }}</button>
+      <button v-if="gate" class="button" type="button" :disabled="busy" @click="skip">{{ t('key.continueWithout') }}</button>
     </div>
+    <p v-if="gate && silent" class="muted key-setup__hint">{{ t('key.keychainHint') }}</p>
   </div>
-  <KeyImport v-else-if="mode === 'import'" :replacing="state !== 'missing'" @done="show('form')" @cancel="show('form')" />
+  <KeyImport v-else-if="mode === 'import'" :replacing="state !== 'missing'" @done="show('form')" @cancel="show(gate ? 'create' : 'form')" />
+  <div v-else-if="offering" class="key-setup key-setup--gate">
+    <p v-if="leftover" class="key-setup__intro">{{ t(inKeychain ? 'key.entryKeychain' : 'key.entryStorage') }} {{ t(ownKeys ? 'key.entryHarmless' : 'key.entryHarmlessOnly') }}</p>
+    <p v-else class="key-setup__intro">{{ t(ownKeys ? 'key.offerIntro' : 'key.offerIntroOnly') }}</p>
+    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <div class="key-setup__actions">
+      <template v-if="leftover">
+        <button class="button button--primary" type="button" :disabled="busy" @click="skip">{{ t(continueLabel) }}</button>
+        <button class="button" type="button" :disabled="busy" @click="begin">{{ t('key.createDrover') }}</button>
+      </template>
+      <template v-else>
+        <button class="button button--primary" type="button" :disabled="busy" @click="begin">{{ t('key.createDrover') }}</button>
+        <button class="button" type="button" :disabled="busy" @click="skip">{{ t(continueLabel) }}</button>
+      </template>
+    </div>
+    <p class="muted key-setup__hint">{{ t('key.offerHint') }}</p>
+  </div>
   <form v-else class="key-setup" :class="{ 'key-setup--gate': gate }" @submit.prevent="submit">
-    <p v-if="replacing" class="key-setup__intro">{{ t('key.replaceNewConfirm') }}</p>
-    <p v-else-if="state === 'missing'" class="key-setup__intro">{{ t('key.createIntro') }}</p>
-    <p v-else-if="state === 'locked'" class="key-setup__intro">{{ t('key.unlockIntro') }}</p>
-    <p v-else class="key-setup__intro">{{ t('key.unreadableIntro') }}</p>
-    <p v-if="creating" class="muted">{{ fleet.key.needsPassphrase ? t('key.createPassphrase') : t('key.createKeyring') }}</p>
+    <template v-if="creating">
+      <p class="key-setup__intro">{{ t('key.createIntro') }}</p>
+      <p v-if="fleet.key.needsPassphrase" class="muted">{{ t('key.createPassphrase') }}</p>
+      <p v-else class="muted">{{ t(leftover ? 'key.createOverKeychain' : 'key.createKeyring') }}</p>
+      <p v-if="leftover && fleet.key.needsPassphrase" class="muted">{{ t('key.overEntry') }}</p>
+    </template>
+    <p v-else class="key-setup__intro">{{ t('key.unlockIntro') }}</p>
 
     <div v-if="asksPassphrase" class="key-setup__fields">
       <label class="field">
@@ -125,17 +173,11 @@ function skip() {
 
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <div class="key-setup__actions">
-      <template v-if="replacing">
-        <button class="button" type="button" :disabled="busy" @click="show('form')">{{ t('common.back') }}</button>
-        <button class="button button--danger" type="submit" :disabled="blocked">{{ t(submitLabel) }}</button>
-      </template>
-      <template v-else>
-        <button class="button button--primary" type="submit" :disabled="blocked">{{ t(submitLabel) }}</button>
-        <button v-if="offersImport" class="button" type="button" :disabled="busy" @click="show('import')">{{ t('key.importAction') }}</button>
-        <button v-if="gate" class="button button--ghost key-setup__skip" type="button" :disabled="busy" @click="skip">{{ t('key.skip') }}</button>
-      </template>
+      <button class="button button--primary" type="submit" :disabled="blocked">{{ t(creating ? 'key.create' : 'key.unlock') }}</button>
+      <button v-if="offersImport" class="button" type="button" :disabled="busy" @click="show('import')">{{ t('key.importAction') }}</button>
+      <button v-if="gate && unlocking" class="button" type="button" :disabled="busy" @click="skip">{{ t('key.continueOnce') }}</button>
+      <button v-else class="button" type="button" :disabled="busy" @click="leave">{{ t(gate ? 'common.back' : 'common.cancel') }}</button>
     </div>
-    <p v-if="gate && state === 'missing'" class="muted key-setup__hint">{{ t(hint) }}</p>
   </form>
 </template>
 

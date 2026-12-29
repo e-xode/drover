@@ -10,7 +10,7 @@ import PrivacyDialog from './PrivacyDialog.vue'
 const { t } = useI18n()
 const mode = ref('form')
 const privacy = ref(false)
-const title = computed(() => (fleet.keyError ? 'key.dialogTitle' : keySetupTitle(fleet.key.state, mode.value)))
+const title = computed(() => keySetupTitle(fleet.key.state, mode.value, { offer: true, keyError: fleet.keyError }))
 </script>
 
 <template>

@@ -6,6 +6,44 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Drover's own key is optional, and start-up says what is true.** The first screen asks
+  "A key for Drover?" once: create one, or continue with your own keys. The choice is kept and the
+  screen does not come back.
+  - When the system keychain (or Drover's storage) holds a Drover entry that cannot be read as a
+    key, most likely left by a creation that did not complete in a version before 0.10.2, the
+    screen no longer says "The stored key cannot be read" in front of every start: it says that
+    Drover has no usable key, "Continue with my keys" is the first button, and that choice is
+    kept too. Continuing writes and deletes nothing: the entry stays where it is until you ask
+    for a Drover key, created or imported, which takes its place after a confirmation that says
+    that, if the entry was a key, machines that accepted it will refuse Drover.
+  - When the storage of the key does not answer (most often a locked or stopped system
+    keychain), the screen says so, without red, and offers "Retry" and "Continue without
+    Drover's key" only: nothing there creates or replaces a key. That choice lasts until Drover
+    is closed, and remote machines cannot connect meanwhile.
+  - A key behind a passphrase is asked for as before; "Continue without the key this time" is
+    now a button, and the start-up screen no longer offers to replace that key.
+  - A machine set to Drover's key when there is none says so under its name, without red, with
+    "Choose a key" and "Create Drover's key". A locked key or a storage that does not answer
+    stays red, and so does any failure of a machine that has its own key.
+  - A choice to skip made in an earlier version is kept. If the application's own storage is
+    cleared, the screen shows once more and nothing else is lost.
+  - Tried in the preview interface and by the unit tests only: not on a real system keychain,
+    and not on a computer that holds such an entry.
+
+### Added
+
+- **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
+  keychain not answering) with one button: create it, show its public key, unlock it or retry.
+
+### Fixed
+
+- **The find bar of the system's web view no longer opens over Drover.** Ctrl+F, Ctrl+G and F3,
+  with or without Shift, opened it when the focus was outside the terminal. The keys still reach
+  the program in the terminal. Not tried on Windows: checked in the preview interface, in
+  Chromium on Linux, where the terminal still received the keys.
+
 ## [0.15.0] - 2026-12-28
 
 ### Added

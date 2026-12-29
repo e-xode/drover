@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
+import { machineKeyNeed } from '../shared/keys'
 import { isOffline } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
 import { moved } from '../shared/order'
@@ -128,9 +129,12 @@ function open(machineId, session) {
   emit('navigate')
 }
 
-function lacksDeviceKey(machineId) {
-  const code = errorOf(machineId)?.code
-  return ['key_missing', 'key_locked'].includes(code) || (code === 'key_store' && fleet.key.state !== 'ready')
+function keyNeedOf(machine) {
+  return machine.local ? '' : machineKeyNeed(errorOf(machine.id)?.code, fleet.key, fleet.keyError, machine.key)
+}
+
+function errorTextOf(machine) {
+  return keyNeedOf(machine) === 'silent' ? 'key.keychainTitle' : errorKey(errorOf(machine.id))
 }
 
 function errorOf(machineId) {
@@ -197,8 +201,11 @@ function frontState(machineId) {
   return isLost(machineId) ? null : machineState(fleet, machineId)
 }
 
-function dotOf(machineId) {
-  return isLost(machineId) ? 'error' : fleet.status[machineId]?.state || 'idle'
+function dotOf(machine) {
+  if (isLost(machine.id)) {
+    return 'error'
+  }
+  return keyNeedOf(machine) === 'none' ? 'idle' : fleet.status[machine.id]?.state || 'idle'
 }
 
 function offlineLabel(machine) {
@@ -237,7 +244,7 @@ function offlineLabel(machine) {
           <span v-if="!isRenaming(machine.id)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, MACHINES, machine.id)"><AppIcon name="grip" /></span>
           <span class="machine__slot">
             <StateMark v-if="frontState(machine.id)" :name="frontState(machine.id)" />
-            <span v-else class="machine__dot" :class="`machine__dot--${dotOf(machine.id)}`" aria-hidden="true"></span>
+            <span v-else class="machine__dot" :class="`machine__dot--${dotOf(machine)}`" aria-hidden="true"></span>
           </span>
           <InlineRename
             v-if="isRenaming(machine.id)"
@@ -271,16 +278,23 @@ function offlineLabel(machine) {
 
         <p v-if="isBusy(machine.id)" class="machine__hint muted">{{ t('machines.slow') }}</p>
 
-        <div v-if="errorOf(machine.id) && !isLost(machine.id)" class="machine__notice" role="alert">
-          <p class="error-text">{{ t(errorKey(errorOf(machine.id))) }}</p>
+        <div v-if="keyNeedOf(machine) === 'none' && !isLost(machine.id)" class="machine__notice">
+          <p>{{ t('key.machineNone') }}</p>
+          <div class="machine__actions">
+            <button class="button" type="button" @click="emit('edit-machine', machine)">{{ t('key.choose') }}</button>
+            <button class="button" type="button" @click="emit('set-up-key')">{{ t('key.createDroverKey') }}</button>
+          </div>
+        </div>
+        <div v-else-if="errorOf(machine.id) && !isLost(machine.id)" class="machine__notice" role="alert">
+          <p class="error-text">{{ t(errorTextOf(machine)) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
           <div class="machine__actions">
             <button v-if="!machine.local && ['host_key_changed', 'host_key_unknown'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('review-host-key', machine)">
               {{ t('machines.hostKeyReview') }}
             </button>
             <template v-else>
-              <button v-if="!machine.local && lacksDeviceKey(machine.id)" class="button" type="button" @click="emit('set-up-key')">
-                {{ t('key.setUpDevice') }}
+              <button v-if="keyNeedOf(machine) === 'locked'" class="button" type="button" @click="emit('set-up-key')">
+                {{ t('key.unlock') }}
               </button>
               <button v-if="!machine.local && ['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                 {{ t('machines.fix') }}

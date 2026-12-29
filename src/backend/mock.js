@@ -132,6 +132,7 @@ export function createMockBackend(search) {
   }
   const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params) }
   const canImport = params.get('import') !== 'off'
+  const ownKey = params.get('keys') === 'own' ? 'id_work' : ''
   const machines = params.has('empty')
     ? []
     : [
@@ -277,7 +278,10 @@ export function createMockBackend(search) {
     return code && !['engine_required', 'engine_unusable'].includes(code) ? code : null
   }
 
-  const storedKeys = []
+  const storedKeys = ownKey ? [{ name: ownKey, publicKey: IMPORTED_KEY, installCommand: installLine(IMPORTED_KEY) }] : []
+  machines.forEach((listed) => {
+    listed.key = ownKey
+  })
 
   function installLine(publicKey) {
     return `printf '\\n%s\\n' '${publicKey}' >> ~/.ssh/authorized_keys && echo "Drover: key added for $(id -un)"`
