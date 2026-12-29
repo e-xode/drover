@@ -20,7 +20,7 @@ on:
         type: boolean
         default: true
       android:
-        description: Build the Android package and app bundle (signed with a test key, never built on a tag)
+        description: Build the Android package and app bundle (signed with a test key; only a version tag signs with the release key)
         type: boolean
         default: true
   push:
@@ -529,14 +529,17 @@ jobs:
   android:
     needs: [version, engine-windows, engine-windows-sign]
     if: >-
-      ${{ !cancelled() && (inputs.android) && needs.version.result == 'success'
+      ${{ !cancelled() && ((github.event_name == 'push' && vars.ANDROID_RELEASE_CERTIFICATE_SHA256 != '') || inputs.android)
+      && needs.version.result == 'success'
       && needs.engine-windows.result == 'success'
       && (needs.engine-windows-sign.result == 'success'
       || (needs.engine-windows-sign.result == 'skipped' && github.event_name != 'push' && !inputs.sign)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      SIGN: ${{ inputs.sign }}
+      SIGN: ${{ github.event_name == 'push' || inputs.sign }}
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -581,6 +584,16 @@ jobs:
           DROVER_MIN_FREE_GB: '4'
           DROVER_WINDOWS_ENGINE_DIR: ${{ runner.temp }}/windows-engine
           DROVER_WINDOWS_ENGINE_SHA256: ${{ steps.carried.outputs.sha256 }}
+      - name: Announce the package, signed with a test key, that a release signs again
+        id: package
+        shell: bash
+        run: |
+          package="artifacts/android/drover-$VERSION-aarch64-testkey.apk"
+          [ -f "$package" ] && [ ! -L "$package" ] && [ -s "$package" ] || { echo "expected $package"; exit 1; }
+          sha256sum -- "$package"
+          echo "sha256=$(sha256sum -- "$package" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        env:
+          VERSION: ${{ needs.version.outputs.number }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: drover-android-${{ needs.version.outputs.number }}-testkey${{ env.SIGN != 'true' && '-unsigned' || '' }}
@@ -589,9 +602,72 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  android-sign:
+    name: android signed
+    needs: [version, android]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.version.result == 'success' && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      sha256: ${{ steps.sign.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: drover-android-${{ needs.version.outputs.number }}-testkey
+          path: built
+      - name: Sign the package this run built with the release key, and check who signed it
+        id: sign
+        shell: bash
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "version $VERSION is not of the form X.Y.Z"
+          [[ "$CERTIFICATE" =~ ^[0-9a-f]{64}$ ]] || refuse "the variable ANDROID_RELEASE_CERTIFICATE_SHA256 is not a SHA-256 in lower case"
+          built="built/drover-$VERSION-aarch64-testkey.apk"
+          [ -f "$built" ] && [ ! -L "$built" ] && [ -s "$built" ] || refuse "the Android artifact holds no $built"
+          [[ "$BUILT_SHA256" =~ ^[0-9a-f]{64}$ ]] && [ "$(sha256sum -- "$built" | cut -d' ' -f1)" = "$BUILT_SHA256" ] || refuse "not the package built by this run"
+          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] || refuse "the secrets of the Android release key are empty"
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          [ -x "$tools/apksigner" ] && [ -x "$tools/aapt2" ] || refuse "no Android build-tools on this runner"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          keys="$RUNNER_TEMP/android-key"
+          install -d -m 700 "$keys"
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077; printf '%s' "$KEYSTORE" | base64 -d > "$keys/release.jks"; printf '%s' "$PASSWORD" > "$keys/password")
+          mkdir signed
+          signed="signed/Drover_${VERSION}_arm64.apk"
+          "$tools/apksigner" sign --ks "$keys/release.jks" --ks-key-alias drover --ks-pass "file:$keys/password" --out "$signed" "$built"
+          rm -rf "$keys" "$signed.idsig"
+          signers="$("$tools/apksigner" verify --print-certs "$signed" | sed -n 's/^Signer .*certificate SHA-256 digest: //p')"
+          [ "$signers" = "$CERTIFICATE" ] || refuse "the package is not signed by the release key alone"
+          badge="$("$tools/aapt2" dump badging "$signed" | sed -n 1p)"
+          [[ "$badge" == "package: name='dev.exode.drover' versionCode='"*"' versionName='$VERSION' "* ]] || refuse "the package is not dev.exode.drover $VERSION"
+          [ "$(ls -A signed)" = "Drover_${VERSION}_arm64.apk" ] || refuse "more than the signed package was written"
+          sha256sum -- "$signed"
+          echo "sha256=$(sha256sum -- "$signed" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "Android package signed by the certificate $CERTIFICATE" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          VERSION: ${{ needs.version.outputs.number }}
+          BUILT_SHA256: ${{ needs.android.outputs.sha256 }}
+          CERTIFICATE: ${{ vars.ANDROID_RELEASE_CERTIFICATE_SHA256 }}
+          KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drover-android-${{ needs.version.outputs.number }}
+          path: signed/*.apk
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   publish:
-    if: github.event_name == 'push'
-    needs: [version, engine-windows-sign, windows-sign, linux]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.version.result == 'success'
+      && needs.engine-windows-sign.result == 'success' && needs.windows-sign.result == 'success'
+      && needs.linux.result == 'success'
+      && (needs.android-sign.result == 'success'
+      || (needs.android-sign.result == 'skipped' && vars.ANDROID_RELEASE_CERTIFICATE_SHA256 == '')) }}
+    needs: [version, engine-windows-sign, windows-sign, linux, android-sign]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -599,6 +675,7 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.version.outputs.number }}
+      ANDROID: ${{ needs.android-sign.result == 'success' }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -612,6 +689,11 @@ jobs:
         with:
           name: drover-notes-${{ needs.version.outputs.number }}
           path: built/notes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.android-sign.result == 'success'
+        with:
+          name: drover-android-${{ needs.version.outputs.number }}
+          path: built/android
       - name: The files are the ones this run built and announced, and nothing else
         shell: bash
         run: |
@@ -622,19 +704,19 @@ jobs:
           [ "$TAG" = "v$VERSION" ] || refuse "tag $TAG, built version $VERSION"
           setup="Drover_${VERSION}_x64-setup.exe"
           deb="Drover_${VERSION}_amd64.deb"
-          appimage="Drover_${VERSION}_amd64.AppImage"
           rpm="Drover-${VERSION}-1.x86_64.rpm"
           holds_only built/windows "$setup" || refuse "the Windows artifact does not hold $setup alone"
-          holds_only built/linux "$deb" "$appimage" "$rpm" SHA256SUMS || refuse "the Linux artifact does not hold $deb, $appimage, $rpm and SHA256SUMS alone"
+          apk="Drover_${VERSION}_arm64.apk"
+          holds_only built/linux "$deb" "$rpm" SHA256SUMS || refuse "the Linux artifact does not hold $deb, $rpm and SHA256SUMS alone"
           holds_only built/notes RELEASE_NOTES.md || refuse "the notes artifact does not hold RELEASE_NOTES.md alone"
-          for file in "built/windows/$setup" "built/linux/$deb" "built/linux/$appimage" "built/linux/$rpm" built/linux/SHA256SUMS built/notes/RELEASE_NOTES.md; do
+          for file in "built/windows/$setup" "built/linux/$deb" "built/linux/$rpm" built/linux/SHA256SUMS built/notes/RELEASE_NOTES.md; do
             [ -f "$file" ] && [ ! -L "$file" ] && [ -s "$file" ] || refuse "$file is not a file with content"
           done
           announced "built/windows/$setup" "$WINDOWS_SHA256" || refuse "not the installer signed by this run"
           announced built/linux/SHA256SUMS "$LINUX_SUMS_SHA256" || refuse "not the checksum list of the Linux build of this run"
           announced built/notes/RELEASE_NOTES.md "$NOTES_SHA256" || refuse "not the release notes written by this run"
           listed="$(sed -E 's/^[0-9a-f]{64} [ *]//' built/linux/SHA256SUMS | LC_ALL=C sort)"
-          [ "$listed" = "$(printf '%s\n' "$deb" "$appimage" "$rpm" | LC_ALL=C sort)" ] || refuse "the Linux checksum list does not name the three packages alone"
+          [ "$listed" = "$(printf '%s\n' "$deb" "$rpm" | LC_ALL=C sort)" ] || refuse "the Linux checksum list does not name the two packages alone"
           (cd built/linux && sha256sum --check --strict SHA256SUMS)
           [[ "$ENGINE_WINDOWS_SHA256" =~ ^[0-9a-f]{64}$ ]] || refuse "this run announced no signed Windows engine"
           dpkg-deb -x "built/linux/$deb" unpacked
@@ -642,18 +724,35 @@ jobs:
           grep -qaF -- "$ENGINE_WINDOWS_SHA256" unpacked/usr/bin/drover || refuse "the application of $deb does not carry the Windows engine signed by this run"
           rm -rf unpacked
           mkdir release
-          cp -- "built/windows/$setup" "built/linux/$deb" "built/linux/$appimage" "built/linux/$rpm" release/
+          case "$ANDROID" in
+            true)
+              holds_only built/android "$apk" || refuse "the Android artifact does not hold $apk alone"
+              [ -f "built/android/$apk" ] && [ ! -L "built/android/$apk" ] && [ -s "built/android/$apk" ] || refuse "built/android/$apk is not a file with content"
+              announced "built/android/$apk" "$ANDROID_SHA256" || refuse "not the Android package signed by this run with the release key"
+              ;;
+            false)
+              [ ! -e built/android ] || refuse "an Android package is here and this run signed none with the release key"
+              ;;
+            *) refuse "whether this release carries Android is not known" ;;
+          esac
+          cp -- "built/windows/$setup" "built/linux/$deb" "built/linux/$rpm" release/
           cd release
           sha256sum -- "$setup" > SHA256SUMS-windows
-          sha256sum -- "$appimage" "$deb" "$rpm" > SHA256SUMS-linux
+          sha256sum -- "$deb" "$rpm" > SHA256SUMS-linux
           sha256sum --check --strict SHA256SUMS-windows
           sha256sum --check --strict SHA256SUMS-linux
+          if [ "$ANDROID" = "true" ]; then
+            cp -- "../built/android/$apk" .
+            sha256sum -- "$apk" > SHA256SUMS-android
+            sha256sum --check --strict SHA256SUMS-android
+          fi
           ls -l
         env:
           WINDOWS_SHA256: ${{ needs.windows-sign.outputs.sha256 }}
           LINUX_SUMS_SHA256: ${{ needs.linux.outputs.sums_sha256 }}
           ENGINE_WINDOWS_SHA256: ${{ needs.engine-windows-sign.outputs.sha256 }}
           NOTES_SHA256: ${{ needs.version.outputs.notes_sha256 }}
+          ANDROID_SHA256: ${{ needs.android-sign.outputs.sha256 }}
       - name: Fill a draft that only this workflow wrote, read it back, then publish it
         shell: bash
         run: |
@@ -698,7 +797,9 @@ jobs:
 
           cd release
           files=(*)
-          [ "${#files[@]}" = 6 ] || refuse "expected six files to publish, found ${#files[@]}"
+          named=("Drover_${VERSION}_x64-setup.exe" "Drover_${VERSION}_amd64.deb" "Drover-${VERSION}-1.x86_64.rpm" SHA256SUMS-windows SHA256SUMS-linux)
+          [ "$ANDROID" != "true" ] || named+=("Drover_${VERSION}_arm64.apk" SHA256SUMS-android)
+          [ "$(printf '%s\n' "${files[@]}" | LC_ALL=C sort)" = "$(printf '%s\n' "${named[@]}" | LC_ALL=C sort)" ] || refuse "the files to publish are not the ${#named[@]} of this release: ${files[*]}"
           still_our_draft || refuse "release $TAG is no longer the draft of this workflow"
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber -- "${files[@]}"
 
@@ -707,13 +808,35 @@ jobs:
           done | LC_ALL=C sort)"
           attached="$(gh api "$api/releases/$id" -q '.assets[] | [.name, .size, .digest, .state] | @tsv' | LC_ALL=C sort)"
           printf '%s\n' "$attached"
-          [ "$attached" = "$expected" ] || refuse "the draft does not hold exactly the six files of this run"
+          [ "$attached" = "$expected" ] || refuse "the draft does not hold exactly the ${#named[@]} files of this run"
           still_our_draft || refuse "release $TAG is no longer the draft of this workflow"
           tag_names_the_built_commit || refuse "tag $TAG no longer names the commit that was built"
 
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false
-          [ "$(gh api "$api/releases/tags/$TAG" -q '[.draft, (.assets | length)] | @tsv')" = "false"$'\t'"6" ] || refuse "release $TAG is not public with its six files"
+          [ "$(gh api "$api/releases/tags/$TAG" -q '[.draft, (.assets | length)] | @tsv')" = "false"$'\t'"${#named[@]}" ] || refuse "release $TAG is not public with its ${#named[@]} files"
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.version.outputs.commit }}
+
+  after-release:
+    name: linux repository and AUR
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.publish.result == 'success'
+      && (vars.LINUX_REPOSITORY_KEY_FINGERPRINT != '' || vars.AUR_PACKAGE != '') }}
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Ask the workflow that rebuilds the apt, dnf and pacman repositories, on main
+        if: vars.LINUX_REPOSITORY_KEY_FINGERPRINT != ''
+        run: gh workflow run linux-repository.yml -R "$GITHUB_REPOSITORY" --ref main
+      - name: Ask the workflow that updates the AUR package, on main
+        if: ${{ !cancelled() && vars.AUR_PACKAGE != '' }}
+        run: gh workflow run aur.yml -R "$GITHUB_REPOSITORY" --ref main -f "version=$VERSION"
+        env:
+          VERSION: ${{ needs.version.outputs.number }}

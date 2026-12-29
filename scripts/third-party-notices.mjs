@@ -42,8 +42,7 @@ const BUNDLED_WITH_INSTALLERS = [
   { name: 'NSIS (Windows installer)', licence: 'Zlib AND bzip2-1.0.6 AND CPL-1.0', source: 'https://nsis.sourceforge.io', files: ['nsis'] },
   { name: 'AndroidX, Material Components and Kotlin libraries (Android)', licence: 'Apache-2.0', source: 'https://maven.google.com and https://github.com/JetBrains/kotlin', files: ['Apache-2.0'] },
   { name: 'Colours of the themes « Modern dark » and « Modern light », after the Dark Modern and Light Modern themes of Visual Studio Code; the amber and the red of the interface of the light one were darkened', licence: 'MIT', source: 'https://github.com/microsoft/vscode/tree/main/extensions/theme-defaults', files: ['vscode-themes'] },
-  { name: 'Colours of the theme « Solarized light », after Solarized by Ethan Schoonover; the text and the state colours of the interface were darkened', licence: 'MIT', source: 'https://github.com/altercation/solarized', files: ['solarized'] },
-  { name: 'WebKitGTK, GTK, GLib and the other system libraries of the AppImage', licence: 'LGPL-2.0-or-later, LGPL-2.1-or-later, GPL-2.0-or-later (JBIG-KIT) and others', source: 'https://sources.debian.org', files: ['LGPL-2.0', 'LGPL-2.1'] }
+  { name: 'Colours of the theme « Solarized light », after Solarized by Ethan Schoonover; the text and the state colours of the interface were darkened', licence: 'MIT', source: 'https://github.com/altercation/solarized', files: ['solarized'] }
 ]
 
 const HEADER = `Third-party notices for Drover
@@ -54,13 +53,7 @@ each under its own licence. The number after a component refers to a licence tex
 The source code of every component is available at the address given for it. This includes the
 components under the Mozilla Public License 2.0, which Drover uses unmodified.
 
-The AppImage also contains shared libraries of the Linux distribution it is built on, among them
-WebKitGTK and GTK, under the GNU Library or Lesser General Public License, and JBIG-KIT, under the
-GNU General Public License, version 2 or later. Only their library search path is changed. Their
-copyright notices are in usr/share/doc and the licence texts they refer to in
-usr/share/common-licenses, inside the AppImage. The libraries are separate files under usr/lib: the
-AppImage can be unpacked with --appimage-extract and a library replaced by a modified version. The
-.deb and .rpm packages contain none of them and use those of the system.
+The .deb and .rpm packages use WebKitGTK and GTK of the system and contain neither.
 `
 
 function storedText(name) {

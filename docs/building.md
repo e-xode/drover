@@ -1,15 +1,17 @@
 # Building
 
-What a release holds is built by GitHub Actions: a version tag builds the Windows installer and
-the Linux packages and publishes them. The scripts of this repository build the Linux and Android
+What a release holds is built by GitHub Actions: a version tag builds the Windows installer, the
+Linux packages and, when the Android release key is there, the Android package, and publishes
+them. The scripts of this repository build the Linux and Android
 packages on the development server, for testing; they are the same everywhere, CI calls them too.
 
 | Target | Where | Command | Output |
 | --- | --- | --- | --- |
 | Windows (NSIS `-setup.exe`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
-| Linux (`.deb`, `.AppImage`, `.rpm`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
+| Linux (`.deb`, `.rpm`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
 | Linux, for testing | development server | `./scripts/build-linux.sh` | `artifacts/linux/` |
-| Android (`.apk` and `.aab`, arm64) | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
+| Android (`.apk`, arm64), signed with the release key | GitHub Actions | workflow `installers` (tag `v*`) | the release |
+| Android (`.apk` and `.aab`, arm64), for testing | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
 
 ## Releases
 
@@ -21,18 +23,33 @@ change is the first run of the job that publishes.
   version of the tree (`X.Y.Z`, nothing after it), the commit is on `main`, no published release
   carries the tag, and `CHANGELOG.md` has one dated, non-empty section `## [X.Y.Z] - YYYY-MM-DD`.
   That section, written by `scripts/release-notes.mjs`, becomes the text of the release.
-- **What is published**: `Drover_<version>_x64-setup.exe`, signed; `Drover_<version>_amd64.deb`;
-  `Drover_<version>_amd64.AppImage`; `Drover-<version>-1.x86_64.rpm`; `SHA256SUMS-windows` and
-  `SHA256SUMS-linux`. Nothing else,
-  and nothing built on the development server.
+- **What is published**: five files, `Drover_<version>_x64-setup.exe`, signed;
+  `Drover_<version>_amd64.deb`; `Drover-<version>-1.x86_64.rpm`; `SHA256SUMS-windows` and
+  `SHA256SUMS-linux`. With the Android release key, seven: also `Drover_<version>_arm64.apk` and
+  `SHA256SUMS-android`. Nothing else, and nothing built on the development server. There is no
+  AppImage from 0.16.0 on.
 - **How**: the job `publish` is the only one that may write to the repository, and it runs no code
   of the repository. It takes the files of the same run, compares them with the checksums the
   jobs that built them announced, fills a draft release, reads back the name, size and SHA-256 of
   each file from GitHub, checks that the tag still names the commit that was built, and only then
   makes the release public.
-- **No Android in a release.** The Android job never runs on a tag. A run by hand builds a package
-  and an app bundle signed with a test key, for testing only; the app bundle (`.aab`) signed with
-  the upload key is for Google Play: [google-play.md](google-play.md).
+- **Android in a release, only with the release key.** When the repository holds the variable
+  `ANDROID_RELEASE_CERTIFICATE_SHA256` (set with the two secrets by `./scripts/release-keys.sh`),
+  a tag builds the Android package, and the job `android signed` signs it: it takes the package
+  whose SHA-256 the build announced, compiles nothing, signs it with the release key, and fails
+  unless the result is signed by the certificate of that variable alone and is
+  `dev.exode.drover` at the version of the tag. `publish` then takes that file only. Without the
+  variable no Android job runs on a tag and the release holds five files; a package signed with a
+  test key is never published. A run by hand builds a package and an app bundle signed with a
+  test key, for testing only; the app bundle (`.aab`) for Google Play is built where the keystore
+  is: [google-play.md](google-play.md). Not tried yet: the first tag pushed with the key is the
+  first run of these jobs.
+- **After the release is public**, the job `linux repository and AUR` asks two other workflows to
+  run on `main`: `linux-repository` rebuilds the apt, dnf and pacman repositories of
+  [install.md](install.md) from the last three releases and publishes them on GitHub Pages; `aur`
+  updates the package `drover-bin` of the AUR. Each is asked only when its variable exists
+  (`LINUX_REPOSITORY_KEY_FINGERPRINT`, `AUR_PACKAGE`), each can be run by hand, and a failure
+  there changes nothing in the release. Neither has run yet.
 
 When a release run fails:
 
@@ -206,12 +223,37 @@ Build directories, deleted by the scripts after use:
 `~/.config/drover/android-release.jks` (password in `android-release.password`, mode 600, same
 directory). Otherwise it signs with a throw-away test key and names the files `*-testkey.apk` and
 `*-testkey.aab`: the package installs, but the next build cannot update it in place, and neither
-file ever goes to Google Play. No Android file goes to a GitHub release. The bundle is signed with `jarsigner`, the
+file ever goes to Google Play or to a GitHub release. The bundle is signed with `jarsigner`, the
 package with `apksigner`, both with the same key.
 
-`./scripts/android-keystore.sh` creates the release keystore once. Keep a copy somewhere safe:
+`./scripts/android-keystore.sh` creates the release keystore once, with `openssl` (a PKCS #12
+file, which the Android tools and the JDK read under that name). Keep a copy somewhere safe:
 without it, an update cannot be installed over the application already on a phone. The keystore
-and its password never enter the repository or GitHub.
+and its password never enter the repository. `./scripts/release-keys.sh` (below) gives them to
+GitHub as two secrets, for the job that signs the package of a release.
+
+## Release keys
+
+`./scripts/release-keys.sh` is run once, by the owner of the repository, signed in to `gh` as an
+administrator. It creates what is missing and never replaces a key that exists:
+
+| Part | Key, kept under `~/.config/drover/` (mode 600) | In the repository on GitHub |
+| --- | --- | --- |
+| `linux` | `linux-repository-key.asc`, the GPG key (RSA 4096, five years) that signs the apt, dnf and pacman repositories | secret `LINUX_REPOSITORY_KEY`, variable `LINUX_REPOSITORY_KEY_FINGERPRINT`, GitHub Pages published by workflows |
+| `android` | `android-release.jks` and `android-release.password` | secrets `ANDROID_RELEASE_KEYSTORE` and `ANDROID_RELEASE_KEYSTORE_PASSWORD`, variable `ANDROID_RELEASE_CERTIFICATE_SHA256` |
+| `aur` | `aur-ssh-key`, the SSH key of the AUR account | secret `AUR_SSH_KEY`, variable `AUR_PACKAGE` |
+
+Without an argument it does `linux` and `android`; `./scripts/release-keys.sh aur` adds the third
+later. A private key goes to `gh secret set` through its standard input: it is never printed, put
+on a command line or written in the repository. The `linux` part writes the public key to
+`packaging/linux/drover-archive-key.asc`, which is to be committed: `linux-repository` refuses to
+sign with a key that is not the one of that file and of the variable. The `aur` part prints the
+public key to paste in the AUR account. A variable is what switches a job on: without it, a
+release is what it was before.
+
+`./scripts/linux-repository.sh <packages> <site>` builds the three repositories from a folder of
+`.deb` and `.rpm` files with the key of the current GnuPG keyring; the workflow calls it. The host
+keys of the AUR in `packaging/aur/known_hosts` were read from `aur.archlinux.org` on 2026-12-29.
 
 The package is installed by opening the `.apk` on the phone (installation from this source has to
 be allowed once). Publication on Google Play is prepared, not done: [google-play.md](google-play.md).
@@ -234,7 +276,8 @@ artifact is then named `drover-windows-<version>-unsigned`. SmartScreen may stil
 
 ## GitHub Actions
 
-Pull requests run `checks` on Linux only. `installers` builds Windows and Linux on a version tag,
-and by hand Windows, Linux and Android, where each target can be switched off. Linux is built
-there in the same Debian container as on the server, so that the AppImage carries the libraries
-its notices name. No schedule, no matrix, no macOS.
+Pull requests run `checks` on Linux only. `installers` builds Windows and Linux on a version tag
+(and Android with the release key), and by hand Windows, Linux and Android, where each target
+can be switched off. Linux is built there in the same Debian container as on the server.
+`linux-repository` and `aur` run after a release or by hand, on `main` only. No schedule, no
+matrix, no macOS.

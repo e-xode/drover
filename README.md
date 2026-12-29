@@ -65,9 +65,10 @@ doing, live. What each agent shows, and how it was tried: [docs/agents.md](docs/
 
 ## Try it
 
-Take the Windows installer or a Linux package (`.deb`, `.rpm`, `.AppImage`) from the
-[releases page](https://github.com/e-xode/drover/releases), add a machine, press **+**. The
-Android application is built from the sources for now, and there is no macOS application yet.
+Take the Windows installer or a Linux package (`.deb`, `.rpm`) from the
+[releases page](https://github.com/e-xode/drover/releases), add a machine, press **+**. Other
+ways to install, and Android: [docs/install.md](docs/install.md). There is no macOS application
+yet.
 
 To look around first, without any machine, run the interface with preview data (Node.js 24):
 

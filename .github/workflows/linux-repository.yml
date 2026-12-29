@@ -1,0 +1,102 @@
+name: linux repository
+run-name: linux repository (the last ${{ inputs.keep || '3' }} releases)
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Number of releases the repository holds, the newest first
+        type: choice
+        options: ['1', '2', '3', '5']
+        default: '3'
+
+permissions: {}
+
+concurrency:
+  group: linux-repository
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && vars.LINUX_REPOSITORY_KEY_FINGERPRINT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Take the packages of the last published releases, checked against their checksum list
+        shell: bash
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          [[ "$KEEP" =~ ^[1-5]$ ]] || refuse "keep must be a number from 1 to 5"
+          mkdir packages
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            -q '.[] | select(.draft == false and .prerelease == false) | .tag_name' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V -r | head -n "$KEEP")"
+          [ -n "$tags" ] || refuse "no published release"
+          for tag in $tags; do
+            version="${tag#v}"
+            deb="Drover_${version}_amd64.deb"
+            rpm="Drover-${version}-1.x86_64.rpm"
+            mkdir "taken-$tag"
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "taken-$tag" -p "$deb" -p "$rpm" -p SHA256SUMS-linux
+            for file in "$deb" "$rpm"; do
+              [ -f "taken-$tag/$file" ] && [ ! -L "taken-$tag/$file" ] && [ -s "taken-$tag/$file" ] || refuse "release $tag has no $file"
+              [ "$(grep -cE "^[0-9a-f]{64} [ *]$file\$" "taken-$tag/SHA256SUMS-linux")" = 1 ] || refuse "the checksum list of $tag does not name $file once"
+            done
+            (cd "taken-$tag" && sha256sum --check --strict --ignore-missing SHA256SUMS-linux)
+            [ "$(dpkg-deb -f "taken-$tag/$deb" Version)" = "$version" ] || refuse "$deb is not version $version"
+            mv -- "taken-$tag/$deb" "taken-$tag/$rpm" packages/
+            echo "$tag" >> "$GITHUB_STEP_SUMMARY"
+          done
+          newest="$(head -n 1 <<< "$tags")"
+          gh api "repos/$GITHUB_REPOSITORY/contents/LICENSE?ref=$newest" -H 'Accept: application/vnd.github.raw' > LICENSE-released
+          [ -s LICENSE-released ] || refuse "release $newest has no LICENSE"
+          ./scripts/aur-package.sh "${newest#v}" "$(sha256sum -- "packages/Drover_${newest#v}_amd64.deb" | cut -d' ' -f1)" \
+            "$(sha256sum -- LICENSE-released | cut -d' ' -f1)" recipe
+          ls -l packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ inputs.keep }}
+      - name: Install the repository tools of the runner's distribution
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends createrepo-c rpm apt-utils gnupg libarchive-tools zstd
+      - name: Build and sign the apt, dnf and pacman repositories
+        shell: bash
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/keyring"
+          install -d -m 700 "$GNUPGHOME"
+          forget() { gpgconf --kill all || true; rm -rf "$GNUPGHOME"; }
+          trap forget EXIT
+          [ -n "$LINUX_REPOSITORY_KEY" ] || { echo "the secret LINUX_REPOSITORY_KEY is empty"; exit 1; }
+          printf '%s\n' "$LINUX_REPOSITORY_KEY" | gpg --batch --quiet --import
+          ./scripts/linux-repository.sh packages "$RUNNER_TEMP/site"
+          mkdir "$RUNNER_TEMP/site/aur"
+          cp recipe/PKGBUILD "$RUNNER_TEMP/site/aur/PKGBUILD"
+          tar --directory "$RUNNER_TEMP/site" -cf "$RUNNER_TEMP/artifact.tar" .
+        env:
+          LINUX_REPOSITORY_KEY: ${{ secrets.LINUX_REPOSITORY_KEY }}
+          DROVER_REPOSITORY_KEY_FINGERPRINT: ${{ vars.LINUX_REPOSITORY_KEY_FINGERPRINT }}
+          DROVER_REPOSITORY_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
