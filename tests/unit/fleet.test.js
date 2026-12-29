@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { errorKey, normalizeError } from '../../src/shared/errors'
 import { readHidden } from '../../src/shared/hidden'
+import { IMPORT_KEY } from '../../src/shared/keys'
 import { DEFAULT_NOTICES } from '../../src/shared/notices'
 import { createFleetActions } from '../../src/stores/fleet'
 
@@ -1016,6 +1017,24 @@ describe('keys under the screen lock of a phone', () => {
     expect(Object.keys(picked).sort()).toEqual(['algorithm', 'encrypted', 'fingerprint', 'name', 'path'])
     await expect(api.keyPreview({ path: picked.path, filePassphrase: '' })).rejects.toMatchObject({ code: 'key_file_locked' })
     await expect(actions.dropPickedKey()).resolves.toBeUndefined()
+  })
+
+  it('keeps a picked file until it is added or dropped, as the core does', async () => {
+    const { state, api, actions } = setup('?phone=lock', memory())
+    await actions.start()
+    await actions.unlockKey('')
+    const selection = { choice: IMPORT_KEY, path: (await actions.pickKey()).path, filePassphrase: '' }
+    await actions.previewKey(selection)
+    const save = (host) => actions.saveMachine({ machine: null, form: { label: 'atelier', host, port: 22, user: 'dev' }, hostKey: 'ssh-ed25519 AAAA', selection })
+
+    await expect(save('refused.example.test')).rejects.toMatchObject({ code: 'auth_failed' })
+    await save('atelier.example.test')
+    expect(state.machines.some((machine) => machine.host === 'atelier.example.test')).toBe(true)
+    await expect(api.keyPreview(selection)).rejects.toMatchObject({ code: 'key_file_unreadable' })
+
+    const dropped = await actions.pickKey()
+    await actions.dropPickedKey()
+    await expect(api.keyPreview({ path: dropped.path, filePassphrase: '' })).rejects.toMatchObject({ code: 'key_file_unreadable' })
   })
 
   it('says that the code is needed when a biometric did not open the keys', async () => {

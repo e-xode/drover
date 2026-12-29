@@ -32,6 +32,26 @@ All notable changes to Drover are documented here. The format follows
     in a headless browser only: not with a real agent, nor on Windows, in the Linux application or
     on Android.
 
+## [0.16.2] - 2026-12-29
+
+### Fixed
+
+- On Android, adding a machine with a key file failed with « This file cannot be read. » once the
+  machine's identity was trusted: Drover forgot the chosen file when it left the form. The same
+  happened after going back a step, or after cancelling the removal of a machine.
+
+Not tried on a phone.
+
+## [0.16.1] - 2026-12-29
+
+### Fixed
+
+- **The Android package is in the release.** 0.16.0 was published without it: the check of its
+  signature could not read what the signing tool now writes, and refused a package.
+  Not tried: the signing job with the release key before this release (it only runs on a version
+  tag; its new lines were tried with build-tools 37.0.0 and throw-away keys), and the package on
+  a phone or an emulator.
+
 ## [0.16.0] - 2026-12-29
 
 ### Changed
