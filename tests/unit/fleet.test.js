@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { normalizeError } from '../../src/shared/errors'
+import { readHidden } from '../../src/shared/hidden'
 import { createFleetActions } from '../../src/stores/fleet'
 
 function memory() {
@@ -25,7 +26,9 @@ function setup(search = '', storage = undefined) {
     windows: {},
     selection: null,
     activeTab: {},
-    seen: {}
+    seen: {},
+    hidden: readHidden(storage),
+    peeked: []
   })
   const api = createMockBackend(search)
   return { state, api, actions: createFleetActions(api, state, storage) }
@@ -226,9 +229,15 @@ describe('fleet store', () => {
     await api.keyCreate(null, true)
     const imports = counted(api, 'keyImport')
     expect(state.key.state).toBe('unreadable')
+    expect(state.machines).toHaveLength(0)
     await expect(actions.importKey(request, 'unreadable')).rejects.toMatchObject({ code: 'key_exists' })
     expect(imports).toHaveLength(0)
     expect(state.key.state).toBe('ready')
+    expect(state.machines).toHaveLength(3)
+    expect(state.status.m1.error).toBeNull()
+    expect(state.keyRefusal).toMatchObject({ code: 'key_exists' })
+    actions.dismissKeyRefusal()
+    expect(state.keyRefusal).toBeNull()
     expect(state.key.publicKey).toContain('drover')
 
     const other = setup('?key=unreadable')
@@ -440,6 +449,97 @@ describe('fleet store', () => {
     await actions.removeMachine('m1')
     expect(state.machines.map((machine) => machine.id)).toEqual(['m2', 'm3'])
     expect(state.selection).toBeNull()
+  })
+})
+
+describe('hidden sessions', () => {
+  it('are kept on this device across a restart, and nothing is sent to the machine', async () => {
+    const storage = memory()
+    const first = setup('', storage)
+    await first.actions.start()
+    const sent = Object.keys(first.api).filter((name) => typeof first.api[name] === 'function').map((name) => counted(first.api, name))
+    first.actions.hide('m1', 'api')
+    first.actions.hide('m1', 'api')
+    first.actions.peek('m1', true)
+    expect(first.state.hidden).toEqual(['m1/api'])
+    expect(sent.flat()).toEqual([])
+    expect(first.state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
+    const second = setup('', storage)
+    await second.actions.start()
+    expect(second.state.hidden).toEqual(['m1/api'])
+    expect(second.state.peeked).toEqual([])
+    second.actions.unhide('m1', 'api')
+    expect(readHidden(storage)).toEqual([])
+  })
+
+  it('follow a rename, and stay where they are when the shown one is hidden', async () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.hide('m1', 'api')
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
+    await actions.renameSession('m1', 'api', 'backend')
+    expect(readHidden(storage)).toEqual(['m1/backend'])
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'backend' })
+  })
+
+  it('are forgotten for a machine whose address or account changes, and kept when only its name does', async () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    await actions.start()
+    actions.hide('m1', 'api')
+    actions.hide('m2', 'logs')
+    const [machine] = state.machines
+    await actions.saveMachine({ machine, form: { ...formOf(machine), label: 'Forge' }, selection: { choice: '' } })
+    expect(readHidden(storage)).toEqual(['m1/api', 'm2/logs'])
+    const renamed = state.machines[0]
+    await actions.saveMachine({ machine: renamed, form: { ...formOf(renamed), user: 'other' }, selection: { choice: '' } })
+    expect(readHidden(storage)).toEqual(['m2/logs'])
+  })
+
+  it('fold their list again when the last one returns to the column', async () => {
+    const { state, actions } = setup('', memory())
+    await actions.start()
+    actions.hide('m1', 'api')
+    actions.hide('m1', 'web-front')
+    actions.peek('m1', true)
+    actions.unhide('m1', 'api')
+    expect(state.peeked).toEqual(['m1'])
+    actions.unhide('m1', 'web-front')
+    expect(state.peeked).toEqual([])
+  })
+
+  it('are forgotten once the machine says they ended, never while it does not answer or its engine refuses', async () => {
+    const storage = memory()
+    const { state, actions, api } = setup('', storage)
+    await actions.start()
+    actions.hide('m1', 'api')
+    actions.hide('m1', 'web-front')
+    const listing = api.sessionsList
+    api.sessionsList = async () => ({ sessions: [], engine: { code: 'engine_unreachable' } })
+    await actions.pollOnce()
+    expect(readHidden(storage)).toEqual(['m1/api', 'm1/web-front'])
+    api.sessionsList = () => Promise.reject({ code: 'timeout' })
+    await actions.pollOnce()
+    expect(readHidden(storage)).toEqual(['m1/api', 'm1/web-front'])
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
+    api.sessionsList = listing
+    await actions.refreshSessions('m1')
+    await actions.killTab('m1', 'drv_web-front_opencode_1')
+    expect(readHidden(storage)).toEqual(['m1/api'])
+  })
+
+  it('leave with their machine, and a session created here is never born hidden', async () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    await actions.start()
+    actions.hide('m1', 'api')
+    actions.hide('m2', 'auto--1')
+    await actions.addSession('m2')
+    expect(state.hidden).toEqual(['m1/api'])
+    await actions.removeMachine('m1')
+    expect(readHidden(storage)).toEqual([])
   })
 })
 

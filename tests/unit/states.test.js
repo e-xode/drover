@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
+import { readHidden } from '../../src/shared/hidden'
 import { readSeen, seenKey } from '../../src/shared/seen'
-import { arrivesDone, machineState, mostUrgent, movingStates, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
+import { arrivesDone, asideMark, machineState, mostUrgent, movingStates, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
 import { createFleetActions } from '../../src/stores/fleet'
 
 function memory() {
@@ -11,7 +12,7 @@ function memory() {
 }
 
 function blank(storage) {
-  return reactive({ ready: false, startupError: null, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, selection: null, activeTab: {}, seen: readSeen(storage), collapsed: [] })
+  return reactive({ ready: false, startupError: null, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, selection: null, activeTab: {}, seen: readSeen(storage), collapsed: [], hidden: readHidden(storage), peeked: [] })
 }
 
 async function setup(search = 'states', storage = memory(), api = createMockBackend(search)) {
@@ -134,6 +135,60 @@ describe('session states', () => {
     sessionOf(state, 'm1', 'api').tabs[0].state = { name: 'waiting', kind: 'permission', since: 5 }
     expect(waitingCount(state)).toBe(3)
     expect(waitingCount((await setup('empty')).state)).toBe(0)
+  })
+})
+
+describe('a hidden session', () => {
+  it('is silent while it works or has finished, on its machine and for the window timer', async () => {
+    const { state, actions } = await setup()
+    expect(machineState(state, 'm8')).toBe('working')
+    actions.hide('m8', 'nightly')
+    expect(machineState(state, 'm8')).toBe('done')
+    actions.hide('m8', 'bench')
+    expect(machineState(state, 'm8')).toBe(null)
+    expect(asideMark(state, 'm8')).toBe(null)
+    expect(movingStates(state)).toEqual(['waiting', 'failed'])
+    actions.fold('m8', true)
+    expect(movingStates(state)).toEqual(['waiting', 'failed'])
+    expect(sessionState(state, 'm8', sessionOf(state, 'm8', 'nightly'))).toBe('working')
+  })
+
+  it('marks the hidden line and its machine when it waits or failed, and stays counted', async () => {
+    const { state, actions } = await setup()
+    const waiting = waitingCount(state)
+    actions.hide('m2', 'release')
+    expect(asideMark(state, 'm2')).toBe('waiting')
+    expect(machineState(state, 'm2')).toBe('waiting')
+    expect(waitingCount(state)).toBe(waiting)
+    actions.hide('m1', 'billing')
+    actions.hide('m1', 'api')
+    expect(asideMark(state, 'm1')).toBe('failed')
+    expect(machineState(state, 'm1')).toBe('failed')
+    actions.markSeen('m1', tabOf(state, 'm1', 'drv_billing_claude_1'))
+    expect(asideMark(state, 'm1')).toBe('waiting')
+    actions.unhide('m1', 'api')
+    expect(asideMark(state, 'm1')).toBe(null)
+    expect(machineState(state, 'm1')).toBe('waiting')
+    state.status.m2 = { state: 'error', error: { code: 'unreachable' } }
+    expect(asideMark(state, 'm2')).toBe(null)
+  })
+
+  it('moves its marks only while it is on screen: shown on the right, or its list unfolded', async () => {
+    const { state, actions } = await setup('pulse=1,0')
+    const [working] = state.sessions.m1
+    expect(movingStates(state)).toEqual(['working'])
+    actions.hide('m1', working.name)
+    expect(movingStates(state)).toEqual([])
+    actions.peek('m1', true)
+    expect(movingStates(state)).toEqual(['working'])
+    actions.peek('m1', false)
+    expect(movingStates(state)).toEqual([])
+    actions.select('m1', working.name)
+    expect(movingStates(state)).toEqual(['working'])
+    actions.select('m2', 'none')
+    actions.peek('m1', true)
+    actions.fold('m1', true)
+    expect(movingStates(state)).toEqual([])
   })
 })
 

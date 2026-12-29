@@ -10,7 +10,8 @@
     "retry": "Réessayer",
     "remove": "Retirer",
     "confirm": "Confirmer",
-    "save": "Enregistrer"
+    "save": "Enregistrer",
+    "done": "Terminé"
   },
   "key": {
     "createIntro": "Drover crée une clé SSH propre à cet appareil. La partie privée n’en sort pas.",
@@ -67,8 +68,8 @@
     "noneTitle": "Drover n’a pas de clé utilisable",
     "entryKeychain": "Le trousseau du système garde une entrée Drover que Drover ne peut pas lire comme une clé : probablement une création qui n’a pas abouti dans une version précédente, ou une clé abîmée.",
     "entryStorage": "Le stockage de Drover garde une entrée que Drover ne peut pas lire comme une clé : probablement une création qui n’a pas abouti dans une version précédente, ou une clé abîmée.",
-    "entryHarmless": "Vos propres clés et vos machines ne sont pas concernées.",
-    "entryHarmlessOnly": "Vos machines ne sont pas concernées.",
+    "entryHarmless": "Vos propres clés, et les machines qui les utilisent, ne sont pas concernées.",
+    "entryHarmlessOnly": "Les machines qui ont leur propre clé ne sont pas concernées.",
     "keychainTitle": "Le stockage de la clé de Drover ne répond pas",
     "keychainIntro": "Drover n’a pas pu demander sa clé : le plus souvent, le trousseau du système est verrouillé ou arrêté. Rien n’a été modifié.",
     "keychainHint": "Tant qu’il ne répond pas, les machines distantes ne peuvent pas se connecter.",
@@ -175,7 +176,13 @@
     "menu": "Machines et sessions",
     "menuWaiting": "Machines et sessions : {count} session vous attend | Machines et sessions : {count} sessions vous attendent",
     "rename": "Nouveau nom de la session",
-    "renameTab": "Nouveau nom de l'onglet"
+    "renameTab": "Nouveau nom de l'onglet",
+    "hidden": "{count} masquée | {count} masquées",
+    "countWithHidden": "{sessions}, dont {hidden}",
+    "hide": "Masquer {name} (la session reste ouverte)",
+    "unhide": "Réafficher {name} dans la colonne",
+    "seeHidden": "Voir les sessions masquées",
+    "foldHidden": "Replier les sessions masquées"
   },
   "states": {
     "working": "Travaille",
@@ -225,8 +232,15 @@
   },
   "settings": {
     "title": "Réglages",
+    "back": "Retour aux réglages",
+    "families": {
+      "general": "Général",
+      "appearance": "Apparence",
+      "keyboard": "Clavier",
+      "deviceKey": "Clé de Drover"
+    },
     "theme": {
-      "label": "Apparence",
+      "label": "Thème",
       "names": {
         "night": "Nuit",
         "day": "Jour",
@@ -236,14 +250,19 @@
         "custom": "Personnalisé"
       },
       "hint": "Le choix s'applique tout de suite, au terminal comme au reste.",
-      "customHint": "Chaque couleur se règle ci-dessous et s'applique tout de suite.",
+      "customHint": "Parti de {base}. Chaque couleur s'applique tout de suite.",
+      "edit": "Modifier les couleurs",
+      "replace": "Remplacer vos couleurs par celles de {base} ?",
+      "panel": "Couleurs personnalisées",
+      "segments": "Couleurs",
+      "sample": "Aa",
       "base": "Parti de",
       "ignored": "{count} valeur ignorée dans le fichier de configuration : {list} | {count} valeurs ignorées dans le fichier de configuration : {list}",
       "value": "{label}, valeur",
       "groups": {
         "ui": "Interface",
         "terminal": "Terminal",
-        "ansi": "Seize couleurs des programmes"
+        "ansi": "16 couleurs"
       },
       "tokens": {
         "bg": "Fond (champs, zones vides)",
@@ -291,6 +310,7 @@
     "deviceKey": {
       "label": "Clé de Drover",
       "none": "Aucune",
+      "created": "Créée",
       "hint": "Vos machines utilisent leurs propres clés.",
       "kept": "Créée, dans le trousseau du système",
       "protected": "Créée, protégée par une phrase de passe",

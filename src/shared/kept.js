@@ -21,7 +21,7 @@ export function openTabs(tabs, activeTab, { settled = true, terminals = MACHINE_
   return tabs.filter((tab) => tab.tmuxName === activeTab || others.includes(tab))
 }
 
-export function keptSessions({ shown, recent, find, keeps, sessions = KEPT_SESSIONS, terminals = MACHINE_TERMINALS }) {
+export function keptSessions({ shown, recent, find, keeps, aside = () => false, sessions = KEPT_SESSIONS, terminals = MACHINE_TERMINALS }) {
   const kept = []
   const used = {}
   const full = new Set()
@@ -31,7 +31,7 @@ export function keptSessions({ shown, recent, find, keeps, sessions = KEPT_SESSI
     }
     const visible = sameSession(item, shown)
     const found = find(item)
-    if (!found || (!visible && !keeps(item.machineId))) {
+    if (!found || (!visible && (aside(item) || !keeps(item.machineId)))) {
       continue
     }
     const total = (used[item.machineId] || 0) + Math.min(found.session.tabs.length, terminals)
