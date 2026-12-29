@@ -6,6 +6,7 @@ const REPORTED = ['working', 'waiting', 'done', 'failed']
 const ONCE_SEEN = { done: 'seen', failed: 'failedSeen' }
 const SHAPES = { seen: 'done', failedSeen: 'failed' }
 const NEEDS_HIM = ['failed', 'waiting']
+const FINISHED = ['done', 'seen']
 const MOVING = ['working', 'waiting', 'failed']
 const LISTED = ['ok', 'busy']
 const WAITING_KINDS = ['permission', 'question', 'auth']
@@ -21,6 +22,18 @@ export function tabState(fleet, machineId, tab) {
   }
   const seen = name in ONCE_SEEN && fleet.seen[seenKey(machineId, tab.tmuxName)] === tab.state.since
   return seen ? ONCE_SEEN[name] : name
+}
+
+export function isFinished(name) {
+  return FINISHED.includes(name)
+}
+
+export function finishedTabs(fleet, machineId, tabs) {
+  return tabs.filter((tab) => isFinished(tabState(fleet, machineId, tab))).map((tab) => `${tab.tmuxName}@${tab.state.since}`)
+}
+
+export function arrivesDone(name, finished, known) {
+  return isFinished(name) && finished.some((tab) => !known.includes(tab))
 }
 
 export function stateShape(name) {
@@ -77,4 +90,12 @@ export function asideMark(fleet, machineId) {
 
 export function waitingCount(fleet) {
   return fleet.machines.flatMap((machine) => (fleet.sessions[machine.id] || []).filter((session) => session.tabs.some((tab) => tabState(fleet, machine.id, tab) === 'waiting'))).length
+}
+
+export function sessionFinished(fleet, machineId, session) {
+  return finishedTabs(fleet, machineId, session.tabs)
+}
+
+export function machineFinished(fleet, machineId) {
+  return (fleet.sessions[machineId] || []).filter((session) => !isHidden(fleet, machineId, session.name)).flatMap((session) => sessionFinished(fleet, machineId, session))
 }

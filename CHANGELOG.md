@@ -34,6 +34,26 @@ All notable changes to Drover are documented here. The format follows
   - Not tried on a real Windows or Linux desktop: the renaming is covered by unit tests, the
     installer's behaviour was read in its template. Going back to 0.15.0 afterwards would start
     it without its data folder.
+- **The state marks move in one manner.** A mark that moves shows its whole shape in grey, the
+  grey of the tab counters, and takes its colour, which is the text colour of the theme for a
+  working tab.
+  - Working: the three pebbles light up from the bottom one, then go out in the same order, the
+    first lit being the first out, and rest grey for a moment before starting again. They no
+    longer disappear.
+  - Waiting for you, and failed: a stroke runs along the shape and gives it its colour, amber or
+    red; once whole it returns to grey from where the stroke began, and starts again. A failure
+    already seen stays red and still.
+  - Finished: when a tab finishes while its mark is on screen, the sprout is drawn once, in a
+    little over two seconds, then stays as before, white until seen and grey afterwards. It is
+    not drawn when Drover opens, when a list is read again or when a machine is unfolded.
+  - With reduced motion asked from the system, nothing moves and each mark is whole in its
+    colour. Nothing runs when no such mark is shown or when the window is hidden.
+  - Smooth motion costs more than the jumps it replaces. Measured in a headless browser on the
+    development server with about ten marks on screen, the main thread of the page goes from
+    0.2 % of a core to 0.6 % when only working marks move, their fade being left to the
+    compositor, and to 2.3 % when waiting or failed marks are drawn; it stays at 0.03 % when
+    none moves. Not tried on Windows, in the Linux application or on Android.
+
 - **Drover's own key is optional, and start-up says what is true.** The first screen asks
   "A key for Drover?" once: create one, or continue with your own keys. The choice is kept and the
   screen does not come back.

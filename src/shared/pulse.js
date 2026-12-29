@@ -2,24 +2,28 @@ export const TRACKS = {
   working: {
     attribute: 'step',
     steps: [
-      [null, 5000],
-      ['2', 1250],
-      ['1', 2500],
-      ['2', 1250]
+      ['1', 500],
+      ['2', 500],
+      ['3', 1500],
+      ['4', 500],
+      ['5', 500],
+      [null, 1500]
     ]
   },
   waiting: {
     attribute: 'wait',
     steps: [
-      [null, 2600],
-      ['up', 400]
+      ['draw', 2800],
+      ['erase', 1200],
+      [null, 1000]
     ]
   },
   failed: {
     attribute: 'fail',
     steps: [
-      [null, 2400],
-      ['dim', 1200]
+      ['draw', 2800],
+      ['erase', 1200],
+      [null, 1000]
     ]
   },
   loading: {
