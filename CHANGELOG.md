@@ -29,6 +29,24 @@ All notable changes to Drover are documented here. The format follows
   - Tried in the preview interface and by the unit tests only: not on a real system keychain,
     and not on a computer that holds such an entry.
 
+- **The settings window keeps one size, with its families at the left.** General (language),
+  Appearance (theme), Keyboard (shortcuts) and Drover's key each have their page; only the page
+  scrolls, and choosing a theme no longer makes the window grow or shrink. Up and down move
+  between families, and between themes, which apply as they are reached; Escape closes and gives
+  the focus back to the settings button. In a window narrower than 760 px and on a phone, the
+  window fills the screen: the list of families with their current value, then the page, with a
+  back arrow.
+- **The custom theme is edited beside the application, not over it.** With "Custom" chosen,
+  "Edit the colours" closes the settings and opens a panel on the right edge, without a veil:
+  the column, the tabs and the terminal are the preview. The 36 colours are in three parts
+  (Interface, Terminal, 16 colours), and the sixteen are also shown together on the terminal
+  background. On a phone and in a narrow window the panel is a sheet over the lower half. The
+  panel covers the terminal and does not resize it; keys typed in the terminal still go to its
+  program. "Done", or Escape in the panel, closes it.
+- **The settings button shows a gear** instead of two sliders, at the same place.
+- Tried in the preview interface, in Chromium on Linux, in French and English, with Night and
+  Solarized light: not on Windows, not on a phone, and not in the Linux application.
+
 ### Added
 
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,

@@ -1,7 +1,8 @@
 <script setup>
-import { reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
+import { neighbour } from '../shared/roving'
 import { customOf, isColour, shippedAppearance } from '../shared/theme'
 import { ANSI_TOKENS, SCREEN_TOKENS, SHIPPED_NAMES, UI_TOKENS } from '../shared/themes'
 import { actions, fleet } from '../stores/fleet'
@@ -12,11 +13,17 @@ const GROUPS = [
   { name: 'terminal', values: 'terminal', tokens: SCREEN_TOKENS },
   { name: 'ansi', values: 'terminal', tokens: ANSI_TOKENS }
 ]
+const GROUP_NAMES = GROUPS.map((group) => group.name)
 
+const emit = defineEmits(['close'])
 const { t } = useI18n()
 const draft = reactive(customOf(fleet.appearance))
 const typed = reactive({})
 const error = ref('')
+const shown = ref(GROUP_NAMES[0])
+const group = computed(() => GROUPS.find((one) => one.name === shown.value))
+const baseChoice = ref(null)
+const segments = []
 let saved = Promise.resolve()
 let saving = 0
 
@@ -37,9 +44,9 @@ function save() {
 
 watch(
   () => fleet.appearance,
-  (shown) => {
+  (appearance) => {
     if (!saving) {
-      Object.assign(draft, customOf(shown))
+      Object.assign(draft, customOf(appearance))
     }
   }
 )
@@ -68,22 +75,60 @@ function write(values, token, text) {
 function label(token) {
   return t(`settings.theme.tokens.${token}`)
 }
+
+async function onSegmentKeydown(event) {
+  const next = neighbour(GROUP_NAMES, shown.value, event.key, { flat: true })
+  if (!next) {
+    return
+  }
+  event.preventDefault()
+  shown.value = next
+  await nextTick()
+  segments[GROUP_NAMES.indexOf(next)]?.focus()
+}
+
+onMounted(() => baseChoice.value?.focus())
 </script>
 
 <template>
-  <section class="theme-editor" :aria-label="t('settings.theme.names.custom')">
-    <label class="theme-editor__row">
-      <span class="theme-editor__label">{{ t('settings.theme.base') }}</span>
-      <select class="theme-editor__base" :value="draft.base" @change="restart($event.target.value)">
-        <option v-for="name in SHIPPED_NAMES" :key="name" :value="name">{{ t(`settings.theme.names.${name}`) }}</option>
-      </select>
-    </label>
-    <p v-if="fleet.appearance.ignored.length" class="theme-editor__ignored" role="status">
-      {{ t('settings.theme.ignored', { count: fleet.appearance.ignored.length, list: fleet.appearance.ignored.join(', ') }, fleet.appearance.ignored.length) }}
-    </p>
-    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-    <template v-for="group in GROUPS" :key="group.name">
-      <h4 class="theme-editor__group">{{ t(`settings.theme.groups.${group.name}`) }}</h4>
+  <aside class="theme-editor" role="complementary" :aria-label="t('settings.theme.panel')" @keydown.esc="emit('close')">
+    <header class="theme-editor__header">
+      <h2 class="theme-editor__title">{{ t('settings.theme.panel') }}</h2>
+      <button class="button theme-editor__done" type="button" @click="emit('close')">{{ t('common.done') }}</button>
+    </header>
+    <div class="theme-editor__fixed">
+      <label class="theme-editor__row">
+        <span class="theme-editor__label">{{ t('settings.theme.base') }}</span>
+        <select ref="baseChoice" class="theme-editor__base" :value="draft.base" @change="restart($event.target.value)">
+          <option v-for="name in SHIPPED_NAMES" :key="name" :value="name">{{ t(`settings.theme.names.${name}`) }}</option>
+        </select>
+      </label>
+      <p v-if="fleet.appearance.ignored.length" class="theme-editor__ignored" role="status">
+        {{ t('settings.theme.ignored', { count: fleet.appearance.ignored.length, list: fleet.appearance.ignored.join(', ') }, fleet.appearance.ignored.length) }}
+      </p>
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+      <div class="theme-editor__segments" role="tablist" :aria-label="t('settings.theme.segments')" @keydown="onSegmentKeydown">
+        <button
+          v-for="(one, index) in GROUPS"
+          :id="`theme-editor-segment-${one.name}`"
+          :key="one.name"
+          :ref="(element) => (segments[index] = element)"
+          class="theme-editor__segment"
+          type="button"
+          role="tab"
+          aria-controls="theme-editor-colours"
+          :aria-selected="one.name === shown"
+          :tabindex="one.name === shown ? 0 : -1"
+          @click="shown = one.name"
+        >
+          {{ t(`settings.theme.groups.${one.name}`) }}
+        </button>
+      </div>
+      <div v-if="shown === 'ansi'" class="theme-editor__strip" aria-hidden="true">
+        <span v-for="token in ANSI_TOKENS" :key="token" :style="{ color: draft.terminal[token] }">{{ t('settings.theme.sample') }}</span>
+      </div>
+    </div>
+    <div id="theme-editor-colours" class="theme-editor__list scroll-edge" role="tabpanel" :aria-labelledby="`theme-editor-segment-${shown}`">
       <div v-for="token in group.tokens" :key="token" class="theme-editor__row">
         <span class="theme-editor__label">{{ label(token) }}</span>
         <input
@@ -108,8 +153,8 @@ function label(token) {
           @input="write(group.values, token, $event.target.value)"
         />
       </div>
-    </template>
-  </section>
+    </div>
+  </aside>
 </template>
 
 <style lang="scss" scoped src="./ThemeEditor.scss"></style>
