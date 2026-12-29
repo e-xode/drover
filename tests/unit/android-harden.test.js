@@ -131,6 +131,25 @@ describe('the dictation plugin', () => {
     expect(plugin).toMatch(/waiting\?\.resolve\(JSObject\(\)\)\s*waiting = invoke/)
   })
 
+  it('asks which language is spoken only from Android 14, with no language chosen', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(plugin).toContain('if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || tag(asked) != null) return emptyList()')
+    expect(recording).toContain('if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || languages.isEmpty()) return this')
+    expect(recording).toContain('RecognizerIntent.LANGUAGE_SWITCH_HIGH_PRECISION')
+    expect(recording).not.toContain('triggerModelDownload')
+    expect(plugin).not.toContain('triggerModelDownload')
+  })
+
+  it('falls back to the plain request before a detecting recording is reported failed', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(recording).toContain('if (!fallBack()) settle(true)')
+    expect(recording).toContain('clock.postDelayed({ fail() }, ANSWER_WAIT_MS)')
+    expect(recording).toMatch(/catch \(e: SecurityException\) \{\s*fail\(\)\s*\}/)
+    expect(recording).toContain('if (silence) settle(false) else fail()')
+    expect(recording).toMatch(/private fun fallBack\(\): Boolean \{\s*if \(languages\.isEmpty\(\) \|\| stopping \|\| over\) return false\s*languages = emptyList\(\)[^}]*renew\(\)\s*listenAnew\(\)/)
+  })
+
   it('records from a source copied with it, frees the recogniser and logs nothing', () => {
     const recording = read('src-tauri/android/Recording.kt')
     expect(recording).toContain('package net.e_xode.drover\n')

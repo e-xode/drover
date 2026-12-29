@@ -6,6 +6,19 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-29
+
+### Fixed
+
+- **Android: dictation follows the language you speak, not only the phone's.** With Drover's language on
+  automatic, from Android 14, Drover asks the phone's speech service to tell which language is spoken,
+  among the phone's preferred languages, French and English, and to switch to it: French spoken with
+  Drover in English came out as wrong English. Where the service fails on that request, Drover asks
+  again as before. A language chosen in Drover, and Android 13 or earlier, work as they did.
+
+Not tried on a phone: whether a speech service follows this request at all, and how well it recognises
+the language, is not known yet.
+
 ## [0.20.0] - 2026-12-29
 
 ### Changed
