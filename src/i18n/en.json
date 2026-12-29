@@ -283,7 +283,8 @@
   "keys": {
     "esc": "Esc",
     "tab": "Tab",
-    "ctrl": "Ctrl"
+    "ctrl": "Ctrl",
+    "enter": "Enter"
   },
   "fullscreen": {
     "enter": "Full screen (F11)",

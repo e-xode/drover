@@ -41,6 +41,22 @@ All notable changes to Drover are documented here. The format follows
     in a headless browser only: not with a real agent, nor on Windows, in the Linux application or
     on Android.
 
+- On a touch screen, the key bar has an Enter key (↵).
+
+### Changed
+
+- On a touch screen, arriving on a session keeps the terminal's focus without opening the on-screen
+  keyboard; a tap on the terminal opens it.
+
+### Fixed
+
+- While dictating or composing text on a phone, the text being composed wraps inside the terminal
+  instead of running off the screen on one line.
+- Tapping a key of the key bar or another tab while text was being composed lost that text: it is
+  now sent first.
+
+Not tried on a phone.
+
 ## [0.16.2] - 2026-12-29
 
 ### Fixed
