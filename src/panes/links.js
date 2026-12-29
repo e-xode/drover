@@ -117,6 +117,7 @@ export function linksAt(buffer, cols, row, { acrossBreaks = true, hidden = nothi
 
 const startsAt = (range, { x, y }) => range.start.x === x && range.start.y === y
 const covers = ({ start, end }, { x, y }) => (y > start.y || (y === start.y && x >= start.x)) && (y < end.y || (y === end.y && x <= end.x))
+const overlaps = (first, second) => covers(first, second.start) || covers(second, first.start)
 
 export function pressedLink(buffer, cols, row, text, hidden) {
   const link = linksAt(buffer, cols, row, { hidden }).find((found) => found.text === text)
@@ -131,8 +132,11 @@ export function pressedLink(buffer, cols, row, text, hidden) {
 }
 
 export function declaredShown(buffer, cols, uri, range, hidden) {
-  const links = linksAt(buffer, cols, range.start.y - 1, { hidden })
-  const written = links.some((found) => found.whole && !found.broken && found.text === uri && covers(found.range, range.start))
+  const links = linksAt(buffer, cols, range.start.y - 1, { hidden }).filter((found) => overlaps(found.range, range))
+  if (links.some((found) => found.text !== uri)) {
+    return null
+  }
+  const written = links.some((found) => found.whole && !found.broken && covers(found.range, range.start))
   return written ? uri : shownIn(buffer, range, hidden)
 }
 

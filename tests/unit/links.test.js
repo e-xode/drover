@@ -108,7 +108,7 @@ describe('the addresses of a row', () => {
     expect(declaredShown(screen, COLS, uri, row(1, 1, 30))).toBe(uri)
     expect(declaredShown(screen, COLS, uri, row(2, 1, 4))).toBe(uri)
     expect(declaredShown(screen, COLS, uri, row(2, 9, 13))).toBe('click')
-    expect(declaredShown(screen, COLS, 'https://evil.example.test/', row(2, 1, 4))).toBe('bbbb')
+    expect(declaredShown(screen, COLS, 'https://evil.example.test/', row(2, 1, 4))).toBeNull()
   })
 
   const HIDDEN = [
@@ -153,6 +153,13 @@ describe('the addresses of a row', () => {
     expect(link.text.length).toBeLessThan(rows.length * COLS)
     expect(link.whole).toBe(false)
     expect(pressedLink(screen, COLS, 0, link.text)).toEqual({ shown: null })
+  })
+
+  it('do not take as shown a declared link laid over a part of a longer address', () => {
+    const screen = buffer('https://a.example.test/?u=https://b.example.test/')
+    const row = (from, to) => ({ start: { x: from, y: 1 }, end: { x: to, y: 1 } })
+    expect(declaredShown(screen, COLS, 'https://b.example.test/', row(27, 49))).toBeNull()
+    expect(declaredShown(screen, COLS, 'https://a.example.test/', row(1, 23))).toBeNull()
   })
 
   it('do not take as shown what may have started above the top of the screen', () => {

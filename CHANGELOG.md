@@ -41,7 +41,8 @@ All notable changes to Drover are documented here. The format follows
     line says so. A prompt that ignores pasted text and that the agent
     has not reported still loses it.
   - While an agent works, a stop button sits beside the mic. While it waits for you, the mic is
-    hidden and a row under the terminal holds 1, 2, 3, ↑, ↓, ↵ and Esc. The mic first stays where
+    hidden and a row under the terminal holds 1, 2, 3, ↑, ↓, ↵ and Esc. A digit chooses that answer at once, and
+    2 is often "yes, and do not ask again"; after an answer the keys ignore a tap for half a second. The mic first stays where
     it was, inactive, until your finger is up and half a second more, so that a tap meant for it
     does not reach the question. An agent that draws its question before Drover learns of it may
     still have moved the mic.

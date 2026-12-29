@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { createTapGuard } from './tapGuard'
+import { createTapGuard, guardedAnswer } from './tapGuard'
 import { useChoice } from './useChoice'
 import { useHeld } from './useHeld'
 import { useLingering } from './useLingering'
@@ -36,9 +36,7 @@ export function useAgentControls({ tabId, state, send, spot }) {
   watch(tabId, () => (stopping.value = state() === 'working'))
 
   function press(sequence) {
-    if (guard.accepts()) {
-      send(sequence)
-    }
+    guardedAnswer(guard, send, sequence)
   }
 
   function stop() {
