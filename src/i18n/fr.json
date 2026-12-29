@@ -77,7 +77,7 @@
     "entryHarmlessOnly": "Les machines qui ont leur propre clé ne sont pas concernées.",
     "keychainTitle": "Le stockage de la clé de Drover ne répond pas",
     "keychainIntro": "Drover n’a pas pu demander sa clé : le plus souvent, le trousseau du système est verrouillé ou arrêté. Rien n’a été modifié.",
-    "keychainHint": "Tant qu’il ne répond pas, les machines distantes ne peuvent pas se connecter.",
+    "keychainHint": "Tant qu’il ne répond pas, les machines distantes ne peuvent pas se connecter. Si vous continuez, Drover ouvrira directement vos machines la prochaine fois.",
     "continueOnce": "Continuer sans la clé pour cette fois",
     "replaceEntryConfirm": "Remplacer l’entrée illisible de Drover par cette clé. Si cette entrée était une clé, les machines qui l’acceptaient refuseront Drover tant qu’elles n’auront pas la nouvelle.",
     "machineNone": "Réglée sur la clé de Drover, que Drover n’a pas.",
@@ -524,7 +524,6 @@
     "engine_confined": "Le moteur Drover ne peut pas rester en marche ici : le programme qui le lance fermerait ses sessions en se terminant. Aucune session n’a été ouverte.",
     "engine_lost": "Le moteur Drover tourne encore sur cette machine, mais son fichier a disparu. Réinstallez-le pour retrouver ses sessions.",
     "windows_machine": "Cette construction de Drover n’embarque pas le moteur pour Windows : elle n’ouvre aucune session sur une machine Windows. Pour utiliser ce PC depuis cet appareil, installez-y Linux (WSL) avec un serveur SSH, puis ajoutez ce Linux avec son propre port.",
-    "attempts_paused": "Trois refus de suite. Drover fait une pause pour que la machine ne vous bloque pas : réessayez dans 10 minutes.",
     "keys_erased": "Les clés de Drover ont été effacées avec le verrouillage de ce téléphone.",
     "key_needs_code": "Android n’a pas ouvert les clés de Drover avec ce visage ou cette empreinte. Déverrouillez à nouveau en choisissant le code du téléphone."
   },

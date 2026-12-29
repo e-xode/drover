@@ -21,8 +21,10 @@ the line it prints and Drover compares it for you. It then tries the key, and on
 refuses it, shows the command that authorises it. Nothing is saved until the connection works. The
 pencil next to a machine edits or removes it.
 
-A machine that refuses the key is left alone until you act, and after three refusals Drover pauses
-for ten minutes, so that the machine does not block your device.
+A machine that refuses the key is left alone until you act: Drover does not try it again until it
+is started anew.
+It does not count your own attempts, so a server that bans repeated failures may block your address
+if you keep trying with a key it refuses.
 
 ## Keys and host keys
 

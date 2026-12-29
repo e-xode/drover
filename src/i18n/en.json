@@ -77,7 +77,7 @@
     "entryHarmlessOnly": "The machines that have their own key are not affected.",
     "keychainTitle": "The storage of Drover's key is not answering",
     "keychainIntro": "Drover could not ask for its key: most often the system keychain is locked or stopped. Nothing was changed.",
-    "keychainHint": "Until it answers, remote machines cannot connect.",
+    "keychainHint": "Until it answers, remote machines cannot connect. If you continue, Drover will open your machines directly next time.",
     "continueOnce": "Continue without the key this time",
     "replaceEntryConfirm": "Replace Drover's unreadable entry with this key. If that entry was a key, machines that accepted it will refuse Drover until they have the new one.",
     "machineNone": "Set to Drover's key, which Drover does not have.",
@@ -524,7 +524,6 @@
     "engine_confined": "The Drover engine cannot stay running here: the program that starts it would close its sessions when it ends. No session was opened.",
     "engine_lost": "The Drover engine still runs on this machine, but its file is gone. Install it again to get its sessions back.",
     "windows_machine": "This build of Drover does not carry the Windows engine, so it opens no session on a Windows machine. To use this PC from this device, install Linux in it (WSL) with an SSH server, then add that Linux with its own port.",
-    "attempts_paused": "Three refusals in a row. Drover is pausing so that the machine does not block you: try again in 10 minutes.",
     "keys_erased": "Drover’s keys were erased with this phone’s screen lock.",
     "key_needs_code": "Android did not open Drover’s keys with this face or fingerprint. Unlock again and choose the phone’s code."
   },

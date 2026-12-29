@@ -40,8 +40,6 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify};
 
 const NO_FLOOR: Version = (0, 0, 0);
-const REFUSAL_LIMIT: usize = 3;
-const REFUSAL_WINDOW: Duration = Duration::from_secs(600);
 const LOCAL_PATIENCE: Duration = Duration::from_secs(20);
 const INSTALL_PATIENCE: Duration = Duration::from_secs(90);
 
@@ -60,68 +58,6 @@ struct LinkState {
     refused: bool,
     remote: Option<Remote>,
     local: Option<bool>,
-}
-
-type PerEndpoint<T> = HashMap<(String, u16), T>;
-type Gate = Arc<tokio::sync::Mutex<()>>;
-
-#[derive(Default)]
-struct Refusals {
-    times: std::sync::Mutex<PerEndpoint<Vec<Instant>>>,
-    gates: std::sync::Mutex<PerEndpoint<Gate>>,
-}
-
-impl Refusals {
-    fn recent(
-        &self,
-        host: &str,
-        port: u16,
-        change: impl FnOnce(&mut Vec<Instant>),
-    ) -> Result<usize, CoreError> {
-        let mut known = self
-            .times
-            .lock()
-            .map_err(|_| CoreError::Io("the refusal count is unavailable".to_string()))?;
-        let times = known.entry((host.to_ascii_lowercase(), port)).or_default();
-        times.retain(|time| time.elapsed() < REFUSAL_WINDOW);
-        change(times);
-        Ok(times.len())
-    }
-
-    fn gate(&self, host: &str, port: u16) -> Result<Gate, CoreError> {
-        let mut gates = self
-            .gates
-            .lock()
-            .map_err(|_| CoreError::Io("the refusal count is unavailable".to_string()))?;
-        Ok(gates
-            .entry((host.to_ascii_lowercase(), port))
-            .or_default()
-            .clone())
-    }
-
-    async fn open(
-        &self,
-        host: &str,
-        port: u16,
-        user: &str,
-        host_key: &PublicKey,
-        device_key: Arc<PrivateKey>,
-    ) -> Result<Connection, CoreError> {
-        let gate = self.gate(host, port)?;
-        let _turn = gate.lock().await;
-        if self.recent(host, port, |_| {})? >= REFUSAL_LIMIT {
-            return Err(CoreError::AttemptsPaused);
-        }
-        let outcome = Connection::open(host, port, user, host_key, device_key).await;
-        match &outcome {
-            Ok(_) => self.recent(host, port, Vec::clear)?,
-            Err(CoreError::AuthFailed) => {
-                self.recent(host, port, |times| times.push(Instant::now()))?
-            }
-            Err(_) => 0,
-        };
-        outcome
-    }
 }
 
 enum TerminalLink {
@@ -321,7 +257,6 @@ pub struct Drover {
     connections: Mutex<HashMap<String, MachineLink>>,
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
     next_terminal: AtomicU64,
-    refusals: Refusals,
     watches: std::sync::Mutex<HashMap<String, Watch>>,
     offered: Option<&'static str>,
     local: Option<Arc<LocalEngine>>,
@@ -357,7 +292,6 @@ impl Drover {
             connections: Mutex::new(HashMap::new()),
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
-            refusals: Refusals::default(),
             watches: std::sync::Mutex::new(HashMap::new()),
             offered: bundled_system(),
             local: None,
@@ -649,10 +583,8 @@ impl Drover {
                 self.machine_key(&test.key)?
             }
         };
-        let connection = self
-            .refusals
-            .open(&test.host, test.port, &test.user, &host_key, device_key)
-            .await?;
+        let connection =
+            Connection::open(&test.host, test.port, &test.user, &host_key, device_key).await?;
         let connection = Arc::new(connection);
         let checked = self.check(&connection).await;
         connection.close().await;
@@ -928,6 +860,18 @@ impl Drover {
         }
     }
 
+    async fn drop_broken(&self, id: &str, broken: &Arc<Connection>) {
+        let link = self.link(id).await;
+        let mut current = link.lock().await;
+        let held = current.connection.as_ref();
+        if held.is_some_and(|held| Arc::ptr_eq(held, broken)) {
+            current.connection = None;
+            current.remote = None;
+            drop(current);
+            broken.close().await;
+        }
+    }
+
     async fn connection(&self, machine_id: &str) -> Result<Arc<Connection>, CoreError> {
         let link = self.link(machine_id).await;
         let mut current = link.lock().await;
@@ -948,16 +892,14 @@ impl Drover {
         }
         let device_key = self.machine_key(&machine.key)?;
         let host_key = parse_host_key(&machine.host_key)?;
-        let opened = self
-            .refusals
-            .open(
-                &machine.host,
-                machine.port,
-                &machine.user,
-                &host_key,
-                device_key,
-            )
-            .await;
+        let opened = Connection::open(
+            &machine.host,
+            machine.port,
+            &machine.user,
+            &host_key,
+            device_key,
+        )
+        .await;
         let connection = match opened {
             Ok(connection) => Arc::new(connection),
             Err(err) => {
@@ -977,7 +919,7 @@ impl Drover {
         let output = match connection.exec(command).await {
             Ok(output) => output,
             Err(CoreError::Ssh(_)) if connection.is_closed() || !connection.has_terminals() => {
-                self.drop_connection(machine_id).await;
+                self.drop_broken(machine_id, &connection).await;
                 connection = self.connection(machine_id).await?;
                 connection.exec(command).await?
             }
@@ -1432,7 +1374,7 @@ impl Drover {
         let (writer, reader) = match connection.open_terminal(&command, cols, rows).await {
             Ok(pair) => pair,
             Err(CoreError::Ssh(_)) if connection.is_closed() || !connection.has_terminals() => {
-                self.drop_connection(machine_id).await;
+                self.drop_broken(machine_id, &connection).await;
                 self.connection(machine_id)
                     .await?
                     .open_terminal(&command, cols, rows)
@@ -1760,6 +1702,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_late_failure_does_not_undo_the_wait_after_a_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let broken = drover.connection(&machine.id).await.unwrap();
+        {
+            let link = drover.link(&machine.id).await;
+            let mut current = link.lock().await;
+            current.connection = None;
+            current.refused = true;
+        }
+
+        drover.drop_broken(&machine.id, &broken).await;
+
+        assert!(matches!(
+            drover.connection(&machine.id).await,
+            Err(CoreError::AuthFailed)
+        ));
+        assert_eq!(stub.connections(), 1);
+    }
+
+    #[tokio::test]
     async fn an_exit_is_lost_only_when_the_link_went_away() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
@@ -2046,7 +2013,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refusal_and_then_three_of_them_keep_the_machine_from_being_contacted() {
+    async fn a_refused_machine_is_not_contacted_again_until_asked() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, host_key) = plain_drover(dir.path());
         let (port, accepted) = counted_port().await;
@@ -2073,30 +2040,9 @@ mod tests {
         assert!(drover.sessions_list(&machine.id).await.is_err());
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
 
-        for _ in 0..REFUSAL_LIMIT {
-            drover
-                .refusals
-                .recent("127.0.0.1", port, |times| times.push(Instant::now()))
-                .unwrap();
-        }
         drover.machine_reconnect(&machine.id).await.unwrap();
-        assert!(matches!(
-            drover.sessions_list(&machine.id).await,
-            Err(CoreError::AttemptsPaused)
-        ));
-        let test = MachineTest {
-            host: "127.0.0.1".to_string(),
-            port,
-            user: "dev".to_string(),
-            host_key,
-            key: String::new(),
-            file: None,
-        };
-        assert!(matches!(
-            drover.machine_test(dir.path(), test).await,
-            Err(CoreError::AttemptsPaused)
-        ));
-        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+        assert!(drover.sessions_list(&machine.id).await.is_err());
+        assert_eq!(accepted.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

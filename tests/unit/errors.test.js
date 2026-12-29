@@ -6,7 +6,6 @@ const STOPS = [
   'host_key_changed',
   'host_key_unknown',
   'key_unknown',
-  'attempts_paused',
   'windows_machine',
   'tmux_missing',
   'engine_unusable',

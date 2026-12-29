@@ -609,7 +609,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         &target.authorized_keys,
     )
     .await;
-    a_server_that_hangs_up_at_the_first_refusal_is_counted(&target.host, target.port).await;
+    a_server_that_hangs_up_at_the_first_refusal_refuses_the_key(&target.host, target.port).await;
     a_login_shell_that_is_not_sh_gets_the_same_commands(&target).await;
     the_engine_is_installed_on_request_and_keeps_sessions(&target).await;
 }
@@ -1374,7 +1374,7 @@ async fn an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothin
 
 const ONE_ATTEMPT_USER: &str = "strict";
 
-async fn a_server_that_hangs_up_at_the_first_refusal_is_counted(host: &str, port: u16) {
+async fn a_server_that_hangs_up_at_the_first_refusal_refuses_the_key(host: &str, port: u16) {
     let dir = tempfile::tempdir().unwrap();
     let stranger = drover_in(dir.path());
     stranger
@@ -1389,16 +1389,12 @@ async fn a_server_that_hangs_up_at_the_first_refusal_is_counted(host: &str, port
         key: String::new(),
         file: None,
     };
-    for _ in 0..3 {
+    for _ in 0..4 {
         assert!(matches!(
             stranger.machine_test(dir.path(), test()).await,
             Err(CoreError::AuthFailed)
         ));
     }
-    assert!(matches!(
-        stranger.machine_test(dir.path(), test()).await,
-        Err(CoreError::AttemptsPaused)
-    ));
 }
 
 async fn counting_proxy(host: String, port: u16) -> (u16, Arc<AtomicUsize>) {
@@ -1531,12 +1527,10 @@ async fn a_key_is_tried_before_anything_is_saved(
         stranger.sessions_list(&others[2]),
         stranger.sessions_list(&others[3]),
     );
-    let paused = [answers.0, answers.1, answers.2, answers.3]
-        .into_iter()
-        .filter(|answer| matches!(answer, Err(CoreError::AttemptsPaused)))
-        .count();
-    assert_eq!(paused, 2);
-    assert_eq!(accepted.load(Ordering::SeqCst), before + 3);
+    for answer in [answers.0, answers.1, answers.2, answers.3] {
+        assert!(matches!(answer, Err(CoreError::AuthFailed)));
+    }
+    assert_eq!(accepted.load(Ordering::SeqCst), before + 5);
 }
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really an image";

@@ -6,6 +6,21 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **"A key for Drover?" no longer comes back once you chose your own keys.** On Android, opening
+  Drover more than 30 seconds after unlocking the phone made it forget that choice. It is now kept
+  until you create or import a Drover key, from Settings, even while the key storage does not answer.
+  If the choice was already forgotten, the screen shows one last time. Not tried on a phone.
+
+### Removed
+
+- **The ten-minute pause after three refused connections.** It gave no countdown, did not count the
+  time a phone spent asleep, and closing Drover was the only way to end it sooner. A refused machine
+  is still left alone until you act, and a late failure of an earlier request no longer cuts that
+  short. Each machine saved with a refused key is tried once at each start, several on one server
+  included. A server that bans repeated failures may block your address if you keep trying.
+
 ### Added
 
 - **Try Drover without a machine.** While no machine is added, a link on the first screen and in the

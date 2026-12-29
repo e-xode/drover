@@ -57,8 +57,6 @@ pub enum CoreError {
     TmuxMissing,
     #[error("this is a Windows machine: Drover cannot open sessions on it yet")]
     WindowsMachine,
-    #[error("too many refusals: attempts to this machine are paused")]
-    AttemptsPaused,
     #[error("directory not found on the machine: {0}")]
     DirectoryMissing(String),
     #[error("remote command failed: {0}")]
@@ -129,7 +127,6 @@ impl CoreError {
             CoreError::AuthFailed => "auth_failed",
             CoreError::TmuxMissing => "tmux_missing",
             CoreError::WindowsMachine => "windows_machine",
-            CoreError::AttemptsPaused => "attempts_paused",
             CoreError::DirectoryMissing(_) => "directory_missing",
             CoreError::RemoteCommand(_) => "remote_command",
             CoreError::SessionExists => "session_exists",

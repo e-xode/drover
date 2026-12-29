@@ -27,10 +27,11 @@ revisited: a keychain that stops answering is an error shown to the user, never 
 or look for another key. The interface only ever receives the public key.
 
 The key is optional at start: the first screen offers to create it or to continue without it, and
-that choice is remembered on the device (`drover.keySkipped` holds the state it was made for,
-`missing` or `unreadable`) until a key exists or the state changes. Continuing writes and deletes
-nothing. A key behind a passphrase and a key storage that does not answer are skipped for one run
-only, and their screens offer no creation and no replacement. Without the key, This computer works
+that choice is remembered on the device (`drover.keySkipped`) until a Drover key is created,
+imported or read: a later answer of the key storage, or none, does not bring the screen back. On Android the
+first answer can be "locked" and the next "missing", when only imported keys exist. Continuing
+writes and deletes nothing. A key behind a passphrase is skipped for one run only, and its screen
+offers no creation and no replacement. Without the key, This computer works
 and a remote machine set to it waits for it; the key is then set up from the settings window
 ("Drover's key": its state and one button), from the machine dialog or from the machine's notice
 in the sidebar.
@@ -161,13 +162,14 @@ remains `machine_trust_host_key`.
 
 ## Refused connections
 
-A server that bans repeated failures (fail2ban and the like) must not see them:
+Drover does not repeat a refused attempt on its own, which a server that bans repeated failures
+(fail2ban and the like) would punish:
 
 - after a refusal, the machine is latched: tabs and listings get the same error without touching
   the network, until Retry (`machine_reconnect`), an edit of its connection or a change of the
   device key;
-- three refusals within ten minutes for one host and port, tests included, give `attempts_paused`
-  without connecting. A success forgets them, and so does restarting Drover.
+- what the user asks again is tried again: Drover counts no refusals and imposes no wait. The wait
+  is kept per machine and in memory: each start tries each machine once, several on one host included.
 
 ## Sessions and tabs
 
@@ -658,7 +660,7 @@ stays in memory there. Adding and editing a machine, and the device key, are not
   one-line answer, a hang, a `claude` deaf to the first signal, one that leaves a child, no
   `claude`, no `timeout`) and the states that follow from its answers,
   parsing, key storage, the
-  authorisation command, editing a machine, the pauses after refusals.
+  authorisation command, editing a machine, the wait for the user after a refusal.
 - `crates/drover-core/tests/ssh_integration.rs`, run by `scripts/test-ssh.sh` against a throw-away
   SSH server in a container: key authorisation, host key check, session creation, output, detach,
   reattach from a fresh process, refusal of an unknown device key and of a wrong host key, a key
