@@ -86,7 +86,8 @@ service to listen, until you tap the red square, leave Drover or stay silent, an
 most. That service may send the audio to its publisher, under its own rules and your settings. Drover
 receives the text only: it neither receives nor keeps the audio. It puts the text in the terminal of
 the tab where you tapped, so the text reaches that machine as soon as it is inserted. Drover presses
-no Enter: the program there acts on it when you confirm. A program that does not take
+no Enter by itself: the program there acts on it when you confirm, with the arrow that appears on the
+prompt of Claude Code or OpenCode, or with your keyboard. A program that does not take
 pasted text as one block (a pager, a yes or no question in one key) acts on it as on typing.
 
 The programs you run on your machines, a coding agent for instance, follow the rules of their own

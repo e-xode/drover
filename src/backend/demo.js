@@ -1,7 +1,7 @@
 import { i18n, resolveLocale } from '../i18n'
 import { textToBytes } from '../shared/bytes'
 import { DEFAULT_SETTINGS } from '../shared/settings'
-import { createMockBackend, inState, machine, tab } from './mock'
+import { ESC, createMockBackend, inState, keysOf, machine, tab } from './mock'
 
 const USER = 'demo'
 const REPLY_AFTER_MS = 1400
@@ -9,8 +9,6 @@ const REPLIES = ['reply1', 'reply2', 'reply3']
 const YES = ['yes', 'y', 'oui', 'o']
 const NO = ['no', 'n', 'non']
 const CHOICES = { 1: 'yes', 2: 'no' }
-const ESC = '\x1b'
-const SEQUENCE = /^(?:\[[0-?]*[ -/]*[@-~]|O.|\x7f)/
 const ERASE = ['\x7f', '\b']
 const INTERRUPT = '\x03'
 const STATE_REPORT = '\x1b]7501;demo\x07'
@@ -79,16 +77,6 @@ function demoWorld(settings) {
       m3: [session(night, [scene('night', inState('working', '', 1003, tab(night, 'claude', 1, 2)))])]
     }
   }
-}
-
-function keysOf(text) {
-  return text.split(ESC).flatMap((part, index) => {
-    if (index === 0) {
-      return [...part]
-    }
-    const sequence = SEQUENCE.exec(part)
-    return sequence ? [...part.slice(sequence[0].length)] : [ESC, ...part]
-  })
 }
 
 function createTerminals(sessions) {

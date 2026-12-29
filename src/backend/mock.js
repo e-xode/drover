@@ -120,19 +120,86 @@ function tmuxSessions() {
   ]
 }
 
-function claudePrompt(cols) {
-  const rule = `\x1b[38;5;244m${'─'.repeat(cols)}\x1b[0m`
-  return [rule, '❯ ', rule, '  ? for shortcuts\x1b[2A\r\x1b[2C']
+export const ESC = '\x1b'
+const SEQUENCE = /^(?:\[[0-?]*[ -/]*[@-~]|O.|\x7f)/
+
+export function keysOf(text) {
+  return text.split(ESC).flatMap((part, index) => {
+    if (index === 0) {
+      return [...part]
+    }
+    const sequence = SEQUENCE.exec(part)
+    return sequence ? [...part.slice(sequence[0].length)] : [ESC, ...part]
+  })
 }
 
-function banner(tmuxName, cols) {
-  const kind = tmuxName.split('_')[2]
-  const lines = {
-    claude: ['\x1b[38;5;208m✻\x1b[0m Welcome to Claude Code (preview data, no machine is contacted)', '', ...claudePrompt(cols)],
-    opencode: ['\x1b[1mopencode\x1b[0m (preview data, no machine is contacted)', '', '> '],
-    bash: ['dev@preview:~/workspace$ ']
+const CLEAR_SCREEN = '\x1b[H\x1b[2J\x1b[3J'
+
+function chunks(text, width) {
+  const characters = Array.from(text)
+  const rows = []
+  do {
+    rows.push(characters.splice(0, width).join(''))
+  } while (characters.length)
+  return rows
+}
+
+function claudeScreen({ cols, sent, input }) {
+  const rule = `\x1b[38;5;244m${'─'.repeat(cols)}\x1b[0m`
+  const rows = chunks(input, cols - 3)
+  const typed = rows.map((row, index) => `${index ? '  ' : '❯ '}${row}`)
+  const column = 2 + Array.from(rows.at(-1)).length
+  const lines = ['\x1b[38;5;208m✻\x1b[0m Welcome to Claude Code (preview data, no machine is contacted)', '', ...sent.map((text) => `> ${text}`), rule, ...typed, rule]
+  return `${lines.join('\r\n')}\r\n  ? for shortcuts\x1b[2A\r\x1b[${column}C`
+}
+
+function opencodeScreen({ cols, sent, input }) {
+  const rows = chunks(input, cols - 10)
+  const column = 5 + Array.from(rows.at(-1)).length
+  const lines = [
+    '\x1b[1mopencode\x1b[0m (preview data, no machine is contacted)',
+    '',
+    ...sent.map((text) => `  > ${text}`),
+    '  ┃',
+    ...rows.map((row) => `  ┃  ${row}`),
+    '  ┃',
+    '  ┃  Build · preview model'
+  ]
+  return `${lines.join('\r\n')}\r\n  ╹${'▀'.repeat(Math.max(3, cols - 5))}\x1b[3A\r\x1b[${column}C`
+}
+
+const AGENT_SCREENS = { claude: claudeScreen, opencode: opencodeScreen }
+
+function typeInto(prompt, text) {
+  for (const character of keysOf(text)) {
+    if (character === '\r') {
+      if (prompt.input.trim()) {
+        prompt.sent.push(prompt.input.trim())
+      }
+      prompt.input = ''
+    } else if (character === '\x7f') {
+      prompt.input = Array.from(prompt.input).slice(0, -1).join('')
+    } else if (character >= ' ') {
+      prompt.input += character
+    }
   }
-  return lines[kind].join('\r\n')
+}
+
+function createProgram(tmuxName, cols) {
+  const draw = AGENT_SCREENS[tmuxName.split('_')[2]]
+  const prompt = { cols, sent: [], input: '' }
+  const decoder = new TextDecoder()
+  return {
+    banner: () => (draw ? draw(prompt) : 'dev@preview:~/workspace$ '),
+    echo(bytes) {
+      if (!draw) {
+        return Array.from(bytes, (byte) => (byte === 13 ? '\r\n> ' : byte === 127 ? '\b \b' : String.fromCharCode(byte))).join('')
+      }
+      typeInto(prompt, decoder.decode(bytes, { stream: true }))
+      return CLEAR_SCREEN + draw(prompt)
+    },
+    resize: (next) => (prompt.cols = next)
+  }
 }
 
 function previewTheme(params) {
@@ -775,7 +842,8 @@ export function createMockBackend(search, world = {}) {
         await wait()
         return fail('timeout')
       }
-      setTimeout(() => handlers.onData(textToBytes(banner(tmuxName, cols))), Number(params.get('attach') || 30))
+      const program = createProgram(tmuxName, cols)
+      setTimeout(() => handlers.onData(textToBytes(program.banner())), Number(params.get('attach') || 30))
       if (drops) {
         dropped.add(tmuxName)
         setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)
@@ -787,10 +855,11 @@ export function createMockBackend(search, world = {}) {
           if (link.silent) {
             return
           }
-          const echoed = Array.from(bytes, (byte) => (byte === 13 ? '\r\n> ' : byte === 127 ? '\b \b' : String.fromCharCode(byte))).join('')
-          handlers.onData(textToBytes(echoed))
+          handlers.onData(textToBytes(program.echo(bytes)))
         },
-        async resize() {},
+        async resize(next) {
+          program.resize(next)
+        },
         async close() {
           attached.delete(link)
         }

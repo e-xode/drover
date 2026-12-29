@@ -12,7 +12,7 @@ import { openTabs } from '../shared/kept'
 import { paneCovered } from '../shared/overlays'
 import { tabLabel } from '../shared/names'
 import { draftId, holdReason, keepDraft } from '../shared/prompt'
-import { keepsControl } from '../shared/promptControl'
+import { keepsControl, offersSend } from '../shared/promptControl'
 import { within } from '../shared/within'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
@@ -20,6 +20,7 @@ import { useAgentControls } from '../shared/useAgentControls'
 import { useBackLayer } from '../shared/useBackLayer'
 import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
+import { useSend } from '../shared/useSend'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AnswerKeys from './AnswerKeys.vue'
@@ -223,18 +224,21 @@ const controls = useAgentControls({
   spot: () => activePane.value?.spot
 })
 const { waiting: asks, answering, marked, lingering } = controls
+const shownTab = () => (props.visible && !paneCovered.value ? tabId(props.activeTab) : '')
 const {
   listening,
   recording,
+  ending,
   listen,
   stop: stopDictation,
   cancel: cancelDictation,
-  keeps
+  keeps,
+  delivers
 } = useDictation({
   dictate: (events) => backend.dictate(fleet.settings.language, events),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
-  shown: () => (props.visible && !paneCovered.value ? tabId(props.activeTab) : ''),
+  shown: shownTab,
   readHold,
   panes: () => panes.value,
   scope: () => `${props.machine.id}/${props.session.name}`,
@@ -244,6 +248,15 @@ const {
   report
 })
 useBackLayer(() => recording.value, cancelDictation)
+const { sending, submit } = useSend({
+  readHold,
+  panes: () => panes.value,
+  tabs: () => props.session.tabs,
+  shown: () => (listening.value ? '' : shownTab()),
+  report
+})
+const sendable = computed(() => Boolean(activePane.value?.sendable))
+const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
 const spot = computed(() => lingering.value || activePane.value?.spot)
 const kept = computed(() => keeps(props.activeTab))
 
@@ -332,6 +345,7 @@ async function stop(tab) {
           :machine-id="machine.id"
           :tab="tab"
           :active="visible && tab.tmuxName === activeTab"
+          :wide="tab.tmuxName === activeTab && paired"
           @settled="settle"
         />
       </div>
@@ -341,8 +355,12 @@ async function stop(tab) {
         :listening="listening"
         :recording="recording"
         :frozen="Boolean(lingering)"
+        :paired="paired"
+        :sendable="sendable"
+        :sending="sending"
         @dictate="listen(activeTab)"
         @stop="stopDictation"
+        @send="submit(activeTab)"
       />
     </div>
 

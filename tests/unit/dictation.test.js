@@ -109,6 +109,17 @@ describe('a dictation from the mic on the prompt', () => {
     expect(inserted).toEqual([SPOKEN])
   })
 
+  it('is on its way from the square to the terminal while the states are read', async () => {
+    let answer = null
+    const { dictation } = setup({ readHold: () => new Promise((resolve) => (answer = resolve)) })
+    await dictation.listen('tab-1')
+    await settle()
+    expect(dictation.delivers('tab-1')).toBe(true)
+    answer('')
+    await settle()
+    expect(dictation.delivers('tab-1')).toBe(false)
+  })
+
   it('is held when the states read just before say the tab waits', async () => {
     let session = null
     const harness = setup({
@@ -337,7 +348,7 @@ describe('a dictation recorded inside Drover', () => {
     await settle()
     expect(harness.dictation.recording.value).toBe(true)
     expect(held()).toBe(true)
-    expect(controlPlace({ held: null, spot: null, last: null, recording: true })).not.toBeNull()
+    expect(controlPlace({ spot: null, last: null, recording: true })).not.toBeNull()
     harness.dictation.stop()
     await done
     expect(held()).toBe(false)

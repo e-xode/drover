@@ -8,9 +8,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, panes, scop
   const phase = ref('')
   const listening = computed(() => phase.value !== '')
   const recording = computed(() => phase.value === 'recording')
+  const ending = computed(() => phase.value === 'ending')
   let target = null
   let disposed = false
-  const delivering = new Set()
+  const delivering = reactive(new Set())
   const unread = reactive(new Set())
 
   function takes(tab) {
@@ -28,6 +29,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, panes, scop
     const tab = tabs().find((item) => item.tmuxName === tmuxName)
     const id = idOf(tmuxName)
     return Boolean(tab && draftOf(id)) && (!takes(tab) || unread.has(id))
+  }
+
+  function delivers(tmuxName) {
+    return delivering.has(idOf(tmuxName))
   }
 
   async function deliver(tmuxName) {
@@ -132,5 +137,5 @@ export function useDictation({ dictate, halt, drop, shown, readHold, panes, scop
     }
   )
 
-  return { listening, recording, listen, stop, cancel, keeps }
+  return { listening, recording, ending, listen, stop, cancel, keeps, delivers }
 }

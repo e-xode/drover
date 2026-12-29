@@ -295,6 +295,8 @@
     "keys": "Keys",
     "dictate": "Dictate",
     "stop": "Stop dictating",
+    "send": "Send",
+    "unsent": "Not sent: the state of the agent could not be read. Try again.",
     "kept": "Dictation kept: it goes into the terminal as soon as the tab can take it."
   },
   "fullscreen": {

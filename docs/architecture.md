@@ -562,9 +562,10 @@ longer reaches the remote program as a control character.
 ## Panes
 
 `src/panes/index.js` returns the component that displays a tab. Contract: props `machineId`, `tab`
-(`tmuxName`, `kind`, `index`), `active`; optional exposed methods `sendKey(sequence)`, `armCtrl()`,
-`disarmCtrl()`, `openKeyboard()`, `ctrlArmed`, used by the touch key bar, and `spot`, `hush()`,
-`insert(text)` and `attached`, used by the mic of a touch screen.
+(`tmuxName`, `kind`, `index`), `active`, `wide` (room for two controls on the prompt); optional
+exposed methods `sendKey(sequence)`, `armCtrl()`, `disarmCtrl()`, `openKeyboard()`, `ctrlArmed`,
+used by the touch key bar, and `spot`, `hush()`, `insert(text)`, `attached`, `offering`,
+`sendable` and `submit()`, used by the mic and the send arrow of a touch screen.
 
 A touch screen has no text field of Drover's: the program's own prompt is the input line.
 `src/panes/promptSpot.js` says where the mic goes over the terminal, as a sibling of it, or that
@@ -588,16 +589,31 @@ keyboard out of them; a click without a touch (mouse, screen reader) acts as usu
 place while a finger is on it, and nothing of xterm.js can lie above it: the terminal's view is a
 stacking context of its own.
 
+Once a dictated text is pasted into a tab of Claude Code or OpenCode, an arrow sends it with one
+Enter. It takes the mic's place at the edge and the mic stands beside it; while dictating, the square
+stands there too and the edge stays empty, so that the square is never where the arrow appears.
+`src/shared/sendOffer.js` holds whether it is offered: any key, input or paste in the terminal, a key
+of the row or of the answers, a lost connection or a change of the program in the tab withdraws it,
+and so does, for Claude Code, a prompt seen empty after it was seen with words (dim text and the
+cursor do not count). An empty prompt of OpenCode is not told apart, so a prompt emptied from
+another device leaves the arrow. `src/shared/useSend.js` reads the states again first and sends
+nothing to a tab that waits, nor to one that reports states and could not be read; an agent that
+reports none is not guarded. With two controls, the free width asked of a row is that of both;
+where Claude Code's box has no such row, they go on its bottom rule. `src/shared/useSpotPresses.js`
+ignores for half a second a tap on the mic or the arrow after what is in the two places changed,
+never one on the square. The keyboard is not opened.
+
 `src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
 then the backend's `dictate`, which says when it records. The square, a change of tab or session,
 the pane going away and anything that covers it (the list of sessions on a narrow screen, a dialog,
 the settings: `src/shared/overlays.js`) stop the recording; the back button and the closing of the
 tab cancel it. The
 text is pasted once, when the recording is over, into the terminal of the tab where the mic was
-tapped, never followed by Enter. While that tab waits for an answer (its states are read again just
-before) or its terminal is not attached, the text is kept in memory and pasted afterwards. A speech
-service that heard nothing is an error of its own; one that closes within a second without a result
-is reported as not answering, since nobody closes it that fast.
+tapped, never followed by Enter: only the arrow or the keyboard sends it. While that tab waits for
+an answer (its states are read again just before) or its terminal is not attached, the text is kept
+in memory and pasted afterwards. A speech service that heard nothing is an error of its own; one
+that closes within a second without a result is reported as not answering, since nobody closes it
+that fast.
 
 On Android the recording is made inside Drover (`src/backend/dictation.js`,
 `src-tauri/android/Recording.kt`): the phone's `SpeechRecognizer` listens, started again after a

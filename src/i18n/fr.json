@@ -295,6 +295,8 @@
     "keys": "Touches",
     "dictate": "Dicter",
     "stop": "Arrêter la dictée",
+    "send": "Envoyer",
+    "unsent": "Pas envoyé : l’état de l’agent n’a pas pu être lu. Réessayez.",
     "kept": "Dictée gardée : elle ira dans le terminal dès que l’onglet pourra la recevoir."
   },
   "fullscreen": {

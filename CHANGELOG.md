@@ -6,6 +6,20 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-29
+
+### Added
+
+- **Send what you dictated without opening the keyboard.** On a phone, once your words are in the
+  prompt of Claude Code or OpenCode, an arrow appears at the right of the prompt and the mic moves
+  beside it; a tap sends. The arrow goes away as soon as you type or press a key in the terminal.
+  Nothing is sent to an agent known to be waiting for an answer, nor to one whose state could not be
+  read; an agent that reports no state is not checked. With OpenCode, a prompt emptied from another
+  device keeps the arrow.
+
+Tried with preview data in a headless Chromium with emulated touch: not tried on a phone, nor with a
+real Claude Code or OpenCode session.
+
 ## [0.20.0] - 2026-12-29
 
 ### Changed

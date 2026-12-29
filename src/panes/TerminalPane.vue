@@ -16,6 +16,8 @@ import { statusReportHandler } from '../shared/statusReport'
 import { oneLine, spaced } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import { linkTo } from '../shared/webAddress'
+import { createSendOffer } from '../shared/sendOffer'
+import { createTapGuard } from '../shared/tapGuard'
 import AppIcon from '../components/AppIcon.vue'
 import LinkDialog from '../components/LinkDialog.vue'
 import { actions, fleet } from '../stores/fleet'
@@ -33,11 +35,13 @@ const CLOSE_STALL_MS = 2000
 const RETRY_SHOWN_MS = 800
 const CLIPBOARD_REQUEST = 52
 const STATUS_REPORT = 7501
+const TYPING_EVENTS = ['keydown', 'input', 'paste']
 
 const props = defineProps({
   machineId: { type: String, required: true },
   tab: { type: Object, required: true },
-  active: { type: Boolean, default: false }
+  active: { type: Boolean, default: false },
+  wide: { type: Boolean, default: false }
 })
 const emit = defineEmits(['settled'])
 const { t } = useI18n()
@@ -64,6 +68,9 @@ const statusError = ref('')
 const offered = ref(null)
 const received = ref(false)
 const spot = shallowRef(null)
+const offer = createSendOffer(() => props.tab.kind)
+const sendable = computed(() => offer.echoed.value && state.value === 'attached' && !veil.value)
+const tapGuard = createTapGuard()
 usePulseWhile('loading', () => props.active && (veil.value ? veil.value.calm : !received.value))
 
 let terminal = null
@@ -155,6 +162,7 @@ function giveUp(resumesBefore) {
 function dropSilent() {
   const silent = connection
   noteCut()
+  offer.withdraw()
   connection = null
   attachedAt = null
   ctrlArmed.value = false
@@ -321,7 +329,10 @@ function watchPrompt() {
     composed: () => composition?.composed() || 0,
     active: () => props.active,
     measure: measureScreen,
-    moved: (next) => (spot.value = next)
+    moved: (next) => (spot.value = next),
+    wide: () => props.wide,
+    offering: () => offer.pending.value,
+    filled: offer.filled
   })
 }
 
@@ -361,6 +372,7 @@ function follow(next) {
 async function onExit({ failure = null, lost = false } = {}) {
   connection = null
   ctrlArmed.value = false
+  offer.withdraw()
   endRedraw()
   grid.detached()
   if (disposed) {
@@ -512,7 +524,7 @@ function focus() {
 
 function type() {
   const scrolled = touchScroll?.consumeDrag()
-  if (links?.consume() || scrolled) {
+  if (links?.consume() || scrolled || !tapGuard.accepts()) {
     return
   }
   unmuteKeyboard(terminal?.textarea)
@@ -532,6 +544,18 @@ function insert(text) {
   ctrlArmed.value = false
   const spread = spaced(text, textBeforeCursor())
   terminal.paste(terminal.modes.bracketedPasteMode ? spread : oneLine(spread))
+  offer.inserted()
+  return true
+}
+
+function submit() {
+  if (!sendable.value || !spot.value || !isAttached()) {
+    return false
+  }
+  offer.withdraw()
+  ctrlArmed.value = false
+  send('\r')
+  tapGuard.swap()
   return true
 }
 
@@ -569,6 +593,7 @@ onMounted(() => {
   terminal.parser.registerOscHandler(STATUS_REPORT, statusReportHandler(() => actions.stateReported(props.machineId)))
   terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
+  TYPING_EVENTS.forEach((event) => host.value.addEventListener(event, offer.withdraw, true))
   grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize })
   gpu = createGpuRenderer(terminal, fleet.settings.terminal.renderer, { onLost: resize })
   observer = new ResizeObserver(resizeAfterPause)
@@ -607,7 +632,9 @@ watch(
   }
 )
 
-watch([() => props.tab.kind, () => props.tab.engine], () => spotWatcher?.refresh())
+watch(() => props.tab.kind, offer.withdraw)
+
+watch([() => props.tab.kind, () => props.tab.engine, () => props.wide], () => spotWatcher?.refresh())
 
 watch(asked, boundAsked)
 
@@ -667,6 +694,7 @@ onBeforeUnmount(() => {
   clearTimeout(resizeTimer)
   observer?.disconnect()
   host.value?.removeEventListener('paste', onPaste, true)
+  TYPING_EVENTS.forEach((event) => host.value?.removeEventListener(event, offer.withdraw, true))
   window.removeEventListener('mouseup', onPointerReleased)
   if (connection) {
     const closing = connection
@@ -687,6 +715,7 @@ defineExpose({
   sendKey(sequence) {
     composition?.finish()
     ctrlArmed.value = false
+    offer.withdraw()
     send(sequence)
   },
   armCtrl() {
@@ -704,6 +733,9 @@ defineExpose({
     ctrlArmed.value = false
   },
   insert,
+  submit,
+  sendable,
+  offering: offer.pending,
   hush,
   spot: computed(() => (state.value === 'attached' && received.value && !veil.value ? spot.value : null)),
   attached: computed(() => state.value === 'attached'),
