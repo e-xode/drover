@@ -2368,6 +2368,44 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_key_refused_without_a_lock_leaves_the_erased_keys_as_they_are() {
+        for restarted in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let lock = crate::fake_lock::FakeLock::default();
+            let file = key_file_in(dir.path(), "id_work");
+            let first = drover_under(dir.path(), &lock);
+            first.key_create(None, false).unwrap();
+            first.key_add(dir.path(), &file, None).unwrap();
+            lock.erase();
+            lock.set_without_lock(true);
+            if restarted {
+                lock.restart();
+            }
+
+            let started = drover_under(dir.path(), &lock);
+            assert!(matches!(
+                started.key_add(dir.path(), &file, None),
+                Err(CoreError::KeyStore(_))
+            ));
+            assert!(lock.holds("device-key") && lock.holds("machine-key/id_work"));
+            assert_eq!(started.key_status().unwrap().state, KeyState::Unreadable);
+
+            lock.restart();
+            let later = drover_under(dir.path(), &lock);
+            assert_eq!(later.key_status().unwrap().state, KeyState::Unreadable);
+            assert!(matches!(
+                later.key_create(None, true),
+                Err(CoreError::PassphraseTooShort(_))
+            ));
+            let bare = later.key_status().unwrap();
+            assert_eq!(bare.state, KeyState::Missing);
+            assert!(bare.needs_passphrase);
+            let created = later.key_create(Some("correct horse"), false).unwrap();
+            assert_eq!(created.storage, "passphrase");
+        }
+    }
+
+    #[test]
     fn a_picked_key_waits_in_one_slot_until_used_or_dropped() {
         let dir = tempfile::tempdir().unwrap();
         let shelf = MemoryShelf::default();

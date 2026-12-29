@@ -69,7 +69,8 @@ On Android (`device_lock.rs`, compiled for that target only; built, not tried on
 - Removing the secure lock destroys the Keystore key, and with it every stored key. The store then
   answers `KeysErased`, shown as `unreadable` with its own text; machines stay listed. Nothing is
   recreated silently: the erased store is given up when the user asks for a new Drover key or
-  saves a machine with a key file picked again. If the phone has no lock any more, the new key
+  saves a machine with a key file picked again; for a machine key, only once another store has
+  opened, so that a phone left without a lock keeps its state and says that the keys were erased. If the phone has no lock any more, the new key
   goes under a passphrase. The library keeps an opened store for the life of the process and
   cannot delete or re-key it: when the lock was removed while Drover runs, `DeviceLock` sees the
   missing key at the next use, empties that store and takes the next one (`drover-2`, …), whose
@@ -94,7 +95,8 @@ On Android (`device_lock.rs`, compiled for that target only; built, not tried on
   the algorithm and the fingerprint; it gives the token back where a desktop gives a path. The
   address is neither stored nor sent to the interface.
 - The three plugins are registered on Android only and no capability names them
-  (`capabilities/default.json` stays `core:default`): the webview can call none of them.
+  (`capabilities/default.json` holds `core:default` and the opener's `allow-open-url` for the
+  links of the About page, nothing else): the webview can call none of them.
 
 Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
 under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).

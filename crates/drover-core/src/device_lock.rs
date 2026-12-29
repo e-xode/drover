@@ -97,6 +97,33 @@ impl DeviceLock {
         }
     }
 
+    fn give_up(&self, store: &str) -> Result<(), CoreError> {
+        match self.lost_its_key(store) {
+            Err(CoreError::KeysErased) => self.safe.discard(store),
+            Ok(true) => self.empty(store),
+            Ok(false) | Err(_) => Ok(()),
+        }
+    }
+
+    fn erased(&self, store: &str) -> bool {
+        matches!(
+            self.lost_its_key(store),
+            Ok(true) | Err(CoreError::KeysErased)
+        )
+    }
+
+    fn leave_erased_for_a_store_that_opens(&self) -> Result<(), CoreError> {
+        let turn = self.turn()?.max(1);
+        let store = store_of(turn);
+        if !self.erased(&store) {
+            return Ok(());
+        }
+        let next = turn.checked_add(1).ok_or_else(unreadable_turn)?;
+        self.safe.open(&store_of(next))?;
+        self.give_up(&store)?;
+        write_private(&self.turn, next.to_string().as_bytes())
+    }
+
     fn read(&self, account: &str) -> Result<Option<Secret>, CoreError> {
         self.safe.read(&self.opened()?, account)
     }
@@ -177,15 +204,12 @@ impl KeyShelf for LockShelf {
     }
 
     fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
-        self.0.forget_erased()?;
+        self.0.leave_erased_for_a_store_that_opens()?;
         self.0.write(&machine_key(name), secret)
     }
 
     fn delete(&self, name: &str) -> Result<(), CoreError> {
-        match self.0.remove(&machine_key(name)) {
-            Err(CoreError::KeyStore(_)) => Ok(()),
-            removed => removed,
-        }
+        self.0.remove(&machine_key(name))
     }
 
     fn opens_with_device_lock(&self) -> bool {
