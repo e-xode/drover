@@ -8,6 +8,18 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
+- **An input line under the terminal on a touch screen, with its microphone.** Write or dictate
+  there, read it over, then send: the text is pasted into the terminal as one paste, then Enter.
+  While the tab waits for you, the text is inserted without Enter, so that it never confirms the
+  highlighted choice. The line grows up to five lines over the terminal, which keeps its size. Each
+  tab keeps its own unsent text, in memory only. Typing in the terminal works as before.
+  - On Android, the microphone opens the speech service of the phone and puts the text in the line,
+    never sending it by itself. Drover asks for no microphone permission.
+  - An armed Ctrl key is now filled with the accent colour, and acts on the first letter typed even
+    when the phone's keyboard holds it in a word being composed.
+  - A choice prompt that ignores pasted text also ignores what is inserted while it waits, and the
+    states are refreshed every few seconds: a prompt that has just appeared may not be known yet.
+
 - **Drag the tabs of a session to reorder them.** The tab lifts and follows the pointer, its
   neighbours open its place, and that place is drawn. On a touch screen, press and hold a tab, then
   move it; a quick swipe still scrolls the tab bar. With the keyboard, Alt + Left or Right moves the

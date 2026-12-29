@@ -80,9 +80,11 @@ function main() {
   writeFileSync(manifest, hardened)
   mkdirSync(join(app, 'res', 'xml'), { recursive: true })
   copyFileSync(join(root, 'src-tauri', 'android', 'data_extraction_rules.xml'), join(app, 'res', 'xml', 'data_extraction_rules.xml'))
-  const activity = join(app, 'java', 'net', 'e_xode', 'drover', 'MainActivity.kt')
+  const sources = join(app, 'java', 'net', 'e_xode', 'drover')
+  const activity = join(sources, 'MainActivity.kt')
   writeFileSync(activity, activitySource(readFileSync(activity, 'utf8'), readFileSync(join(root, 'src-tauri', 'android', 'MainActivity.kt'), 'utf8')))
-  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard\n`)
+  copyFileSync(join(root, 'src-tauri', 'android', 'DictationPlugin.kt'), join(sources, 'DictationPlugin.kt'))
+  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation added\n`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

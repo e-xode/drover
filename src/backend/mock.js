@@ -102,6 +102,7 @@ function withNotices(steps, read, session) {
 const LANGUAGES = ['auto', 'en', 'fr']
 const LOST_AFTER_MS = 600
 const LOST_LISTINGS = 3
+const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relance les tests puis montre-moi le diff' }
 
 function linkSessions() {
   return [
@@ -531,6 +532,18 @@ export function createMockBackend(search) {
       return { ...machines.find((machine) => machine.id === machineId) }
     },
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
+    dictates: () => params.get('dictate') !== 'off',
+    async dictate(language) {
+      await wait()
+      const outcome = params.get('dictate')
+      if (outcome === 'unavailable') {
+        return fail('dictation_unavailable')
+      }
+      if (outcome === 'fail') {
+        return fail('dictation_failed')
+      }
+      return outcome === 'cancel' ? null : (DICTATED[language] || DICTATED.en)
+    },
     windowFullscreen: async () => {},
     async engineInstall(machineId) {
       await wait()

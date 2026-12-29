@@ -7,6 +7,7 @@ import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
 import { tabLabel } from '../shared/names'
+import { draftId, keepDraft } from '../shared/prompt'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useDragSlot } from '../shared/useDragSlot'
@@ -15,6 +16,7 @@ import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
 import KeyBar from './KeyBar.vue'
+import PromptField from './PromptField.vue'
 import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
 
@@ -38,6 +40,7 @@ const settled = ref(false)
 let settleBound = null
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
+const waitsForHim = computed(() => props.session.tabs.find((tab) => tab.tmuxName === props.activeTab)?.state?.name === 'waiting')
 const opened = computed(() => openTabs(byCreation(props.session.tabs), props.activeTab, { settled: settled.value }))
 const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
 const root = ref(null)
@@ -173,9 +176,16 @@ function rename(tab, title) {
   return endRename(() => actions.renameTab(props.machine.id, tab.tmuxName, title))
 }
 
+function report(key) {
+  error.value = key ? t(key) : ''
+}
+
 async function stop(tab) {
   closing.value = true
-  await run(() => actions.killTab(props.machine.id, tab.tmuxName))
+  await run(async () => {
+    await actions.killTab(props.machine.id, tab.tmuxName)
+    keepDraft(draftId(props.machine.id, tab.tmuxName), '')
+  })
   setTimeout(() => {
     closing.value = false
   }, CLOSE_GUARD_MS)
@@ -261,6 +271,8 @@ async function stop(tab) {
       @key="(sequence) => activePane?.sendKey?.(sequence)"
       @ctrl="activePane?.armCtrl?.()"
     />
+
+    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" @report="report" />
   </section>
 </template>
 

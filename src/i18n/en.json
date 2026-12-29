@@ -286,6 +286,13 @@
     "ctrl": "Ctrl",
     "enter": "Enter"
   },
+  "prompt": {
+    "placeholder": "Type here…",
+    "label": "Message to the terminal",
+    "send": "Send",
+    "insert": "Insert without confirming",
+    "dictate": "Dictate"
+  },
   "fullscreen": {
     "enter": "Full screen (F11)",
     "leave": "Leave full screen (F11)"
@@ -460,7 +467,7 @@
     "sentTitle": "What is sent, and to whom",
     "sent": "Only to the machines you added, over an encrypted SSH connection: your user name, the public key and a signature, never the private key; what you type or paste into a terminal; the images you paste, copied to ~/.cache/drover/images on the machine; the commands that manage your sessions; and Drover's session engine, when you ask for it to be installed. For a machine given by name, the device asks its usual DNS service for the address. Before a machine is saved, Drover contacts the address you typed to read its host key, then logs in there with your user name and the key of the device, to check that the machine accepts it. The links of the « About » page of the settings open the system browser at a fixed address, on github.com or www.e-xode.net, only when you click: Drover itself sends nothing there, and the site then receives what any site receives from your browser.",
     "sharingTitle": "Sharing",
-    "sharing": "E-XODE sells, rents and shares no data: it receives none. The programs you run on your machines, a coding agent for instance, follow the rules of their own publishers. The store that delivered the application and the system of the device may process data about its installation and operation under their own rules.",
+    "sharing": "E-XODE sells, rents and shares no data: it receives none. The programs you run on your machines, a coding agent for instance, follow the rules of their own publishers. The store that delivered the application and the system of the device may process data about its installation and operation under their own rules. On Android, when you tap the microphone, the phone's speech service records what you say and may send the audio to its publisher under its own rules; Drover receives the text only, never the audio, and it reaches a machine only when you send it.",
     "permissionsTitle": "Permissions",
     "permissions": "On Android, Drover asks for Internet access, to reach your machines, and for the use of the fingerprint reader, to ask you to open its keys: it sees neither your fingerprint nor your code. It asks for no storage access: a key file you choose in the phone's file picker is read once, and nothing else is.",
     "deletionTitle": "Deletion",
@@ -486,6 +493,8 @@
     "tmux_missing": "The Drover engine does not exist for this system yet, and tmux is not installed on it. Install tmux on the machine, then try again.",
     "directory_missing": "This directory does not exist on the machine.",
     "remote_command": "The machine reported an error.",
+    "dictation_unavailable": "This phone has no speech service.",
+    "dictation_failed": "The speech service did not answer.",
     "terminal_not_found": "This terminal is closed.",
     "io": "The local storage could not be read or written.",
     "ssh": "The SSH connection failed.",

@@ -21,7 +21,9 @@
 
     &--armed {
       border-color: $color-accent;
-      color: $color-accent;
+      background: $color-accent;
+      color: $color-accent-contrast;
+      font-weight: 600;
     }
   }
 }

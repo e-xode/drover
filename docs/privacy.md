@@ -37,7 +37,8 @@ you add.
   themselves are made on the device, from the state of your sessions, and are not kept.
   Removing a machine, or changing its address or its account, erases the names hidden for it.
 
-Terminal content is kept in memory only, while it is displayed. On Android, Drover keeps all of
+Terminal content is kept in memory only, while it is displayed; so is the text you are writing in
+the input line of a touch screen, until you send it. On Android, Drover keeps all of
 this out of the system backup and out of a transfer to another device.
 
 ## What is sent, and to whom
@@ -69,6 +70,11 @@ the system for no other address; the site then receives what any site receives f
 under its own rules. Without a click, nothing happens. The privacy policy and the licences shown on
 that page are read from the application itself.
 
+On Android, the microphone of the input line opens the speech service of your phone, only when you
+tap it. That service records what you say and may send the audio to its publisher, under its own
+rules and your settings. Drover receives the text only, never the audio: it puts it in the input
+line, where you read it, and it reaches a machine only when you send it.
+
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
 publishers.
 
@@ -83,7 +89,8 @@ reports that the store provides to publishers.
 
 Internet access, to reach your machines, and the use of the fingerprint reader
 (`USE_BIOMETRIC`, and its older name `USE_FINGERPRINT`), to show the system sheet that asks for your fingerprint or the phone's code. No
-storage permission: only the file you choose in the phone's file picker is read.
+storage permission: only the file you choose in the phone's file picker is read. No microphone
+permission: the phone's speech service does the recording, not Drover.
 
 ## Retention and deletion
 
@@ -161,7 +168,8 @@ aux machines que vous ajoutez.
   gardés. Retirer une machine, ou changer son
   adresse ou son compte, efface les noms masqués pour elle.
 
-Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage. Sur Android, Drover
+Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage ; le texte que vous
+écrivez dans la ligne de saisie d'un écran tactile aussi, jusqu'à son envoi. Sur Android, Drover
 tient tout cela hors de la sauvegarde du système et hors d'un transfert vers un autre appareil.
 
 ## Ce qui est envoyé, et à qui
@@ -196,6 +204,12 @@ demander au système aucune autre adresse ; le site reçoit alors ce que tout si
 navigateur, selon ses propres règles. Sans clic, il ne se passe rien. La politique de
 confidentialité et les licences affichées sur cette page sont lues dans l'application elle-même.
 
+Sur Android, le micro de la ligne de saisie ouvre le service vocal de votre téléphone, seulement
+quand vous le touchez. Ce service enregistre ce que vous dites et peut envoyer le son à son
+éditeur, selon ses propres règles et vos réglages. Drover ne reçoit que le texte, jamais le son :
+il le place dans la ligne de saisie, où vous le relisez, et ce texte n'atteint une machine que
+lorsque vous l'envoyez.
+
 Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
 de leurs propres éditeurs.
 
@@ -211,7 +225,8 @@ E-XODE peut voir les statistiques et les rapports d'erreurs que la boutique four
 L'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte
 (`USE_BIOMETRIC`, et son ancien nom `USE_FINGERPRINT`), pour afficher la fenêtre du système qui demande votre empreinte ou le code du
 téléphone. Aucune autorisation de stockage : seul le fichier que vous choisissez dans le sélecteur
-du téléphone est lu.
+du téléphone est lu. Aucune autorisation d'accès au micro : c'est le service vocal du téléphone
+qui enregistre, pas Drover.
 
 ## Conservation et suppression
 

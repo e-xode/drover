@@ -1,0 +1,84 @@
+@use '../styles/variables' as *;
+
+.prompt {
+  position: relative;
+  z-index: 1;
+  display: none;
+  flex: none;
+  align-items: flex-end;
+  gap: $space-2;
+  padding: $space-1 $space-2 $space-2;
+  background: $color-surface;
+
+  &__room {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: $touch-target;
+  }
+
+  &__field {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: flex-end;
+    outline: 1px solid $color-border;
+    outline-offset: -1px;
+    border-radius: $touch-target * 0.5;
+    background: $color-surface-raised;
+
+    &:focus-within {
+      outline-color: $color-accent;
+    }
+  }
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+    height: $touch-target;
+    max-height: $space-5 * 5 + $space-2 * 2;
+    padding: $space-2 0 $space-2 $space-4;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: $space-5;
+    resize: none;
+  }
+
+  &__mic,
+  &__send {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: $touch-target;
+    height: $touch-target;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+  }
+
+  &__mic {
+    background: transparent;
+    color: $color-accent;
+
+    &:disabled {
+      color: $color-text-muted;
+    }
+  }
+
+  &__send {
+    background: $color-accent;
+    color: $color-accent-contrast;
+  }
+}
+
+@media (pointer: coarse) {
+  .prompt {
+    display: flex;
+  }
+}

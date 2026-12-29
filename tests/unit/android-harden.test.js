@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { activitySource, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk } from '../../scripts/android-harden.mjs'
 
@@ -90,5 +91,17 @@ class MainActivity : TauriActivity() {
     expect(activitySource(replaced, ours)).toBe(replaced)
     expect(() => activitySource(template.replace('}\n}', '}\n  override fun onStop() {}\n}'), ours)).toThrow()
     expect(() => activitySource('class Other', ours)).toThrow()
+  })
+})
+
+describe('the dictation plugin', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  it('is declared where the application looks for it', () => {
+    const identifier = JSON.parse(read('src-tauri/tauri.conf.json')).identifier.replace(/-/g, '_')
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(plugin).toContain(`package ${identifier}\n`)
+    expect(plugin).toContain('class DictationPlugin(')
+    expect(read('src-tauri/src/lib.rs')).toContain(`const ANDROID_PACKAGE: &str = "${identifier}";`)
   })
 })

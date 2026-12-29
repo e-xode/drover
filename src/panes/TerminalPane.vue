@@ -11,6 +11,7 @@ import { focusTerminal, muteKeyboard, unmuteKeyboard } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
+import { oneLine } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import AppIcon from '../components/AppIcon.vue'
 import { actions, fleet } from '../stores/fleet'
@@ -65,16 +66,22 @@ function send(text) {
   }
 }
 
-function onInput(text) {
-  if (ctrlArmed.value) {
-    ctrlArmed.value = false
-    const control = controlByte(text)
-    if (control) {
-      send(control)
-      return
-    }
+function takeControl(text) {
+  if (!ctrlArmed.value) {
+    return false
   }
-  send(text)
+  ctrlArmed.value = false
+  const control = controlByte(text)
+  if (control) {
+    send(control)
+  }
+  return Boolean(control)
+}
+
+function onInput(text) {
+  if (!takeControl(text)) {
+    send(text)
+  }
 }
 
 function showContent() {
@@ -298,6 +305,19 @@ function type() {
   focus()
 }
 
+function submit(text, { enter }) {
+  if (!isAttached()) {
+    return false
+  }
+  composition?.finish()
+  ctrlArmed.value = false
+  terminal.paste(enter || terminal.modes.bracketedPasteMode ? text : oneLine(text))
+  if (enter) {
+    send('\r')
+  }
+  return true
+}
+
 async function holdFocus() {
   await nextTick()
   if (props.active && host.value?.contains(document.activeElement)) {
@@ -310,7 +330,7 @@ onMounted(() => {
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)
-  composition = createComposition(terminal, { coarse: window.matchMedia('(pointer: coarse)').matches })
+  composition = createComposition(terminal, { coarse: window.matchMedia('(pointer: coarse)').matches, intercept: takeControl })
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
   selection = selectionCopier(terminal, copyWhenShown)
@@ -405,12 +425,22 @@ onBeforeUnmount(() => {
 defineExpose({
   sendKey(sequence) {
     composition?.finish()
+    ctrlArmed.value = false
     send(sequence)
   },
   armCtrl() {
     ctrlArmed.value = isAttached() && !ctrlArmed.value
-    type()
+    unmuteKeyboard(terminal?.textarea)
+    if (ctrlArmed.value) {
+      terminal.focus()
+    } else {
+      focus()
+    }
   },
+  disarmCtrl() {
+    ctrlArmed.value = false
+  },
+  submit,
   ctrlArmed,
   focus
 })

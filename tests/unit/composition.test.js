@@ -16,7 +16,7 @@ function node() {
   }
 }
 
-function setup({ coarse = true, value = '' } = {}) {
+function setup({ coarse = true, value = '', intercept } = {}) {
   const sent = []
   const textarea = { ...node(), value }
   const parts = { '.xterm-screen': node(), '.xterm-helpers': node(), '.composition-view': node() }
@@ -25,13 +25,15 @@ function setup({ coarse = true, value = '' } = {}) {
     element: { querySelector: (selector) => parts[selector] },
     onRender: () => ({ dispose: vi.fn() }),
     input: (text) => sent.push(text),
-    blur: vi.fn(() => textarea.listeners.blur?.())
+    blur: vi.fn(() => textarea.listeners.blur?.()),
+    focus: vi.fn()
   }
-  const composition = createComposition(terminal, { coarse })
+  const composition = createComposition(terminal, { coarse, intercept })
   const fire = (type) => textarea.listeners[type]?.()
   const dictate = (text) => {
     fire('compositionstart')
     textarea.value += text
+    fire('input')
   }
   return { sent, textarea, terminal, composition, fire, dictate }
 }
@@ -95,6 +97,34 @@ describe('composed text and a key of the key bar', () => {
     const { textarea, composition } = setup()
     composition.dispose()
     expect(Object.keys(textarea.listeners)).toEqual([])
+  })
+})
+
+describe('composed text and an armed Ctrl', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('gives the first letter at once and drops it from the composition', () => {
+    const intercept = vi.fn(() => true)
+    const { sent, textarea, terminal, composition, dictate } = setup({ value: 'kept', intercept })
+    dictate('c')
+    expect(intercept).toHaveBeenCalledExactlyOnceWith('c')
+    expect(textarea.value).toBe('kept')
+    vi.runAllTimers()
+    expect(terminal.blur).toHaveBeenCalledOnce()
+    expect(terminal.focus).toHaveBeenCalledOnce()
+    composition.finish()
+    expect(sent).toEqual([])
+  })
+
+  it('leaves the composition alone otherwise', () => {
+    const { sent, textarea, terminal, composition, dictate } = setup({ intercept: () => false })
+    dictate('bonjour')
+    vi.runAllTimers()
+    expect(textarea.value).toBe('bonjour')
+    expect(terminal.focus).not.toHaveBeenCalled()
+    composition.finish()
+    expect(sent).toEqual(['bonjour'])
   })
 })
 

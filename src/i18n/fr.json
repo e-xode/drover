@@ -286,6 +286,13 @@
     "ctrl": "Ctrl",
     "enter": "Entrée"
   },
+  "prompt": {
+    "placeholder": "Écrire ici…",
+    "label": "Message pour le terminal",
+    "send": "Envoyer",
+    "insert": "Insérer sans valider",
+    "dictate": "Dicter"
+  },
   "fullscreen": {
     "enter": "Plein écran (F11)",
     "leave": "Quitter le plein écran (F11)"
@@ -460,7 +467,7 @@
     "sentTitle": "Ce qui est envoyé, et à qui",
     "sent": "Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte. Les liens de la page « À propos » des réglages ouvrent le navigateur du système à une adresse fixe, sur github.com ou www.e-xode.net, seulement quand vous cliquez : Drover lui-même n'y envoie rien, et le site reçoit alors ce que tout site reçoit de votre navigateur.",
     "sharingTitle": "Partage",
-    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles.",
+    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles. Sur Android, quand vous touchez le micro, le service vocal du téléphone enregistre ce que vous dites et peut envoyer le son à son éditeur selon ses propres règles ; Drover ne reçoit que le texte, jamais le son, et ce texte n'atteint une machine que lorsque vous l'envoyez.",
     "permissionsTitle": "Autorisations",
     "permissions": "Sur Android, Drover demande l'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte, pour vous demander d'ouvrir ses clés : il ne voit ni votre empreinte ni votre code. Il ne demande aucun accès au stockage : un fichier de clé que vous choisissez dans le sélecteur du téléphone est lu une fois, et lui seul.",
     "deletionTitle": "Suppression",
@@ -486,6 +493,8 @@
     "tmux_missing": "Le moteur de Drover n’existe pas encore pour ce système, et tmux n’y est pas installé. Installez tmux sur la machine, puis réessayez.",
     "directory_missing": "Ce dossier n'existe pas sur la machine.",
     "remote_command": "La machine a signalé une erreur.",
+    "dictation_unavailable": "Ce téléphone n'a pas de service vocal.",
+    "dictation_failed": "Le service vocal n'a pas répondu.",
     "terminal_not_found": "Ce terminal est fermé.",
     "io": "Le stockage local n'a pas pu être lu ou écrit.",
     "ssh": "La connexion SSH a échoué.",

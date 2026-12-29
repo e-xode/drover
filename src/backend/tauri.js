@@ -66,6 +66,8 @@ export function createTauriBackend() {
     machineRemove: (machineId) => invoke('machine_remove', { machineId }),
     machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),
+    dictates: () => /\bAndroid\b/.test(globalThis.navigator?.userAgent || ''),
+    dictate: (language) => invoke('dictate', { language }),
     windowFullscreen: (on) => invoke('window_fullscreen', { on }),
     engineInstall: (machineId) => invoke('engine_install', { machineId }),
     engineUpdate: (machineId) => invoke('engine_update', { machineId }),

@@ -5,7 +5,7 @@ export function placeComposition({ left, top, screenHeight }, heightWith) {
   return { indent: 0, top: Math.max(0, Math.min(top, screenHeight - heightWith(0))) }
 }
 
-export function createComposition(terminal, { coarse }) {
+export function createComposition(terminal, { coarse, intercept = () => false }) {
   const textarea = terminal.textarea
   const screen = terminal.element.querySelector('.xterm-screen')
   const helpers = terminal.element.querySelector('.xterm-helpers')
@@ -85,6 +85,23 @@ export function createComposition(terminal, { coarse }) {
     }
   }
 
+  function restartKeyboard() {
+    terminal.blur()
+    terminal.focus()
+  }
+
+  function typed() {
+    if (!composing || start === null) {
+      return
+    }
+    const text = textarea.value.substring(start)
+    if (text && intercept(text)) {
+      textarea.value = textarea.value.substring(0, start)
+      start = null
+      setTimeout(restartKeyboard, 0)
+    }
+  }
+
   function blurred() {
     if (coarse) {
       flush()
@@ -93,6 +110,7 @@ export function createComposition(terminal, { coarse }) {
 
   textarea.addEventListener('compositionstart', started)
   textarea.addEventListener('compositionupdate', layout)
+  textarea.addEventListener('input', typed)
   textarea.addEventListener('compositionend', ended)
   textarea.addEventListener('blur', blurred, true)
   const rendered = terminal.onRender(layout)
@@ -107,6 +125,7 @@ export function createComposition(terminal, { coarse }) {
     dispose() {
       textarea.removeEventListener('compositionstart', started)
       textarea.removeEventListener('compositionupdate', layout)
+      textarea.removeEventListener('input', typed)
       textarea.removeEventListener('compositionend', ended)
       textarea.removeEventListener('blur', blurred, true)
       rendered.dispose()
