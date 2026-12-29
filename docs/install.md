@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Windows | installer | Tried, except what 0.10.0 adds there: this computer and a Windows PC over SSH. Released installers are code-signed. |
 | Linux | `.deb`, `.rpm`; from 0.16.0, repositories for apt, dnf and pacman | Built; little tried so far. |
-| Android | `.apk` (arm64), in the releases from 0.16.1 | An early version was built; not yet tried on a phone. Keys open with the phone's screen lock (Android 11 or later). |
+| Android | `.apk` (arm64), in the releases from 0.16.1 | Tried on one phone so far. Keys open with the phone's screen lock (Android 11 or later). |
 
 There is no macOS version.
 
@@ -52,9 +52,8 @@ Each version, from 0.10.1 on, is published on the
 
 ## Linux repositories: install once, then update with the system
 
-> **Not live yet.** The commands of this section work once the repository is published at
-> <https://e-xode.github.io/drover/>: that page then shows the fingerprint of the signing key. Until
-> it answers, take the files of the releases page.
+The repositories are published at <https://e-xode.github.io/drover/>, a page that also shows the
+fingerprint of the signing key.
 
 The repositories hold the packages of the last three releases, x86_64, and are rebuilt at each
 release. Everything in them is signed with one key, `drover.asc`, also kept in the sources as
