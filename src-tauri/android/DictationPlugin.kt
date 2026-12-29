@@ -40,17 +40,27 @@ class DictationPlugin(activity: Activity) : Plugin(activity) {
   @ActivityCallback
   private fun heard(invoke: Invoke, result: ActivityResult) {
     when (result.resultCode) {
-      Activity.RESULT_OK, Activity.RESULT_CANCELED, RecognizerIntent.RESULT_NO_MATCH -> {
+      Activity.RESULT_OK -> {
         val text = result.data
           ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
           ?.firstOrNull()
-          ?.takeIf { result.resultCode == Activity.RESULT_OK && it.isNotBlank() }
-        val answer = JSObject()
-        answer.put("text", text)
-        invoke.resolve(answer)
+          ?.takeIf { it.isNotBlank() }
+        if (text == null) {
+          nothingHeard(invoke)
+        } else {
+          val answer = JSObject()
+          answer.put("text", text)
+          invoke.resolve(answer)
+        }
       }
+      RecognizerIntent.RESULT_NO_MATCH -> nothingHeard(invoke)
+      Activity.RESULT_CANCELED -> invoke.resolve(JSObject())
       else -> invoke.reject("the speech service did not answer", "failed")
     }
+  }
+
+  private fun nothingHeard(invoke: Invoke) {
+    invoke.reject("nothing was heard", "nothing")
   }
 
   private fun tag(asked: String?): String? {

@@ -2,7 +2,9 @@ import { computed, reactive, ref, watch } from 'vue'
 import { errorKey } from './errors'
 import { draftOf, keepDraft, typedText, withSpoken } from './prompt'
 
-export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, status, report }) {
+export const CLOSED_AT_ONCE_MS = 1000
+
+export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, status, report, now = () => performance.now() }) {
   const listening = ref(false)
   const delivering = new Set()
   const unread = reactive(new Set())
@@ -48,8 +50,12 @@ export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, stat
     panes()[tmuxName]?.hush?.()
     listening.value = true
     report('')
+    const asked = now()
     try {
       const heard = await dictate()
+      if (heard === null && now() - asked < CLOSED_AT_ONCE_MS) {
+        report('errors.dictation_failed')
+      }
       keepDraft(id, withSpoken(draftOf(id), heard))
     } catch (err) {
       console.error(err)

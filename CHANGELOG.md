@@ -6,6 +6,34 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-29
+
+### Fixed
+
+- **The mic on a phone takes the tap.** It acts as your finger leaves it, after a long press too,
+  and no longer moves while your finger is on it: a screen drawn in between could move it, and the
+  tap then went to the terminal, which opened the keyboard instead of the dictation. A word still
+  being composed by the keyboard could lie over the button and take the tap the same way; it no
+  longer does.
+- **A dictation that gives nothing says so.** A line reads that nothing was heard, or that the speech
+  service did not answer when it closes within a second. Closing it yourself after that says
+  nothing.
+
+### Changed
+
+- **The mic is part of the prompt.** A flat icon, without circle or frame, inside the input of Claude
+  Code (both of its renderers) and OpenCode, at its right end, on the lowest row whose end is free.
+  It hides rather than cover what is written, on a menu, while you read the history, and on a screen
+  of theirs it does not recognise: it no longer goes to the bottom right of the terminal. In a shell
+  or another agent's tab it sits at the end of the cursor's row when that is free, except over a
+  full-screen program in a tab kept by Drover's engine.
+- **The red button that interrupted an agent is gone.** Esc is in the keys opened from the tab bar,
+  and in the answer row while an agent waits for you.
+
+Tried with preview data, screens recorded from Claude Code 2.1.358 with both renderers and screens
+captured from OpenCode 2.6.7, in a headless Chromium with emulated touch: not on a phone, not with
+an on-screen keyboard, not with the Android speech service, not with OpenCode 1.x.
+
 ## [0.18.0] - 2026-12-29
 
 ### Added

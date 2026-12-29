@@ -290,7 +290,6 @@
   },
   "prompt": {
     "keys": "Keys",
-    "stop": "Stop",
     "dictate": "Dictate",
     "kept": "Dictation kept: it goes into the terminal as soon as the tab can take it."
   },
@@ -496,6 +495,7 @@
     "remote_command": "The machine reported an error.",
     "dictation_unavailable": "This phone has no speech service.",
     "dictation_failed": "The speech service did not answer.",
+    "dictation_nothing": "Nothing was heard.",
     "terminal_not_found": "This terminal is closed.",
     "io": "The local storage could not be read or written.",
     "ssh": "The SSH connection failed.",

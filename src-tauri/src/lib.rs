@@ -369,11 +369,11 @@ async fn hear(webview: tauri::Webview, language: Language) -> Result<Option<Stri
         .await
         .map(|dictated| dictated.text)
         .map_err(|err| match err {
-            PluginInvokeError::InvokeRejected(refused)
-                if refused.code.as_deref() == Some("unavailable") =>
-            {
-                CoreError::DictationUnavailable
-            }
+            PluginInvokeError::InvokeRejected(refused) => match refused.code.as_deref() {
+                Some("unavailable") => CoreError::DictationUnavailable,
+                Some("nothing") => CoreError::DictationNothing,
+                _ => CoreError::DictationFailed,
+            },
             _ => CoreError::DictationFailed,
         })
 }

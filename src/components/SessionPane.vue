@@ -219,7 +219,7 @@ const controls = useAgentControls({
   send: sendKey,
   spot: () => activePane.value?.spot
 })
-const { waiting: asks, answering, marked, lingering, stopping, stopRests } = controls
+const { waiting: asks, answering, marked, lingering } = controls
 const { listening, listen, keeps } = useDictation({
   dictate: () => backend.dictate(fleet.settings.language),
   readHold,
@@ -230,7 +230,7 @@ const { listening, listen, keeps } = useDictation({
   status: () => fleet.status[props.machine.id],
   report
 })
-const spot = computed(() => lingering.value?.spot || activePane.value?.spot)
+const spot = computed(() => lingering.value || activePane.value?.spot)
 const kept = computed(() => keeps(props.activeTab))
 
 async function stop(tab) {
@@ -322,15 +322,11 @@ async function stop(tab) {
         />
       </div>
       <PromptSpot
-        v-if="spot"
+        v-if="dictates && (!asks || lingering)"
         :spot="spot"
-        :mic="dictates && (!asks || Boolean(lingering))"
         :listening="listening"
         :frozen="Boolean(lingering)"
-        :stop="lingering ? lingering.stop : stopping"
-        :stop-rests="stopRests"
         @dictate="listen(activeTab)"
-        @stop="controls.stop"
       />
     </div>
 

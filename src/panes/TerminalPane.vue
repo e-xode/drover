@@ -12,7 +12,6 @@ import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reatta
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
 import { statusReportHandler } from '../shared/statusReport'
-import { lineState } from '../shared/lineState'
 import { oneLine, spaced } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import { linkTo } from '../shared/webAddress'
@@ -54,7 +53,6 @@ const statusError = ref('')
 const offered = ref(null)
 const received = ref(false)
 const spot = shallowRef(null)
-const spotButtons = computed(() => (lineState(props.tab) === 'working' && dictates ? 2 : 1))
 usePulseWhile('loading', () => props.active && !received.value && !veil.value)
 
 let terminal = null
@@ -232,7 +230,8 @@ function measureScreen() {
 function watchPrompt() {
   return createSpotWatcher(terminal, {
     kind: () => props.tab.kind,
-    buttons: () => spotButtons.value,
+    engine: () => props.tab.engine,
+    composed: () => composition?.composed() || 0,
     active: () => props.active,
     measure: measureScreen,
     moved: (next) => (spot.value = next)
@@ -410,8 +409,8 @@ onMounted(() => {
   terminal.open(host.value)
   touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
   links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
-  composition = createComposition(terminal, { coarse, intercept: takeControl })
-  if (coarse) {
+  composition = createComposition(terminal, { coarse, intercept: takeControl, changed: () => spotWatcher?.refresh() })
+  if (coarse && dictates) {
     spotWatcher = watchPrompt()
   }
   terminal.onData(onInput)
@@ -460,7 +459,7 @@ watch(
   }
 )
 
-watch([() => props.tab.kind, spotButtons], () => spotWatcher?.refresh())
+watch([() => props.tab.kind, () => props.tab.engine], () => spotWatcher?.refresh())
 
 watch(
   () => Boolean(veil.value),

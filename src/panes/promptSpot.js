@@ -1,5 +1,5 @@
-export const SPOT_SIZE_PX = 40
-export const SPOT_GAP_PX = 8
+export const SPOT_SIZE_PX = 48
+export const SPOT_COLUMNS = 4
 
 const RULE_SHARE = 0.6
 const CLAUDE_PROMPT = /^[❯!](\s|$)/
@@ -24,7 +24,7 @@ export function claudeBox(rows, cols) {
       last += 1
     }
     if (isRule(rows[last + 1], cols)) {
-      return { prompt, last, start: 2, right: cols }
+      return { first: prompt, last, right: cols, start: 2, patch: true }
     }
   }
   return null
@@ -44,45 +44,41 @@ export function opencodeBox(rows) {
     if (bottom - top < OPENCODE_ROWS || rows[bottom - 2].slice(left + 1).trim() !== '') {
       return null
     }
-    return { prompt: top + 1, last: bottom - 3, start: left + 3, right: rows[bottom].trimEnd().length }
+    return { first: top, last: bottom - 2, right: rows[bottom].trimEnd().length }
   }
   return null
 }
 
 const BOXES = { claude: claudeBox, opencode: opencodeBox }
 
-function reaches(box, used, cursor, from, lastRow) {
-  if (box.last === box.prompt && cursor.y === box.prompt && cursor.x === box.start) {
-    return false
-  }
-  for (let row = box.prompt; row <= lastRow; row += 1) {
-    if (used(row, from, box.right)) {
-      return true
+function freeRow(box, used, cursor, composed) {
+  const from = Math.max(0, box.right - SPOT_COLUMNS)
+  for (let row = box.last; row >= box.first; row -= 1) {
+    const typing = cursor.y === row && cursor.x + composed >= from
+    if (!typing && !used(row, from, box.right, { ignoreDim: Boolean(box.patch) })) {
+      return row
     }
   }
-  return false
+  return null
 }
 
-export function placeSpot({ box, grid, buttons, used, cursor }) {
+export function placeSpot({ box, grid, used, cursor, composed = 0 }) {
+  const row = box ? freeRow(box, used, cursor, composed) : null
+  if (row === null) {
+    return null
+  }
   const cellWidth = grid.width / grid.cols
   const cellHeight = grid.height / grid.rows
-  const place = (y, column) => ({
-    top: Math.max(0, Math.round(y)),
-    right: Math.max(0, Math.round(grid.paneWidth - grid.left - column * cellWidth))
-  })
-  if (!box) {
-    return place(grid.top + grid.height - SPOT_SIZE_PX, grid.cols)
+  const x = grid.left + (box.right - SPOT_COLUMNS / 2) * cellWidth
+  const y = grid.top + (row + 0.5) * cellHeight
+  return {
+    top: Math.round(y - SPOT_SIZE_PX / 2),
+    right: Math.round(grid.paneWidth - x - SPOT_SIZE_PX / 2),
+    patch: box.patch ? { width: Math.floor(SPOT_COLUMNS * cellWidth), height: Math.floor(cellHeight) } : null
   }
-  const cluster = buttons * SPOT_SIZE_PX + (buttons - 1) * SPOT_GAP_PX
-  const from = Math.max(0, Math.floor(box.right - cluster / cellWidth))
-  const below = Math.max(0, Math.ceil((SPOT_SIZE_PX - cellHeight) / 2 / cellHeight))
-  const lastRow = Math.min(box.last, box.prompt + below)
-  const rowTop = grid.top + box.prompt * cellHeight
-  const lifted = reaches(box, used, cursor, from, lastRow)
-  return place(lifted ? rowTop - SPOT_SIZE_PX : rowTop + (cellHeight - SPOT_SIZE_PX) / 2, box.right)
 }
 
-export function createSpotWatcher(terminal, { kind, buttons, active, measure, moved }) {
+export function createSpotWatcher(terminal, { kind, engine, composed, active, measure, moved }) {
   const texts = []
   let view = ''
   let told = ''
@@ -92,12 +88,12 @@ export function createSpotWatcher(terminal, { kind, buttons, active, measure, mo
     return buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? ''
   }
 
-  function used(row, from, to) {
+  function used(row, from, to, { ignoreDim }) {
     const buffer = terminal.buffer.active
     const line = buffer.getLine(buffer.viewportY + row)
     for (let column = from; column < to; column += 1) {
       const cell = line?.getCell(column)
-      if (cell && !cell.isDim() && (cell.getChars().trim() || cell.isInverse())) {
+      if (cell && !(ignoreDim && cell.isDim()) && (cell.getChars().trim() || cell.isInverse())) {
         return true
       }
     }
@@ -116,12 +112,14 @@ export function createSpotWatcher(terminal, { kind, buttons, active, measure, mo
     }
   }
 
-  function find(range) {
+  function find(range, cursor) {
     const matcher = BOXES[kind()]
     const buffer = terminal.buffer.active
-    if (!matcher || buffer.viewportY !== buffer.baseY) {
+    const scrolled = buffer.viewportY !== buffer.baseY
+    if (scrolled || !matcher) {
       view = ''
-      return null
+      const fullScreen = engine() && buffer.type === 'alternate'
+      return scrolled || fullScreen ? null : { first: cursor.y, last: cursor.y, right: terminal.cols }
     }
     read(range)
     return matcher(texts, terminal.cols)
@@ -134,15 +132,15 @@ export function createSpotWatcher(terminal, { kind, buttons, active, measure, mo
       return
     }
     const buffer = terminal.buffer.active
-    const box = find(range)
+    const cursor = { x: buffer.cursorX, y: buffer.baseY + buffer.cursorY - buffer.viewportY }
     const spot = placeSpot({
-      box,
+      box: find(range, cursor),
       grid: { ...grid, cols: terminal.cols, rows: terminal.rows },
-      buttons: buttons(),
       used,
-      cursor: { x: buffer.cursorX, y: buffer.baseY + buffer.cursorY - buffer.viewportY }
+      cursor,
+      composed: composed()
     })
-    const next = `${spot.top} ${spot.right}`
+    const next = JSON.stringify(spot)
     if (next !== told) {
       told = next
       moved(spot)

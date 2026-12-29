@@ -89,6 +89,8 @@ pub enum CoreError {
     DictationUnavailable,
     #[error("the speech service did not answer")]
     DictationFailed,
+    #[error("nothing was heard")]
+    DictationNothing,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -143,6 +145,7 @@ impl CoreError {
             CoreError::EngineConfined => "engine_confined",
             CoreError::DictationUnavailable => "dictation_unavailable",
             CoreError::DictationFailed => "dictation_failed",
+            CoreError::DictationNothing => "dictation_nothing",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

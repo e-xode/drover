@@ -2,7 +2,7 @@ import { effectScope, nextTick, reactive, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockBackend } from '../../src/backend/mock'
 import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
-import { useDictation } from '../../src/shared/useDictation'
+import { CLOSED_AT_ONCE_MS, useDictation } from '../../src/shared/useDictation'
 
 const ID = draftId('m1', 'tab-1')
 const SPOKEN = 'run the tests again, then show me the diff'
@@ -22,7 +22,7 @@ async function settle() {
   }
 }
 
-function setup({ query = '', hushes = true, readHold } = {}) {
+function setup({ query = '', hushes = true, readHold, dictate, now } = {}) {
   const listing = ref({ state: 'ok' })
   const page = fakePage()
   vi.stubGlobal('document', page)
@@ -43,7 +43,8 @@ function setup({ query = '', hushes = true, readHold } = {}) {
   scopes.push(scope)
   const dictation = scope.run(() =>
     useDictation({
-      dictate: () => backend.dictate('en'),
+      dictate: dictate || (() => backend.dictate('en')),
+      now,
       readHold: readHold || (async () => (session.tabs[0]?.state?.name === 'waiting' ? 'waiting' : '')),
       panes: () => panes.value,
       scope: () => session.name,
@@ -177,18 +178,47 @@ describe('a dictation from the mic on the prompt', () => {
     expect(inserted).toEqual([])
   })
 
-  it('reports a failure and inserts nothing on a cancel', async () => {
-    const failed = setup({ query: '?dictate=fail' })
+  it('reports a failure of the service', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    await failed.dictation.listen('tab-1')
-    expect(failed.reports.at(-1)).toBe('errors.dictation_failed')
-    failed.scope.stop()
-    vi.unstubAllGlobals()
-    const cancelled = setup({ query: '?dictate=cancel' })
-    await cancelled.dictation.listen('tab-1')
-    await settle()
-    expect(cancelled.inserted).toEqual([])
-    expect(cancelled.dictation.listening.value).toBe(false)
+    const { inserted, reports, dictation } = setup({ query: '?dictate=fail' })
+    await dictation.listen('tab-1')
+    expect(reports.at(-1)).toBe('errors.dictation_failed')
+    expect(inserted).toEqual([])
     vi.restoreAllMocks()
+  })
+
+  it('says that nothing was heard', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { inserted, reports, dictation } = setup({ query: '?dictate=nothing' })
+    await dictation.listen('tab-1')
+    expect(reports.at(-1)).toBe('errors.dictation_nothing')
+    expect(inserted).toEqual([])
+    vi.restoreAllMocks()
+  })
+
+  function closedAfter(duration) {
+    let time = 0
+    return setup({
+      now: () => time,
+      dictate: async () => {
+        time += duration
+        return null
+      }
+    })
+  }
+
+  it('says nothing when the speech sheet is closed by hand', async () => {
+    const { inserted, reports, dictation } = closedAfter(CLOSED_AT_ONCE_MS)
+    await dictation.listen('tab-1')
+    await settle()
+    expect(reports).toEqual([''])
+    expect(inserted).toEqual([])
+    expect(dictation.listening.value).toBe(false)
+  })
+
+  it('says the service did not answer when it closes at once', async () => {
+    const { reports, dictation } = closedAfter(CLOSED_AT_ONCE_MS - 1)
+    await dictation.listen('tab-1')
+    expect(reports.at(-1)).toBe('errors.dictation_failed')
   })
 })

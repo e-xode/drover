@@ -44,6 +44,7 @@ export const KNOWN = new Set([
   'engine_confined',
   'dictation_unavailable',
   'dictation_failed',
+  'dictation_nothing',
   'io',
   'ssh'
 ])

@@ -103,6 +103,7 @@ const LANGUAGES = ['auto', 'en', 'fr']
 const LOST_AFTER_MS = 600
 const LOST_LISTINGS = 3
 const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relance les tests puis montre-moi le diff' }
+const SHEET_CLOSED_MS = 1500
 
 function linkSessions() {
   return [
@@ -554,7 +555,13 @@ export function createMockBackend(search) {
       if (outcome === 'fail') {
         return fail('dictation_failed')
       }
-      return outcome === 'cancel' ? null : (DICTATED[language] || DICTATED.en)
+      if (outcome === 'nothing') {
+        return fail('dictation_nothing')
+      }
+      if (outcome === 'cancel') {
+        await new Promise((resolve) => setTimeout(resolve, SHEET_CLOSED_MS))
+      }
+      return outcome === 'cancel' || outcome === 'closed' ? null : (DICTATED[language] || DICTATED.en)
     },
     windowFullscreen: async () => {},
     async engineInstall(machineId) {
