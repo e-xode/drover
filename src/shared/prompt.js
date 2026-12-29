@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { listsEngineTabs } from './sessions'
 
 const drafts = reactive(new Map())
 
@@ -35,7 +36,7 @@ export function withSpoken(draft, heard) {
 }
 
 export function holdReason(status, tab) {
-  if (status !== 'ok' || !tab) {
+  if (status?.state !== 'ok' || !tab || (tab.engine && !listsEngineTabs(status.needs))) {
     return 'unread'
   }
   return tab.state?.name === 'waiting' ? 'waiting' : ''

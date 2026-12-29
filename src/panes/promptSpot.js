@@ -51,8 +51,12 @@ export function opencodeBox(rows) {
 
 const BOXES = { claude: claudeBox, opencode: opencodeBox }
 
-function freeRow(box, used, cursor, composed) {
-  const from = Math.max(0, box.right - SPOT_COLUMNS)
+function columnsNeeded(wide, cellWidth) {
+  return wide ? Math.ceil(SPOT_SIZE_PX / cellWidth) + SPOT_COLUMNS : SPOT_COLUMNS
+}
+
+function freeRow(box, used, cursor, composed, columns) {
+  const from = Math.max(0, box.right - columns)
   for (let row = box.last; row >= box.first; row -= 1) {
     const typing = cursor.y === row && cursor.x + composed >= from
     if (!typing && !used(row, from, box.right, { ignoreDim: Boolean(box.patch) })) {
@@ -62,23 +66,35 @@ function freeRow(box, used, cursor, composed) {
   return null
 }
 
-export function placeSpot({ box, grid, used, cursor, composed = 0 }) {
-  const row = box ? freeRow(box, used, cursor, composed) : null
-  if (row === null) {
+function patchOf(wide, columns, cellWidth, cellHeight) {
+  const size = { width: Math.floor(columns * cellWidth), height: Math.floor(cellHeight) }
+  return wide ? { ...size, right: Math.round(SPOT_SIZE_PX / 2 - (SPOT_COLUMNS / 2) * cellWidth) } : size
+}
+
+export function placeSpot({ box, grid, used, cursor, composed = 0, wide = false }) {
+  if (!box) {
     return null
   }
   const cellWidth = grid.width / grid.cols
   const cellHeight = grid.height / grid.rows
+  const columns = columnsNeeded(wide, cellWidth)
+  const bottomRule = wide && box.patch ? box.last + 1 : null
+  const row = freeRow(box, used, cursor, composed, columns) ?? bottomRule
+  if (row === null) {
+    return null
+  }
   const x = grid.left + (box.right - SPOT_COLUMNS / 2) * cellWidth
   const y = grid.top + (row + 0.5) * cellHeight
   return {
     top: Math.round(y - SPOT_SIZE_PX / 2),
     right: Math.round(grid.paneWidth - x - SPOT_SIZE_PX / 2),
-    patch: box.patch ? { width: Math.floor(SPOT_COLUMNS * cellWidth), height: Math.floor(cellHeight) } : null
+    patch: box.patch ? patchOf(wide, columns, cellWidth, cellHeight) : null
   }
 }
 
-export function createSpotWatcher(terminal, { kind, engine, composed, active, measure, moved }) {
+const never = () => false
+
+export function createSpotWatcher(terminal, { kind, engine, composed, active, measure, moved, wide = never, offering = never, filled }) {
   const texts = []
   let view = ''
   let told = ''
@@ -88,12 +104,26 @@ export function createSpotWatcher(terminal, { kind, engine, composed, active, me
     return buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? ''
   }
 
-  function used(row, from, to, { ignoreDim }) {
+  function someCell(row, from, to, counts) {
     const buffer = terminal.buffer.active
     const line = buffer.getLine(buffer.viewportY + row)
     for (let column = from; column < to; column += 1) {
       const cell = line?.getCell(column)
-      if (cell && !(ignoreDim && cell.isDim()) && (cell.getChars().trim() || cell.isInverse())) {
+      if (cell && counts(cell)) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function used(row, from, to, { ignoreDim }) {
+    return someCell(row, from, to, (cell) => !(ignoreDim && cell.isDim()) && Boolean(cell.getChars().trim() || cell.isInverse()))
+  }
+
+  function holdsText(box) {
+    const typed = (cell) => !cell.isDim() && !cell.isInverse() && Boolean(cell.getChars().trim())
+    for (let row = box.first; row <= box.last; row += 1) {
+      if (someCell(row, box.start, box.right, typed)) {
         return true
       }
     }
@@ -133,12 +163,17 @@ export function createSpotWatcher(terminal, { kind, engine, composed, active, me
     }
     const buffer = terminal.buffer.active
     const cursor = { x: buffer.cursorX, y: buffer.baseY + buffer.cursorY - buffer.viewportY }
+    const box = find(range, cursor)
+    if (box && kind() === 'claude' && offering()) {
+      filled(holdsText(box))
+    }
     const spot = placeSpot({
-      box: find(range, cursor),
+      box,
       grid: { ...grid, cols: terminal.cols, rows: terminal.rows },
       used,
       cursor,
-      composed: composed()
+      composed: composed(),
+      wide: wide()
     })
     const next = JSON.stringify(spot)
     if (next !== told) {

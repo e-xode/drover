@@ -4,13 +4,14 @@ import { draftOf, keepDraft, typedText, withSpoken } from './prompt'
 
 export const CLOSED_AT_ONCE_MS = 1000
 
-export function useDictation({ dictate, halt, drop, shown, readHold, panes, scope, tabs, idOf, status, report, now = () => performance.now() }) {
+export function useDictation({ dictate, halt, drop, shown, readHold, reports, panes, scope, tabs, idOf, status, report, now = () => performance.now() }) {
   const phase = ref('')
   const listening = computed(() => phase.value !== '')
   const recording = computed(() => phase.value === 'recording')
+  const ending = computed(() => phase.value === 'ending')
   let target = null
   let disposed = false
-  const delivering = new Set()
+  const delivering = reactive(new Map())
   const unread = reactive(new Set())
 
   function takes(tab) {
@@ -30,17 +31,21 @@ export function useDictation({ dictate, halt, drop, shown, readHold, panes, scop
     return Boolean(tab && draftOf(id)) && (!takes(tab) || unread.has(id))
   }
 
+  function delivers(tmuxName) {
+    return delivering.get(idOf(tmuxName)) === true
+  }
+
   async function deliver(tmuxName) {
     const id = idOf(tmuxName)
     if (delivering.has(id)) {
       return
     }
-    delivering.add(id)
-    unread.delete(id)
+    delivering.set(id, !unread.has(id))
     const pane = panes()[tmuxName]
-    const reported = Boolean(tabs().find((item) => item.tmuxName === tmuxName)?.state)
+    const reported = reports(tmuxName)
     const held = await readHold(tmuxName)
     delivering.delete(id)
+    unread.delete(id)
     const text = typedText(draftOf(id))
     if (held === 'unread' && reported) {
       unread.add(id)
@@ -132,5 +137,5 @@ export function useDictation({ dictate, halt, drop, shown, readHold, panes, scop
     }
   )
 
-  return { listening, recording, listen, stop, cancel, keeps }
+  return { listening, recording, ending, listen, stop, cancel, keeps, delivers }
 }

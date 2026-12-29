@@ -1,0 +1,36 @@
+import { ref } from 'vue'
+
+export function useSend({ readHold, reports, panes, shown, report }) {
+  const sending = ref(false)
+
+  async function read(tmuxName) {
+    try {
+      return await readHold(tmuxName)
+    } catch (err) {
+      console.error(err)
+      return 'unread'
+    }
+  }
+
+  async function submit(tmuxName) {
+    const asked = shown()
+    if (sending.value || !asked) {
+      return
+    }
+    sending.value = true
+    report('')
+    const reported = reports(tmuxName)
+    const held = await read(tmuxName)
+    sending.value = false
+    if (held === 'waiting' || shown() !== asked) {
+      return
+    }
+    if (held === 'unread' && reported) {
+      report('prompt.unsent')
+    } else {
+      panes()[tmuxName]?.submit?.()
+    }
+  }
+
+  return { sending, submit }
+}

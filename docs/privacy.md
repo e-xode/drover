@@ -83,10 +83,13 @@ that address.
 
 On Android, when you tap the microphone shown on the agent's prompt, Drover asks the phone's speech
 service to listen, until you tap the red square, leave Drover or stay silent, and for five minutes at
-most. That service may send the audio to its publisher, under its own rules and your settings. Drover
+most. That service may send the audio to its publisher, under its own rules and your settings. From
+Android 14, when Drover's language is automatic, the speech service also receives the phone's
+preferred languages plus French and English, to tell which one is spoken. Drover
 receives the text only: it neither receives nor keeps the audio. It puts the text in the terminal of
 the tab where you tapped, so the text reaches that machine as soon as it is inserted. Drover presses
-no Enter: the program there acts on it when you confirm. A program that does not take
+no Enter by itself: the program there acts on it when you confirm, with the arrow that appears on the
+prompt of Claude Code or OpenCode, or with your keyboard. A program that does not take
 pasted text as one block (a pager, a yes or no question in one key) acts on it as on typing.
 
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
@@ -234,11 +237,14 @@ Drover lui-même ne demande rien à cette adresse.
 Sur Android, quand vous touchez le micro affiché sur l'invite de l'agent, Drover demande au service
 vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez
 le silence, et cinq minutes au plus. Ce service peut envoyer le son à son éditeur, selon ses propres
-règles et vos réglages. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Il place le
-texte dans le terminal de l'onglet où vous avez touché le micro : le texte atteint donc cette machine
-dès qu'il est inséré. Drover n'appuie pas sur Entrée : le programme agit quand vous validez. Un
-programme qui ne reçoit pas un texte collé d'un seul bloc (un pageur, une question à une touche)
-agit dessus comme sur une frappe.
+règles et vos réglages. À partir d'Android 14, quand la langue de Drover est automatique, le service
+vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour
+reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Il
+place le texte dans le terminal de l'onglet où vous avez touché le micro : le texte atteint donc
+cette machine dès qu'il est inséré. Drover n'appuie pas sur Entrée de lui-même : le programme agit
+quand vous validez, avec la flèche affichée sur l'invite de Claude Code ou d'OpenCode, ou avec votre
+clavier. Un programme qui ne reçoit pas un texte collé d'un seul bloc (un pageur, une question à une
+touche) agit dessus comme sur une frappe.
 
 Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
 de leurs propres éditeurs.

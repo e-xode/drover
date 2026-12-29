@@ -1,19 +1,21 @@
 <script setup>
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { createPress } from '../shared/press'
-import { controlPlace, controlStyle } from '../shared/promptControl'
+import { controlPlace, controlStyle, patchStyle } from '../shared/promptControl'
+import { useSpotPresses } from '../shared/useSpotPresses'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps({
   spot: { type: Object, default: null },
   listening: { type: Boolean, default: false },
   recording: { type: Boolean, default: false },
-  frozen: { type: Boolean, default: false }
+  frozen: { type: Boolean, default: false },
+  paired: { type: Boolean, default: false },
+  sendable: { type: Boolean, default: false },
+  sending: { type: Boolean, default: false }
 })
-const emit = defineEmits(['dictate', 'stop'])
+const emit = defineEmits(['dictate', 'stop', 'send'])
 const { t } = useI18n()
-const held = shallowRef(null)
 const last = shallowRef(null)
 watch(
   () => props.spot,
@@ -24,34 +26,59 @@ watch(
   },
   { immediate: true }
 )
-const place = computed(() => controlPlace({ held: held.value, spot: props.spot, last: last.value, recording: props.recording }))
-const label = computed(() => t(props.recording ? 'prompt.stop' : 'prompt.dictate'))
-const press = createPress({
-  act: () => emit(props.recording ? 'stop' : 'dictate'),
-  held: () => (held.value = place.value),
-  released: () => (held.value = null)
+const { shown, mic, arrow } = useSpotPresses({
+  live: () => ({
+    place: controlPlace({ spot: props.spot, last: last.value, recording: props.recording }),
+    recording: props.recording,
+    paired: props.paired || props.sendable,
+    arrow: props.sendable && !props.listening
+  }),
+  dictate: () => emit('dictate'),
+  stop: () => emit('stop'),
+  send: () => emit('send')
 })
+const label = computed(() => t(shown.value.recording ? 'prompt.stop' : 'prompt.dictate'))
 </script>
 
 <template>
-  <button
-    v-if="place"
+  <div
+    v-if="shown.place"
     class="prompt-spot"
-    :class="{ 'prompt-spot--recording': recording, 'prompt-spot--corner': place.corner }"
-    :style="controlStyle(place)"
-    type="button"
-    :disabled="!recording && (frozen || listening)"
-    :title="label"
-    :aria-label="label"
+    :class="{ 'prompt-spot--corner': shown.place.corner }"
+    :style="controlStyle(shown.place, shown.paired ? 2 : 1)"
     @mousedown.prevent
-    @touchstart="press.touchstart"
-    @touchend="press.touchend"
-    @touchcancel="press.touchcancel"
-    @click="press.click"
   >
-    <span v-if="place.patch" class="prompt-spot__patch" :style="{ width: `${place.patch.width}px`, height: `${place.patch.height}px` }" aria-hidden="true"></span>
-    <AppIcon :name="recording ? 'stop' : 'mic'" />
-  </button>
+    <span v-if="shown.place.patch" class="prompt-spot__patch" :style="patchStyle(shown.place.patch)" aria-hidden="true"></span>
+    <button
+      class="prompt-spot__button"
+      :class="{ 'prompt-spot__button--recording': shown.recording, 'prompt-spot__button--quiet': shown.arrow }"
+      type="button"
+      :disabled="!shown.recording && (frozen || listening)"
+      :title="label"
+      :aria-label="label"
+      @touchstart="mic.touchstart"
+      @touchend="mic.touchend"
+      @touchcancel="mic.touchcancel"
+      @click="mic.click"
+    >
+      <AppIcon :name="shown.recording ? 'stop' : 'mic'" />
+    </button>
+    <button
+      v-if="shown.arrow"
+      class="prompt-spot__button"
+      type="button"
+      :disabled="sending || frozen"
+      :title="t('prompt.send')"
+      :aria-label="t('prompt.send')"
+      @touchstart="arrow.touchstart"
+      @touchend="arrow.touchend"
+      @touchcancel="arrow.touchcancel"
+      @click="arrow.click"
+    >
+      <AppIcon name="send" />
+    </button>
+    <span v-else-if="shown.paired" class="prompt-spot__empty" aria-hidden="true" @touchstart.prevent @click.stop></span>
+  </div>
 </template>
 
 <style lang="scss" scoped src="./PromptSpot.scss"></style>

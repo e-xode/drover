@@ -2,37 +2,74 @@ package net.e_xode.drover
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import androidx.annotation.RequiresApi
+import java.util.Locale
 
 enum class Ending { HEARD, NOTHING, FAILED, DROPPED }
 
 private const val ANSWER_WAIT_MS = 5_000L
 private const val LONGEST_MS = 300_000L
+private const val ON_DEVICE_WAIT_MS = 1_000L
+
+internal fun Intent.detecting(languages: List<String>): Intent {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || languages.isEmpty()) return this
+  return Intent(this)
+    .putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+    .putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, ArrayList(languages))
+    .putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_HIGH_PRECISION)
+    .putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, ArrayList(languages))
+}
+
+private fun primary(tag: String): String = Locale.forLanguageTag(tag).language
+
+private fun installedAmong(wanted: List<String>, installed: List<String>): List<String> {
+  val usable = wanted.mapNotNull { tag ->
+    installed.find { it == tag } ?: installed.find { primary(it) == primary(tag) }
+  }
+  val coversFirst = usable.isNotEmpty() && primary(usable.first()) == primary(wanted.first())
+  return if (coversFirst && usable.size > 1) usable else emptyList()
+}
 
 class Recording(
-  context: Context,
-  private val intent: Intent,
+  private val context: Context,
+  private val plain: Intent,
+  private var languages: List<String>,
+  private val judged: (Ending) -> Unit,
   private val started: () -> Unit,
   private val ended: (Ending, String) -> Unit
-) : RecognitionListener {
-  private val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+) {
+  private var recognizer: SpeechRecognizer = heardBy(SpeechRecognizer.createSpeechRecognizer(context))
   private val clock = Handler(Looper.getMainLooper())
   private val said = mutableListOf<String>()
   private var partial = ""
+  private var asking = false
   private var segmented = false
   private var stopping = false
+  private var spoke = false
+  private var left = false
   private var over = false
   var begun = false
     private set
 
   fun start() {
-    recognizer.setRecognitionListener(this)
-    clock.postDelayed({ settle(true) }, ANSWER_WAIT_MS)
-    listen()
+    if (
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+      languages.isNotEmpty() &&
+      SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+    ) {
+      askOnDevice()
+    } else {
+      listenAnew()
+    }
   }
 
   fun stop() {
@@ -47,18 +84,85 @@ class Recording(
     finish(Ending.DROPPED, "")
   }
 
+  fun leave() {
+    left = true
+    if (begun) stop() else cancel()
+  }
+
   fun giveWay() {
+    stopping = true
     if (begun) settle(false) else cancel()
+  }
+
+  @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+  private fun askOnDevice() {
+    asking = true
+    clock.postDelayed({ useOnDevice(emptyList()) }, ON_DEVICE_WAIT_MS)
+    try {
+      val onDevice = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+      release()
+      recognizer = heardBy(onDevice)
+      onDevice.checkRecognitionSupport(plain.detecting(languages), context.mainExecutor, object : RecognitionSupportCallback {
+        override fun onSupportResult(recognitionSupport: RecognitionSupport) {
+          useOnDevice(installedAmong(languages, recognitionSupport.installedOnDeviceLanguages))
+        }
+
+        override fun onError(error: Int) {
+          useOnDevice(emptyList())
+        }
+      })
+    } catch (e: RuntimeException) {
+      useOnDevice(emptyList())
+    }
+  }
+
+  private fun useOnDevice(installed: List<String>) {
+    if (!asking || over || stopping) return
+    asking = false
+    if (installed.isEmpty()) renew() else languages = installed
+    listenAnew()
+  }
+
+  private fun renew() {
+    release()
+    recognizer = heardBy(SpeechRecognizer.createSpeechRecognizer(context))
+  }
+
+  private fun heardBy(next: SpeechRecognizer): SpeechRecognizer {
+    next.setRecognitionListener(Ears(next))
+    return next
+  }
+
+  private fun listenAnew() {
+    if (!begun) {
+      clock.removeCallbacksAndMessages(null)
+      clock.postDelayed({ fail() }, ANSWER_WAIT_MS)
+    }
+    listen()
   }
 
   private fun listen() {
     segmented = false
     partial = ""
     try {
-      recognizer.startListening(intent)
+      recognizer.startListening(plain.detecting(languages))
     } catch (e: SecurityException) {
-      settle(true)
+      fail()
     }
+  }
+
+  private fun fallBack(): Boolean {
+    if (languages.isEmpty() || stopping || over) return false
+    languages = emptyList()
+    judged(Ending.FAILED)
+    keep(partial)
+    renew()
+    listenAnew()
+    return true
+  }
+
+  private fun fail() {
+    if (!fallBack()) settle(true)
   }
 
   private fun begin() {
@@ -90,10 +194,21 @@ class Recording(
     if (over) return
     over = true
     clock.removeCallbacksAndMessages(null)
+    if (languages.isNotEmpty() && tellsAboutDetection(ending)) judged(ending)
     release()
     said.clear()
     partial = ""
     ended(ending, text)
+  }
+
+  private fun tellsAboutDetection(ending: Ending): Boolean {
+    val interrupted = left || (stopping && !spoke)
+    return when (ending) {
+      Ending.HEARD -> true
+      Ending.NOTHING -> begun && !interrupted
+      Ending.FAILED -> !interrupted
+      Ending.DROPPED -> false
+    }
   }
 
   private fun release() {
@@ -106,43 +221,59 @@ class Recording(
   private fun first(results: Bundle?): String =
     results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
 
-  override fun onReadyForSpeech(params: Bundle?) {
-    begin()
-  }
+  private inner class Ears(private val of: SpeechRecognizer) : RecognitionListener {
+    private val current: Boolean
+      get() = !over && of === recognizer
 
-  override fun onBeginningOfSpeech() {
-    begin()
-  }
+    override fun onReadyForSpeech(params: Bundle?) {
+      if (current) begin()
+    }
 
-  override fun onPartialResults(partialResults: Bundle?) {
-    val text = first(partialResults)
-    if (!over && text.isNotBlank()) partial = text
-  }
+    override fun onBeginningOfSpeech() {
+      if (current) {
+        spoke = true
+        begin()
+      }
+    }
 
-  override fun onSegmentResults(segmentResults: Bundle) {
-    if (over) return
-    segmented = true
-    keep(first(segmentResults).ifBlank { partial })
-  }
+    override fun onPartialResults(partialResults: Bundle?) {
+      if (!current) return
+      val text = first(partialResults)
+      if (text.isNotBlank()) {
+        spoke = true
+        partial = text
+      }
+    }
 
-  override fun onEndOfSegmentedSession() {
-    settle(false)
-  }
+    override fun onSegmentResults(segmentResults: Bundle) {
+      if (!current) return
+      segmented = true
+      val text = first(segmentResults).ifBlank { partial }
+      if (text.isNotBlank()) spoke = true
+      keep(text)
+    }
 
-  override fun onResults(results: Bundle?) {
-    if (over) return
-    val heard = first(results).ifBlank { partial }
-    if (!segmented) keep(heard)
-    if (stopping || heard.isBlank()) settle(false) else listen()
-  }
+    override fun onEndOfSegmentedSession() {
+      if (current) settle(false)
+    }
 
-  override fun onError(error: Int) {
-    val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-    settle(!silence)
-  }
+    override fun onResults(results: Bundle?) {
+      if (!current) return
+      val heard = first(results).ifBlank { partial }
+      if (!segmented) keep(heard)
+      if (stopping || heard.isBlank()) settle(false) else listen()
+    }
 
-  override fun onRmsChanged(rmsdB: Float) {}
-  override fun onBufferReceived(buffer: ByteArray?) {}
-  override fun onEndOfSpeech() {}
-  override fun onEvent(eventType: Int, params: Bundle?) {}
+    override fun onError(error: Int) {
+      if (!current) return
+      if (asking) return useOnDevice(emptyList())
+      val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+      if (silence) settle(false) else fail()
+    }
+
+    override fun onRmsChanged(rmsdB: Float) {}
+    override fun onBufferReceived(buffer: ByteArray?) {}
+    override fun onEndOfSpeech() {}
+    override fun onEvent(eventType: Int, params: Bundle?) {}
+  }
 }

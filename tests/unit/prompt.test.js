@@ -51,11 +51,19 @@ describe('dictated text in the terminal', () => {
 
 describe('what holds the Enter back', () => {
   it('tells a tab that waits from states that could not be read', () => {
-    expect(holdReason('ok', { state: { name: 'working' } })).toBe('')
-    expect(holdReason('ok', {})).toBe('')
-    expect(holdReason('ok', { state: { name: 'waiting' } })).toBe('waiting')
-    expect(holdReason('busy', { state: { name: 'working' } })).toBe('unread')
-    expect(holdReason('error', undefined)).toBe('unread')
-    expect(holdReason('ok', undefined)).toBe('unread')
+    expect(holdReason({ state: 'ok' }, { state: { name: 'working' } })).toBe('')
+    expect(holdReason({ state: 'ok' }, {})).toBe('')
+    expect(holdReason({ state: 'ok' }, { state: { name: 'waiting' } })).toBe('waiting')
+    expect(holdReason({ state: 'busy' }, { state: { name: 'working' } })).toBe('unread')
+    expect(holdReason({ state: 'error' }, undefined)).toBe('unread')
+    expect(holdReason({ state: 'ok' }, undefined)).toBe('unread')
+    expect(holdReason(undefined, {})).toBe('unread')
+    for (const code of ['engine_lost', 'engine_version', 'engine_unreachable', 'engine_unsafe']) {
+      expect(holdReason({ state: 'ok', needs: { code } }, { engine: true, state: null })).toBe('unread')
+      expect(holdReason({ state: 'ok', needs: { code } }, { engine: false })).toBe('')
+    }
+    for (const code of ['engine_required', 'engine_unusable']) {
+      expect(holdReason({ state: 'ok', needs: { code } }, { engine: true })).toBe('')
+    }
   })
 })

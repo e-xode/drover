@@ -82,9 +82,9 @@ const box = { first: 20, last: 20, start: 2, right: COLS, patch: true }
 const tall = { ...box, last: 22 }
 const FREE = COLS - SPOT_COLUMNS
 
-function place({ found = box, cell = CELL, typed = {}, dim = {}, cursor = { x: 5, y: 20 }, composed } = {}) {
+function place({ found = box, cell = CELL, typed = {}, dim = {}, cursor = { x: 5, y: 20 }, composed, wide } = {}) {
   const used = (row, from, to, { ignoreDim }) => (typed[row] ?? 0) > from || (!ignoreDim && (dim[row] ?? 0) > from)
-  return placeSpot({ box: found, grid: grid(cell), used, cursor, composed })
+  return placeSpot({ box: found, grid: grid(cell), used, cursor, composed, wide })
 }
 
 const centreY = (spot) => spot.top + SPOT_SIZE_PX / 2
@@ -139,7 +139,80 @@ describe('where the mic goes', () => {
   })
 })
 
-function fakeTerminal(screen) {
+describe('the room for two controls', () => {
+  const columns = (cell) => Math.ceil(SPOT_SIZE_PX / cell.width) + SPOT_COLUMNS
+
+  it('keeps the edge where it was and takes a patch wide enough for both, at any cell size', () => {
+    for (const cell of sizes) {
+      const narrow = place({ cell })
+      const wide = place({ cell, wide: true })
+      expect([wide.top, wide.right]).toEqual([narrow.top, narrow.right])
+      expect(wide.patch.width).toBe(Math.floor(columns(cell) * cell.width))
+      const boxEnd = 8 + COLS * cell.width
+      const patchEnd = grid(cell).paneWidth - wide.right - wide.patch.right
+      expect(Math.abs(patchEnd - boxEnd)).toBeLessThanOrEqual(1)
+      expect(patchEnd - wide.patch.width).toBeLessThan(centreX(wide, cell) - SPOT_SIZE_PX - 8)
+    }
+  })
+
+  it('needs the end of the row free for both', () => {
+    const free = COLS - columns(CELL)
+    expect(Math.abs(centreY(place({ found: tall, typed: { 22: free }, cursor: { x: 5, y: 20 }, wide: true })) - rowCentre(22))).toBeLessThanOrEqual(1)
+    expect(Math.abs(centreY(place({ found: tall, typed: { 22: free + 1 }, cursor: { x: 5, y: 20 }, wide: true })) - rowCentre(21))).toBeLessThanOrEqual(1)
+  })
+
+  it('goes on the bottom rule of Claude Code when the words fill the box', () => {
+    const full = { found: tall, typed: { 20: COLS, 21: COLS, 22: COLS }, cursor: { x: 9, y: 22 } }
+    expect(place(full)).toBeNull()
+    expect(Math.abs(centreY(place({ ...full, wide: true })) - rowCentre(23))).toBeLessThanOrEqual(1)
+  })
+
+  it('takes the blank row of OpenCode, and has no place without it', () => {
+    const block = { first: 1, last: 3, right: 44 }
+    expect(Math.abs(centreY(place({ found: block, typed: { 2: 44 }, cursor: { x: 5, y: 2 }, wide: true })) - rowCentre(3))).toBeLessThanOrEqual(1)
+    expect(place({ found: block, typed: { 1: 44, 2: 44, 3: 44 }, wide: true })).toBeNull()
+  })
+})
+
+describe('whether the prompt of Claude Code holds words', () => {
+  function told(input, { offering = true, kind = 'claude', styles = {} } = {}) {
+    const screen = claude(input)
+    const fake = fakeTerminal(screen, (row, column) => (row === 3 ? styles[column] : undefined))
+    const said = []
+    createSpotWatcher(fake.terminal, {
+      kind: () => kind,
+      engine: () => true,
+      composed: () => 0,
+      active: () => true,
+      measure: () => ({ left: 0, top: 0, width: COLS * 8, height: screen.length * 15, paneWidth: COLS * 8 }),
+      moved: () => {},
+      offering: () => offering,
+      filled: (value) => said.push(value)
+    })
+    fake.render(0, screen.length - 1)
+    return said
+  }
+
+  const dim = (from, to) => Object.fromEntries(Array.from({ length: to - from }, (_, index) => [from + index, 'dim']))
+
+  it('is said from what follows the ❯', () => {
+    expect(told('❯ run the tests')).toEqual([true])
+    expect(told(`❯${NBSP}`)).toEqual([false])
+  })
+
+  it('is not a dim placeholder, nor the cursor drawn over it or alone', () => {
+    expect(told('❯ Try "fix lint"', { styles: dim(2, 16) })).toEqual([false])
+    expect(told('❯ Try "fix lint"', { styles: { ...dim(3, 16), 2: 'inverse' } })).toEqual([false])
+    expect(told('❯ ', { styles: { 2: 'inverse' } })).toEqual([false])
+  })
+
+  it('is asked only while an arrow is offered, of Claude Code', () => {
+    expect(told('❯ words', { offering: false })).toEqual([])
+    expect(told('❯ words', { kind: 'bash' })).toEqual([])
+  })
+})
+
+function fakeTerminal(screen, style = () => undefined) {
   const listeners = []
   const read = []
   const buffer = {
@@ -155,7 +228,7 @@ function fakeTerminal(screen) {
           read.push(row)
           return screen[row] ?? ''
         },
-        getCell: (column) => ({ getChars: () => screen[row]?.[column] ?? '', isDim: () => false, isInverse: () => false })
+        getCell: (column) => ({ getChars: () => screen[row]?.[column] ?? '', isDim: () => style(row, column) === 'dim', isInverse: () => style(row, column) === 'inverse' })
       }
     }
   }

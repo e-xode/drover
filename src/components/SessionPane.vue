@@ -11,15 +11,16 @@ import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
 import { paneCovered } from '../shared/overlays'
 import { tabLabel } from '../shared/names'
-import { draftId, holdReason, keepDraft } from '../shared/prompt'
-import { keepsControl } from '../shared/promptControl'
-import { within } from '../shared/within'
+import { createHoldRead } from '../shared/holdRead'
+import { draftId, keepDraft } from '../shared/prompt'
+import { keepsControl, offersSend } from '../shared/promptControl'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useAgentControls } from '../shared/useAgentControls'
 import { useBackLayer } from '../shared/useBackLayer'
 import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
+import { useSend } from '../shared/useSend'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AnswerKeys from './AnswerKeys.vue'
@@ -29,8 +30,6 @@ import KeyBar from './KeyBar.vue'
 import PromptSpot from './PromptSpot.vue'
 import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
-
-const STATE_READ_MS = 3000
 
 const props = defineProps({
   machine: { type: Object, required: true },
@@ -198,19 +197,13 @@ function toggleKeys() {
   }
 }
 
-async function readState(machineId, tmuxName) {
-  await actions.refreshSessions(machineId)
-  await nextTick()
-  const tab = props.session.tabs.find((item) => item.tmuxName === tmuxName)
-  return holdReason(fleet.status[machineId]?.state, tab)
-}
-
-async function readHold(tmuxName) {
-  if (props.session.tabs.find((item) => item.tmuxName === tmuxName)?.kind === 'bash') {
-    return ''
-  }
-  return within(readState(props.machine.id, tmuxName), STATE_READ_MS, 'unread')
-}
+const held = createHoldRead({
+  machineId: () => props.machine.id,
+  tabs: () => props.session.tabs,
+  refresh: (machineId) => actions.refreshSessions(machineId),
+  status: (machineId) => fleet.status[machineId],
+  reportedBefore: (machineId, tmuxName) => actions.reportsStates(machineId, tmuxName)
+})
 
 function report(key) {
   error.value = key ? t(key) : ''
@@ -223,19 +216,22 @@ const controls = useAgentControls({
   spot: () => activePane.value?.spot
 })
 const { waiting: asks, answering, marked, lingering } = controls
+const shownTab = () => (props.visible && !paneCovered.value ? tabId(props.activeTab) : '')
 const {
   listening,
   recording,
+  ending,
   listen,
   stop: stopDictation,
   cancel: cancelDictation,
-  keeps
+  keeps,
+  delivers
 } = useDictation({
   dictate: (events) => backend.dictate(fleet.settings.language, events),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
-  shown: () => (props.visible && !paneCovered.value ? tabId(props.activeTab) : ''),
-  readHold,
+  shown: shownTab,
+  ...held,
   panes: () => panes.value,
   scope: () => `${props.machine.id}/${props.session.name}`,
   tabs: () => props.session.tabs,
@@ -244,6 +240,14 @@ const {
   report
 })
 useBackLayer(() => recording.value, cancelDictation)
+const { sending, submit } = useSend({
+  ...held,
+  panes: () => panes.value,
+  shown: () => (listening.value ? '' : shownTab()),
+  report
+})
+const sendable = computed(() => Boolean(activePane.value?.sendable))
+const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
 const spot = computed(() => lingering.value || activePane.value?.spot)
 const kept = computed(() => keeps(props.activeTab))
 
@@ -332,6 +336,7 @@ async function stop(tab) {
           :machine-id="machine.id"
           :tab="tab"
           :active="visible && tab.tmuxName === activeTab"
+          :wide="tab.tmuxName === activeTab && paired"
           @settled="settle"
         />
       </div>
@@ -341,8 +346,12 @@ async function stop(tab) {
         :listening="listening"
         :recording="recording"
         :frozen="Boolean(lingering)"
+        :paired="paired"
+        :sendable="sendable"
+        :sending="sending"
         @dictate="listen(activeTab)"
         @stop="stopDictation"
+        @send="submit(activeTab)"
       />
     </div>
 

@@ -24,7 +24,7 @@ async function settle() {
   }
 }
 
-function setup({ query = '?dictate=sheet', hushes = true, readHold, dictate, now } = {}) {
+function setup({ query = '?dictate=sheet', hushes = true, readHold, reports: hasReported, dictate, now } = {}) {
   const listing = ref({ state: 'ok' })
   const page = fakePage()
   vi.stubGlobal('document', page)
@@ -52,6 +52,7 @@ function setup({ query = '?dictate=sheet', hushes = true, readHold, dictate, now
       shown: () => (paneCovered.value ? '' : onScreen.value),
       now,
       readHold: readHold || (async () => (session.tabs[0]?.state?.name === 'waiting' ? 'waiting' : '')),
+      reports: hasReported || ((name) => Boolean(session.tabs.find((tab) => tab.tmuxName === name)?.state)),
       panes: () => panes.value,
       scope: () => session.name,
       tabs: () => session.tabs,
@@ -109,6 +110,17 @@ describe('a dictation from the mic on the prompt', () => {
     expect(inserted).toEqual([SPOKEN])
   })
 
+  it('is on its way from the square to the terminal while the states are read', async () => {
+    let answer = null
+    const { dictation } = setup({ readHold: () => new Promise((resolve) => (answer = resolve)) })
+    await dictation.listen('tab-1')
+    await settle()
+    expect(dictation.delivers('tab-1')).toBe(true)
+    answer('')
+    await settle()
+    expect(dictation.delivers('tab-1')).toBe(false)
+  })
+
   it('is held when the states read just before say the tab waits', async () => {
     let session = null
     const harness = setup({
@@ -158,6 +170,29 @@ describe('a dictation from the mic on the prompt', () => {
     listing.value = { state: 'ok' }
     await settle()
     expect(inserted).toEqual([SPOKEN])
+  })
+
+  it('is kept for a tab that has reported a state before and shows none now', async () => {
+    const { inserted, dictation } = setup({ readHold: async () => 'unread', reports: () => true })
+    await dictation.listen('tab-1')
+    await settle()
+    expect(inserted).toEqual([])
+    expect(draftOf(ID)).toBe(SPOKEN)
+  })
+
+  it('stays said kept, and not on its way, while a later listing is read for it', async () => {
+    const reads = []
+    const { listing, dictation } = setup({ readHold: () => new Promise((resolve) => reads.push(resolve)), reports: () => true })
+    await dictation.listen('tab-1')
+    await settle()
+    expect(dictation.delivers('tab-1')).toBe(true)
+    reads[0]('unread')
+    await settle()
+    listing.value = { state: 'ok' }
+    await settle()
+    expect(reads).toHaveLength(2)
+    expect(dictation.delivers('tab-1')).toBe(false)
+    expect(dictation.keeps('tab-1')).toBe(true)
   })
 
   it('asks again only when a new listing comes', async () => {
@@ -337,7 +372,7 @@ describe('a dictation recorded inside Drover', () => {
     await settle()
     expect(harness.dictation.recording.value).toBe(true)
     expect(held()).toBe(true)
-    expect(controlPlace({ held: null, spot: null, last: null, recording: true })).not.toBeNull()
+    expect(controlPlace({ spot: null, last: null, recording: true })).not.toBeNull()
     harness.dictation.stop()
     await done
     expect(held()).toBe(false)

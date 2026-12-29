@@ -216,7 +216,8 @@ with a small card that appears after half a second; the red message, Retry and t
 of the column come after that. After a reattachment the card stays until the first bytes arrive.
 An attachment that has not returned after 20 seconds, or an attached terminal that has drawn
 nothing 20 seconds after it, is given up and closed, and the red card offers Retry. The card a tap
-on Retry asked for lasts 20 seconds at most.
+on Retry asked for lasts 20 seconds; where the list of the
+machine fails meanwhile, it can stay about half a minute.
 A line warns when something typed just before or during the cut may not have reached the machine;
 nothing is kept or sent again.
 
@@ -562,9 +563,10 @@ longer reaches the remote program as a control character.
 ## Panes
 
 `src/panes/index.js` returns the component that displays a tab. Contract: props `machineId`, `tab`
-(`tmuxName`, `kind`, `index`), `active`; optional exposed methods `sendKey(sequence)`, `armCtrl()`,
-`disarmCtrl()`, `openKeyboard()`, `ctrlArmed`, used by the touch key bar, and `spot`, `hush()`,
-`insert(text)` and `attached`, used by the mic of a touch screen.
+(`tmuxName`, `kind`, `index`), `active`, `wide` (room for two controls on the prompt); optional
+exposed methods `sendKey(sequence)`, `armCtrl()`, `disarmCtrl()`, `openKeyboard()`, `ctrlArmed`,
+used by the touch key bar, and `spot`, `hush()`, `insert(text)`, `attached`, `offering`,
+`sendable` and `submit()`, used by the mic and the send arrow of a touch screen.
 
 A touch screen has no text field of Drover's: the program's own prompt is the input line.
 `src/panes/promptSpot.js` says where the mic goes over the terminal, as a sibling of it, or that
@@ -588,16 +590,35 @@ keyboard out of them; a click without a touch (mouse, screen reader) acts as usu
 place while a finger is on it, and nothing of xterm.js can lie above it: the terminal's view is a
 stacking context of its own.
 
+Once a dictated text is pasted into a tab of Claude Code or OpenCode, an arrow sends it with one
+Enter. It takes the mic's place at the edge and the mic stands beside it; while dictating, the
+square stands there too and the edge stays empty, so that the square is never where the arrow
+appears. `src/shared/sendControl.js` holds whether it is offered: any key, input or paste in the
+terminal, a key of the row or of the answers, a lost connection or a change of the program in the
+tab withdraws it, and so does, for Claude Code, a prompt seen empty after it was seen with words
+(dim text and the cursor do not count). An empty prompt of OpenCode is not told apart, and a tab
+that is not on screen is not read, so a prompt changed from another device may keep the arrow.
+`src/shared/useSend.js` reads the states again first and sends nothing to a tab that waits, nor to
+one that reports states and could not be read; an agent that reports none is not guarded.
+`src/shared/holdRead.js` is that read, shared with dictation: the states could not be read when the
+machine did not answer, and for a tab of the engine when the engine did not (every refusal but
+`engine_required` and `engine_unusable`). Its tabs then show no state, so the store remembers which
+tabs have reported one. With two controls, the free width asked of a row is that of both; where
+Claude Code's box has no such row, they go on its bottom rule. `src/shared/useSpotPresses.js`
+ignores for half a second a tap on the mic or the arrow once they are drawn, given a place again, or
+after what is in the two places changed, never one on the square. The keyboard is not opened.
+
 `src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
 then the backend's `dictate`, which says when it records. The square, a change of tab or session,
 the pane going away and anything that covers it (the list of sessions on a narrow screen, a dialog,
 the settings: `src/shared/overlays.js`) stop the recording; the back button and the closing of the
 tab cancel it. The
 text is pasted once, when the recording is over, into the terminal of the tab where the mic was
-tapped, never followed by Enter. While that tab waits for an answer (its states are read again just
-before) or its terminal is not attached, the text is kept in memory and pasted afterwards. A speech
-service that heard nothing is an error of its own; one that closes within a second without a result
-is reported as not answering, since nobody closes it that fast.
+tapped, never followed by Enter: only the arrow or the keyboard sends it. While that tab waits for
+an answer (its states are read again just before) or its terminal is not attached, the text is kept
+in memory and pasted afterwards. A speech service that heard nothing is an error of its own; one
+that closes within a second without a result is reported as not answering, since nobody closes it
+that fast.
 
 On Android the recording is made inside Drover (`src/backend/dictation.js`,
 `src-tauri/android/Recording.kt`): the phone's `SpeechRecognizer` listens, started again after a
@@ -608,6 +629,19 @@ window is used instead where the permission was refused, the phone has no recogn
 may use, or the recogniser fails before it is ready; after a recording that failed with nothing
 heard, the next tap opens it. Timers run only while a recording does, and no audio, text or error
 detail is logged.
+
+A language chosen in Drover is asked of the speech service. With the automatic one, from Android 14,
+none is asked: the request, in the recording and in the speech window, enables language detection and
+switching (high precision) among the phone's languages, plus French and English where missing. The
+phone's on-device recogniser makes the recording only when it says within a second that it has the
+phone's first language and at least one other of these installed, and is then limited to the installed
+ones; Drover asks for no model download. A recording that fails with this request starts again at once
+with the default recogniser and the plain request, and a speech window that fails is opened again the
+same way. An attempt with detection that fails, or two in a row that hear nothing, end detection
+until Drover restarts; one that returns words starts that count again. Closing the speech window,
+stopping before any speech began and leaving Drover before a word is heard do not count. Each
+recogniser has a listener of its own, deaf once another has taken its place: from Android 15 a
+discarded one can still report.
 `TerminalPane` shows the real program through xterm.js. A
 future conversation view replaces the entry for a kind without touching the rest.
 

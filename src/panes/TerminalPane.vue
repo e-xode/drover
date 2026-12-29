@@ -16,6 +16,7 @@ import { statusReportHandler } from '../shared/statusReport'
 import { oneLine, spaced } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import { linkTo } from '../shared/webAddress'
+import { createSendControl } from '../shared/sendControl'
 import AppIcon from '../components/AppIcon.vue'
 import LinkDialog from '../components/LinkDialog.vue'
 import { actions, fleet } from '../stores/fleet'
@@ -37,7 +38,8 @@ const STATUS_REPORT = 7501
 const props = defineProps({
   machineId: { type: String, required: true },
   tab: { type: Object, required: true },
-  active: { type: Boolean, default: false }
+  active: { type: Boolean, default: false },
+  wide: { type: Boolean, default: false }
 })
 const emit = defineEmits(['settled'])
 const { t } = useI18n()
@@ -64,6 +66,15 @@ const statusError = ref('')
 const offered = ref(null)
 const received = ref(false)
 const spot = shallowRef(null)
+const sendControl = createSendControl({
+  kind: () => props.tab.kind,
+  attached: () => state.value === 'attached',
+  veiled: () => Boolean(veil.value),
+  connected: isAttached,
+  placed: () => Boolean(spot.value),
+  write: send,
+  disarm: () => (ctrlArmed.value = false)
+})
 usePulseWhile('loading', () => props.active && (veil.value ? veil.value.calm : !received.value))
 
 let terminal = null
@@ -92,6 +103,7 @@ let cut = {}
 let relisting = false
 let redrawn = null
 let resumesAtAsk = 0
+let unlisten = null
 const boundAsked = boundWait(askedTooLong)
 
 function send(text) {
@@ -321,7 +333,10 @@ function watchPrompt() {
     composed: () => composition?.composed() || 0,
     active: () => props.active,
     measure: measureScreen,
-    moved: (next) => (spot.value = next)
+    moved: (next) => (spot.value = next),
+    wide: () => props.wide,
+    offering: () => sendControl.pending.value,
+    filled: sendControl.filled
   })
 }
 
@@ -512,7 +527,7 @@ function focus() {
 
 function type() {
   const scrolled = touchScroll?.consumeDrag()
-  if (links?.consume() || scrolled) {
+  if (links?.consume() || scrolled || !sendControl.acceptsTap()) {
     return
   }
   unmuteKeyboard(terminal?.textarea)
@@ -532,6 +547,7 @@ function insert(text) {
   ctrlArmed.value = false
   const spread = spaced(text, textBeforeCursor())
   terminal.paste(terminal.modes.bracketedPasteMode ? spread : oneLine(spread))
+  sendControl.inserted()
   return true
 }
 
@@ -569,6 +585,7 @@ onMounted(() => {
   terminal.parser.registerOscHandler(STATUS_REPORT, statusReportHandler(() => actions.stateReported(props.machineId)))
   terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
+  unlisten = sendControl.listen(host.value)
   grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize })
   gpu = createGpuRenderer(terminal, fleet.settings.terminal.renderer, { onLost: resize })
   observer = new ResizeObserver(resizeAfterPause)
@@ -607,7 +624,7 @@ watch(
   }
 )
 
-watch([() => props.tab.kind, () => props.tab.engine], () => spotWatcher?.refresh())
+watch([() => props.tab.kind, () => props.tab.engine, () => props.wide], () => spotWatcher?.refresh())
 
 watch(asked, boundAsked)
 
@@ -667,6 +684,7 @@ onBeforeUnmount(() => {
   clearTimeout(resizeTimer)
   observer?.disconnect()
   host.value?.removeEventListener('paste', onPaste, true)
+  unlisten?.()
   window.removeEventListener('mouseup', onPointerReleased)
   if (connection) {
     const closing = connection
@@ -687,7 +705,7 @@ defineExpose({
   sendKey(sequence) {
     composition?.finish()
     ctrlArmed.value = false
-    send(sequence)
+    sendControl.pressed(sequence)
   },
   armCtrl() {
     ctrlArmed.value = isAttached() && !ctrlArmed.value
@@ -704,6 +722,9 @@ defineExpose({
     ctrlArmed.value = false
   },
   insert,
+  submit: sendControl.submit,
+  sendable: sendControl.sendable,
+  offering: sendControl.pending,
   hush,
   spot: computed(() => (state.value === 'attached' && received.value && !veil.value ? spot.value : null)),
   attached: computed(() => state.value === 'attached'),
