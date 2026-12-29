@@ -3,7 +3,7 @@
 Last updated: 2026-12-29. [Version française](#politique-de-confidentialité-de-drover) below.
 
 Drover is published by **E-XODE**, which you can reach through <https://www.e-xode.net>. This policy
-covers the Drover application on Android (`dev.exode.drover`), Windows and Linux. It describes what
+covers the Drover application on Android (`net.e_xode.drover`), Windows and Linux. It describes what
 the code of the application does; the code is public, in this repository.
 
 ## In short
@@ -80,9 +80,11 @@ The data stays on the device for as long as you keep it. Removing a machine in D
 record on the device; its sessions go on on the machine. On Android, clearing the application's
 data or uninstalling it deletes everything kept on the device, key included. On a computer, the
 machines and the settings are in the file `~/.drover/config.json`, the keys in the system keychain
-(entries of `dev.exode.drover`) and, where the key is protected by a passphrase, in the application
-data folder: `~/.local/share/dev.exode.drover` on Linux, `%APPDATA%\dev.exode.drover` on Windows.
-Delete them to remove everything.
+(entries of `dev.exode.drover`, the name Drover has kept there since its first versions) and,
+where the key is protected by a passphrase, in the application data folder:
+`~/.local/share/net.e-xode.drover` on Linux, `%APPDATA%\net.e-xode.drover` on Windows. What the
+interface remembers (folded machines, hidden sessions) is in that folder on Linux and in
+`%LOCALAPPDATA%\net.e-xode.drover` on Windows. Delete them to remove everything.
 
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
 folder `~/.cache/drover`, the hooks you asked for (« Remove » in the window of the machine, or
@@ -110,7 +112,7 @@ public.
 Dernière mise à jour : 2026-12-29.
 
 Drover est édité par **E-XODE**, que vous pouvez joindre par <https://www.e-xode.net>. Cette
-politique porte sur l'application Drover pour Android (`dev.exode.drover`), Windows et Linux. Elle
+politique porte sur l'application Drover pour Android (`net.e_xode.drover`), Windows et Linux. Elle
 décrit ce que fait le code de l'application ; ce code est public, dans ce dépôt.
 
 ## En bref
@@ -192,10 +194,12 @@ Les données restent sur l'appareil tant que vous les gardez. Retirer une machin
 son enregistrement sur l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer
 les données de l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé
 comprise. Sur un ordinateur, les machines et les réglages sont dans le fichier
-`~/.drover/config.json`, les clés dans le trousseau du système (entrées de `dev.exode.drover`) et,
-quand la clé est protégée par une phrase de passe, dans le dossier de données de l'application :
-`~/.local/share/dev.exode.drover` sous Linux, `%APPDATA%\dev.exode.drover` sous Windows.
-Supprimez-les pour tout retirer.
+`~/.drover/config.json`, les clés dans le trousseau du système (entrées de `dev.exode.drover`, le
+nom que Drover y garde depuis ses premières versions) et, quand la clé est protégée par une phrase
+de passe, dans le dossier de données de l'application : `~/.local/share/net.e-xode.drover` sous
+Linux, `%APPDATA%\net.e-xode.drover` sous Windows. Ce que l'interface retient (machines repliées,
+sessions masquées) est dans ce dossier sous Linux et dans `%LOCALAPPDATA%\net.e-xode.drover` sous
+Windows. Supprimez-les pour tout retirer.
 
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
 `~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, les hooks que vous avez demandés
