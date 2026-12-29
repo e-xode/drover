@@ -73,7 +73,7 @@ A web link written in a terminal, by a program you run, opens in your browser on
 Ctrl+click it (on a touch screen, tap it). It may be any `http` or `https` address, as that program
 wrote it, parameters included: the site receives it as from any link you follow. Drover shows you the
 full address and its host first whenever it is not written that way on screen (a link whose target is
-hidden, an address over several lines, a name in another alphabet), and refuses other schemes, a user
+hidden, an address the program broke over several lines, a name in another alphabet), and refuses other schemes, a user
 name in the address and invisible characters. Drover itself requests nothing from that address.
 
 On Android, the microphone shown on the agent's prompt opens the speech service of your phone, only

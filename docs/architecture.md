@@ -568,8 +568,10 @@ pointer changes cell, so a tap or a Ctrl press first makes it look again. A link
 on a touch screen; the press of such a click is kept from the program that follows the mouse and
 opens no on-screen keyboard. `src/shared/webAddress.js` refuses every other scheme, user names,
 control, bidirectional and invisible characters and long addresses, and only the normalised address
-is opened. When that address is not the text of the cells (hidden target, several rows, punycode),
-`LinkDialog.vue` shows it with its host before anything opens. The system browser is opened by the
+is opened. An address the terminal wrapped itself is the text of its cells and opens directly. When it is not
+(hidden target, rows joined across a line break, punycode),
+`LinkDialog.vue` shows it with its host before anything opens. Rows joined across a line break are
+a guess, so the dialog then also offers the address of the tapped line alone. The system browser is opened by the
 opener plugin, whose capability allows `http://*` and `https://*`: that check of the interface is
 what narrows it.
 

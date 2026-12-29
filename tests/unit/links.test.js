@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createLinks, linksAt, shownIn, trimAddress } from '../../src/panes/links'
+import { createLinks, declaredShown, linksAt, pressedLink, shownIn, trimAddress } from '../../src/panes/links'
 
 const COLS = 30
 
@@ -33,7 +33,7 @@ const full = (start, end = '') => `${start}${'a'.repeat(COLS - start.length - en
 describe('the addresses of a row', () => {
   it('are found with their cells, without the punctuation around them', () => {
     const screen = buffer('see https://example.test/a, or')
-    expect(linksAt(screen, COLS, 0)).toEqual([{ text: 'https://example.test/a', range: { start: { x: 5, y: 1 }, end: { x: 26, y: 1 } } }])
+    expect(linksAt(screen, COLS, 0)).toEqual([{ text: 'https://example.test/a', range: { start: { x: 5, y: 1 }, end: { x: 26, y: 1 } }, broken: false }])
     expect(texts(buffer('(http://example.test/x).'), 0)).toEqual(['http://example.test/x'])
     expect(trimAddress('https://example.test/a_(b)')).toBe('https://example.test/a_(b)')
     expect(trimAddress('https://example.test/a_(b)).')).toBe('https://example.test/a_(b)')
@@ -54,6 +54,37 @@ describe('the addresses of a row', () => {
       expect(range(screen, row)).toEqual({ start: { x: 4, y: 1 }, end: { x: 8, y: 2 } })
     }
     expect(shownIn(screen, range(screen, 0))).toBeNull()
+    expect(linksAt(screen, COLS, 1)[0].broken).toBe(false)
+    expect(pressedLink(screen, COLS, 1, 'https://example.test/aaaaaabbbb/end')).toEqual({ shown: 'https://example.test/aaaaaabbbb/end' })
+  })
+
+  it('offer the row alone when a hard break was joined', () => {
+    const first = full('https://example.test/')
+    const screen = buffer(first, 'Done.')
+    const joined = `${first}Done`
+    expect(linksAt(screen, COLS, 0)[0].broken).toBe(true)
+    expect(pressedLink(screen, COLS, 0, joined)).toEqual({ shown: null, alone: first })
+    expect(pressedLink(screen, COLS, 1, joined)).toEqual({ shown: null, alone: undefined })
+    expect(pressedLink(screen, COLS, 0, 'https://gone.example.test/')).toEqual({ shown: null })
+  })
+
+  it('keep the wrapped rows of the tapped line together in what is offered alone', () => {
+    const second = { text: 'b'.repeat(COLS), wrapped: true }
+    const screen = buffer(full('https://example.test/'), second, 'tail')
+    const wrapped = `${full('https://example.test/')}${second.text}`
+    for (const row of [0, 1]) {
+      expect(pressedLink(screen, COLS, row, `${wrapped}tail`)).toEqual({ shown: null, alone: wrapped })
+    }
+  })
+
+  it('take a declared link wrapped by the terminal as written on screen, and only under its cells', () => {
+    const uri = 'https://example.test/aaaaaaaaabbbb'
+    const screen = buffer('https://example.test/aaaaaaaaa', { text: 'bbbb or click', wrapped: true })
+    const row = (y, from, to) => ({ start: { x: from, y }, end: { x: to, y } })
+    expect(declaredShown(screen, COLS, uri, row(1, 1, 30))).toBe(uri)
+    expect(declaredShown(screen, COLS, uri, row(2, 1, 4))).toBe(uri)
+    expect(declaredShown(screen, COLS, uri, row(2, 9, 13))).toBe('click')
+    expect(declaredShown(screen, COLS, 'https://evil.example.test/', row(2, 1, 4))).toBe('bbbb')
   })
 
   it('join the rows a program broke itself only when the row is full', () => {
@@ -144,7 +175,7 @@ describe('what opens a link', () => {
     expect(open).not.toHaveBeenCalled()
     const held = press('mouse', { ctrlKey: true })
     link.activate(held)
-    expect(open).toHaveBeenCalledWith('https://example.test/a', 'https://example.test/a')
+    expect(open).toHaveBeenCalledWith('https://example.test/a', 'https://example.test/a', undefined)
     expect(links.consume()).toBe(true)
     expect(links.consume()).toBe(false)
     link.activate(press('mouse', { ctrlKey: true, button: 2 }))
@@ -182,7 +213,7 @@ describe('what opens a link', () => {
   it('tells what the screen shows now under a hidden target', () => {
     const { terminal, press, open } = harness({ rows: ['the documentation'] })
     terminal.options.linkHandler.activate(press('touch'), 'https://evil.example.test/', { start: { x: 5, y: 1 }, end: { x: 17, y: 1 } })
-    expect(open).toHaveBeenCalledWith('https://evil.example.test/', 'documentation')
+    expect(open).toHaveBeenCalledWith('https://evil.example.test/', 'documentation', undefined)
   })
 
   it('listens to nothing once disposed', () => {

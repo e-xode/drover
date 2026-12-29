@@ -14,7 +14,12 @@ export function webAddress(text) {
   return { address: url.href, host: url.host }
 }
 
-export function linkTo(uri, shown) {
+export function linkTo(uri, shown, alone) {
   const found = webAddress(uri)
-  return found && { ...found, direct: found.address === shown || found.address === `${shown}/` }
+  if (!found) {
+    return null
+  }
+  const direct = found.address === shown || found.address === `${shown}/`
+  const other = direct ? null : webAddress(alone)?.address
+  return { ...found, direct, alone: other === found.address ? null : (other ?? null) }
 }

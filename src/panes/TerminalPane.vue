@@ -146,8 +146,8 @@ async function launch(address) {
   }
 }
 
-function openAddress(uri, shown) {
-  const link = linkTo(uri, shown)
+function openAddress(uri, shown, alone) {
+  const link = linkTo(uri, shown, alone)
   if (link?.direct) {
     launch(link.address)
   } else if (link) {
@@ -569,7 +569,7 @@ defineExpose({
       </div>
     </div>
     <Teleport to="body">
-      <LinkDialog v-if="offered" :address="offered.address" :host="offered.host" @open="launch(offered.address)" @close="dismissLink" />
+      <LinkDialog v-if="offered" :address="offered.address" :host="offered.host" :alone="offered.alone" @open="launch" @close="dismissLink" />
     </Teleport>
   </div>
 </template>

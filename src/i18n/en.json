@@ -533,6 +533,8 @@
     "differs": "Check the address: it is not written this way on screen.",
     "host": "Host",
     "address": "Address",
-    "open": "Open"
+    "open": "Open",
+    "alone": "This line alone",
+    "openAlone": "Open this line only"
   }
 }

@@ -5,7 +5,8 @@ import BaseDialog from './BaseDialog.vue'
 
 defineProps({
   address: { type: String, required: true },
-  host: { type: String, required: true }
+  host: { type: String, required: true },
+  alone: { type: String, default: null }
 })
 const emit = defineEmits(['open', 'close'])
 const { t } = useI18n()
@@ -21,9 +22,14 @@ onMounted(() => cancel.value.focus())
     <code class="code-block">{{ host }}</code>
     <p class="muted">{{ t('link.address') }}</p>
     <code class="code-block">{{ address }}</code>
+    <template v-if="alone">
+      <p class="muted">{{ t('link.alone') }}</p>
+      <code class="code-block">{{ alone }}</code>
+    </template>
     <template #actions>
       <button ref="cancel" class="button" type="button" @click="emit('close')">{{ t('common.cancel') }}</button>
-      <button class="button button--primary" type="button" @click="emit('open')">{{ t('link.open') }}</button>
+      <button v-if="alone" class="button" type="button" @click="emit('open', alone)">{{ t('link.openAlone') }}</button>
+      <button class="button button--primary" type="button" @click="emit('open', address)">{{ t('link.open') }}</button>
     </template>
   </BaseDialog>
 </template>

@@ -533,6 +533,8 @@
     "differs": "Vérifiez l’adresse : elle n’est pas écrite ainsi à l’écran.",
     "host": "Hôte",
     "address": "Adresse",
-    "open": "Ouvrir"
+    "open": "Ouvrir",
+    "alone": "Cette ligne seule",
+    "openAlone": "Ouvrir la ligne seule"
   }
 }

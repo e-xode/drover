@@ -22,14 +22,14 @@ function rowOf(line, cols) {
   return { text, columns, wrapped: line.isWrapped }
 }
 
-function joinAt(above, below) {
+function joinAt(above, below, acrossBreaks) {
   if (!above || !below) {
     return null
   }
   if (below.wrapped) {
     return 0
   }
-  if (above.text.endsWith(' ')) {
+  if (!acrossBreaks || above.text.endsWith(' ')) {
     return null
   }
   const skip = DECORATION.exec(below.text)[0].length
@@ -53,7 +53,7 @@ export function trimAddress(text) {
   return kept
 }
 
-function logicalLine(buffer, cols, row) {
+function logicalLine(buffer, cols, row, acrossBreaks) {
   const rows = new Map()
   const read = (y) => {
     if (!rows.has(y)) {
@@ -63,7 +63,7 @@ function logicalLine(buffer, cols, row) {
     return rows.get(y)
   }
   let top = row
-  while (row - top < ROWS_AROUND && joinAt(read(top - 1), read(top)) !== null) {
+  while (row - top < ROWS_AROUND && joinAt(read(top - 1), read(top), acrossBreaks) !== null) {
     top -= 1
   }
   let text = ''
@@ -73,21 +73,51 @@ function logicalLine(buffer, cols, row) {
     const current = read(y)
     text += current.text.slice(skip)
     cells.push(...current.columns.slice(skip).map((column) => ({ ...column, row: y })))
-    skip = y - row < ROWS_AROUND ? joinAt(current, read(y + 1)) : null
+    skip = y - row < ROWS_AROUND ? joinAt(current, read(y + 1), acrossBreaks) : null
   }
   return { text, cells }
 }
 
-export function linksAt(buffer, cols, row) {
-  const { text, cells } = logicalLine(buffer, cols, row)
+function crossesBreak(buffer, { start, end }) {
+  for (let y = start.y; y < end.y; y += 1) {
+    if (!buffer.getLine(y).isWrapped) {
+      return true
+    }
+  }
+  return false
+}
+
+export function linksAt(buffer, cols, row, { acrossBreaks = true } = {}) {
+  const { text, cells } = logicalLine(buffer, cols, row, acrossBreaks)
   return [...text.matchAll(ADDRESS)]
     .map((match) => {
       const address = trimAddress(match[0])
       const start = cells[match.index]
       const end = cells[match.index + address.length - 1]
-      return { text: address, range: { start: { x: start.first + 1, y: start.row + 1 }, end: { x: end.last + 1, y: end.row + 1 } } }
+      const range = { start: { x: start.first + 1, y: start.row + 1 }, end: { x: end.last + 1, y: end.row + 1 } }
+      return { text: address, range, broken: crossesBreak(buffer, range) }
     })
     .filter(({ range }) => range.start.y <= row + 1 && row + 1 <= range.end.y)
+}
+
+const startsAt = (range, { x, y }) => range.start.x === x && range.start.y === y
+const covers = ({ start, end }, { x, y }) => (y > start.y || (y === start.y && x >= start.x)) && (y < end.y || (y === end.y && x <= end.x))
+
+export function pressedLink(buffer, cols, row, text) {
+  const link = linksAt(buffer, cols, row).find((found) => found.text === text)
+  if (!link) {
+    return { shown: null }
+  }
+  if (!link.broken) {
+    return { shown: link.text }
+  }
+  const alone = linksAt(buffer, cols, row, { acrossBreaks: false }).find((found) => startsAt(found.range, link.range.start))
+  return { shown: null, alone: alone?.text }
+}
+
+export function declaredShown(buffer, cols, uri, range) {
+  const written = linksAt(buffer, cols, range.start.y - 1).some((found) => !found.broken && found.text === uri && covers(found.range, range.start))
+  return written ? uri : shownIn(buffer, range)
 }
 
 export function shownIn(buffer, range) {
@@ -107,12 +137,15 @@ export function createLinks(terminal, { open, dragged = () => false }) {
   const hover = () => (over = true)
   const leave = () => (over = false)
 
-  function activate(event, uri, range) {
+  function activate(event, uri, seen) {
     if (activates(event)) {
       taken = true
-      open(uri, shownIn(terminal.buffer.active, range))
+      const { shown, alone } = seen()
+      open(uri, shown, alone)
     }
   }
+
+  const declared = (event, uri, range) => activate(event, uri, () => ({ shown: declaredShown(terminal.buffer.active, terminal.cols, uri, range) }))
 
   function hoverAgain({ clientX, clientY }) {
     const box = screen.getBoundingClientRect()
@@ -142,7 +175,7 @@ export function createLinks(terminal, { open, dragged = () => false }) {
 
   screen.addEventListener('pointerdown', pointed)
   screen.addEventListener('mousedown', pressed)
-  terminal.options.linkHandler = { activate, hover, leave }
+  terminal.options.linkHandler = { activate: declared, hover, leave }
   const provider = terminal.registerLinkProvider({
     provideLinks(y, callback) {
       const found = linksAt(terminal.buffer.active, terminal.cols, y - 1).map(({ text, range }) => ({
@@ -150,7 +183,7 @@ export function createLinks(terminal, { open, dragged = () => false }) {
         range,
         hover,
         leave,
-        activate: (event) => activate(event, text, range)
+        activate: (event) => activate(event, text, () => pressedLink(terminal.buffer.active, terminal.cols, y - 1, text))
       }))
       callback(found.length ? found : undefined)
     }

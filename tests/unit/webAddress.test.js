@@ -42,6 +42,16 @@ describe('whether the address is shown before it is opened', () => {
     expect(linkTo('https://example.test/a/../b', 'https://example.test/a/../b').direct).toBe(false)
   })
 
+  it('offers the row alone only beside another address that is asked about', () => {
+    expect(linkTo('https://example.test/pageDone', null, 'https://example.test/page').alone).toBe('https://example.test/page')
+    expect(linkTo('https://example.test/pageDone', null, 'https://bücher.example.test/').alone).toBe('https://xn--bcher-kva.example.test/')
+    expect(linkTo('https://example.test/page', null, 'https://example.test/page').alone).toBeNull()
+    expect(linkTo('https://example.test/page', null, 'https://').alone).toBeNull()
+    expect(linkTo('https://example.test/page', null, 'https://a@example.test/').alone).toBeNull()
+    expect(linkTo('https://example.test/page', null).alone).toBeNull()
+    expect(linkTo('https://example.test/page', 'https://example.test/page', 'https://example.test/pa').alone).toBeNull()
+  })
+
   it('offers nothing for what is refused', () => {
     expect(linkTo('file:///etc/passwd', 'file:///etc/passwd')).toBeNull()
   })

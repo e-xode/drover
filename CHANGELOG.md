@@ -6,13 +6,17 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
 ### Added
 
 - **Links written in a terminal open.** Ctrl+click on a computer, a tap on a touch screen (which
   opens no keyboard): plain `http` and `https` addresses, over several lines too, and the links a
   program declares with their own text. A program that follows the mouse does not receive that click.
-  When the address is not written that way on screen (hidden target, several lines, a name in another
-  alphabet), a dialog shows it in full, with its host, before it opens. Other schemes, user names in
+  An address the terminal wrapped over several rows opens directly. When the address is not written
+  that way on screen (hidden target, lines a program broke itself, a name in another alphabet), a
+  dialog shows it in full, with its host, before it opens; for broken lines it also offers the
+  address of the touched line alone, since the join can be wrong. Other schemes, user names in
   an address and invisible characters are refused. Drover may therefore ask the system to open any
   `http` or `https` address, where it could only open the pages of its « About » page. Tried with
   preview data in a headless Chromium: not on Windows, in the Linux application, on a phone, nor with
@@ -50,6 +54,12 @@ All notable changes to Drover are documented here. The format follows
   engine, one line of finger travel now sends it one wheel report instead of one for three lines.
   Other tabs keep one for three, tmux moving five lines on each. Short swipes in the same direction
   now add up. Not tried on a phone.
+
+### Not tried
+
+- On a real phone, with the Android speech service or keyboard, on Windows, in the Linux
+  application, with any system browser, or with OpenCode 1.x. What is above was tried with preview
+  data and captured screens only.
 
 ## [0.17.0] - 2026-12-29
 
