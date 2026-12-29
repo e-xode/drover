@@ -34,6 +34,13 @@ All notable changes to Drover are documented here. The format follows
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
   keychain not answering) with one button: create it, show its public key, unlock it or retry.
 
+### Fixed
+
+- **The find bar of the system's web view no longer opens over Drover.** Ctrl+F, Ctrl+G and F3,
+  with or without Shift, opened it when the focus was outside the terminal. The keys still reach
+  the program in the terminal. Not tried on Windows: checked in the preview interface, in
+  Chromium on Linux, where the terminal still received the keys.
+
 ## [0.15.0] - 2026-12-28
 
 ### Added
