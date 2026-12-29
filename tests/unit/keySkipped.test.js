@@ -13,22 +13,37 @@ function memory(initial) {
 describe('skipped key step', () => {
   it('is not skipped until it is written', () => {
     const storage = memory()
-    expect(readKeySkipped(storage)).toBe(false)
-    writeKeySkipped(true, storage)
-    expect(readKeySkipped(storage)).toBe(true)
-    expect(storage.getItem('drover.keySkipped')).toBe('1')
+    expect(readKeySkipped(storage)).toBe('')
+    writeKeySkipped('missing', storage)
+    expect(readKeySkipped(storage)).toBe('missing')
+    writeKeySkipped('unreadable', storage)
+    expect(readKeySkipped(storage)).toBe('unreadable')
+    expect(storage.getItem('drover.keySkipped')).toBe('unreadable')
+  })
+
+  it('reads the skip of an earlier version as one of a missing key', () => {
+    expect(readKeySkipped(memory([['drover.keySkipped', '1']]))).toBe('missing')
+  })
+
+  it('remembers no skip of a key that exists', () => {
+    for (const state of ['locked', 'ready', true]) {
+      const storage = memory([['drover.keySkipped', 'missing']])
+      writeKeySkipped(state, storage)
+      expect(storage.getItem('drover.keySkipped')).toBeNull()
+    }
+    expect(readKeySkipped(memory([['drover.keySkipped', 'locked']]))).toBe('')
   })
 
   it('forgets the skip', () => {
     const storage = memory([['drover.keySkipped', '1']])
-    writeKeySkipped(false, storage)
-    expect(readKeySkipped(storage)).toBe(false)
+    writeKeySkipped('', storage)
+    expect(readKeySkipped(storage)).toBe('')
     expect(storage.getItem('drover.keySkipped')).toBeNull()
   })
 
   it('ignores what it cannot use', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(readKeySkipped(memory([['drover.keySkipped', 'true']]))).toBe(false)
+    expect(readKeySkipped(memory([['drover.keySkipped', 'true']]))).toBe('')
     const broken = {
       getItem: () => {
         throw new Error('denied')
@@ -40,9 +55,9 @@ describe('skipped key step', () => {
         throw new Error('denied')
       }
     }
-    expect(readKeySkipped(broken)).toBe(false)
-    expect(() => writeKeySkipped(true, broken)).not.toThrow()
-    expect(() => writeKeySkipped(false, broken)).not.toThrow()
+    expect(readKeySkipped(broken)).toBe('')
+    expect(() => writeKeySkipped('missing', broken)).not.toThrow()
+    expect(() => writeKeySkipped('', broken)).not.toThrow()
     vi.restoreAllMocks()
   })
 })

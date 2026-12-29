@@ -13,6 +13,7 @@ import SideBar from './components/SideBar.vue'
 import { resolveLocale } from './i18n'
 import { errorKey } from './shared/errors'
 import { keptSessions } from './shared/kept'
+import { isKeychainSilent } from './shared/keys'
 import { selectionKey } from './shared/names'
 import { movingStates } from './shared/states'
 import { applyAppearance } from './shared/theme'
@@ -21,6 +22,7 @@ import { useWindowPulse } from './shared/usePulse'
 import { actions, fleet, findSession, startPolling, stopPolling } from './stores/fleet'
 
 const { t, locale } = useI18n()
+const keychainSilent = computed(() => isKeychainSilent(fleet.startupError) && Boolean(fleet.keyError))
 const dialog = ref(null)
 const menuOpen = ref(true)
 const sidebar = ref(null)
@@ -92,7 +94,7 @@ onBeforeUnmount(() => {
 
 <template>
   <p v-if="!fleet.ready" class="app__loading muted">{{ t('app.loading') }}</p>
-  <GateCard v-else-if="fleet.startupError" :title="fleet.keyError ? t('key.dialogTitle') : ''">
+  <GateCard v-else-if="fleet.startupError && !keychainSilent" :title="fleet.keyError ? t('key.dialogTitle') : ''">
     <div class="app__failure" role="alert">
       <p class="error-text">{{ t(errorKey(fleet.startupError)) }}</p>
       <code v-if="fleet.startupError.code === 'config_invalid'" class="code-block">{{ fleet.startupError.message }}</code>
@@ -103,7 +105,7 @@ onBeforeUnmount(() => {
       <button v-if="fleet.keyError" class="button button--ghost app__skip" type="button" @click="actions.skipKey()">{{ t('key.continueWithout') }}</button>
     </div>
   </GateCard>
-  <KeyGate v-else-if="fleet.key.state !== 'ready' && !fleet.keySkipped" />
+  <KeyGate v-else-if="keychainSilent || (fleet.key.state !== 'ready' && !fleet.keySkipped)" />
   <div v-else class="app" :class="{ 'app--menu-open': menuOpen || !current }">
     <SideBar
       ref="sidebar"

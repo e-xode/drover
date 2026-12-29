@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isKeySelectionComplete, isLastUseOfKey, keySetupTitle, needsDeviceKey } from '../../src/shared/keys'
+import { everyMachineHasItsKey, isKeySelectionComplete, isLastUseOfKey, keySetupTitle, keyStanding, machineKeyNeed, needsDeviceKey } from '../../src/shared/keys'
 
 const machine = (id, key) => ({ id, key })
 
@@ -21,11 +21,53 @@ describe('a key named by the configuration but absent here', () => {
 
 describe('a device without a usable key', () => {
   it('titles each step of setting the key up', () => {
-    expect(keySetupTitle('missing', 'form')).toBe('key.createTitle')
+    expect(keySetupTitle('missing', 'form')).toBe('key.createDrover')
     expect(keySetupTitle('locked', 'form')).toBe('key.unlockTitle')
-    expect(keySetupTitle('unreadable', 'replace')).toBe('key.unreadableTitle')
+    expect(keySetupTitle('unreadable', 'form')).toBe('key.createDrover')
     expect(keySetupTitle('unreadable', 'import')).toBe('key.importTitle')
     expect(keySetupTitle('ready', 'form')).toBe('key.dialogTitle')
+  })
+
+  it('titles the start-up screen by what is true, and never calls a leftover entry a key', () => {
+    const offer = { offer: true }
+    expect(keySetupTitle('missing', 'form', offer)).toBe('key.offerTitle')
+    expect(keySetupTitle('unreadable', 'form', offer)).toBe('key.noneTitle')
+    expect(keySetupTitle('unreadable', 'create', offer)).toBe('key.createDrover')
+    expect(keySetupTitle('locked', 'form', offer)).toBe('key.unlockTitle')
+    expect(keySetupTitle('missing', 'form', { offer: true, keyError: { code: 'key_store' } })).toBe('key.keychainTitle')
+    expect(keySetupTitle('missing', 'form', { keyError: { code: 'io' } })).toBe('key.dialogTitle')
+  })
+
+  it('offers a creation only when no key exists and the storage answered', () => {
+    expect(keyStanding({ state: 'missing' }, null)).toBe('none')
+    expect(keyStanding({ state: 'unreadable' }, null)).toBe('none')
+    expect(keyStanding({ state: 'locked' }, null)).toBe('locked')
+    expect(keyStanding({ state: 'ready' }, null)).toBe('ready')
+    expect(keyStanding({ state: 'missing' }, { code: 'key_store' })).toBe('silent')
+    expect(keyStanding({ state: 'unreadable' }, { code: 'io' })).toBe('failed')
+  })
+
+  it('tells a machine set to a key that does not exist from one whose key cannot be asked for', () => {
+    expect(machineKeyNeed('key_missing', { state: 'missing' }, null)).toBe('none')
+    expect(machineKeyNeed('key_store', { state: 'unreadable' }, null)).toBe('none')
+    expect(machineKeyNeed('key_store', { state: 'ready' }, null)).toBe('silent')
+    expect(machineKeyNeed('key_store', { state: 'unreadable' }, { code: 'key_store' })).toBe('silent')
+    expect(machineKeyNeed('key_locked', { state: 'locked' }, null)).toBe('locked')
+    expect(machineKeyNeed('auth_failed', { state: 'missing' }, null)).toBe('')
+  })
+
+  it('never says of a machine with its own key that it is set to the key of Drover', () => {
+    expect(machineKeyNeed('key_store', { state: 'unreadable' }, null, 'id_work')).toBe('')
+    expect(machineKeyNeed('key_store', { state: 'missing' }, null, 'id_work')).toBe('')
+    expect(machineKeyNeed('key_store', { state: 'ready' }, { code: 'key_store' }, 'id_work')).toBe('')
+    expect(machineKeyNeed('key_missing', { state: 'missing' }, null, 'id_work')).toBe('')
+    expect(machineKeyNeed('key_store', { state: 'unreadable' }, null, '')).toBe('none')
+  })
+
+  it('says that machines use their own keys only when every remote one does', () => {
+    expect(everyMachineHasItsKey([{ key: 'work' }, { local: true }])).toBe(true)
+    expect(everyMachineHasItsKey([{ key: 'work' }, { key: '' }])).toBe(false)
+    expect(everyMachineHasItsKey([{ local: true }])).toBe(false)
   })
 
   it('holds back a machine that would use the key of the device, not one with a key of its own', () => {

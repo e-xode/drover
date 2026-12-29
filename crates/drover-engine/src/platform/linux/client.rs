@@ -54,6 +54,17 @@ fn reach(runtime: &Runtime) -> Result<UnixStream, Failure> {
     Err(Failure::Unreachable)
 }
 
+fn ask_through(
+    reached: impl Fn() -> Result<UnixStream, Failure>,
+    request: &Request,
+) -> Result<String, Failure> {
+    let ask = || exchange(reached()?, request);
+    match request {
+        Request::Stop => ask(),
+        _ => past_a_leaving_daemon(ask),
+    }
+}
+
 fn start_daemon(runtime: &Runtime) -> Result<(), Failure> {
     let mut daemon = Command::new(OWN_EXECUTABLE)
         .args(runtime.serving())
@@ -142,11 +153,11 @@ impl Daemons {
     }
 
     fn ask_current(&self, request: &Request) -> Result<String, Failure> {
-        past_a_leaving_daemon(|| exchange(reach(&self.current)?, request))
+        ask_through(|| reach(&self.current), request)
     }
 
     fn ask_earlier(&self, request: &Request) -> Result<String, Failure> {
-        past_a_leaving_daemon(|| exchange(self.reach_earlier()?, request))
+        ask_through(|| self.reach_earlier(), request)
     }
 
     fn ask_the_owner(&self, request: &Request) -> Result<String, Failure> {

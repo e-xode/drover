@@ -19,7 +19,7 @@ const error = ref('')
 
 const missing = computed(() => (selection.value.missing ? selection.value.choice : ''))
 const canPick = computed(() => fleet.key.canImport && !fleet.key.needsPassphrase)
-const DEVICE_KEY_LABELS = { ready: 'key.choiceDefault', missing: 'key.choiceDefaultMissing' }
+const DEVICE_KEY_LABELS = { ready: 'key.choiceDefault', missing: 'key.choiceDefaultMissing', unreadable: 'key.choiceDefaultMissing' }
 const deviceKeyLabel = computed(() => (!fleet.keyError && DEVICE_KEY_LABELS[fleet.key.state]) || 'key.choiceDefaultUnavailable')
 const shown = computed(() => canPick.value || keys.value.length > 0 || Boolean(missing.value) || fleet.key.state !== 'ready')
 

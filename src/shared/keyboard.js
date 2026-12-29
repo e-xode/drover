@@ -11,3 +11,15 @@ export function wordEditSequence({ key, ctrlKey, altKey, metaKey, shiftKey }) {
 export function isCopyShortcut({ key, ctrlKey, altKey, shiftKey }) {
   return Boolean(ctrlKey && shiftKey) && !altKey && key.toLowerCase() === 'c'
 }
+
+const FIND_LETTERS = ['f', 'g']
+
+export function isFindShortcut({ key, ctrlKey, altKey }) {
+  return key === 'F3' || (Boolean(ctrlKey) && !altKey && FIND_LETTERS.includes(key.toLowerCase()))
+}
+
+export function keepFindBarClosed(event) {
+  if (isFindShortcut(event)) {
+    event.preventDefault()
+  }
+}

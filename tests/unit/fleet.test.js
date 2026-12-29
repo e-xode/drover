@@ -133,30 +133,121 @@ describe('fleet store', () => {
     expect(second.state.machines).toHaveLength(3)
   })
 
-  it('forgets the skip once a key exists', async () => {
+  it('remembers the choice to continue past an entry that is not a key, and leaves that entry alone', async () => {
     const storage = memory()
-    const { state, actions } = setup('?key=missing', storage)
-    await actions.start()
-    await actions.skipKey()
-    await actions.createKey(null)
-    expect(state.key.state).toBe('ready')
-    expect(state.status.m1.error).toBeNull()
-    expect(storage.getItem('drover.keySkipped')).toBeNull()
+    const first = setup('?key=unreadable', storage)
+    const written = [counted(first.api, 'keyCreate'), counted(first.api, 'keyImport'), counted(first.api, 'keyUnlock')]
+    await first.actions.start()
+    expect(first.state.keySkipped).toBe(false)
+    expect(first.state.machines).toHaveLength(0)
+    await first.actions.skipKey()
+    expect(first.state.machines).toHaveLength(3)
+    expect(first.state.key.state).toBe('unreadable')
+    expect(written.flat()).toHaveLength(0)
+    expect(storage.getItem('drover.keySkipped')).toBe('unreadable')
+
+    const second = setup('?key=unreadable', storage)
+    await second.actions.start()
+    expect(second.state.keySkipped).toBe(true)
+    expect(second.state.key.state).toBe('unreadable')
+    expect(second.state.machines).toHaveLength(3)
   })
 
-  it('skips a locked or unreadable key for this run only', async () => {
-    for (const search of ['?key=locked&storage=passphrase', '?key=unreadable']) {
+  it('shows the screen of another state once, whatever was remembered', async () => {
+    for (const [stored, search] of [
+      ['1', '?key=unreadable'],
+      ['missing', '?key=unreadable'],
+      ['unreadable', '?key=missing']
+    ]) {
       const storage = memory()
-      storage.setItem('drover.keySkipped', '1')
-      const first = setup(search, storage)
-      await first.actions.start()
-      expect(first.state.keySkipped).toBe(false)
-      expect(first.state.machines).toHaveLength(0)
-      expect(storage.getItem('drover.keySkipped')).toBeNull()
-      await first.actions.skipKey()
-      expect(first.state.machines).toHaveLength(3)
+      storage.setItem('drover.keySkipped', stored)
+      const { state, actions } = setup(search, storage)
+      await actions.start()
+      expect(state.keySkipped).toBe(false)
+      expect(state.machines).toHaveLength(0)
       expect(storage.getItem('drover.keySkipped')).toBeNull()
     }
+  })
+
+  it('still passes a missing key skipped in an earlier version', async () => {
+    const storage = memory()
+    storage.setItem('drover.keySkipped', '1')
+    const { state, actions } = setup('?key=missing', storage)
+    await actions.start()
+    expect(state.keySkipped).toBe(true)
+  })
+
+  it('keeps what was remembered while the keychain does not answer', async () => {
+    const storage = memory()
+    storage.setItem('drover.keySkipped', 'unreadable')
+    const { state, actions } = setup('?key=down', storage)
+    await actions.start()
+    expect(state.keySkipped).toBeFalsy()
+    expect(state.startupError.code).toBe('key_store')
+    await actions.skipKey()
+    expect(storage.getItem('drover.keySkipped')).toBe('unreadable')
+  })
+
+  it('keeps the failure on screen while it is asked again', async () => {
+    const { state, api, actions } = setup('?key=down')
+    await actions.start()
+    const asking = api.keyStatus
+    let seen = null
+    api.keyStatus = () => {
+      seen = { startupError: state.startupError?.code, keyError: state.keyError?.code }
+      return asking()
+    }
+    await actions.start()
+    expect(seen).toEqual({ startupError: 'key_store', keyError: 'key_store' })
+  })
+
+  it('forgets the skip once a key exists, created or imported', async () => {
+    for (const [search, make] of [
+      ['?key=missing', (actions) => actions.createKey(null)],
+      ['?key=unreadable', (actions) => actions.createKey(null, true)],
+      ['?key=unreadable', (actions) => actions.importKey({ path: '~/.ssh/id_ed25519', filePassphrase: '', passphrase: null, replace: true })]
+    ]) {
+      const storage = memory()
+      const { state, actions } = setup(search, storage)
+      await actions.start()
+      await actions.skipKey()
+      expect(storage.getItem('drover.keySkipped')).not.toBeNull()
+      await make(actions)
+      expect(state.key.state).toBe('ready')
+      expect(state.status.m1.error).toBeNull()
+      expect(storage.getItem('drover.keySkipped')).toBeNull()
+    }
+  })
+
+  it('imports over an entry that is not a key only while it is still one, and never over a key that works', async () => {
+    const request = { path: '~/.ssh/id_ed25519', filePassphrase: '', passphrase: null, replace: true }
+    const { state, api, actions } = setup('?key=unreadable')
+    await actions.start()
+    await api.keyCreate(null, true)
+    const imports = counted(api, 'keyImport')
+    expect(state.key.state).toBe('unreadable')
+    await expect(actions.importKey(request, 'unreadable')).rejects.toMatchObject({ code: 'key_exists' })
+    expect(imports).toHaveLength(0)
+    expect(state.key.state).toBe('ready')
+    expect(state.key.publicKey).toContain('drover')
+
+    const other = setup('?key=unreadable')
+    await other.actions.start()
+    await other.actions.importKey(request, 'unreadable')
+    expect(other.state.key.state).toBe('ready')
+  })
+
+  it('skips a locked key for this run only', async () => {
+    const storage = memory()
+    storage.setItem('drover.keySkipped', '1')
+    const first = setup('?key=locked&storage=passphrase', storage)
+    await first.actions.start()
+    expect(first.state.keySkipped).toBe(false)
+    expect(first.state.machines).toHaveLength(0)
+    expect(storage.getItem('drover.keySkipped')).toBeNull()
+    await first.actions.skipKey()
+    expect(first.state.machines).toHaveLength(3)
+    expect(storage.getItem('drover.keySkipped')).toBeNull()
   })
 
   it('continues without the key when its storage does not answer, for this run only', async () => {

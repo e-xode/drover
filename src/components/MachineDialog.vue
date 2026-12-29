@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
-import { isKeySelectionComplete, isLastUseOfKey, needsDeviceKey, newKeySelection } from '../shared/keys'
+import { isKeySelectionComplete, isLastUseOfKey, keyStanding, needsDeviceKey, newKeySelection } from '../shared/keys'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AgentHooks from './AgentHooks.vue'
@@ -76,6 +76,8 @@ const onlyName = computed(() => editing && (isLocal.value || sameConnection.valu
 const dropping = computed(
   () => editing && !isLocal.value && selection.value.choice !== current.value.key && status.value?.error?.code !== 'key_unknown' && isLastUseOfKey(fleet.machines, current.value)
 )
+const SET_UP_LABELS = { none: 'key.createDroverKey', locked: 'key.unlock' }
+const setUpLabel = computed(() => SET_UP_LABELS[keyStanding(fleet.key, fleet.keyError)] || 'key.setUp')
 const lacksDeviceKey = computed(() => !isLocal.value && needsDeviceKey(selection.value, fleet.key.state))
 const incomplete = computed(() => (isLocal.value ? editing && !values.value.label : remoteIncomplete.value))
 const remoteIncomplete = computed(
@@ -302,7 +304,7 @@ function remove() {
         </div>
         <KeyChoice v-model="selection" :refusal="refusal" @change="chooseKey" />
         <button v-if="lacksDeviceKey" class="button machine-dialog__set-up" type="button" @click="showingKey = true">
-          {{ t('key.setUp') }}
+          {{ t(setUpLabel) }}
         </button>
         <button v-else-if="editing && !selection.choice" class="button button--ghost machine-dialog__link" type="button" @click="showingKey = true">
           {{ t('key.show') }}

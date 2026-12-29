@@ -29,6 +29,8 @@ for ten minutes, so that the machine does not block your device.
 - **Your private key is never sent.** It is kept in the system keychain, or encrypted with a
   passphrase where there is none. A Windows domain account may carry its keychain to its other
   computers. Drover never writes the key in clear.
+- **Each device keeps its own list of machines.** Nothing is synchronised between your computers
+  and your phone: a machine is added, with its key, on each device that uses it.
 - **Create a key or use one you have.** On Linux and Windows, Drover imports Ed25519, ECDSA and RSA
   keys; with a system keychain, a machine can also have a key of its own.
 - **Host keys are checked at every connection.** If one changes, Drover stops before signing in and
