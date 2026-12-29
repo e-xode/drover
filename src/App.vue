@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from './backend'
 import BaseDialog from './components/BaseDialog.vue'
+import DemoBanner from './components/DemoBanner.vue'
 import DeviceKeyDialog from './components/DeviceKeyDialog.vue'
 import GateCard from './components/GateCard.vue'
 import HostKeyDialog from './components/HostKeyDialog.vue'
@@ -13,6 +14,7 @@ import SettingsDialog from './components/SettingsDialog.vue'
 import SideBar from './components/SideBar.vue'
 import ThemeEditor from './components/ThemeEditor.vue'
 import { resolveLocale } from './i18n'
+import { demo, enterDemo, leaveDemo } from './shared/demo'
 import { errorKey } from './shared/errors'
 import { isHidden } from './shared/hidden'
 import { keptSessions } from './shared/kept'
@@ -52,9 +54,10 @@ const {
   fullscreen,
   toggle: toggleFullscreen,
   onKeyDown
-} = useFullscreen({ apply: backend.windowFullscreen, userAgent: navigator.userAgent })
+} = useFullscreen({ apply: backend.windowFullscreen, userAgent: navigator.userAgent, enabled: !demo })
 
 const narrow = useNarrow()
+useBackLayer(() => Boolean(demo), leaveDemo, SCREEN_LAYER)
 useBackLayer(
   () => narrow.value && Boolean(current.value) && !menuOpen.value && !editingColours.value,
   () => (menuOpen.value = true),
@@ -66,6 +69,13 @@ useNoticeTimer(() => fleet.notices, actions.closeNotice)
 
 function keepsHidden(machineId) {
   return fleet.status[machineId]?.state !== 'error' && (fleet.key.state === 'ready' || fleet.keySkipped)
+}
+
+async function tryDemo() {
+  if (fullscreen.value) {
+    await toggleFullscreen()
+  }
+  enterDemo(fleet.settings)
 }
 
 function openDialog(name, machine) {
@@ -133,6 +143,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <DemoBanner v-if="demo" />
   <p v-if="!fleet.ready" class="app__loading muted">{{ t('app.loading') }}</p>
   <GateCard v-else-if="fleet.startupError && !keychainSilent" :title="fleet.keyError ? t('key.dialogTitle') : ''">
     <div class="app__failure" role="alert">
@@ -145,14 +156,15 @@ onBeforeUnmount(() => {
       <button v-if="fleet.keyError" class="button button--ghost app__skip" type="button" @click="actions.skipKey()">{{ t('key.continueWithout') }}</button>
     </div>
   </GateCard>
-  <KeyGate v-else-if="keychainSilent || (fleet.key.state !== 'ready' && !fleet.keySkipped)" />
-  <div v-else class="app" :class="{ 'app--menu-open': menuOpen || !current }">
+  <KeyGate v-else-if="keychainSilent || (fleet.key.state !== 'ready' && !fleet.keySkipped)" @try-demo="tryDemo" />
+  <div v-else class="app" :class="{ 'app--menu-open': menuOpen || !current, 'app--demo': demo }">
     <SideBar
       ref="sidebar"
       class="app__sidebar"
       :can-fullscreen="canFullscreen"
       :fullscreen="fullscreen"
       @toggle-fullscreen="toggleFullscreen"
+      @try-demo="tryDemo"
       @add-machine="openDialog('machine')"
       @open-settings="openDialog('settings')"
       @review-host-key="(machine) => openDialog('host-key', machine)"

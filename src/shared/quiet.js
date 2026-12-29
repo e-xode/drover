@@ -1,3 +1,5 @@
+import { defaultStorage } from './storage'
+
 const KEY = 'drover.quiet'
 
 export function isQuiet(fleet, machineId) {
@@ -5,7 +7,7 @@ export function isQuiet(fleet, machineId) {
 }
 
 export function readQuiet(storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return []
   }
@@ -19,7 +21,7 @@ export function readQuiet(storage) {
 }
 
 export function writeQuiet(ids, storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return
   }

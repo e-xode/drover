@@ -636,6 +636,17 @@ its engine installed or updated), `?latency=<ms>`. A new machine whose host star
 `notmux` (`notmux-arm` stands for a system without the engine and without tmux), `refused` or
 `down` behaves accordingly. Visual checks use it.
 
+## Demonstration
+
+While no machine is added, the first screen and the empty list offer a demonstration, in the built
+application as in a browser. `src/shared/demo.js` writes a flag, with a copy of the settings, to
+`sessionStorage` and reloads the page; `src/backend/index.js` then loads `src/backend/demo.js`
+instead of the core, so no state of the real application is carried over and the demonstration
+ends with the window. It is the preview backend with invented machines in `*.example.test`, no
+public key, no dictation, no link opened and a canned terminal: what is typed gets a prepared
+answer, and no command is run. What the interface keeps on the device (`src/shared/storage.js`)
+stays in memory there. Adding and editing a machine, and the device key, are not shown.
+
 ## Tests
 
 - `tests/unit/` (Vitest): names, bytes, fingerprint comparison, store behaviour against the

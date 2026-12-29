@@ -536,5 +536,36 @@
     "open": "Open",
     "alone": "This line alone",
     "openAlone": "Open this line only"
+  },
+  "demo": {
+    "try": "Try without a machine",
+    "banner": "Demonstration: nothing is real",
+    "leave": "Leave",
+    "noLink": "The demonstration opens no web page.",
+    "footer": "{name} · demonstration",
+    "machines": {
+      "dev": "Dev server",
+      "staging": "Staging",
+      "build": "Build machine"
+    },
+    "sessions": {
+      "shop": "shop",
+      "api": "customer-api",
+      "search": "search",
+      "night": "nightly"
+    },
+    "shop": "Running the cart tests…",
+    "apiTests": "12 tests passed",
+    "apiAsk": "It is fixed. Shall I update the changelog?",
+    "apiChoices": "1. Yes   2. No",
+    "search": "The search now ignores accents.",
+    "night": "Building the nightly version…",
+    "yes": "Done: the changelog is up to date.",
+    "no": "Understood, I leave the changelog as it is.",
+    "reply1": "This answer is prepared. In a real session, the agent on your machine answers here.",
+    "reply2": "Another prepared answer: nothing you type leaves this device.",
+    "reply3": "To work for real, leave the demonstration and add a machine.",
+    "interrupted": "Interrupted.",
+    "shell": "Demonstration: no command is run."
   }
 }

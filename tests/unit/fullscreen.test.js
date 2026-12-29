@@ -52,4 +52,14 @@ describe('full screen', () => {
     expect(apply).not.toHaveBeenCalled()
     expect(event.preventDefault).not.toHaveBeenCalled()
   })
+
+  it('is not offered where the window is left as it is, as in the demonstration', () => {
+    const apply = vi.fn()
+    const { available, onKeyDown } = useFullscreen({ apply, userAgent: DESKTOP, enabled: false })
+    const event = press('F11')
+    onKeyDown(event)
+    expect(available).toBe(false)
+    expect(apply).not.toHaveBeenCalled()
+    expect(event.preventDefault).not.toHaveBeenCalled()
+  })
 })

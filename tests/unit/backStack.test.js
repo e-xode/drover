@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createBackStack } from '../../src/shared/backStack'
 
-function setup() {
+function setup(left = 0) {
   const jobs = []
   let popped = null
   const history = {
-    depth: 0,
+    depth: left,
     left: false,
+    state: left ? { droverBack: left } : null,
     pushState() {
       this.depth += 1
     },
@@ -85,5 +86,22 @@ describe('the back button of a phone', () => {
     expect(history.depth).toBe(1)
     back()
     expect(closed).toEqual(['second'])
+  })
+
+  it('unwinds the entries a reload left behind', () => {
+    const { history, run } = setup(2)
+    run()
+    expect(history.depth).toBe(0)
+  })
+
+  it('keeps one of the entries left behind for the layer of the new page', () => {
+    const { history, run, back, closed, add } = setup(2)
+    add('demonstration', 0)
+    run()
+    expect(history.depth).toBe(1)
+    back()
+    expect(closed).toEqual(['demonstration'])
+    back()
+    expect(history.left).toBe(true)
   })
 })

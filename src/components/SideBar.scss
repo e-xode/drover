@@ -79,6 +79,10 @@
     padding: $space-3;
   }
 
+  &__demo {
+    padding: 0 $space-3;
+  }
+
   &__footer {
     display: flex;
     align-items: center;
@@ -97,6 +101,7 @@
   }
 
   &__settings {
+    margin-left: auto;
     width: $touch-target;
     height: $touch-target;
     min-height: $touch-target;

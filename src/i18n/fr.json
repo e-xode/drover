@@ -536,5 +536,36 @@
     "open": "Ouvrir",
     "alone": "Cette ligne seule",
     "openAlone": "Ouvrir la ligne seule"
+  },
+  "demo": {
+    "try": "Essayer sans machine",
+    "banner": "Démonstration : rien n’est réel",
+    "leave": "Quitter",
+    "noLink": "La démonstration n’ouvre aucune page web.",
+    "footer": "{name} · démonstration",
+    "machines": {
+      "dev": "Serveur de dév",
+      "staging": "Recette",
+      "build": "Poste de build"
+    },
+    "sessions": {
+      "shop": "boutique",
+      "api": "api-clients",
+      "search": "recherche",
+      "night": "nuit"
+    },
+    "shop": "Je lance les tests du panier…",
+    "apiTests": "12 tests réussis",
+    "apiAsk": "C’est corrigé. Je mets à jour le journal ?",
+    "apiChoices": "1. Oui   2. Non",
+    "search": "La recherche ignore maintenant les accents.",
+    "night": "Je construis la version de la nuit…",
+    "yes": "C’est fait : le journal est à jour.",
+    "no": "Entendu, je laisse le journal tel quel.",
+    "reply1": "Cette réponse est préparée. Dans une vraie session, l’agent de votre machine répond ici.",
+    "reply2": "Autre réponse préparée : rien de ce que vous tapez ne quitte cet appareil.",
+    "reply3": "Pour travailler vraiment, quittez la démonstration et ajoutez une machine.",
+    "interrupted": "Interrompu.",
+    "shell": "Démonstration : aucune commande n’est exécutée."
   }
 }

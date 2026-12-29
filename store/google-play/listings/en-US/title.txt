@@ -1,1 +1,1 @@
-Drover: SSH for coding agents
+Drover: SSH for agents

@@ -1,1 +1,1 @@
-Vos serveurs et les sessions de vos agents de code, dans une seule liste.
+Vos serveurs et les sessions de vos agents, dans une seule liste.

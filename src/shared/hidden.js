@@ -1,3 +1,5 @@
+import { defaultStorage } from './storage'
+
 const KEY = 'drover.hidden'
 
 export function hiddenKey(machineId, session) {
@@ -9,7 +11,7 @@ export function isHidden(fleet, machineId, session) {
 }
 
 export function readHidden(storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return []
   }
@@ -23,7 +25,7 @@ export function readHidden(storage) {
 }
 
 export function writeHidden(keys, storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return
   }

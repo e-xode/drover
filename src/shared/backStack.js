@@ -1,6 +1,6 @@
 export function createBackStack(history, view, defer = (job) => setTimeout(job, 0)) {
   const layers = []
-  let entries = 0
+  let entries = history.state?.droverBack || 0
   let travelling = false
   let scheduled = false
 
@@ -48,6 +48,10 @@ export function createBackStack(history, view, defer = (job) => setTimeout(job, 
     }
     schedule()
   })
+
+  if (entries > 0) {
+    schedule()
+  }
 
   return {
     add(rank, close) {

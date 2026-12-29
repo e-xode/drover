@@ -123,6 +123,18 @@ button {
     }
   }
 
+  &--link {
+    border-color: transparent;
+    background: transparent;
+    color: $color-accent;
+    text-decoration: underline;
+    text-underline-offset: $space-1;
+
+    &:hover:not(:disabled) {
+      border-color: $color-border;
+    }
+  }
+
   &--icon {
     flex: none;
     width: $space-6;

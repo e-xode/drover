@@ -70,7 +70,10 @@ Take the Windows installer or a Linux package (`.deb`, `.rpm`) from the
 ways to install, and Android: [docs/install.md](docs/install.md). There is no macOS application
 yet.
 
-To look around first, without any machine, run the interface with preview data (Node.js 24):
+To look around first, without any machine: while none is added, the application offers
+**Try without a machine**, a demonstration with invented machines and prepared answers.
+
+From the sources, the interface also runs with preview data (Node.js 24):
 
 ```bash
 npm ci

@@ -1,3 +1,5 @@
+import { defaultStorage } from './storage'
+
 const KEY = 'drover.seen'
 
 export function seenKey(machineId, tmuxName) {
@@ -5,7 +7,7 @@ export function seenKey(machineId, tmuxName) {
 }
 
 export function readSeen(storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return {}
   }
@@ -19,7 +21,7 @@ export function readSeen(storage) {
 }
 
 export function writeSeen(stamps, storage) {
-  const store = storage ?? globalThis.localStorage
+  const store = storage ?? defaultStorage()
   if (!store) {
     return
   }
