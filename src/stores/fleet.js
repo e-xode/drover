@@ -25,6 +25,7 @@ export const fleet = reactive({
   appearance: shippedAppearance(DEFAULT_THEME),
   key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false },
   keyError: null,
+  keyRefusal: null,
   keySkipped: false,
   machines: [],
   sessions: {},
@@ -323,9 +324,23 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     return state.key.state === expected
   }
 
+  async function showBehindGate(refusal, gated) {
+    if (gated && passesKeyGate()) {
+      state.keyRefusal = refusal
+      await reloadMachines()
+    }
+  }
+
+  function dismissKeyRefusal() {
+    state.keyRefusal = null
+  }
+
   async function importKey(request, expected = '') {
+    const gated = !passesKeyGate()
     if (expected && !(await stillInState(expected))) {
-      throw { code: 'key_exists', message: 'the key changed since it was shown' }
+      const refusal = { code: 'key_exists', message: 'the key changed since it was shown' }
+      await showBehindGate(refusal, gated)
+      throw refusal
     }
     adoptKey(await api.keyImport(request))
     state.status = {}
@@ -642,6 +657,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     createKey,
     unlockKey,
     importKey,
+    dismissKeyRefusal,
     listKeyCandidates: () => api.keyCandidates(),
     listKeys: () => api.keyList(),
     resolveKey,

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from './backend'
+import BaseDialog from './components/BaseDialog.vue'
 import DeviceKeyDialog from './components/DeviceKeyDialog.vue'
 import GateCard from './components/GateCard.vue'
 import HostKeyDialog from './components/HostKeyDialog.vue'
@@ -170,6 +171,12 @@ onBeforeUnmount(() => {
     <SettingsDialog v-if="dialog?.name === 'settings'" :can-fullscreen="canFullscreen" @close="closeSettings" @edit-colours="editColours" />
     <ThemeEditor v-if="editingColours && fleet.appearance.name === CUSTOM" @close="closeColours" />
     <DeviceKeyDialog v-if="dialog?.name === 'device-key'" @close="dialog = null" />
+    <BaseDialog v-if="fleet.keyRefusal" :title="t('key.dialogTitle')" @close="actions.dismissKeyRefusal()">
+      <p class="app__refusal" role="alert">{{ t(errorKey(fleet.keyRefusal)) }}</p>
+      <template #actions>
+        <button class="button" type="button" @click="actions.dismissKeyRefusal()">{{ t('common.close') }}</button>
+      </template>
+    </BaseDialog>
     <HostKeyDialog v-if="dialog?.name === 'host-key'" :machine="dialog.machine" @close="dialog = null" />
   </div>
 </template>

@@ -29,6 +29,8 @@ All notable changes to Drover are documented here. The format follows
     stays red, and so does any failure of a machine that has its own key.
   - A choice to skip made in an earlier version is kept. If the application's own storage is
     cleared, the screen shows once more and nothing else is lost.
+  - If a key appears while the start-up screen is importing over such an entry, nothing is
+    imported: the machines are listed at once and a window says that Drover already has a key.
   - Tried in the preview interface and by the unit tests only: not on a real system keychain,
     and not on a computer that holds such an entry.
 
