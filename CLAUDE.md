@@ -40,51 +40,49 @@ user's explicit action.
 by `quote_directory`. The
 interface sends names and choices, never shell text.
 
-**The session engine runs on the user's machine** — `crates/drover-engine` is installed only after
-the user's click for that machine and an installed engine is never overwritten. Where the engine
-exists (Linux x86_64; Windows x86_64 from every application that carries the Windows engine, not
-tried on a real machine yet), no new session or tab is started without it; elsewhere tmux keeps the sessions.
-This computer (`local.rs`; a desktop whose application carries the engine of its system) is a
-machine without a connection: the core writes the engine file and talks to it directly, and
-nothing of it goes through SSH or the network. Sessions already in tmux stay listed and usable everywhere, and a session that may still
-run is never shown as gone. A tab starts the
-user's login shell (PowerShell on Windows) and, for an agent, types into it one word from a closed list, chosen by the
-tab's kind. The typed word is one of four constants (`claude`, `opencode`, `claude.cmd`,
-`opencode.cmd`); on Windows, `PATH`, `PATHEXT`, the files they lead to, the text of the `.cmd` file
-beside the agent's script (`windows_text::single_program_of`, read and never changed) and the files of the opened folder
-only choose between the two of the tab's kind (`windows_text::word_past_scripts`), and nothing of them is typed
-or put on a command line. That choice
-is made from the engine's own environment: an alias, a function, or another `claude` that a
-PowerShell profile puts first on `PATH` is bypassed when the `.cmd` word is typed. The shell of
-a Windows tab may be given session aliases: when the engine's own `PATH` leads `claude`,
-`opencode` or `opencode2` to a script with its `.cmd` beside it, and either `node.exe` there too or a
-`.cmd` read as running one existing `.exe` under its own folder (`windows_text::single_program_of`)
-(`windows_text::words_behind_scripts`), PowerShell is started with one fixed text
-(`windows_text::session_aliases`) that holds those words and nothing else of the machine. That
-text aliases a word to its `.cmd`, for the session only, when the shell itself, after the user's
-profile, still reaches that script, the policy in force refuses it and the same holds for the `.cmd`
-(PowerShell reads the file itself, and nothing read from it is put on a command line);
-it never replaces an alias, a function or a program the user put first, sets or bypasses no
-execution policy and writes no file. The engine writes no terminal content to disk or logs; of a status report (OSC 7501)
-it keeps the state, its kind and its identifier, never its text. It adds nothing to the live
-stream of a program; on attach it sends a reset, the history it holds and a redraw. Two
-exceptions, and no other:
+**Read `docs/session-engine.md`, § How it works inside, before changing the session engine** —
+`crates/drover-engine`, `crates/drover-winsys`, `engine_bundle.rs`, `engine_cli.rs`,
+`windows_cli.rs`, `local.rs`, `ask.rs`, `hooks.rs`, the engine's installation in `manager.rs`,
+`scripts/fetch-conpty.ps1`. It holds the mechanism and the reasons of the three rules that follow.
+
+**The session engine runs on the user's machine**
+
+- `crates/drover-engine` is installed only after the user's click for that machine, and an
+  installed engine is never overwritten, except as the second exception below says.
+- Where the engine exists (Linux x86_64; Windows x86_64 from every application that carries the
+  Windows engine), no new session or tab is started without it; elsewhere tmux keeps the sessions.
+  Sessions already in tmux stay listed and usable everywhere, and a session that may still run is
+  never shown as gone.
+- This computer (`local.rs`; a desktop whose application carries the engine of its system) is a
+  machine without a connection: the core writes the engine file and talks to it directly, and
+  nothing of it goes through SSH or the network.
+- A tab starts the user's login shell (PowerShell on Windows) and, for an agent, types into it one
+  word chosen by the tab's kind from four constants: `claude`, `opencode`, `claude.cmd`,
+  `opencode.cmd`. On Windows, `PATH`, `PATHEXT`, the files they lead to, the text of the `.cmd`
+  file beside the agent's script (read, never changed) and the files of the opened folder only
+  choose between the two words of the kind; nothing of them is typed or put on a command line.
+- PowerShell may be started with one fixed text (`windows_text::session_aliases`) that holds words
+  among `claude`, `opencode` and `opencode2` and nothing else of the machine. It aliases a word to
+  the `.cmd` beside its script, for the session only, and only when the shell itself, after the
+  user's profile, still reaches that script, the policy in force refuses it, and that `.cmd` has
+  `node.exe` beside it or is read as running one existing `.exe` under its own folder. Nothing
+  read from the `.cmd` is put on a command line. The text never replaces an alias, a function or a
+  program the user put first, sets or bypasses no execution policy and writes no file.
+- The engine writes no terminal content to disk or logs; of a status report (OSC 7501) it keeps
+  the state, its kind and its identifier, never its text.
+- It adds nothing to the live stream of a program; on attach it sends a reset, the history it
+  holds and a redraw.
+
+Two exceptions, and no other:
 
 - a program that asks whether status reports are understood gets the protocol's fixed reply on its
   input (`status::QUERY_REPLY`), in one attempt that never waits, never where the terminal would
-  echo it as a new query, and once per foreground program until something is typed. On Windows
-  the reply is written only in the console host of the package below, and never when the tab's
-  own shell is the only program in the tab: the engine cannot read whether a Windows console
-  echoes, so a program other than the shell that asks without reading is not guarded. Nothing
-  else is answered: the device attributes request of that console host was measured not to
-  wait for an answer, and its cursor position request waits half a second at most for the
-  window's;
+  echo it as a new query, and once per foreground program until something is typed. On Windows,
+  only in the console host of the package below, and never when the tab's own shell is the only
+  program in the tab. Nothing else is answered;
 - the user's click for a machine replaces its engine when that engine is older than the core needs
-  (`engine_cli::NEEDED`; `windows_cli::NEEDED` on Windows; `engine_cli::CONVERSING` for this
-  Linux computer; `engine_cli::REPORTING` when the click is the update offered with the hooks,
-  `engine_update`) and of the same contract: the new file is checked on the machine before
-  it takes the place of the old one, and nothing replaces an engine by an older one or by one of
-  another contract.
+  and of the same contract: the new file is checked on the machine before it takes the place of
+  the old one, and nothing replaces an engine by an older one or by one of another contract.
 
 **A hook in an agent's configuration only on the user's click** — the engine writes one into a
 user-level file of an agent (`crates/drover-engine/src/hooks.rs`) after the click for that machine
@@ -94,22 +92,22 @@ leaves the machine or reaches a message. The written command cannot exit with an
 `drover-engine report <state>`, which sets the state of the tab named by `DROVER_TAB` and does
 nothing else; a program's own OSC 7501 reports win over it.
 
-**The Windows engine brings Microsoft's console host, pinned** — `conpty.dll` and
-`OpenConsole.exe` of Microsoft.Windows.Console.ConPTY are fetched at build time by
-`scripts/fetch-conpty.ps1` (one version, SHA-256 of the package and of both files, Microsoft's
-signature), never committed and never signed by us. The same two SHA-256 are in
-`engine_bundle::CONSOLE_FILES` and `windows_text::CONSOLE_FILES`. The core places the files beside
-the engine, checked before they take their name; a file already there is kept, and only the click
-that replaces an older engine replaces one that differs (on this computer, also an install asked
-again for the engine version already there, which puts back a file that is missing or differs). The engine uses them only when both have
-the pinned SHA-256, loads the library by an absolute path with its imports from `System32`
-(`drover_winsys::Host`; unsafe code stays in `drover-winsys`), and otherwise runs the tab in the console of the
-system, without states. A file goes to a Windows machine over SSH through that machine's own
-`scp.exe` (`%SystemRoot%\System32\OpenSSH` first, then `PATH`), started by the script of
-`windows_cli.rs` that then checks and places it; where there is none, as lines to PowerShell.
-`scripts/check.sh` and a Linux build that does not carry the Windows engine need none of these
-files; a Linux or Android build that carries it takes the engine and both files from
-`DROVER_WINDOWS_ENGINE_DIR` (`scripts/lib.sh`), and a release is never built without them.
+**The Windows engine brings Microsoft's console host, pinned**
+
+- `conpty.dll` and `OpenConsole.exe` are fetched at build time by `scripts/fetch-conpty.ps1` (one
+  version, SHA-256 of the package and of both files, Microsoft's signature), never committed and
+  never signed by us. The same two SHA-256 are in `engine_bundle::CONSOLE_FILES` and
+  `windows_text::CONSOLE_FILES`. A release is never built without the Windows engine and both files.
+- The core places them beside the engine, checked before they take their name. A file already there
+  is kept; only the click that replaces an older engine replaces one that differs, and, on this
+  computer, an install asked again for the engine version already there puts back a file that is
+  missing or differs.
+- The engine uses them only when both have the pinned SHA-256, and loads the library by an absolute
+  path with its imports from `System32`; otherwise the tab runs in the console of the system,
+  without states. Unsafe code stays in `drover-winsys`.
+- A file goes to a Windows machine over SSH through that machine's own `scp.exe`, started by the
+  script of `windows_cli.rs` that then checks and places it; where there is none, as lines to
+  PowerShell.
 
 **Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
 `src-tauri` only adapts it to commands and events.

@@ -2,6 +2,7 @@
 
 What keeps your sessions alive on a machine, what installing it changes there, and how to remove
 it. Which machine gets the engine and which one uses `tmux`: [machines](machines.md).
+The last section, [How it works inside](#how-it-works-inside), is for those who change its code.
 
 On a Linux x86_64 server the engine is required: without it, Drover opens no new session or tab
 there, even if the machine has `tmux`. Nothing is installed until you click **Install the Drover
@@ -102,3 +103,81 @@ it opens it. The option stays on that `tmux` window after you detach, and replac
 had set on it; nothing else in your `tmux` changes: a program that writes a bare OSC 52 there,
 without the `tmux` wrapper or `tmux load-buffer -w`, copies only if your own configuration has
 `set-clipboard on`.
+
+## How it works inside
+
+For a contributor. The rules that bind a change are in `CLAUDE.md`; this section gives the
+mechanism and the reasons behind them. The scripts, verdicts, states and daemons are described in
+[architecture.md](architecture.md#the-session-engine-on-a-machine), and what a user of a Windows
+PC sees in [machines.md](machines.md#a-windows-pc).
+
+### The word typed for an agent
+
+A tab starts the login shell, or PowerShell on Windows. For a tab of an agent, the engine then
+types one word, chosen by the kind of the tab: `claude` or `opencode`, and on Windows possibly
+`claude.cmd` or `opencode.cmd` instead. These four constants are the whole list.
+
+`windows_text::word_past_scripts` chooses between the two words of a kind. It looks at `PATH`,
+`PATHEXT`, the files they lead to, the text of the `.cmd` file beside the agent's script
+(`windows_text::single_program_of`, which reads it and never changes it) and the files of the
+folder the tab opens in. Nothing of these is typed or put on a command line.
+
+The choice is made from the engine's own environment, not from the one the user's profile makes.
+So when the `.cmd` word is typed, an alias, a function, or another `claude` that a PowerShell
+profile puts first on `PATH` is bypassed.
+
+### The aliases of a PowerShell tab
+
+`windows_text::words_behind_scripts` finds the words among `claude`, `opencode` and `opencode2`
+that the engine's own `PATH` leads to a script with its `.cmd` beside it, when one of these holds:
+
+- `node.exe` is in that folder too;
+- `windows_text::single_program_of` reads the `.cmd` as running one existing `.exe` under its own
+  folder.
+
+For those words PowerShell is started with the fixed text of `windows_text::session_aliases`,
+which holds the words and nothing else of the machine. That text runs after the user's profile and
+decides again, in the shell itself. It aliases a word to its `.cmd`, for the session only, when the
+shell still reaches that script, the policy in force refuses it, and one of the two conditions
+above holds for the `.cmd`: PowerShell reads the file itself, and nothing read from it is put on a
+command line. An alias, a function or a program the user put first is left in place, no execution
+policy is set or bypassed, and no file is written.
+
+### The reply to a status query
+
+The reply (`status::QUERY_REPLY`) and its guards are described in
+[States](architecture.md#states). On Windows the engine cannot read whether a console echoes what
+is typed. It therefore never replies when the tab's own shell is the only program in the tab, but
+a program other than the shell that asks without reading is not guarded.
+
+Nothing else is answered. The console host of the package also asks questions of its own: it was
+measured not to wait for an answer to its device attributes request, and its cursor position
+request waits half a second at most for the window's answer.
+
+### When a click replaces an engine
+
+"Older than the core needs" depends on what the click is for:
+
+| Constant | Applies to |
+| --- | --- |
+| `engine_cli::NEEDED` | a Linux machine |
+| `windows_cli::NEEDED` | a Windows engine |
+| `engine_cli::CONVERSING` | this computer, on Linux |
+| `engine_cli::REPORTING` | the update offered with the hooks (`engine_update`) |
+
+### The console host of Microsoft
+
+`conpty.dll` and `OpenConsole.exe` come from the package Microsoft.Windows.Console.ConPTY. How
+they are fetched, checked and carried by each build is in [building.md](building.md); how they are
+placed and loaded (`drover_winsys::Host`) is in
+[architecture.md](architecture.md#the-session-engine-on-a-machine).
+
+- **Who needs them at build time**: `scripts/check.sh` and a Linux build that does not carry the
+  Windows engine need none of these files. A Linux or Android build that carries it takes the
+  engine and both files from `DROVER_WINDOWS_ENGINE_DIR` (`scripts/lib.sh`).
+- **How a file reaches a Windows machine over SSH**: the script of `windows_cli.rs` starts the
+  machine's own `scp.exe`, looked for in `%SystemRoot%\System32\OpenSSH` first, then on `PATH`.
+  It then checks the file and places it. Where there is no `scp.exe`, the file goes as lines to
+  PowerShell.
+
+The Windows engine has not been tried on a real machine yet.
