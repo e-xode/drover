@@ -30,19 +30,20 @@ colour only where it means something, and a design made to be looked at all day.
 - **Nothing to fill in.** **+** opens a shell on the machine; go to your project and start your
   agent. The session takes the folder's name, and the tab says what runs in it.
 - **Real terminals**, built for fluid scrolling, with copy on select and an image you paste
-  copied to the machine, its path typed for you.
+  copied to the machine, its path typed for you (not yet to Windows machines).
 - **Remote machines over SSH, and the computer you sit at**, side by side: Linux, macOS and
   Windows machines.
 - **Your order, your names, your colours**: drag, rename, fold; five themes and one you draw
   yourself; English and French.
 - **A phone-sized layout**, with a bar for Ctrl, Esc, Tab and the arrows on touch screens.
 - **Keys that stay yours**: the private key is never sent and never written in clear, and the
-  host key of a machine is checked before anything is sent to it.
+  host key of a machine is checked before anything is sent to it
+  ([keys and host keys](docs/machines.md#keys-and-host-keys)).
 
 ## The Drover session engine
 
 Sessions have to live on the machine, or they would end with your connection. Drover brings its
-own engine for that: one small file in your home folder, installed only when you click, with no
+own engine for that: a small program in your home folder, installed only when you click, with no
 root, no service and nothing listening on the network. It keeps the tabs, their history and the
 state each agent reports. Where the engine does not exist yet (macOS, Linux on ARM), `tmux` keeps
 the sessions instead.
@@ -82,7 +83,8 @@ how to check a download.
 
 ## Going further
 
-- [Machines](docs/machines.md): what a machine needs, adding one, this computer, a Windows PC.
+- [Machines](docs/machines.md): what a machine needs, adding one, keys and host keys, everyday
+  gestures, this computer, a Windows PC.
 - [The session engine](docs/session-engine.md): install, update, removal, sessions kept by `tmux`.
 - [Agents](docs/agents.md): names, states and the optional hooks, agent by agent.
 - [Configuration](docs/configuration.md): the one file behind the settings.

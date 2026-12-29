@@ -24,6 +24,29 @@ pencil next to a machine edits or removes it.
 A machine that refuses the key is left alone until you act, and after three refusals Drover pauses
 for ten minutes, so that the machine does not block your device.
 
+## Keys and host keys
+
+- **Your private key is never sent.** It is kept in the system keychain, or encrypted with a
+  passphrase where there is none. A Windows domain account may carry its keychain to its other
+  computers. Drover never writes the key in clear.
+- **Create a key or use one you have.** On Linux and Windows, Drover imports Ed25519, ECDSA and RSA
+  keys; with a system keychain, a machine can also have a key of its own.
+- **Host keys are checked at every connection.** If one changes, Drover stops before signing in and
+  lets you decide.
+- **The clipboard.** A machine can write to your clipboard from the tab you are looking at, never
+  read it.
+
+## Everyday gestures
+
+- **F11** gives Drover the whole screen, on a computer.
+- **Paste an image** and it is copied to the machine, with its path typed for you (not yet on a
+  Windows machine).
+- **Ctrl+Backspace** erases a word.
+- **What you select is copied** when you release the button; hold **Shift** to select while a program
+  uses the mouse.
+- **A lost connection** leaves the last screen under a veil, with **Retry**; nothing you type there is
+  sent, and Drover also tries again by itself.
+
 ## This computer
 
 On an x86_64 Linux desktop, the dialog that adds a machine starts with a choice: **Remote machine**
