@@ -23,8 +23,10 @@ you add.
   name of the key a machine uses.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
   last theme is also kept in the local storage of the application, to show it from start-up.
-- The state of the display: whether you skipped the creation of the key, the machines you folded
-  and the finished sessions you have already looked at.
+- The state of the display: whether you skipped the creation of the key, the machines you folded,
+  the finished sessions you have already looked at and the names of the sessions you hid from the
+  column, in the local storage of the application (`drover.hidden`).
+  Removing a machine, or changing its address or its account, erases the names hidden for it.
 
 Terminal content is kept in memory only, while it is displayed. On Android, Drover keeps all of
 this out of the system backup and out of a transfer to another device.
@@ -130,8 +132,10 @@ aux machines que vous ajoutez.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
   démarrage.
-- L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées et les
-  sessions terminées déjà consultées.
+- L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
+  sessions terminées déjà consultées et le nom des sessions que vous avez masquées de la colonne,
+  dans le stockage local de l'application (`drover.hidden`). Retirer une machine, ou changer son
+  adresse ou son compte, efface les noms masqués pour elle.
 
 Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage. Sur Android, Drover
 tient tout cela hors de la sauvegarde du système et hors d'un transfert vers un autre appareil.

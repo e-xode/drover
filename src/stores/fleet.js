@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { backend } from '../backend'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { normalizeError } from '../shared/errors'
+import { hiddenKey, readHidden, writeHidden } from '../shared/hidden'
 import { IMPORT_KEY, keySource } from '../shared/keys'
 import { isSkipRemembered, readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
 import { retriesAlone, retryDelay } from '../shared/link'
@@ -35,7 +36,9 @@ export const fleet = reactive({
   selection: null,
   activeTab: {},
   seen: readSeen(),
-  collapsed: readCollapsed()
+  collapsed: readCollapsed(),
+  hidden: readHidden(),
+  peeked: []
 })
 
 let pollTimer = null
@@ -121,6 +124,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
         forgetInstallError(machineId)
       }
       forgetSeen(machineId, sessions)
+      forgetHidden(machineId, sessions)
     }
   }
 
@@ -163,6 +167,50 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       delete state.seen[key]
     })
     writeSeen(state.seen, storage)
+  }
+
+  function keepHidden(keys) {
+    if (keys.length === state.hidden.length && keys.every((key, index) => key === state.hidden[index])) {
+      return
+    }
+    state.hidden = keys
+    writeHidden(keys, storage)
+    const holding = new Set(keys.map((key) => key.slice(0, key.lastIndexOf('/'))))
+    if (state.peeked.some((machineId) => !holding.has(machineId))) {
+      state.peeked = state.peeked.filter((machineId) => holding.has(machineId))
+    }
+  }
+
+  function forgetHidden(machineId, sessions) {
+    if (renaming) {
+      return
+    }
+    const listed = new Set(sessions.map((session) => hiddenKey(machineId, session.name)))
+    keepHidden(state.hidden.filter((key) => !key.startsWith(hiddenKey(machineId, '')) || listed.has(key)))
+  }
+
+  function forgetHiddenOf(machineId) {
+    keepHidden(state.hidden.filter((key) => !key.startsWith(hiddenKey(machineId, ''))))
+  }
+
+  function hide(machineId, session) {
+    const key = hiddenKey(machineId, session)
+    keepHidden([...state.hidden.filter((item) => item !== key), key])
+  }
+
+  function unhide(machineId, session) {
+    const key = hiddenKey(machineId, session)
+    keepHidden(state.hidden.filter((item) => item !== key))
+  }
+
+  function renameHidden(machineId, session, name) {
+    const before = hiddenKey(machineId, session)
+    keepHidden(state.hidden.map((key) => (key === before ? hiddenKey(machineId, name) : key)))
+  }
+
+  function peek(machineId, open) {
+    const others = state.peeked.filter((id) => id !== machineId)
+    state.peeked = open ? [...others, machineId] : others
   }
 
   function forgetInstallError(machineId) {
@@ -383,6 +431,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     delete state.engine[machineId]
     delete retries[machineId]
     keepSeen((key) => !key.startsWith(seenKey(machineId, '')))
+    forgetHiddenOf(machineId)
     reconcileSelection()
   }
 
@@ -469,6 +518,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
       delete state.sessions[machine.id]
+      forgetHiddenOf(machine.id)
     }
     if (!moved && hostKey && hostKey !== machine.hostKey) {
       replaceMachine(await api.machineTrustHostKey(machine.id, hostKey))
@@ -592,6 +642,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       renaming = false
     }
     renameSeen(machineId, session, name)
+    renameHidden(machineId, session, name)
     const previousKey = selectionKey(machineId, session)
     const activeTab = state.activeTab[previousKey]
     if (activeTab) {
@@ -621,6 +672,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   async function addSession(machineId) {
     const created = await api.sessionCreate(machineId, DEFAULT_COLS, DEFAULT_ROWS)
+    unhide(machineId, created.name)
     await refreshSessions(machineId)
     select(machineId, created.name)
     selectTab(machineId, created.name, created.tabs[0].tmuxName)
@@ -695,6 +747,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     chooseTheme,
     customizeTheme,
     fold,
+    hide,
+    unhide,
+    peek,
     addSession,
     addTab,
     renameTab,

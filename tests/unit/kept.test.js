@@ -73,6 +73,16 @@ describe('recently shown sessions', () => {
     expect(names(after)).toEqual(['m1/a'])
   })
 
+  it('releases a hidden session as soon as it is no longer the shown one', () => {
+    const counts = { 'm1/a': 1, 'm1/b': 2, 'm1/c': 1 }
+    const aside = ({ machineId, session }) => machineId === 'm1' && session === 'b'
+    const others = keptSessions({ shown: at('m1', 'a'), recent: [at('m1', 'b'), at('m1', 'c')], find: fleetOf(counts), keeps: everywhere, aside })
+    expect(names(others)).toEqual(['m1/a', 'm1/c'])
+    const itself = keptSessions({ shown: at('m1', 'b'), recent: [at('m1', 'a')], find: fleetOf(counts), keeps: everywhere, aside })
+    expect(names(itself)).toEqual(['m1/b', 'm1/a'])
+    expect(itself[0].visible).toBe(true)
+  })
+
   it('drops a session that is gone, renamed, or whose machine is gone', () => {
     const recent = [at('m1', 'renamed-away'), at('m9', 'a'), at('m1', 'b')]
     const kept = keptSessions({ shown: at('m1', 'a'), recent, find: fleetOf({ 'm1/a': 1, 'm1/b': 1 }), keeps: everywhere })
