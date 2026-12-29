@@ -5,6 +5,7 @@ import { errorKey } from '../shared/errors'
 import { neighbour } from '../shared/roving'
 import { customOf, isColour, isCustomEdited, shippedAppearance } from '../shared/theme'
 import { ANSI_TOKENS, SCREEN_TOKENS, SHIPPED_NAMES, UI_TOKENS } from '../shared/themes'
+import { useCover } from '../shared/overlays'
 import { useBackLayer } from '../shared/useBackLayer'
 import { actions, fleet } from '../stores/fleet'
 
@@ -17,6 +18,7 @@ const GROUPS = [
 const GROUP_NAMES = GROUPS.map((group) => group.name)
 
 const emit = defineEmits(['close'])
+useCover()
 useBackLayer(
   () => true,
   () => emit('close')

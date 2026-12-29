@@ -336,7 +336,7 @@ async function stop(tab) {
         />
       </div>
       <PromptSpot
-        v-if="dictates && keepsControl({ listening, asks, lingering })"
+        v-if="dictates && keepsControl({ listening, asks, lingering, covered: paneCovered })"
         :spot="spot"
         :listening="listening"
         :recording="recording"

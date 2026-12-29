@@ -1,7 +1,7 @@
 import { SPOT_SIZE_PX } from '../panes/promptSpot'
 
-export function keepsControl({ listening, asks, lingering }) {
-  return listening || !asks || Boolean(lingering)
+export function keepsControl({ listening, asks, lingering, covered }) {
+  return listening || (!covered && (!asks || Boolean(lingering)))
 }
 
 export function controlPlace({ held, spot, last, recording }) {

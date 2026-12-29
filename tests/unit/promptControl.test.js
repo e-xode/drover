@@ -68,3 +68,10 @@ describe('what covers the session pane', () => {
     expect(paneCovered.value).toBe(true)
   })
 })
+
+describe('the mic under something that covers the pane', () => {
+  it('is not offered, and stays while it listens', () => {
+    expect(keepsControl({ listening: false, asks: false, lingering: null, covered: true })).toBe(false)
+    expect(keepsControl({ listening: true, asks: false, lingering: null, covered: true })).toBe(true)
+  })
+})
