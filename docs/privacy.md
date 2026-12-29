@@ -24,7 +24,8 @@ you add.
   Android 11), the key of the device is kept in the file `device_key` of the application data
   folder, encrypted with your passphrase; the passphrase is never stored and cannot be recovered.
   On such a phone no key can be imported. Once the phone has a screen lock, that key moves under
-  it the next time you type the passphrase, and the file is deleted.
+  it the next time you type the passphrase, and the file is deleted at a later opening, once the
+  key has been read back from the phone's storage.
 - The list of your machines: name, address, port, user, verified host key and the name of the key
   a machine uses.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
@@ -141,7 +142,8 @@ aux machines que vous ajoutez.
   `device_key` du dossier de données de l'application, chiffrée par votre phrase de passe ; la
   phrase de passe n'est jamais enregistrée et ne peut pas être retrouvée. Sur un tel téléphone,
   aucune clé ne peut être importée. Dès que le téléphone a un verrouillage d'écran, cette clé
-  passe sous sa protection à la prochaine saisie de la phrase de passe, et le fichier est supprimé.
+  passe sous sa protection à la prochaine saisie de la phrase de passe, et le fichier est supprimé
+  à une ouverture suivante, une fois la clé relue depuis le stockage du téléphone.
 - La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et le nom de la
   clé qu'une machine utilise.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
