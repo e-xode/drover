@@ -63,6 +63,9 @@ All notable changes to Drover are documented here. The format follows
 
 ### Fixed
 
+- On a touch screen, a terminal could not be scrolled: dragging a finger now scrolls it, with
+  momentum, and a drag no longer opens the keyboard. A program that follows the mouse, or one on the
+  alternate screen, receives what a mouse wheel would send it.
 - On Android, the on-screen keyboard covered the bottom of the terminal, where an agent's prompt is:
   the application is now resized above it.
 - While dictating or composing text on a phone, the text being composed wraps inside the terminal

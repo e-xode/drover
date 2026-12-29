@@ -9,6 +9,7 @@
   &__screen {
     position: absolute;
     inset: $space-2;
+    touch-action: none;
 
     :deep(.xterm-scrollable-element > .scrollbar.vertical > .slider) {
       padding-left: calc(100% - #{$scroll-line-hover});

@@ -20,6 +20,7 @@ import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
 import { createPaneGrid } from './paneGrid'
 import { terminalOptions, themeOptions } from './terminalOptions'
+import { createTouchScroll } from './touchScroll'
 
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
@@ -59,6 +60,7 @@ let resizeTimer = null
 let gpu = null
 let composition = null
 let selection = null
+let touchScroll = null
 
 function send(text) {
   if (connection) {
@@ -301,6 +303,9 @@ function focus() {
 }
 
 function type() {
+  if (touchScroll?.consumeDrag()) {
+    return
+  }
   unmuteKeyboard(terminal?.textarea)
   focus()
 }
@@ -330,6 +335,7 @@ onMounted(() => {
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)
+  touchScroll = createTouchScroll(terminal)
   composition = createComposition(terminal, { coarse: window.matchMedia('(pointer: coarse)').matches, intercept: takeControl })
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
@@ -362,6 +368,7 @@ watch(
   () => props.active,
   async (active) => {
     if (!active) {
+      touchScroll.stop()
       terminal.blur()
       gpu.release()
       return
@@ -419,6 +426,7 @@ onBeforeUnmount(() => {
   }
   gpu?.release()
   composition?.dispose()
+  touchScroll?.dispose()
   terminal?.dispose()
 })
 
