@@ -762,6 +762,11 @@ impl Drover {
         self.key_status()
     }
 
+    pub fn key_move_failed(&self) -> Result<KeyStatus, CoreError> {
+        self.vault.note_a_failed_move();
+        self.key_status()
+    }
+
     pub fn key_create(
         &self,
         passphrase: Option<&str>,
@@ -774,7 +779,9 @@ impl Drover {
         if self.lock_shelf().is_none() {
             return self.vault.unlock(passphrase);
         }
-        if self.vault.status()?.state == KeyState::Locked {
+        let status = self.vault.status()?;
+        let asks_a_passphrase = status.needs_passphrase && passphrase.is_empty();
+        if status.state == KeyState::Locked && !asks_a_passphrase {
             self.vault.unlock(passphrase)?;
         }
         self.key_status()
@@ -2217,10 +2224,12 @@ mod tests {
 
     fn drover_under(dir: &Path, lock: &crate::fake_lock::FakeLock) -> Drover {
         Drover::new(
-            DeviceKeyVault::new(Box::new(SelectedStore::new(dir, Some(lock.store())))),
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir, Some(lock.store(dir))))),
             ConfigStore::new(dir.join("config.json")),
         )
-        .with_shelf(Box::new(crate::shelf::RememberingShelf::new(lock.shelf())))
+        .with_shelf(Box::new(crate::shelf::RememberingShelf::new(
+            lock.shelf(dir),
+        )))
     }
 
     fn private_lines(dir: &Path, name: &str) -> Vec<String> {
@@ -2291,6 +2300,15 @@ mod tests {
 
     #[test]
     fn erased_machine_keys_are_gone_and_a_file_picked_again_starts_afresh() {
+        erased_machine_keys_start_afresh(true);
+    }
+
+    #[test]
+    fn machine_keys_erased_while_the_application_runs_start_afresh_without_a_restart() {
+        erased_machine_keys_start_afresh(false);
+    }
+
+    fn erased_machine_keys_start_afresh(restarted: bool) {
         let dir = tempfile::tempdir().unwrap();
         let lock = crate::fake_lock::FakeLock::default();
         let file = key_file_in(dir.path(), "id_work");
@@ -2298,6 +2316,9 @@ mod tests {
         first.key_create(None, false).unwrap();
         first.key_add(dir.path(), &file, None).unwrap();
         lock.erase();
+        if restarted {
+            lock.restart();
+        }
 
         let started = drover_under(dir.path(), &lock);
         assert_eq!(started.key_status().unwrap().state, KeyState::Unreadable);
@@ -2311,6 +2332,39 @@ mod tests {
         started.key_add(dir.path(), &file, None).unwrap();
         assert!(!lock.holds("device-key") && lock.holds("machine-key/id_work-2"));
         assert_eq!(started.key_status().unwrap().state, KeyState::Missing);
+        lock.restart();
+        let later = drover_under(dir.path(), &lock);
+        assert!(later.machine_key("id_work-2").is_ok());
+    }
+
+    #[test]
+    fn a_key_that_did_not_reach_the_lock_asks_its_passphrase_again_after_the_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(dir.path().join("config.json")),
+        )
+        .key_create(Some("correct horse"), false)
+        .unwrap();
+        let first = drover_under(dir.path(), &lock);
+        first.key_unlock("correct horse").unwrap();
+        assert!(!first.key_move_to_device_lock().unwrap().move_failed);
+        lock.restart();
+        lock.close();
+
+        let started = drover_under(dir.path(), &lock);
+        let closed = started.key_status().unwrap();
+        assert_eq!(closed.state, KeyState::Locked);
+        assert!(!closed.needs_passphrase);
+        lock.lose("device-key");
+        lock.open();
+        let asked = started.key_unlock("").unwrap();
+        assert_eq!(asked.state, KeyState::Locked);
+        assert!(asked.needs_passphrase);
+        let opened = started.key_unlock("correct horse").unwrap();
+        assert_eq!(opened.state, KeyState::Ready);
+        assert!(started.key_move_failed().unwrap().move_failed);
     }
 
     #[test]

@@ -132,7 +132,10 @@ export function createMockBackend(search) {
     storage: params.get('storage') || 'keyring'
   }
   const phone = params.get('phone') || ''
-  const approves = params.get('approve') !== 'off'
+  const approval = params.get('approve') || ''
+  const approves = !['off', 'weak'].includes(approval)
+  const moves = params.get('move') || ''
+  let moveFailed = false
   const pickEncrypted = params.get('pick') === 'locked'
   const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params) }
   const canImport = params.get('import') !== 'off' && phone !== 'nolock'
@@ -321,7 +324,8 @@ export function createMockBackend(search) {
       needsPassphrase: key.needsPassphrase,
       storage: key.storage,
       deviceLock: phone === 'lock' && !key.needsPassphrase,
-      movesToDeviceLock: phone === 'lock' && key.needsPassphrase
+      movesToDeviceLock: phone === 'lock' && key.needsPassphrase && !moveFailed,
+      moveFailed
     }
   }
 
@@ -339,11 +343,12 @@ export function createMockBackend(search) {
     },
     async keyUnlock(passphrase) {
       if (status().deviceLock && !approves) {
-        return fail('key_locked')
+        return fail(approval === 'weak' ? 'key_needs_code' : 'key_locked')
       }
       if (!status().deviceLock && passphrase !== 'preview-passphrase') {
         return fail('bad_passphrase')
       }
+      moveFailed = status().movesToDeviceLock && moves === 'fail'
       if (status().movesToDeviceLock) {
         key.needsPassphrase = false
         key.storage = 'keyring'

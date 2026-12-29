@@ -227,6 +227,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               <span>{{ t(keyState) }}</span>
               <button class="button" type="button" :disabled="asking" @click="openKey">{{ t(keyAction) }}</button>
             </div>
+            <p v-if="fleet.key.moveFailed" class="settings__hint">{{ t('settings.deviceKey.moveFailed') }}</p>
             <p v-if="ownKeysOnly" class="settings__hint">{{ t('settings.deviceKey.hint') }}</p>
           </section>
         </div>

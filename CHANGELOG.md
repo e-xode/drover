@@ -69,19 +69,22 @@ All notable changes to Drover are documented here. The format follows
     Drover's own key. Drover asks for no storage permission, reads only the chosen file, once, and
     keeps its own copy. The private key never reaches the interface.
   - A phone that already has a key under a passphrase keeps it: after the next unlock with the
-    passphrase the key moves under the screen lock and the passphrase is no longer asked. The key
-    stays the same. If the move fails, nothing changes.
+    passphrase the key is copied under the screen lock, and the passphrase is no longer asked.
+    The passphrase file is deleted at a later opening, once the key has been read back from the
+    phone's storage. The key stays the same. If the move fails, the settings say so, the
+    passphrase stays and the next unlock tries again.
   - Removing the screen lock makes Android erase these keys. Drover then says so, keeps the
     machines listed and recreates nothing by itself: a new Drover key has to be authorised on each
-    machine, and a machine that had its own key gets its file chosen again.
+    machine, and a machine that had its own key gets its file chosen again. This also works
+    when the lock was removed while Drover was open, without closing the application.
   - A phone without a screen lock, or before Android 11, keeps the passphrase and a single key;
     the screen says that a lock removes the passphrase.
   - The Android package gains the normal permissions `USE_BIOMETRIC` and `USE_FINGERPRINT` (its older
     name, declared by Android's biometric library) and one transparent activity, from the official
     Tauri biometric plugin, and no other permission.
   - Not tried: everything on a real phone, among which whether the phone's Keystore keeps the key
-    in secure hardware, a face unlock that Android classes as weak (the code would still open the
-    keys), real file pickers and the names they give, adding a fingerprint, changing the code.
+    in secure hardware, a face unlock that Android classes as weak (Drover then asks to unlock
+    again with the phone's code), real file pickers and the names they give, adding a fingerprint, changing the code.
     PEM and PuTTY files picked on a phone go through the same reader as on a computer; only
     OpenSSH files are in the automatic tests of that path.
 

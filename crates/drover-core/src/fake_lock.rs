@@ -1,54 +1,61 @@
+use crate::device_lock::{DeviceLock, LockShelf, LockStore, Safe};
 use crate::error::CoreError;
 use crate::keys::{Secret, SecretStore};
 use crate::shelf::KeyShelf;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-const DEVICE_KEY: &str = "device-key";
+#[derive(Default)]
+struct Kept {
+    has_its_key: bool,
+    in_use: bool,
+    entries: HashMap<String, Vec<u8>>,
+}
 
 #[derive(Default)]
 struct State {
     closed: bool,
-    erased: bool,
     without_lock: bool,
     damaging: bool,
-    entries: HashMap<String, Vec<u8>>,
+    stores: HashMap<String, Kept>,
+}
+
+fn no_lock() -> CoreError {
+    CoreError::KeyStore("no secure lock".to_string())
 }
 
 impl State {
-    fn usable(&self) -> Result<(), CoreError> {
-        if self.without_lock {
-            return Err(CoreError::KeyStore("no secure lock".to_string()));
+    fn open(&mut self, store: &str) -> Result<(), CoreError> {
+        let without_lock = self.without_lock;
+        let kept = self.stores.entry(store.to_string()).or_default();
+        if kept.in_use {
+            return Ok(());
         }
+        if !kept.has_its_key && !kept.entries.is_empty() {
+            return Err(CoreError::KeysErased);
+        }
+        if !kept.has_its_key && without_lock {
+            return Err(no_lock());
+        }
+        kept.has_its_key = true;
+        kept.in_use = true;
         Ok(())
     }
 
-    fn read(&self, account: &str) -> Result<Option<Secret>, CoreError> {
-        match self.entries.get(account) {
-            None => Ok(None),
-            Some(_) if self.closed => Err(CoreError::KeyLocked),
-            Some(secret) => Ok(Some(Secret::new(secret.clone()))),
-        }
+    fn in_use(&mut self, store: &str) -> Result<&mut Kept, CoreError> {
+        self.stores
+            .get_mut(store)
+            .filter(|kept| kept.in_use)
+            .ok_or_else(no_lock)
     }
 
-    fn write(&mut self, account: &str, secret: &[u8]) -> Result<(), CoreError> {
-        if self.closed {
-            return Err(CoreError::KeyLocked);
+    fn with_its_key(&mut self, store: &str) -> Result<&mut Kept, CoreError> {
+        let kept = self.in_use(store)?;
+        if !kept.has_its_key {
+            return Err(CoreError::KeysErased);
         }
-        let written = if self.damaging {
-            b"damaged".as_slice()
-        } else {
-            secret
-        };
-        self.entries.insert(account.to_string(), written.to_vec());
-        Ok(())
-    }
-
-    fn forget_erased(&mut self) {
-        if self.erased {
-            self.entries.clear();
-            self.erased = false;
-        }
+        Ok(kept)
     }
 }
 
@@ -69,7 +76,21 @@ impl FakeLock {
     }
 
     pub fn erase(&self) {
-        self.state().erased = true;
+        for kept in self.state().stores.values_mut() {
+            kept.has_its_key = false;
+        }
+    }
+
+    pub fn restart(&self) {
+        for kept in self.state().stores.values_mut() {
+            kept.in_use = false;
+        }
+    }
+
+    pub fn lose(&self, account: &str) {
+        for kept in self.state().stores.values_mut() {
+            kept.entries.remove(account);
+        }
     }
 
     pub fn damage_writes(&self) {
@@ -81,100 +102,91 @@ impl FakeLock {
     }
 
     pub fn holds(&self, account: &str) -> bool {
-        self.state().entries.contains_key(account)
+        self.state()
+            .stores
+            .values()
+            .any(|kept| kept.entries.contains_key(account))
     }
 
     pub fn is_empty(&self) -> bool {
-        self.state().entries.is_empty()
+        self.state()
+            .stores
+            .values()
+            .all(|kept| kept.entries.is_empty())
     }
 
-    pub fn store(&self) -> Box<dyn SecretStore> {
-        Box::new(FakeLockStore(self.clone()))
+    fn lock(&self, dir: &Path) -> Arc<DeviceLock> {
+        DeviceLock::new(Box::new(self.clone()), dir)
     }
 
-    pub fn shelf(&self) -> Box<dyn KeyShelf> {
-        Box::new(FakeLockShelf(self.clone()))
-    }
-}
-
-struct FakeLockStore(FakeLock);
-
-impl SecretStore for FakeLockStore {
-    fn load(&self) -> Result<Option<Secret>, CoreError> {
-        let state = self.0.state();
-        if state.erased {
-            return Err(CoreError::KeysErased);
-        }
-        state.usable()?;
-        state.read(DEVICE_KEY)
+    pub fn store(&self, dir: &Path) -> Box<dyn SecretStore> {
+        Box::new(LockStore::new(self.lock(dir)))
     }
 
-    fn save(&self, secret: &[u8]) -> Result<(), CoreError> {
-        let mut state = self.0.state();
-        if state.erased {
-            return Err(CoreError::KeysErased);
-        }
-        state.usable()?;
-        state.write(DEVICE_KEY, secret)
-    }
-
-    fn delete(&self) -> Result<(), CoreError> {
-        self.0.state().entries.remove(DEVICE_KEY);
-        Ok(())
-    }
-
-    fn protects_at_rest(&self) -> bool {
-        true
-    }
-
-    fn label(&self) -> &'static str {
-        "keyring"
-    }
-
-    fn opens_with_device_lock(&self) -> bool {
-        true
-    }
-
-    fn offers_device_lock(&self) -> bool {
-        let state = self.0.state();
-        !state.erased && !state.without_lock
-    }
-
-    fn forget_erased(&self) -> Result<(), CoreError> {
-        self.0.state().forget_erased();
-        Ok(())
+    pub fn shelf(&self, dir: &Path) -> Box<dyn KeyShelf> {
+        Box::new(LockShelf::new(self.lock(dir)))
     }
 }
 
-struct FakeLockShelf(FakeLock);
+impl Safe for FakeLock {
+    fn open(&self, store: &str) -> Result<(), CoreError> {
+        self.state().open(store)
+    }
 
-fn machine_key(name: &str) -> String {
-    format!("machine-key/{name}")
-}
+    fn keeps_its_key(&self, store: &str) -> bool {
+        self.state()
+            .stores
+            .get(store)
+            .is_some_and(|kept| kept.has_its_key)
+    }
 
-impl KeyShelf for FakeLockShelf {
-    fn load(&self, name: &str) -> Result<Option<Secret>, CoreError> {
-        let state = self.0.state();
-        if state.erased {
-            return Ok(None);
+    fn accounts(&self, store: &str) -> Result<Vec<String>, CoreError> {
+        Ok(self
+            .state()
+            .in_use(store)?
+            .entries
+            .keys()
+            .cloned()
+            .collect())
+    }
+
+    fn read(&self, store: &str, account: &str) -> Result<Option<Secret>, CoreError> {
+        let mut state = self.state();
+        let closed = state.closed;
+        match state.with_its_key(store)?.entries.get(account) {
+            None => Ok(None),
+            Some(_) if closed => Err(CoreError::KeyLocked),
+            Some(secret) => Ok(Some(Secret::new(secret.clone()))),
         }
-        state.usable()?;
-        state.read(&machine_key(name))
     }
 
-    fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
-        let mut state = self.0.state();
-        state.forget_erased();
-        state.usable()?;
-        state.write(&machine_key(name), secret)
-    }
-
-    fn delete(&self, name: &str) -> Result<(), CoreError> {
-        self.0.state().entries.remove(&machine_key(name));
+    fn write(&self, store: &str, account: &str, secret: &[u8]) -> Result<(), CoreError> {
+        let mut state = self.state();
+        let (closed, damaging) = (state.closed, state.damaging);
+        let kept = state.with_its_key(store)?;
+        if closed {
+            return Err(CoreError::KeyLocked);
+        }
+        let written = if damaging {
+            b"damaged".as_slice()
+        } else {
+            secret
+        };
+        kept.entries.insert(account.to_string(), written.to_vec());
         Ok(())
     }
 
-    fn opens_with_device_lock(&self) -> bool {
-        true
+    fn remove(&self, store: &str, account: &str) -> Result<(), CoreError> {
+        self.state().in_use(store)?.entries.remove(account);
+        Ok(())
+    }
+
+    fn discard(&self, store: &str) -> Result<(), CoreError> {
+        let mut state = self.state();
+        if state.stores.get(store).is_some_and(|kept| kept.in_use) {
+            return Err(CoreError::KeyStore("the store is in use".to_string()));
+        }
+        state.stores.remove(store);
+        Ok(())
     }
 }

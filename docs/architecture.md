@@ -62,17 +62,30 @@ On Android (`device_lock.rs`, compiled for that target only; built, not tried on
   application and reconnections ask nothing. A write after the 30 seconds (a new key, a machine
   saved with a new key) asks again.
 - The sheet accepts what the phone calls a biometric; the Keystore key opens only for a strong one
-  or the code. A phone whose face unlock is weak passes the sheet and leaves the store closed: the
-  code opens it.
+  or the code. A phone whose face unlock is weak passes the sheet and leaves the store closed:
+  the command then answers `key_needs_code`, whose text asks to unlock again with the phone's
+  code, which the sheet always offers (it asks for a confirmation after a face, so that the code
+  can be chosen first).
 - Removing the secure lock destroys the Keystore key, and with it every stored key. The store then
   answers `KeysErased`, shown as `unreadable` with its own text; machines stay listed. Nothing is
-  recreated silently: the erased store is deleted when the user asks for a new Drover key or saves
-  a machine with a key file picked again. If the phone has no lock any more, the new key goes
-  under a passphrase.
+  recreated silently: the erased store is given up when the user asks for a new Drover key or
+  saves a machine with a key file picked again. If the phone has no lock any more, the new key
+  goes under a passphrase. The library keeps an opened store for the life of the process and
+  cannot delete or re-key it: when the lock was removed while Drover runs, `DeviceLock` sees the
+  missing key at the next use, empties that store and takes the next one (`drover-2`, …), whose
+  number is the file `device_lock.turn` of the application data; an erased store met at start-up
+  is deleted and reused. `device_lock.rs` holds this logic over the trait `Safe`, implemented for
+  Android by `Keystore` and in the tests by a fake that models an opened store.
 - A phone that already has a passphrase file keeps it (`SelectedStore` records the first choice).
   After an unlock with the passphrase, when the store can be opened, the key is written to it, read
-  back, the record set to `keyring` and the file deleted (`move_to_device_lock`); if the write or
-  the read-back fails, the file stays and nothing changes.
+  back, and the record set to `moving` (`move_to_device_lock`); the file stays. The library does
+  not report a write that did not reach the disk and reads back from memory, so the move ends
+  only in a later run: once the key read from the store is the one of the file (same public
+  key), the record becomes `keyring` and the file is deleted; a record `keyring` beside a file
+  left by a stop in between ends the same way. A store that holds nothing or another key puts
+  the record back to `passphrase`. A move that fails is reported (`moveFailed` in the key
+  status, shown in the settings), the file and its passphrase stay, and the next unlock tries
+  again.
 - A key file is chosen in the system picker (`tauri-plugin-dialog`, called from Rust; no storage
   permission). Rust opens the returned `content://` address through `tauri-plugin-fs`, reads at
   most 64 KiB into a zeroised buffer and keeps the text in one slot in memory (`PickedKey`,
@@ -561,8 +574,9 @@ sessions on its own, and the five-second poll starts at that moment.
 
 In a browser (`npm run dev`), `src/backend/mock.js` stands in for the machine. Query parameters:
 `?key=missing`, `?key=locked`, `?storage=passphrase`, `?phone=lock` (a phone whose keys open with
-its screen lock; with `?approve=off` the approval is refused, with `?pick=locked` the picked file
-has a passphrase), `?phone=nolock`, `?empty`, `?refused` (adds a machine that
+its screen lock; with `?approve=off` the approval is refused, with `?approve=weak` it is given by a biometric
+that does not open the keys, with `?move=fail` the key stays under its passphrase, with
+`?pick=locked` the picked file has a passphrase), `?phone=nolock`, `?empty`, `?refused` (adds a machine that
 refuses the key), `?windows` (adds a Windows machine), `?notmux` (adds a bare x86_64 server, where
 the engine is to be installed), `?engine=<code>` (adds a machine with tmux sessions whose engine is
 in that state, for instance `engine_required` or `engine_lost`), `?install=fail` (installing the

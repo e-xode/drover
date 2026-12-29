@@ -353,7 +353,8 @@
       "unusable": "None usable",
       "locked": "Locked",
       "show": "Show the public key",
-      "underLock": "Created, protected by this phone’s screen lock"
+      "underLock": "Created, protected by this phone’s screen lock",
+      "moveFailed": "The key could not be placed under this phone’s screen lock. The passphrase stays, and Drover tries again at the next unlock."
     },
     "shortcuts": "Keyboard shortcuts",
     "or": "or",
@@ -439,6 +440,7 @@
     "engine_lost": "The Drover engine still runs on this machine, but its file is gone. Install it again to get its sessions back.",
     "windows_machine": "This build of Drover does not carry the Windows engine, so it opens no session on a Windows machine. To use this PC from this device, install Linux in it (WSL) with an SSH server, then add that Linux with its own port.",
     "attempts_paused": "Three refusals in a row. Drover is pausing so that the machine does not block you: try again in 10 minutes.",
-    "keys_erased": "Drover’s keys were erased with this phone’s screen lock."
+    "keys_erased": "Drover’s keys were erased with this phone’s screen lock.",
+    "key_needs_code": "Android did not open Drover’s keys with this face or fingerprint. Unlock again and choose the phone’s code."
   }
 }

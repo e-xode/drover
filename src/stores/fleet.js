@@ -24,7 +24,7 @@ export const fleet = reactive({
   startupError: null,
   settings: DEFAULT_SETTINGS,
   appearance: shippedAppearance(DEFAULT_THEME),
-  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false, deviceLock: false, movesToDeviceLock: false },
+  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false, deviceLock: false, movesToDeviceLock: false, moveFailed: false },
   keyError: null,
   keyRefusal: null,
   keySkipped: false,

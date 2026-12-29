@@ -37,14 +37,23 @@ struct TerminalExit {
     lost: bool,
 }
 
+#[cfg(target_os = "android")]
+fn device_lock(data_dir: &Path) -> Arc<drover_core::device_lock::DeviceLock> {
+    drover_core::device_lock::DeviceLock::new(
+        Box::new(drover_core::device_lock::Keystore),
+        data_dir,
+    )
+}
+
 fn build_vault(data_dir: &Path) -> DeviceKeyVault {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let keychain: Option<Box<dyn SecretStore>> = Some(Box::new(
         drover_core::keys::KeyringStore::new("dev.exode.drover", "device-key"),
     ));
     #[cfg(target_os = "android")]
-    let keychain: Option<Box<dyn SecretStore>> =
-        Some(Box::new(drover_core::device_lock::LockStore));
+    let keychain: Option<Box<dyn SecretStore>> = Some(Box::new(
+        drover_core::device_lock::LockStore::new(device_lock(data_dir)),
+    ));
     #[cfg(target_os = "ios")]
     let keychain: Option<Box<dyn SecretStore>> = None;
     DeviceKeyVault::new(Box::new(SelectedStore::new(data_dir, keychain)))
@@ -68,21 +77,23 @@ fn config_store(_app: &tauri::App, data_dir: &Path) -> tauri::Result<ConfigStore
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn with_machine_keys(drover: Drover) -> Drover {
+fn with_machine_keys(drover: Drover, _data_dir: &Path) -> Drover {
     drover.with_shelf(Box::new(drover_core::shelf::KeychainShelf::new(
         "dev.exode.drover",
     )))
 }
 
 #[cfg(target_os = "android")]
-fn with_machine_keys(drover: Drover) -> Drover {
+fn with_machine_keys(drover: Drover, data_dir: &Path) -> Drover {
     drover.with_shelf(Box::new(drover_core::shelf::RememberingShelf::new(
-        Box::new(drover_core::device_lock::LockShelf),
+        Box::new(drover_core::device_lock::LockShelf::new(device_lock(
+            data_dir,
+        ))),
     )))
 }
 
 #[cfg(target_os = "ios")]
-fn with_machine_keys(drover: Drover) -> Drover {
+fn with_machine_keys(drover: Drover, _data_dir: &Path) -> Drover {
     drover
 }
 
@@ -126,6 +137,7 @@ async fn approve(app: &AppHandle, approval: &Option<Approval>) -> Result<(), Cor
             allow_device_credential: true,
             title: written(texts.title).or_else(|| Some(APPROVAL_TITLE.to_string())),
             subtitle: written(texts.subtitle),
+            confirmation_required: Some(true),
             ..Default::default()
         };
         app.biometric()
@@ -133,6 +145,14 @@ async fn approve(app: &AppHandle, approval: &Option<Approval>) -> Result<(), Cor
             .map_err(|_| CoreError::KeyLocked)
     })
     .await
+}
+
+#[cfg(target_os = "android")]
+fn code_only(err: CoreError) -> CoreError {
+    match err {
+        CoreError::KeyLocked => CoreError::KeyNeedsCode,
+        other => other,
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -161,7 +181,7 @@ where
     match attempt().await {
         Err(CoreError::KeyLocked) if approval_opens(drover).await => {
             approve(app, approval).await?;
-            attempt().await
+            attempt().await.map_err(code_only)
         }
         attempted => attempted,
     }
@@ -197,23 +217,26 @@ async fn unlock(
         Ok(status) if !awaits_approval(&status) => status,
         Ok(_) | Err(CoreError::KeyLocked) => {
             approve(app, &approval).await?;
-            attempt().await?
+            attempt().await.map_err(code_only)?
         }
         Err(err) => return Err(err),
     };
     if awaits_approval(&opened) {
-        return Err(CoreError::KeyLocked);
+        return Err(CoreError::KeyNeedsCode);
     }
-    if !opened.moves_to_device_lock {
+    if opened.state != KeyState::Ready || !opened.moves_to_device_lock {
         return Ok(opened);
     }
     let moving = || {
         let drover = drover.clone();
         blocking(move || drover.key_move_to_device_lock())
     };
-    Ok(approved(app, &drover, &approval, moving)
-        .await
-        .unwrap_or(opened))
+    let moved = approved(app, &drover, &approval, moving).await;
+    match moved {
+        Ok(moved) => Ok(moved),
+        Err(CoreError::KeyLocked) => Ok(opened),
+        Err(_) => blocking(move || drover.key_move_failed()).await,
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -232,7 +255,6 @@ fn pick(app: &AppHandle, drover: &Drover) -> Result<Option<KeyPick>, CoreError> 
     use std::io::Read;
     use tauri_plugin_dialog::DialogExt;
     use tauri_plugin_fs::{FsExt, OpenOptions};
-    drover.key_pick_drop()?;
     let Some(file) = app.dialog().file().blocking_pick_file() else {
         return Ok(None);
     };
@@ -260,7 +282,13 @@ fn pick(_app: &AppHandle, _drover: &Drover) -> Result<Option<KeyPick>, CoreError
 #[tauri::command]
 async fn key_pick(app: AppHandle, drover: Shared<'_>) -> Result<Option<KeyPick>, CoreError> {
     let drover = drover.inner().clone();
-    blocking(move || pick(&app, &drover)).await
+    blocking(move || {
+        pick(&app, &drover).or_else(|err| {
+            drover.key_pick_drop()?;
+            Err(err)
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -671,7 +699,7 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let drover = Drover::new(build_vault(&data_dir), config_store(app, &data_dir)?);
             let drover = with_this_computer(app, drover)?;
-            app.manage(Arc::new(with_machine_keys(drover)));
+            app.manage(Arc::new(with_machine_keys(drover, &data_dir)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

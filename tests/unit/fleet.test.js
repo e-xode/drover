@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
-import { normalizeError } from '../../src/shared/errors'
+import { errorKey, normalizeError } from '../../src/shared/errors'
 import { readHidden } from '../../src/shared/hidden'
 import { createFleetActions } from '../../src/stores/fleet'
 
@@ -1013,5 +1013,16 @@ describe('keys under the screen lock of a phone', () => {
     await expect(api.keyPreview({ path: picked.path, filePassphrase: '' })).rejects.toMatchObject({ code: 'key_file_locked' })
     await expect(actions.dropPickedKey()).resolves.toBeUndefined()
   })
-})
 
+  it('says that the code is needed when a biometric did not open the keys', async () => {
+    const { api } = setup('?phone=lock&key=locked&approve=weak', memory())
+    await expect(api.keyUnlock('')).rejects.toMatchObject({ code: 'key_needs_code' })
+    expect(errorKey({ code: 'key_needs_code' })).toBe('errors.key_needs_code')
+  })
+
+  it('reports a key that could not move under the screen lock and keeps its passphrase', async () => {
+    const { api } = setup('?phone=lock&key=locked&storage=passphrase&move=fail', memory())
+    const opened = await api.keyUnlock('preview-passphrase')
+    expect(opened).toMatchObject({ state: 'ready', moveFailed: true, needsPassphrase: true, deviceLock: false })
+  })
+})
