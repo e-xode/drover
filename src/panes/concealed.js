@@ -1,3 +1,5 @@
+import { luminance } from '../shared/colours'
+
 const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
 const NAMES = [...ANSI, ...ANSI.map((name) => `bright${name[0].toUpperCase()}${name.slice(1)}`)]
 const BRIGHT = ANSI.length
@@ -5,6 +7,7 @@ const CUBE = [0, 95, 135, 175, 215, 255]
 const CUBE_START = 16
 const GREY_START = 232
 const COLOUR_CODES = [4, 10, 11]
+const MIN_CONTRAST = 1.5
 
 const hex = (value) => `#${value.toString(16).padStart(6, '0')}`
 
@@ -27,6 +30,14 @@ function paint(theme, { rgb, palette, value }, fallback) {
   return palette ? indexed(theme, value) : theme[fallback]?.toLowerCase()
 }
 
+function unreadable(ink, paper) {
+  if (!ink || !paper) {
+    return ink === paper
+  }
+  const [dark, light] = [luminance(ink), luminance(paper)].sort((a, b) => a - b)
+  return (light + 0.05) / (dark + 0.05) < MIN_CONTRAST
+}
+
 export function isConcealed(cell, theme) {
   if (cell.isInvisible()) {
     return true
@@ -36,7 +47,10 @@ export function isConcealed(cell, theme) {
   const [ink, paper] = cell.isInverse() ? [back, fore] : [fore, back]
   const under = paint(theme, paper, paper.fallback)
   const brightened = cell.isBold() && ink.palette && ink.value < BRIGHT
-  return paint(theme, ink, ink.fallback) === under || (brightened && indexed(theme, ink.value + BRIGHT) === under)
+  return (
+    unreadable(paint(theme, ink, ink.fallback), under) ||
+    (brightened && unreadable(indexed(theme, ink.value + BRIGHT), under))
+  )
 }
 
 const namesColour = (data) => data.split(';').some((part) => part !== '?' && !/^\d*$/.test(part))

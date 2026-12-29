@@ -114,6 +114,7 @@ describe('the addresses of a row', () => {
   const HIDDEN = [
     ['concealed', { invisible: 1 }],
     ['written in the background colour', { fg: { rgb: 0x101010 } }],
+    ['one shade off the background', { fg: { rgb: 0x111111 } }],
     ['painted like its own cell', { fg: { index: 1 }, bg: { index: 1 } }],
     ['inverse on the same colour', { inverse: 1, fg: { index: 2 }, bg: { rgb: 0x00ff00 } }],
     ['in the palette black of a black screen', { fg: { index: 0 } }],
