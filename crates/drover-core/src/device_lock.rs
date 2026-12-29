@@ -9,7 +9,7 @@ use std::sync::Arc;
 use zeroize::Zeroizing;
 
 const STORE_NAME: &str = "drover";
-const SERVICE: &str = "dev.exode.drover";
+const SERVICE: &str = STORE_NAME;
 const DEVICE_KEY: &str = "device-key";
 const OPEN_SECONDS: &str = "30";
 
