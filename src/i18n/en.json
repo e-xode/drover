@@ -175,7 +175,13 @@
     "menu": "Machines and sessions",
     "menuWaiting": "Machines and sessions: {count} session waits for you | Machines and sessions: {count} sessions wait for you",
     "rename": "New name of the session",
-    "renameTab": "New name of the tab"
+    "renameTab": "New name of the tab",
+    "hidden": "{count} hidden",
+    "countWithHidden": "{sessions}, {hidden}",
+    "hide": "Hide {name} (the session stays open)",
+    "unhide": "Show {name} in the column again",
+    "seeHidden": "See the hidden sessions",
+    "foldHidden": "Fold the hidden sessions"
   },
   "states": {
     "working": "Working",

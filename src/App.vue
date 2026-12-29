@@ -12,6 +12,7 @@ import SettingsDialog from './components/SettingsDialog.vue'
 import SideBar from './components/SideBar.vue'
 import { resolveLocale } from './i18n'
 import { errorKey } from './shared/errors'
+import { isHidden } from './shared/hidden'
 import { keptSessions } from './shared/kept'
 import { isKeychainSilent } from './shared/keys'
 import { selectionKey } from './shared/names'
@@ -32,7 +33,8 @@ const kept = computed(() =>
     shown: fleet.selection,
     recent: recent.value,
     find: ({ machineId, session }) => findSession(machineId, session),
-    keeps: keepsHidden
+    keeps: keepsHidden,
+    aside: ({ machineId, session }) => isHidden(fleet, machineId, session)
   }).map((item) => ({ ...item, key: selectionKey(item.machineId, item.name) }))
 )
 const panes = computed(() => [...kept.value].sort((one, other) => one.key.localeCompare(other.key)))

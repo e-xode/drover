@@ -36,6 +36,33 @@ All notable changes to Drover are documented here. The format follows
 
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
   keychain not answering) with one button: create it, show its public key, unlock it or retry.
+- **Hide a session from the left column without closing it.** A closed eye takes the place of the
+  tab count while a row is under the pointer or holds the keyboard focus (on a touch screen it
+  sits, dim, at the end of each row): one click and the row leaves the column. The session stays
+  open on its machine with its tabs and programs; nothing is sent to the machine.
+  - A line "2 hidden" under the machine says they exist. A click unfolds them: a click on one
+    opens it and leaves it hidden, its open eye puts it back at its place. The list is folded
+    again at the next start. No counter at the top of the column, no menu, no dialog.
+  - A hidden session that works or has finished is silent. One that waits for you or failed puts
+    the amber or red mark on the "hidden" line and on its machine, folded or not, and still
+    counts in the amber dot of the phone's menu button; it does not come back by itself.
+  - The choice is kept on this device only, like folded machines: hiding on the computer hides
+    nothing on the phone. It survives a restart and follows a rename. A session created from
+    this device is never born hidden. A hidden session that ends leaves the count once its
+    machine says so; while the machine does not answer, the line stays, dimmed.
+  - A hidden session that is not the one on screen is detached on this device: its terminals
+    are closed here and attach again when it is opened. A hidden session that works no longer
+    keeps the window's state timer running. Read in the code and by the unit tests: memory and
+    processor were not measured.
+  - A double click on an eye hides or brings back one session, never the next one too. A
+    folded machine still counts every session ("5 sessions, 2 hidden").
+  - Known limit: a session has no identity but its name. If a hidden session ends while Drover
+    is closed and another device reuses its name before this one lists the machine, the new
+    session starts hidden here; it is counted on the "hidden" line.
+  - Tried in the preview interface (Chromium, mouse, keyboard and emulated touch, Night and Day,
+    English and French) and by the unit tests only: not in the Windows, Linux or Android
+    application, and not on a real phone. Nothing in a tab changes, for Claude Code as for
+    OpenCode.
 
 ### Fixed
 

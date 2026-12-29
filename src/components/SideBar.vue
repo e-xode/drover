@@ -1,12 +1,13 @@
 <script setup>
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
+import { isHidden } from '../shared/hidden'
 import { machineKeyNeed } from '../shared/keys'
 import { isOffline } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
 import { moved } from '../shared/order'
-import { machineState, sessionState } from '../shared/states'
+import { asideMark, machineState, sessionState } from '../shared/states'
 import { useDragOrder } from '../shared/useDragOrder'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
@@ -24,6 +25,10 @@ const failure = ref(null)
 const creating = ref(null)
 const MACHINES = 'machines'
 const SESSIONS = 'sessions:'
+const SHELF = ':hidden'
+const ASIDE_GUARD_MS = 500
+const list = ref(null)
+let guardedUntil = 0
 const { drag, press, forgetDrag, filterClick } = useDragOrder(drop)
 
 function drop({ group, id, targetId, after }) {
@@ -54,9 +59,71 @@ function sessionsOf(machineId) {
   return fleet.sessions[machineId] || []
 }
 
+function asideOf(machineId) {
+  return sessionsOf(machineId).filter((session) => isHidden(fleet, machineId, session.name))
+}
+
+function isPeeked(machineId) {
+  return fleet.peeked.includes(machineId)
+}
+
+function rowsOf(machineId) {
+  const aside = asideOf(machineId)
+  const inColumn = sessionsOf(machineId).filter((session) => !aside.includes(session))
+  if (aside.length === 0) {
+    return inColumn.map((session) => ({ key: session.name, session, aside: false }))
+  }
+  const peeked = isPeeked(machineId) ? aside : []
+  return [
+    ...inColumn.map((session) => ({ key: session.name, session, aside: false })),
+    { key: SHELF, count: aside.length },
+    ...peeked.map((session) => ({ key: session.name, session, aside: true }))
+  ]
+}
+
+function hiddenCount(count) {
+  return t('sessions.hidden', { count }, count)
+}
+
 function sessionCount(machineId) {
   const count = sessionsOf(machineId).length
-  return t('sessions.count', { count }, count)
+  const sessions = t('sessions.count', { count }, count)
+  const aside = asideOf(machineId).length
+  return aside ? t('sessions.countWithHidden', { sessions, hidden: hiddenCount(aside) }) : sessions
+}
+
+function holdsShownAside(machineId) {
+  return fleet.selection?.machineId === machineId && isHidden(fleet, machineId, fleet.selection.session)
+}
+
+function shelfMark(machineId) {
+  return isPeeked(machineId) || isLost(machineId) ? null : asideMark(fleet, machineId)
+}
+
+function asideLabel(row) {
+  return t(row.aside ? 'sessions.unhide' : 'sessions.hide', { name: row.session.label })
+}
+
+async function setAside(event, machineId, session, aside) {
+  guardedUntil = event.timeStamp + ASIDE_GUARD_MS
+  if (aside) {
+    actions.hide(machineId, session)
+  } else {
+    actions.unhide(machineId, session)
+  }
+  if (event.detail === 0) {
+    await nextTick()
+    list.value?.querySelector(`[data-shelf="${machineId}"]`)?.focus()
+  }
+}
+
+function filterSidebarClick(event) {
+  if (event.detail > 1 && event.timeStamp < guardedUntil) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  filterClick(event)
 }
 
 function tabCount(session) {
@@ -214,7 +281,7 @@ function offlineLabel(machine) {
 </script>
 
 <template>
-  <nav class="sidebar" :class="{ 'sidebar--dragging': drag }" :aria-label="t('sessions.menu')" @pointerdown.capture="forgetDrag" @click.capture="filterClick">
+  <nav class="sidebar" :class="{ 'sidebar--dragging': drag }" :aria-label="t('sessions.menu')" @pointerdown.capture="forgetDrag" @click.capture="filterSidebarClick">
     <header class="sidebar__header">
       <span class="sidebar__brand">{{ t('app.name') }}</span>
       <button
@@ -229,7 +296,7 @@ function offlineLabel(machine) {
       </button>
     </header>
 
-    <div class="sidebar__list scroll-edge">
+    <div ref="list" class="sidebar__list scroll-edge">
       <p v-if="fleet.machines.length === 0" class="sidebar__empty muted">{{ t('machines.empty') }}</p>
 
       <section
@@ -330,39 +397,53 @@ function offlineLabel(machine) {
         </div>
 
         <ul v-if="!isCollapsed(machine.id)" class="machine__sessions">
-          <li
-            v-for="session in sessionsOf(machine.id)"
-            :key="session.name"
-            class="machine__session"
-            :class="dragClasses(SESSIONS + machine.id, session.name)"
-            :data-drag-group="SESSIONS + machine.id"
-            :data-drag-id="session.name"
-          >
-            <span v-if="!isRenaming(machine.id, session.name)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, SESSIONS + machine.id, session.name)"><AppIcon name="grip" /></span>
-            <div v-if="isRenaming(machine.id, session.name)" class="session session--renaming">
-              <InlineRename
-                :value="session.label"
-                :label="t('sessions.rename')"
-                :maxlength="32"
-                @submit="(name) => renameSession(machine.id, session.name, name)"
-                @cancel="renaming = null"
-              />
-            </div>
-            <button
-              v-else
-              class="session"
-              :class="{ 'session--selected': isSelected(machine.id, session.name), 'session--lost': isLost(machine.id) }"
-              type="button"
-              :aria-current="isSelected(machine.id, session.name) ? 'true' : undefined"
-              @click="open(machine.id, session.name)"
-              @pointerdown="press($event, SESSIONS + machine.id, session.name)"
-              @dblclick="startRename(machine.id, session.name)"
-            >
-              <span class="session__name">{{ session.label }}</span>
-              <StateMark v-if="sessionState(fleet, machine.id, session)" :name="sessionState(fleet, machine.id, session)" />
-              <span class="session__count" role="img" :aria-label="tabCount(session)" :title="tabCount(session)">{{ session.tabs.length }}</span>
-            </button>
-          </li>
+          <template v-for="row in rowsOf(machine.id)" :key="row.key">
+            <li v-if="!row.session" class="machine__session">
+              <button
+                class="shelf"
+                :class="{ 'shelf--current': holdsShownAside(machine.id) && !isPeeked(machine.id), 'shelf--lost': isLost(machine.id) }"
+                type="button"
+                :data-shelf="machine.id"
+                :title="t(isPeeked(machine.id) ? 'sessions.foldHidden' : 'sessions.seeHidden')"
+                :aria-expanded="isPeeked(machine.id)"
+                @click="actions.peek(machine.id, !isPeeked(machine.id))"
+              >
+                <span class="shelf__text">{{ hiddenCount(row.count) }}</span>
+                <StateMark v-if="shelfMark(machine.id)" :name="shelfMark(machine.id)" />
+                <span class="shelf__chevron"><AppIcon name="chevron" /></span>
+              </button>
+            </li>
+            <li v-else class="machine__session" :class="dragClasses(SESSIONS + machine.id, row.session.name)" :data-drag-group="SESSIONS + machine.id" :data-drag-id="row.session.name">
+              <span v-if="!isRenaming(machine.id, row.session.name)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, SESSIONS + machine.id, row.session.name)"><AppIcon name="grip" /></span>
+              <div v-if="isRenaming(machine.id, row.session.name)" class="session session--renaming">
+                <InlineRename
+                  :value="row.session.label"
+                  :label="t('sessions.rename')"
+                  :maxlength="32"
+                  @submit="(name) => renameSession(machine.id, row.session.name, name)"
+                  @cancel="renaming = null"
+                />
+              </div>
+              <template v-else>
+                <button
+                  class="session"
+                  :class="{ 'session--selected': isSelected(machine.id, row.session.name), 'session--lost': isLost(machine.id), 'session--aside': row.aside }"
+                  type="button"
+                  :aria-current="isSelected(machine.id, row.session.name) ? 'true' : undefined"
+                  @click="open(machine.id, row.session.name)"
+                  @pointerdown="press($event, SESSIONS + machine.id, row.session.name)"
+                  @dblclick="startRename(machine.id, row.session.name)"
+                >
+                  <span class="session__name">{{ row.session.label }}</span>
+                  <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" />
+                  <span class="session__count" role="img" :aria-label="tabCount(row.session)" :title="tabCount(row.session)">{{ row.session.tabs.length }}</span>
+                </button>
+                <button class="button button--ghost button--icon session__aside" type="button" :title="asideLabel(row)" :aria-label="asideLabel(row)" @click="setAside($event, machine.id, row.session.name, !row.aside)">
+                  <AppIcon :name="row.aside ? 'show' : 'hide'" />
+                </button>
+              </template>
+            </li>
+          </template>
         </ul>
       </section>
     </div>
