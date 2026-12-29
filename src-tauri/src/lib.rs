@@ -478,6 +478,11 @@ pub fn run() {
     take_over_earlier_folders(&context.config().identifier)
         .expect("error while taking over the data of an earlier Drover");
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;

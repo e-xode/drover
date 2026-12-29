@@ -80,6 +80,19 @@ All notable changes to Drover are documented here. The format follows
 
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
   keychain not answering) with one button: create it, show its public key, unlock it or retry.
+- **Settings, "About".** A fifth and last page of the settings: the version, the MIT licence, the
+  source code, how to contribute or report a problem, the release notes of the version, the
+  publisher, the privacy policy and the licences of Drover and of its components. Nothing is added
+  to the working screen.
+  - The four links open the browser of the system, through the Tauri opener plugin, new in the
+    application. The interface may ask for these addresses only: the repository, its
+    `CONTRIBUTING.md`, the release notes of a version (`releases/tag/v` followed by three numbers)
+    and the page of Drover on `www.e-xode.net`, in English or in French. It may open no file, no
+    folder and no other address. Drover itself makes no request to these sites;
+    `docs/privacy.md` says what a click does.
+  - The privacy policy and the licences are read from the application, without the network.
+  - Not tried in an installed application: this version was checked in the preview and by the
+    tests only, so the opening of the browser on Windows, Linux and Android is built and not tried.
 - **Hide a session from the left column without closing it.** A closed eye takes the place of the
   tab count while a row is under the pointer or holds the keyboard focus (on a touch screen it
   sits, dim, at the end of each row): one click and the row leaves the column. The session stays

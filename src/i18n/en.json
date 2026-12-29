@@ -237,7 +237,8 @@
       "general": "General",
       "appearance": "Appearance",
       "keyboard": "Keyboard",
-      "deviceKey": "Drover's key"
+      "deviceKey": "Drover's key",
+      "about": "About"
     },
     "theme": {
       "label": "Theme",
@@ -331,6 +332,31 @@
     },
     "key": { "ctrl": "Ctrl", "shift": "Shift", "backspace": "Backspace", "esc": "Esc", "enter": "Enter" }
   },
+  "about": {
+    "purpose": "Many machines, many agents, one quiet window.",
+    "release": "Version {version} · free software, MIT licence",
+    "groups": {
+      "project": "Project",
+      "publisher": "Publisher",
+      "notices": "Notices"
+    },
+    "links": {
+      "source": "Source code",
+      "contribute": "Contribute or report a problem",
+      "notes": "What's new in this version",
+      "publisher": "Designed and published by E-XODE"
+    },
+    "notices": {
+      "privacy": "Privacy policy",
+      "licences": "Licences of Drover and its components"
+    },
+    "opens": "Opens in the browser",
+    "openFailed": "The browser could not be opened.",
+    "licencesTitle": "Licences",
+    "components": "Components",
+    "licencesLoading": "Reading…",
+    "licencesFailed": "The licences could not be read."
+  },
   "privacy": {
     "open": "Privacy policy",
     "title": "Privacy policy",
@@ -339,7 +365,7 @@
     "deviceTitle": "What is kept on this device",
     "device": "The SSH key of the device, in the system keychain; where Drover has none to use, on Android and on some computers, in the file device_key of the application data folder, encrypted with your passphrase, which is never stored. On a computer, the keys you import, in the system keychain. The list of your machines: name, address, port, user and verified host key. The settings, the machines you folded and the finished sessions you have already looked at. Terminal content is kept in memory only. On Android, none of this goes into the system backup or into a transfer to another device.",
     "sentTitle": "What is sent, and to whom",
-    "sent": "Only to the machines you added, over an encrypted SSH connection: your user name, the public key and a signature, never the private key; what you type or paste into a terminal; the images you paste, copied to ~/.cache/drover/images on the machine; the commands that manage your sessions; and Drover's session engine, when you ask for it to be installed. For a machine given by name, the device asks its usual DNS service for the address. Before a machine is saved, Drover contacts the address you typed to read its host key, then logs in there with your user name and the key of the device, to check that the machine accepts it.",
+    "sent": "Only to the machines you added, over an encrypted SSH connection: your user name, the public key and a signature, never the private key; what you type or paste into a terminal; the images you paste, copied to ~/.cache/drover/images on the machine; the commands that manage your sessions; and Drover's session engine, when you ask for it to be installed. For a machine given by name, the device asks its usual DNS service for the address. Before a machine is saved, Drover contacts the address you typed to read its host key, then logs in there with your user name and the key of the device, to check that the machine accepts it. The links of the « About » page of the settings open the system browser at a fixed address, on github.com or www.e-xode.net, only when you click: Drover itself sends nothing there, and the site then receives what any site receives from your browser.",
     "sharingTitle": "Sharing",
     "sharing": "E-XODE sells, rents and shares no data: it receives none. The programs you run on your machines, a coding agent for instance, follow the rules of their own publishers. The store that delivered the application and the system of the device may process data about its installation and operation under their own rules.",
     "permissionsTitle": "Permissions",
