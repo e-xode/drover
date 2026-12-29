@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   GRACE_MS,
   UNSENT_WINDOW_MS,
   afterAsked,
   afterExit,
+  afterReturn,
+  afterStall,
   attemptsAfter,
   exitCause,
   inGrace,
@@ -15,11 +17,11 @@ import {
   openingState,
   reattachPlan,
   reattaches,
-  reattachesOnReturn,
   retriesAlone,
   retryDelay,
   stillAttached,
-  veilOf
+  veilOf,
+  within
 } from '../../src/shared/link'
 
 function failed(code) {
@@ -127,14 +129,28 @@ describe('link of a terminal', () => {
     expect(afterExit({ lost: false, failure: { code: 'ssh' }, stopped: false, attempts: 0, reachable: true }).retryIn).toBe(1500)
   })
 
-  it('reattaches on return unless the machine refused or lacks what the tab needs', () => {
-    const tab = { engine: true }
-    expect(reattachesOnReturn({ state: 'ok', needs: null }, tab)).toBe(true)
-    expect(reattachesOnReturn(failed('timeout'), tab)).toBe(true)
-    expect(reattachesOnReturn(undefined, tab)).toBe(true)
-    expect(reattachesOnReturn(failed('auth_failed'), tab)).toBe(false)
-    expect(reattachesOnReturn(failed('host_key_changed'), tab)).toBe(false)
-    expect(reattachesOnReturn({ state: 'ok', needs: { code: 'engine_unsafe' } }, tab)).toBe(false)
+  const back = (status, tab = { engine: true }) => afterReturn({ veiled: true, taken: false, status, tab })
+
+  it('reattaches a veiled terminal on return, and leaves alone one that is shown or already attaching', () => {
+    expect(back({ state: 'ok', needs: null })).toEqual({ attach: true })
+    expect(back(failed('timeout'))).toEqual({ attach: true })
+    expect(back(undefined)).toEqual({ attach: true })
+    expect(back({ state: 'ok', needs: { code: 'engine_unsafe' } }, { engine: false })).toEqual({ attach: true })
+    expect(afterReturn({ veiled: false, taken: false, status: { state: 'ok' }, tab: {} })).toBe(null)
+    expect(afterReturn({ veiled: true, taken: true, status: { state: 'ok' }, tab: {} })).toBe(null)
+  })
+
+  it('shows the red card with its reason on return where reattaching cannot help', () => {
+    for (const code of ['engine_version', 'engine_unsafe', 'engine_unusable']) {
+      const next = back({ state: 'ok', needs: { code } })
+      expect(next, code).toEqual({ state: 'failed', cause: code })
+      expect(veilOf(next.state, next.cause, failed('timeout')), code).toMatchObject({ calm: false, message: `errors.${code}` })
+    }
+    for (const code of ['auth_failed', 'host_key_changed']) {
+      const next = back(failed(code))
+      expect(next, code).toEqual({ state: 'failed', cause: code })
+      expect(veilOf(next.state, next.cause, failed(code)).calm, code).toBe(false)
+    }
   })
 
   it('takes for typed what a person sends, not what the terminal answers by itself', () => {
@@ -177,16 +193,23 @@ describe('link of a terminal', () => {
     expect(veilOf('failed', exitCause({ lost: false, failure: new Error('odd') }), undefined).message).toBe('errors.unknown')
   })
 
+  const asked = (status, taken = false) => afterAsked({ taken, status, tab: { engine: true } })
+
   it('attaches after an asked attempt unless the machine failed it', () => {
     for (const state of ['ok', 'busy', 'loading']) {
-      expect(afterAsked({ state, error: null }, false), state).toBe(null)
+      expect(asked({ state, error: null }), state).toEqual({ attach: true })
     }
-    expect(afterAsked(undefined, false)).toBe(null)
+    expect(asked(undefined)).toEqual({ attach: true })
+  })
+
+  it('leaves alone, after an asked attempt, a terminal that was reattached meanwhile', () => {
+    expect(asked(failed('unreachable'), true)).toBe(null)
+    expect(asked({ state: 'ok' }, true)).toBe(null)
   })
 
   it('stays lost after an asked attempt that got no answer, or gives up on what trying cannot change', () => {
-    expect(afterAsked(failed('unreachable'), false)).toEqual({ cause: 'unreachable', state: 'lost', retryIn: 1500 })
-    expect(afterAsked(failed('auth_failed'), true)).toEqual({ cause: 'auth_failed', state: 'failed', retryIn: null })
+    expect(asked(failed('unreachable'))).toEqual({ cause: 'unreachable', state: 'lost', retryIn: 1500 })
+    expect(asked(failed('auth_failed'))).toEqual({ cause: 'auth_failed', state: 'failed', retryIn: null })
     expect(mayPass('unreachable')).toBe(true)
     expect(mayPass('auth_failed')).toBe(false)
     expect(mayPass('')).toBe(false)
@@ -213,10 +236,70 @@ describe('link of a terminal', () => {
   it('reattaches a lost terminal when its machine comes back, and only then', () => {
     expect(reattaches('lost', 'error', 'ok')).toBe(true)
     expect(reattaches('failed', 'loading', 'ok')).toBe(true)
+    expect(reattaches('stalled', 'error', 'ok')).toBe(true)
     expect(reattaches('lost', 'ok', 'ok')).toBe(false)
     expect(reattaches('lost', 'error', 'busy')).toBe(false)
     expect(reattaches('attached', 'error', 'ok')).toBe(false)
     expect(reattaches('reconnecting', 'error', 'ok')).toBe(false)
     expect(reattaches('ended', 'error', 'ok')).toBe(false)
+  })
+})
+
+describe('a terminal that gives no sign', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  function watched(pending, tooLate) {
+    const seen = []
+    within(pending, tooLate).then(
+      (value) => seen.push({ value }),
+      (error) => seen.push({ error })
+    )
+    return seen
+  }
+
+  it('is given up after 20 seconds, and closed if it arrives later', async () => {
+    let arrive
+    const late = vi.fn()
+    const seen = watched(new Promise((resolve) => (arrive = resolve)), late)
+    await vi.advanceTimersByTimeAsync(GRACE_MS - 1)
+    expect(seen).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(seen).toEqual([{ error: { code: 'timeout', message: '', stalled: true } }])
+    arrive('channel')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(late).toHaveBeenCalledWith('channel')
+  })
+
+  it('leaves no timer behind once it gave one, in time', async () => {
+    const late = vi.fn()
+    const seen = watched(Promise.resolve('channel'), late)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(seen).toEqual([{ value: 'channel' }])
+    expect(vi.getTimerCount()).toBe(0)
+    expect(late).not.toHaveBeenCalled()
+  })
+
+  it('passes a failure that came in time on as it is', async () => {
+    const seen = watched(Promise.reject({ code: 'unreachable' }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(seen).toEqual([{ error: { code: 'unreachable' } }])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('gets the red card with Retry, whatever the machine listing says', () => {
+    const next = afterStall(false)
+    expect(next).toEqual({ state: 'stalled', cause: 'timeout', attach: false })
+    for (const status of [{ state: 'ok' }, failed('timeout'), undefined]) {
+      expect(veilOf(next.state, next.cause, status)).toMatchObject({ calm: false, retrying: false, message: 'errors.timeout' })
+    }
+    expect(openingState(next.state)).toBe('reconnecting')
+  })
+
+  it('is attached again instead when the application came back meanwhile', () => {
+    expect(afterStall(true).attach).toBe(true)
   })
 })

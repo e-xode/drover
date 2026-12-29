@@ -134,7 +134,7 @@ impl Asker {
                 let asked = requests.len();
                 let command = windows_cli::ask_command(*shell);
                 let output = connection
-                    .upload(&command, requests.concat().into_bytes())
+                    .exec_with_input(&command, requests.concat().into_bytes())
                     .await?;
                 let replies = ask::replies(&output.stdout);
                 match replies.len() {

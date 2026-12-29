@@ -55,7 +55,8 @@ if you keep trying with a key it refuses.
 - **What you select is copied** when you release the button; hold **Shift** to select while a program
   uses the mouse.
 - **A lost connection** keeps the last screen, says it is resynchronising and reconnects by itself,
-  also when you come back to Drover. Nothing you type meanwhile is sent. If it still fails after about
+  also when you come back to Drover. What you type while the link is down is not sent; once the
+  terminal is attached again it is, even before its screen is redrawn. If it still fails after about
   20 seconds, or at once if the machine refuses, a red message offers **Retry**.
 
 ## This computer

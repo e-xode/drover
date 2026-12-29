@@ -3,7 +3,7 @@ import { normalizeError, stopsTab } from './errors'
 const RETRIED_ALONE = new Set(['timeout', 'unreachable', 'ssh', 'link_lost'])
 const MACHINE_RETRY_DELAYS_MS = [5000, 10000, 20000, 40000, 60000]
 const PANE_RETRY_DELAYS_MS = [1500, 3000, 6000, 12000]
-const VEILED = new Set(['lost', 'reconnecting', 'failed'])
+const VEILED = new Set(['lost', 'reconnecting', 'failed', 'stalled'])
 const STEADY_MS = 10000
 const ESCAPE = '\x1b'
 const PASTE_START = '\x1b[200~'
@@ -44,11 +44,40 @@ export function afterExit({ lost, failure, stopped, attempts, reachable = false 
   return { state: lost || failure ? 'lost' : 'ended', retryIn: atOnce ? 0 : PANE_RETRY_DELAYS_MS[attempts] }
 }
 
-export function afterAsked(status, stopped) {
-  if (status?.state !== 'error') {
+export function afterAsked({ taken, status, tab }) {
+  if (taken) {
     return null
   }
-  return { cause: status.error.code, ...afterExit({ lost: false, failure: status.error, stopped, attempts: 0 }) }
+  if (status?.state !== 'error') {
+    return { attach: true }
+  }
+  return { cause: status.error.code, ...afterExit({ lost: false, failure: status.error, stopped: stopsTab(status.error, tab), attempts: 0 }) }
+}
+
+export function afterReturn({ veiled, taken, status, tab }) {
+  if (!veiled || taken) {
+    return null
+  }
+  const refused = status?.state === 'error' && !mayPass(status.error?.code)
+  if (!refused && !stopsTab(status?.needs, tab)) {
+    return { attach: true }
+  }
+  return { state: 'failed', cause: refused ? status.error.code : status.needs.code }
+}
+
+export function afterStall(cameBack) {
+  return { state: 'stalled', cause: 'timeout', attach: cameBack }
+}
+
+export function within(pending, tooLate = () => {}, ms = GRACE_MS) {
+  let timer = null
+  const limit = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      reject({ code: 'timeout', message: '', stalled: true })
+      pending.then(tooLate).catch((err) => console.error(err))
+    }, ms)
+  })
+  return Promise.race([pending, limit]).finally(() => clearTimeout(timer))
 }
 
 export function openingState(state) {
@@ -73,10 +102,10 @@ function veilMessage(cause, machineCode) {
 }
 
 function staysCalm(state, cause, status) {
-  if (state === 'failed') {
-    return inGrace(status)
+  if (state === 'stalled' || (cause && !mayPass(cause))) {
+    return false
   }
-  return !status?.settled && (!cause || mayPass(cause))
+  return state === 'failed' ? inGrace(status) : !status?.settled
 }
 
 export function veilOf(state, cause, status, asked = false) {
@@ -92,16 +121,11 @@ export function veilOf(state, cause, status, asked = false) {
 }
 
 export function reattaches(state, machineBefore, machineNow) {
-  return machineNow === 'ok' && machineBefore !== 'ok' && (state === 'lost' || state === 'failed')
+  return machineNow === 'ok' && machineBefore !== 'ok' && ['lost', 'failed', 'stalled'].includes(state)
 }
 
 export function reattachPlan() {
   return { retryIn: 0, attempts: 1 }
-}
-
-export function reattachesOnReturn(status, tab) {
-  const refused = status?.state === 'error' && !mayPass(status.error?.code)
-  return !refused && !stopsTab(status?.needs, tab)
 }
 
 export function isTyped(text) {

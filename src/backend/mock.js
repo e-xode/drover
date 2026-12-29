@@ -265,6 +265,7 @@ export function createMockBackend(search, world = {}) {
   let endDictation = () => {}
   const away = params.get('away')
   const attached = new Set()
+  let openingHangs = false
 
   function loseSilent(machineId) {
     for (const link of attached) {
@@ -279,7 +280,8 @@ export function createMockBackend(search, world = {}) {
     globalThis.document?.addEventListener('visibilitychange', () => {
       if (globalThis.document.visibilityState === 'hidden') {
         attached.forEach((link) => (link.silent = true))
-      } else if (away === 'cut') {
+      } else if (away === 'cut' || away === 'hang') {
+        openingHangs = away === 'hang'
         loseSilent()
       }
     })
@@ -763,6 +765,10 @@ export function createMockBackend(search, world = {}) {
       sessions[machineId] = list.filter((session) => session.tabs.length > 0)
     },
     async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
+      if (openingHangs) {
+        openingHangs = false
+        return new Promise(() => {})
+      }
       const host = machines.find((item) => item.id === machineId)?.host || ''
       const drops = host.startsWith('lost') && !isBack(host)
       if (drops && dropped.has(tmuxName)) {

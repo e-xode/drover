@@ -283,10 +283,26 @@ async fn send_input(command: &RunningCommand, input: Option<Vec<u8>>) -> Result<
     Ok(())
 }
 
+struct Uploading<'a>(&'a AtomicU64);
+
+impl<'a> Uploading<'a> {
+    fn counted(uploads: &'a AtomicU64) -> Self {
+        uploads.fetch_add(1, Ordering::SeqCst);
+        Self(uploads)
+    }
+}
+
+impl Drop for Uploading<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub struct Connection {
     handle: Handle<Verifier>,
     windows: bool,
     heard: Arc<AtomicU64>,
+    uploads: AtomicU64,
     gone: watch::Sender<bool>,
 }
 
@@ -334,6 +350,7 @@ impl Connection {
             handle,
             windows,
             heard: Arc::new(AtomicU64::new(0)),
+            uploads: AtomicU64::new(0),
             gone: watch::channel(false).0,
         })
     }
@@ -355,13 +372,21 @@ impl Connection {
         matches!(answered, Ok(Ok(()))) && !self.handle.is_closed()
     }
 
+    fn is_uploading(&self) -> bool {
+        self.uploads.load(Ordering::SeqCst) > 0
+    }
+
     pub async fn answers_now(&self) -> bool {
         if self.is_closed() {
             return false;
         }
+        if self.is_uploading() {
+            return true;
+        }
         let heard = self.heard.load(Ordering::SeqCst);
         let answered = self.answers_a_ping(WAKE_PATIENCE).await;
-        judge_silence(answered, heard, self.heard.load(Ordering::SeqCst)) == Silence::Busy
+        let silence = judge_silence(answered, heard, self.heard.load(Ordering::SeqCst));
+        silence == Silence::Busy || (self.is_uploading() && !self.is_closed())
     }
 
     async fn after_silence(&self, patience: Duration) -> CoreError {
@@ -394,7 +419,16 @@ impl Connection {
     }
 
     pub async fn upload(&self, command: &str, data: Vec<u8>) -> Result<ExecOutput, CoreError> {
-        let work = self.exec_unbounded(command, Some(data));
+        let _uploading = Uploading::counted(&self.uploads);
+        self.exec_with_input(command, data).await
+    }
+
+    pub async fn exec_with_input(
+        &self,
+        command: &str,
+        input: Vec<u8>,
+    ) -> Result<ExecOutput, CoreError> {
+        let work = self.exec_unbounded(command, Some(input));
         self.within(UPLOAD_TIMEOUT, PING_TIMEOUT, work).await
     }
 
@@ -668,6 +702,44 @@ mod tests {
         let connection = opened(&machine).await;
         assert!(connection.answers_now().await);
         machine.freeze();
+        assert!(!connection.answers_now().await);
+    }
+
+    #[tokio::test]
+    async fn a_link_that_carries_an_upload_is_kept_until_the_upload_ends() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        machine.hang_commands();
+        let mut upload = Box::pin(connection.upload("receive", b"image".to_vec()));
+        assert!(tokio::time::timeout(SOON, &mut upload).await.is_err());
+        machine.freeze();
+
+        assert!(connection.answers_now().await);
+        drop(upload);
+        assert!(!connection.answers_now().await);
+    }
+
+    #[tokio::test]
+    async fn a_request_that_waits_for_its_answer_keeps_no_silent_link() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        machine.hang_commands();
+        let mut request = Box::pin(connection.exec_with_input("ask", b"list".to_vec()));
+        assert!(tokio::time::timeout(SOON, &mut request).await.is_err());
+        machine.freeze();
+
+        assert!(!connection.answers_now().await);
+    }
+
+    #[tokio::test]
+    async fn a_closed_link_is_not_alive_whatever_it_was_uploading() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        machine.hang_commands();
+        let mut upload = Box::pin(connection.upload("receive", b"image".to_vec()));
+        assert!(tokio::time::timeout(SOON, &mut upload).await.is_err());
+        connection.close().await;
+
         assert!(!connection.answers_now().await);
     }
 

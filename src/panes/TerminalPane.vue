@@ -9,7 +9,7 @@ import { usePulseWhile } from '../shared/usePulse'
 import { demo } from '../shared/demo'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
-import { afterAsked, afterExit, attemptsAfter, exitCause, isTyped, mayBeUnsent, mayPass, openingState, reattachPlan, reattaches, reattachesOnReturn, stillAttached, veilOf } from '../shared/link'
+import { afterAsked, afterExit, afterReturn, afterStall, attemptsAfter, exitCause, isTyped, mayBeUnsent, mayPass, openingState, reattachPlan, reattaches, stillAttached, veilOf, within } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
 import { statusReportHandler } from '../shared/statusReport'
@@ -90,6 +90,7 @@ let heardAt = 0
 let droppedAt = 0
 let cut = {}
 let relisting = false
+let redrawn = null
 
 function send(text) {
   if (connection) {
@@ -129,6 +130,45 @@ function showContent() {
 function endRedraw() {
   redrawing.value = false
   asked.value = false
+  redrawn?.()
+  redrawn = null
+}
+
+function noteCut() {
+  cut = { wroteAt, heardAt, leftAt: fleet.leftAt, now: Date.now() }
+}
+
+function giveUp(resumesBefore) {
+  const next = afterStall(fleet.resumes !== resumesBefore)
+  clearTimeout(retryTimer)
+  asked.value = false
+  cause.value = next.cause
+  state.value = next.state
+  emit('settled')
+  if (next.attach) {
+    connect()
+  }
+}
+
+function dropSilent() {
+  const silent = connection
+  noteCut()
+  connection = null
+  attachedAt = null
+  grid.detached()
+  endRedraw()
+  silent.close().catch((err) => console.error(err))
+}
+
+function boundRedraw(opened) {
+  const resumesBefore = fleet.resumes
+  within(new Promise((resolve) => (redrawn = resolve))).catch((err) => {
+    console.error(err)
+    if (!disposed && connection === opened) {
+      dropSilent()
+      giveUp(resumesBefore)
+    }
+  })
 }
 
 function tellWhatMayBeUnsent() {
@@ -317,7 +357,7 @@ async function onExit({ failure = null, lost = false } = {}) {
   }
   emit('settled')
   if (lost && attachedAt !== null) {
-    cut = { wroteAt, heardAt, leftAt: fleet.leftAt, now: Date.now() }
+    noteCut()
   }
   attempts = attemptsAfter(attempts, attachedAt === null ? 0 : Date.now() - attachedAt)
   attachedAt = null
@@ -352,10 +392,15 @@ async function connect() {
   let failure = null
   let lost = false
   let drawn = false
+  let abandoned = false
   const size = grid.current()
+  const resumesBefore = fleet.resumes
   try {
-    opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, size.cols, size.rows, {
+    const attempt = backend.terminalOpen(props.machineId, props.tab.tmuxName, size.cols, size.rows, {
       onData(bytes) {
+        if (abandoned) {
+          return
+        }
         terminal.write(bytes)
         drawn = true
         heardAt = Date.now()
@@ -374,12 +419,20 @@ async function connect() {
         }
       }
     })
+    opened = await within(attempt, (late) => late.close())
   } catch (err) {
     console.error(err)
     ended = true
     failure = err
   }
   opening = false
+  if (failure?.stalled) {
+    abandoned = true
+    if (!disposed) {
+      giveUp(resumesBefore)
+    }
+    return
+  }
   if (disposed || ended) {
     if (opened) {
       opened.close().catch((err) => console.error(err))
@@ -394,7 +447,9 @@ async function connect() {
   grid.attached(size, (cols, rows) => opened.resize(cols, rows))
   const held = Boolean(veilBox.value?.contains(document.activeElement))
   redrawing.value = state.value === 'reconnecting' && !drawn
-  if (!redrawing.value) {
+  if (redrawing.value) {
+    boundRedraw(opened)
+  } else {
     asked.value = false
   }
   state.value = 'attached'
@@ -420,19 +475,19 @@ async function reconnectNow() {
   state.value = 'reconnecting'
   veilBox.value?.focus()
   await Promise.all([actions.reconnect(props.machineId), pause(RETRY_SHOWN_MS)])
-  if (disposed) {
+  const taken = disposed || Boolean(connection) || opening
+  const next = afterAsked({ taken, status: fleet.status[props.machineId], tab: props.tab })
+  if (!next) {
     return
   }
-  const status = fleet.status[props.machineId]
-  const missed = afterAsked(status, stopsTab(status?.error, props.tab))
-  if (!missed) {
+  if (next.attach) {
     connect()
     return
   }
   asked.value = false
-  cause.value = missed.cause
+  cause.value = next.cause
   unanswered.value = true
-  follow(missed)
+  follow(next)
 }
 
 function coversTheTerminal() {
@@ -551,11 +606,20 @@ watch(coversTheTerminal, (covers) => {
 watch(
   () => fleet.resumes,
   () => {
-    if (veil.value && !connection && !opening && reattachesOnReturn(fleet.status[props.machineId], props.tab)) {
-      attempts = 0
-      unanswered.value = false
-      connect()
+    const taken = Boolean(connection) || opening
+    const next = afterReturn({ veiled: Boolean(veil.value), taken, status: fleet.status[props.machineId], tab: props.tab })
+    if (!next) {
+      return
     }
+    clearTimeout(retryTimer)
+    unanswered.value = false
+    if (next.attach) {
+      attempts = 0
+      connect()
+      return
+    }
+    cause.value = next.cause
+    state.value = next.state
   }
 )
 
@@ -582,6 +646,7 @@ watch(
 
 onBeforeUnmount(() => {
   disposed = true
+  redrawn?.()
   clearTimeout(retryTimer)
   clearTimeout(resizeTimer)
   observer?.disconnect()

@@ -1206,6 +1206,15 @@ describe('the preview of a link cut while away', () => {
     expect((await left('cut')).exits).toEqual([{ lost: true }])
   })
 
+  it('never returns from the first reattachment when asked to hang, then does', async () => {
+    const { api, exits } = await left('hang')
+    expect(exits).toEqual([{ lost: true }])
+    const handlers = { onData: () => {}, onExit: () => {} }
+    const first = api.terminalOpen('m1', 'drv_api_claude_1', 80, 24, handlers)
+    const second = api.terminalOpen('m1', 'drv_api_claude_1', 80, 24, handlers)
+    expect(await Promise.race([first, second.then(() => 'second')])).toBe('second')
+  })
+
   it('says nothing until the link is checked when it went silent', async () => {
     const { api, exits } = await left('mute')
     expect(exits).toEqual([])
