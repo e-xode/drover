@@ -1,0 +1,185 @@
+# Machines
+
+## What your machines need
+
+An SSH server and the agents you want to run. Agents start from your login shell, with the setup
+you already have. What keeps the sessions alive depends on the machine:
+
+| Machine | Sessions are kept by |
+| --- | --- |
+| This computer (Linux x86_64 desktop; Windows x86_64 with Drover for Windows) | Drover's own session engine, with no SSH server and no network |
+| Linux x86_64 server | Drover's own session engine, which Drover offers to install |
+| Linux on ARM, macOS | `tmux`, which you install yourself |
+| Windows x86_64 PC with its OpenSSH server | Drover's own session engine, which Drover offers to install, from Windows, Linux and Android |
+
+The engine itself: [session-engine.md](session-engine.md).
+
+## A remote machine
+
+To add a remote machine, give its address and user. Drover shows one command to run on the machine: paste
+the line it prints and Drover compares it for you. It then tries the key, and only if the machine
+refuses it, shows the command that authorises it. Nothing is saved until the connection works. The
+pencil next to a machine edits or removes it.
+
+A machine that refuses the key is left alone until you act, and after three refusals Drover pauses
+for ten minutes, so that the machine does not block your device.
+
+## This computer
+
+On an x86_64 Linux desktop, the dialog that adds a machine starts with a choice: **Remote machine**
+or **This computer**. This computer needs a name only: no address, no key, no host key, and nothing
+goes through SSH or the network. Its sessions are kept by the same engine, in the same file of your
+home folder, installed by the same click; `tmux` is not used. It can be added once. It needs the engine of version 0.10.0 or later: if an older one is already there,
+Drover says so and your click updates it. Machines you reach over SSH are not asked to update for
+this. Drover for Windows offers the same choice, with the Windows engine it carries (see
+[A Windows PC](#a-windows-pc)): there the engine file goes into your local application data and
+a tab runs PowerShell. On Windows it needs the engine of version 0.10.4 or later, updated by the
+same click. The Android application does not offer this choice.
+
+What to know before you add it:
+
+- **No confirmation from the system.** Adding this computer and opening its tabs ask for nothing
+  outside Drover's own window: no key, no host key, no system prompt. Whatever drives the
+  interface of Drover can therefore open a terminal on this computer, under your account.
+- **The SSH agent depends on how the engine was started.** On Linux a tab gets the
+  `SSH_AUTH_SOCK` that the running engine had when it started, and none if that engine was started
+  from an SSH session. Opening Drover from the desktop does not change an engine that is already
+  running: its tabs have the agent of your desktop session only once that engine has ended and
+  the desktop has started the next one. On Windows a tab never keeps it.
+- **The clipboard reaches this computer.** A program on any machine can write to your clipboard
+  from the tab you are looking at. What you then paste into a tab of this computer runs on this
+  computer: look at what you paste.
+- **On Windows, only the nearest job is looked at.** Before it starts its background process, the
+  engine reads the limits of the job object it is directly in, and refuses to start where that
+  job would end the sessions with the program that started them. A job further out is not
+  inspected: sessions can still end with it.
+
+## A Windows PC
+
+Drover for Windows carries the session engine for Windows. It offers **This computer**, and it
+accepts a Windows PC reached through its SSH server; in both cases nothing is installed until you
+click **Install the Drover engine**. The engine file is signed by E-XODE, like the installer. A
+Windows PC reached over SSH has not been tried on a real PC yet.
+
+- **A tab is PowerShell**, the newer one (`pwsh`) where it is installed in `Program Files`, else
+  Windows PowerShell. Drover labels it PowerShell. In a tab the execution policy of the PC is
+  never changed or bypassed. Installing the engine on a Windows PC over SSH is another matter: its
+  one script is given to PowerShell with `-ExecutionPolicy Bypass`, for that command only.
+- **Typing `claude` or `opencode` in a tab.** `npm` installs an agent as `claude.ps1` beside
+  `claude.cmd`. PowerShell prefers the script, and the default execution policy of Windows
+  PowerShell refuses it: "running scripts is disabled on this system". Since 0.10.2 the engine
+  starts the PowerShell of a tab with a few lines that, for `claude`, `opencode` and `opencode2`,
+  make the word an alias of the `.cmd` file, in that tab only. What works: the word you type
+  starts the agent, with its arguments, in any folder you move to. The alias is made only when
+  all of this holds, checked by PowerShell itself after your profile has run:
+  - the word would reach a `.ps1` file, and no alias, function or program of yours comes first;
+  - the policy in force is `Restricted`, or `AllSigned` with a script that carries no valid
+    signature;
+  - the `.cmd` file is in the folder of that script, and either `node.exe` is there too, or
+    (since 0.10.4) the `.cmd` file is exactly what `npm` writes for a package that ships a
+    program: its eight fixed lines, then one line `"%dp0%\…\name.exe" %*` that names an
+    existing `.exe` anywhere under that folder (for `npm`, in `node_modules`), each name of its
+    path made of letters, digits, `.`, `_`, `-` and `@` and not starting with a dot, with no
+    `..` and nothing after `%*`. This is the case of `@anthropic-ai/claude-code`,
+    `@opencode/cli` and `opencode-ai`, whose `.cmd` files never start `node`. The file is
+    read, 4096 bytes at most, and nothing of it is put on a command line.
+
+  What does not work, and is left as it is:
+  - **a `.cmd` file that starts `node` by name, without `node.exe` beside it** (an agent whose
+    package ships a script and not a program, installed where the global folder of `npm` is not
+    the one of `node.exe`): `cmd` looks in the current folder first, so a file named `node` in
+    a project you move to would run. There the script is still refused. Type `claude.cmd`
+    yourself where you trust the folder, or install the agent as a program (`claude.exe`);
+  - a `.cmd` file of any other shape (another line, a second command, a redirection, `&`, a
+    program named without its path), one whose `.exe` is missing, and a folder whose name holds
+    `&`, `|`, `<`, `>`, `^`, `%` or `!`, unless `node.exe` is beside the file;
+  - an agent whose folder only your profile adds to `PATH`: Drover decides from the `PATH` it
+    was started with;
+  - a `PATH` with a relative folder or a network share before the agent's folder, and a path
+    that holds `[`, `]`, `*`, `?` or a backtick;
+  - a tab that was already open, and a PowerShell you start inside the tab (`powershell`,
+    `pwsh`): the alias lives in the first shell only;
+  - a script refused for another reason (a downloaded file under `RemoteSigned`).
+
+  The `AllSigned` case is written but not tested.
+
+  The execution policy is neither changed nor bypassed, for the tab or for anything else: scripts
+  stay refused, your profile and your files are not touched, and `Get-Alias claude` shows the
+  alias with the description `Drover`. `Remove-Item Alias:claude` removes it. Through the `.cmd`
+  file the arguments pass through `cmd`: quote `&`, `|`, `^` and `%` as you would there, and an
+  interrupted agent may leave the question "Terminate batch job (Y/N)?". Where the policy lets
+  scripts run (PowerShell 7 by default) nothing is aliased. The PowerShell of such a tab is
+  started with `-NoExit -Command`; a tab on a PC with no such install is started as before.
+- **A Claude or OpenCode tab made by the engine.** The interface opens PowerShell tabs only; for
+  a tab of the other kinds, the engine types `claude` or `opencode` into the tab. Where
+  PowerShell would reach a script for that word (the `claude.ps1` that `npm` installs), which the
+  default execution policy refuses, and a `claude.cmd` sits beside it, the engine types
+  `claude.cmd` instead; likewise `opencode.cmd`. That file starts `node` by name unless
+  `node.exe` sits beside it, and `cmd` looks in the current folder first: so it is typed only
+  when `node.exe` is beside it, when (since 0.10.4) the file is exactly what `npm` writes for a
+  package that ships a program, its eight fixed lines then one line that starts an existing
+  `.exe` under its folder and never `node`, or when the folder the tab opens in holds no file
+  named `node`.
+  The engine decides from the `PATH` and `PATHEXT` it was started with, and falls back to the
+  plain word when a folder of `PATH` before the program is relative or on a network share. What
+  your profile does is not followed when `claude.cmd` is typed: an alias or a function named
+  `claude`, or another `claude` it puts first on `PATH`.
+- **The state of a tab, and the console host of Microsoft.** With the engine come two files of
+  Microsoft, `conpty.dll` and `OpenConsole.exe` (package Microsoft.Windows.Console.ConPTY
+  1.25.261218001, MIT licence), placed beside `drover-engine.exe` in
+  `%LOCALAPPDATA%\drover-engine`. They are the console host that Windows Terminal uses; the one
+  inside Windows does not let a program and the engine exchange the question and the reply of
+  the status protocol. The files are as Microsoft signed them. The engine uses them only when
+  the SHA-256 of both is the one it was built with, and loads the library by its whole path.
+  Where a file is missing or different, nothing is replaced: tabs run in the console of
+  Windows, and show no state. To get the files back, remove what is in the way and the engine
+  file, then install the engine again. A file already there is replaced only by your click on
+  the update of an older engine.
+  - A program gets the reply once, until you type something, and only in this console host. The
+    shell of the tab is never answered: PowerShell would show the reply as typed text. A shell
+    you start inside the tab is not recognised as one.
+  - With no window on the tab, a program that asks the terminal what it is gets no answer, as
+    on Linux.
+  - After each change of the size of a tab, this console host asks the window where its cursor
+    is and waits for the answer, half a second at most. Drover's window answers; over a slow
+    connection the first output after a resize can be late by up to that half second.
+  - Not tried on a Windows 10 or 11 desktop: the tests run on Windows Server 2022 and 2025
+    with test programs that speak the protocol. On those servers, Claude Code 2.1.358 and
+    OpenCode 2.x showed working, waiting for you and done, with a local stand-in for the
+    model; OpenCode 1.x reports nothing and its tab shows no state.
+- **This needs the engine of 0.10.3.** An older engine is shown as to update, on this computer
+  and on a Windows PC over SSH, and your click replaces it and adds the two files. An engine
+  that is running keeps what it was started as: close the tabs of that PC so that the new one
+  takes over.
+
+**From Linux and Android too, since 0.15.0.** Drover for Linux and for Android carry the same
+Windows engine and the same two console files as Drover for Windows, and open sessions on a
+Windows PC over SSH in the same way: the engine is installed at your click, in
+`%LOCALAPPDATA%\drover-engine` of the account you sign in with. What differs from sitting at
+that PC:
+
+- **Where the key goes.** OpenSSH for Windows reads the keys of an administrator account in
+  `C:\ProgramData\ssh\administrators_authorized_keys`, and those of a standard account in
+  `%USERPROFILE%\.ssh\authorized_keys`. Drover shows both.
+- **An administrator account has two lists of sessions.** Over SSH an administrator gets its
+  full rights, while a program started at the PC runs with fewer. The engine keeps the two
+  apart, as it refuses any program of another level: sessions opened at the PC in Drover for
+  Windows are not listed over SSH, and those opened over SSH are not listed at the PC. A
+  standard account has one list.
+- **An image cannot be pasted** into a tab of a Windows machine yet.
+- **The first install sends about 1.8 MB**, the larger file 1.1 MB in one piece that must
+  arrive within 90 seconds: a connection slower than about 100 kbit/s upwards cannot install
+  the engine. The files go to the PC's own `scp.exe`; where there is none, they go as text to
+  PowerShell, a third larger, and that copy was seen to stop at times.
+- **A console file that is damaged later is not put back** over SSH while the engine is
+  current: its tabs work, without states.
+- **A server that opens a WSL shell** is a Linux machine for Drover, as before.
+
+What was tried is the core of the application, as a real Linux program beside a Windows Server
+2022 (WSL 1) and as a Windows program on Windows Server 2025, against the system's OpenSSH server
+and Win32-OpenSSH 10.4, with cmd, Windows PowerShell and Git Bash as default shell, for an
+administrator and for a standard account: the list of what this covers is in
+[architecture.md](architecture.md). Not tried: a Windows 10 or 11 desktop, an antivirus, a real phone, a
+real network, Windows on ARM, a PC without `scp.exe`; the Android package was only checked to
+carry the files.
+A build of Drover that does not carry the Windows engine says so and refuses a Windows machine.
