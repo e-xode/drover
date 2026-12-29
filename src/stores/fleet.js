@@ -5,7 +5,7 @@ import { normalizeError } from '../shared/errors'
 import { hiddenKey, readHidden, writeHidden } from '../shared/hidden'
 import { IMPORT_KEY, keySource } from '../shared/keys'
 import { isSkipRemembered, readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
-import { retriesAlone, retryDelay } from '../shared/link'
+import { GRACE_MS, mayPass, retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
 import { arrivals, currentNotice, isSameTab, readNoticeSettings, standing, tabStamps, writeNoticeSettings } from '../shared/notices'
 import { inOrder } from '../shared/order'
@@ -18,6 +18,7 @@ import { CUSTOM, DEFAULT_THEME } from '../shared/themes'
 
 const POLL_INTERVAL_MS = 5000
 const REPORT_GAP_MS = 1000
+const AWAY_GAP_MS = 15000
 const SEEN_ONCE = ['done', 'failed']
 const DEFAULT_COLS = 120
 const DEFAULT_ROWS = 32
@@ -44,10 +45,13 @@ export const fleet = reactive({
   peeked: [],
   quiet: readQuiet(),
   noticeSettings: readNoticeSettings(),
-  notices: []
+  notices: [],
+  resumes: 0,
+  leftAt: 0
 })
 
 let pollTimer = null
+let stopWatchingReturns = null
 
 export function createFleetActions(api = backend, state = fleet, storage = undefined, clock = Date.now) {
   const retries = {}
@@ -61,6 +65,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   const stamps = {}
   const reportTimers = {}
   const reportReads = {}
+  const graces = {}
 
   function placed(machineId, sessions) {
     const names = pendingOrder[machineId]
@@ -120,11 +125,50 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     reconcileSelection()
   }
 
-  function showFailure(machineId, failure) {
-    if (failure.code !== 'machine_busy') {
+  function startGrace(machineId) {
+    if (graces[machineId] || state.status[machineId].settled) {
+      return
+    }
+    graces[machineId] = setTimeout(() => {
+      delete graces[machineId]
+      const status = state.status[machineId]
+      if (mayPass(status?.error?.code)) {
+        status.settled = true
+      }
+    }, GRACE_MS)
+  }
+
+  function endGrace(machineId) {
+    clearTimeout(graces[machineId])
+    delete graces[machineId]
+  }
+
+  function restartGrace(machineId) {
+    endGrace(machineId)
+    delete state.status[machineId].settled
+    startGrace(machineId)
+  }
+
+  function carried(machineId) {
+    return state.status[machineId]?.settled ? { settled: true } : {}
+  }
+
+  function showError(machineId, failure) {
+    if (!mayPass(failure.code)) {
+      endGrace(machineId)
       state.status[machineId] = { state: 'error', error: failure }
       return
     }
+    state.status[machineId] = { state: 'error', error: failure, ...carried(machineId) }
+    startGrace(machineId)
+  }
+
+  function showFailure(machineId, failure) {
+    if (failure.code !== 'machine_busy') {
+      showError(machineId, failure)
+      return
+    }
+    endGrace(machineId)
     const { needs, outdated } = state.status[machineId] || {}
     state.status[machineId] = { state: 'busy', error: null, needs, outdated: Boolean(outdated) }
   }
@@ -148,7 +192,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function linkLost(machineId) {
     if (['ok', 'busy'].includes(state.status[machineId]?.state)) {
-      state.status[machineId] = { state: 'error', error: { code: 'link_lost', message: '' } }
+      showError(machineId, { code: 'link_lost', message: '' })
     }
   }
 
@@ -157,6 +201,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     const complete = !refusal || ['engine_required', 'engine_unusable'].includes(refusal.code)
     const shown = complete ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
+    endGrace(machineId)
     state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated) }
     if (!refusal) {
       state.windows[machineId] = Number.isInteger(windowsBuild)
@@ -527,6 +572,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     adoptKey(await api.keyImport(request))
     writeKeySkipped(false, storage)
+    Object.keys(graces).forEach(endGrace)
     state.status = {}
     await reloadMachines()
   }
@@ -561,6 +607,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     delete state.status[machineId]
     delete state.engine[machineId]
     delete retries[machineId]
+    endGrace(machineId)
     keepSeen((key) => !key.startsWith(seenKey(machineId, '')))
     forgetHiddenOf(machineId)
     setQuiet(machineId, false)
@@ -578,13 +625,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function retry(machineId) {
-    state.status[machineId] = { state: 'loading', error: state.status[machineId]?.error || null }
+    state.status[machineId] = { state: 'loading', error: state.status[machineId]?.error || null, ...carried(machineId) }
     delete retries[machineId]
     try {
       await api.machineReconnect(machineId)
     } catch (error) {
       console.error(error)
-      state.status[machineId] = { state: 'error', error: normalizeError(error) }
+      showError(machineId, normalizeError(error))
       return
     }
     await refreshSessions(machineId)
@@ -595,6 +642,39 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       delete reconnecting[machineId]
     })
     return reconnecting[machineId]
+  }
+
+  function looksAgainAt(machine) {
+    const status = state.status[machine.id]
+    if (machine.local || !status || ['idle', 'loading'].includes(status.state)) {
+      return false
+    }
+    return status.state !== 'error' || retriesAlone(status)
+  }
+
+  async function checkLink(machineId) {
+    try {
+      await api.machineCheck(machineId)
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
+  async function lookAgain(machineId) {
+    delete retries[machineId]
+    if (state.status[machineId].state === 'error') {
+      restartGrace(machineId)
+    } else {
+      await checkLink(machineId)
+    }
+    if (state.machines.some((machine) => machine.id === machineId)) {
+      await refreshSessions(machineId)
+    }
+  }
+
+  function resumed() {
+    state.resumes += 1
+    return Promise.all(state.machines.filter(looksAgainAt).map((machine) => lookAgain(machine.id)))
   }
 
   async function resolveKey({ choice, path, filePassphrase }) {
@@ -926,6 +1006,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     renameTab,
     killTab,
     pollOnce,
+    resumed,
     probeMachine: (host, port) => api.machineProbe(host, port)
   }
 }
@@ -936,13 +1017,46 @@ function windowHidden() {
   return globalThis.document?.visibilityState === 'hidden'
 }
 
+function watchReturns(back) {
+  function onVisibility() {
+    if (windowHidden()) {
+      fleet.leftAt = Date.now()
+    } else {
+      back()
+    }
+  }
+  function onOnline() {
+    if (!windowHidden()) {
+      back()
+    }
+  }
+  globalThis.document?.addEventListener('visibilitychange', onVisibility)
+  globalThis.window?.addEventListener('online', onOnline)
+  return () => {
+    globalThis.document?.removeEventListener('visibilitychange', onVisibility)
+    globalThis.window?.removeEventListener('online', onOnline)
+  }
+}
+
 export function startPolling() {
   stopPolling()
+  let lastTick = Date.now()
   pollTimer = setInterval(() => {
-    if (!windowHidden()) {
+    const slept = Date.now() - lastTick > AWAY_GAP_MS
+    lastTick = Date.now()
+    if (windowHidden()) {
+      return
+    }
+    if (slept) {
+      actions.resumed()
+    } else {
       actions.pollOnce()
     }
   }, POLL_INTERVAL_MS)
+  stopWatchingReturns = watchReturns(() => {
+    lastTick = Date.now()
+    actions.resumed()
+  })
 }
 
 export function stopPolling() {
@@ -950,6 +1064,8 @@ export function stopPolling() {
     clearInterval(pollTimer)
     pollTimer = null
   }
+  stopWatchingReturns?.()
+  stopWatchingReturns = null
 }
 
 export function findSession(machineId, session) {

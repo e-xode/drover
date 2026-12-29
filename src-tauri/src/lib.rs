@@ -606,6 +606,11 @@ async fn machine_reconnect(drover: Shared<'_>, machine_id: String) -> Result<(),
 }
 
 #[tauri::command]
+async fn machine_check(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
+    drover.machine_check(&machine_id).await
+}
+
+#[tauri::command]
 async fn machine_test(
     app: AppHandle,
     drover: Shared<'_>,
@@ -914,6 +919,7 @@ pub fn run() {
             key_release,
             machine_update,
             machine_reconnect,
+            machine_check,
             machine_test,
             settings_get,
             settings_language,

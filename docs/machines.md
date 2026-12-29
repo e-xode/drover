@@ -54,8 +54,10 @@ if you keep trying with a key it refuses.
 - **Ctrl+Backspace** erases a word.
 - **What you select is copied** when you release the button; hold **Shift** to select while a program
   uses the mouse.
-- **A lost connection** leaves the last screen under a veil, with **Retry**; nothing you type there is
-  sent, and Drover also tries again by itself.
+- **A lost connection** keeps the last screen, says it is resynchronising and reconnects by itself,
+  also when you come back to Drover. What you type while the link is down is not sent; once the
+  terminal is attached again it is, even before its screen is redrawn. If it still fails after about
+  20 seconds, or at once if the machine refuses, a red message offers **Retry**.
 
 ## This computer
 

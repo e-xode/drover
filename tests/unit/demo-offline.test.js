@@ -21,6 +21,7 @@ const CALLS = {
   machineTest: [{ host: 'new.example.test', port: 22, user: 'demo' }],
   machineUpdate: ['m1', { host: 'dev.example.test', port: 22, user: 'demo' }],
   machineReconnect: ['m1'],
+  machineCheck: ['m1'],
   settingsGet: [],
   settingsLanguage: ['en'],
   themeGet: [],

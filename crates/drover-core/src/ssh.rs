@@ -18,6 +18,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(20);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(90);
 const PING_TIMEOUT: Duration = Duration::from_secs(10);
+const WAKE_PATIENCE: Duration = Duration::from_secs(3);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const KEEPALIVE: Duration = Duration::from_secs(20);
 const ANNOUNCE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -282,10 +283,27 @@ async fn send_input(command: &RunningCommand, input: Option<Vec<u8>>) -> Result<
     Ok(())
 }
 
+pub(crate) struct Held<'a>(&'a AtomicU64);
+
+impl<'a> Held<'a> {
+    fn counted(holds: &'a AtomicU64) -> Self {
+        holds.fetch_add(1, Ordering::SeqCst);
+        Self(holds)
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub struct Connection {
     handle: Handle<Verifier>,
     windows: bool,
     heard: Arc<AtomicU64>,
+    holds: AtomicU64,
+    given_up: AtomicBool,
     gone: watch::Sender<bool>,
 }
 
@@ -333,6 +351,8 @@ impl Connection {
             handle,
             windows,
             heard: Arc::new(AtomicU64::new(0)),
+            holds: AtomicU64::new(0),
+            given_up: AtomicBool::new(false),
             gone: watch::channel(false).0,
         })
     }
@@ -352,6 +372,35 @@ impl Connection {
     async fn answers_a_ping(&self, patience: Duration) -> bool {
         let answered = tokio::time::timeout(patience, self.handle.send_ping()).await;
         matches!(answered, Ok(Ok(()))) && !self.handle.is_closed()
+    }
+
+    pub(crate) fn hold(&self) -> Held<'_> {
+        Held::counted(&self.holds)
+    }
+
+    pub(crate) fn is_held(&self) -> bool {
+        self.holds.load(Ordering::SeqCst) > 0
+    }
+
+    pub(crate) fn give_up(&self) {
+        self.given_up.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn was_given_up(&self) -> bool {
+        self.given_up.load(Ordering::SeqCst)
+    }
+
+    pub async fn answers_now(&self) -> bool {
+        if self.is_closed() {
+            return false;
+        }
+        if self.is_held() {
+            return true;
+        }
+        let heard = self.heard.load(Ordering::SeqCst);
+        let answered = self.answers_a_ping(WAKE_PATIENCE).await;
+        let silence = judge_silence(answered, heard, self.heard.load(Ordering::SeqCst));
+        silence == Silence::Busy || (self.is_held() && !self.is_closed())
     }
 
     async fn after_silence(&self, patience: Duration) -> CoreError {
@@ -383,8 +432,22 @@ impl Connection {
         self.within(EXEC_TIMEOUT, PING_TIMEOUT, work).await
     }
 
+    pub async fn change(&self, command: &str) -> Result<ExecOutput, CoreError> {
+        let _held = self.hold();
+        self.exec(command).await
+    }
+
     pub async fn upload(&self, command: &str, data: Vec<u8>) -> Result<ExecOutput, CoreError> {
-        let work = self.exec_unbounded(command, Some(data));
+        let _held = self.hold();
+        self.exec_with_input(command, data).await
+    }
+
+    pub async fn exec_with_input(
+        &self,
+        command: &str,
+        input: Vec<u8>,
+    ) -> Result<ExecOutput, CoreError> {
+        let work = self.exec_unbounded(command, Some(input));
         self.within(UPLOAD_TIMEOUT, PING_TIMEOUT, work).await
     }
 
@@ -650,6 +713,53 @@ mod tests {
         assert!(connection.has_terminals());
         drop(reader);
         assert!(!connection.has_terminals());
+    }
+
+    #[tokio::test]
+    async fn a_link_asked_on_return_is_alive_only_when_it_answers() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        assert!(connection.answers_now().await);
+        machine.freeze();
+        assert!(!connection.answers_now().await);
+    }
+
+    #[tokio::test]
+    async fn a_link_that_carries_an_upload_is_kept_until_the_upload_ends() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        machine.hang_commands();
+        let mut upload = Box::pin(connection.upload("receive", b"image".to_vec()));
+        assert!(tokio::time::timeout(SOON, &mut upload).await.is_err());
+        machine.freeze();
+
+        assert!(connection.answers_now().await);
+        drop(upload);
+        assert!(!connection.answers_now().await);
+    }
+
+    #[tokio::test]
+    async fn a_request_that_waits_for_its_answer_keeps_no_silent_link() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        machine.hang_commands();
+        let mut request = Box::pin(connection.exec_with_input("ask", b"list".to_vec()));
+        assert!(tokio::time::timeout(SOON, &mut request).await.is_err());
+        machine.freeze();
+
+        assert!(!connection.answers_now().await);
+    }
+
+    #[tokio::test]
+    async fn a_closed_link_is_not_alive_whatever_it_was_uploading() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        machine.hang_commands();
+        let mut upload = Box::pin(connection.upload("receive", b"image".to_vec()));
+        assert!(tokio::time::timeout(SOON, &mut upload).await.is_err());
+        connection.close().await;
+
+        assert!(!connection.answers_now().await);
     }
 
     #[tokio::test]

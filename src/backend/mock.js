@@ -263,6 +263,29 @@ export function createMockBackend(search, world = {}) {
   }
 
   let endDictation = () => {}
+  const away = params.get('away')
+  const attached = new Set()
+  let openingHangs = false
+
+  function loseSilent(machineId) {
+    for (const link of attached) {
+      if (link.silent && (!machineId || link.machineId === machineId)) {
+        attached.delete(link)
+        link.handlers.onExit({ lost: true })
+      }
+    }
+  }
+
+  if (away) {
+    globalThis.document?.addEventListener('visibilitychange', () => {
+      if (globalThis.document.visibilityState === 'hidden') {
+        attached.forEach((link) => (link.silent = true))
+      } else if (away === 'cut' || away === 'hang') {
+        openingHangs = away === 'hang'
+        loseSilent()
+      }
+    })
+  }
 
   function wait() {
     return latency ? new Promise((resolve) => setTimeout(resolve, latency)) : Promise.resolve()
@@ -485,6 +508,10 @@ export function createMockBackend(search, world = {}) {
       return { ...machine }
     },
     machineReconnect: () => wait(),
+    async machineCheck(machineId) {
+      await wait()
+      loseSilent(machineId)
+    },
     settingsGet: async () => ({ ...settings }),
     async settingsLanguage(language) {
       if (!LANGUAGES.includes(language)) {
@@ -738,6 +765,10 @@ export function createMockBackend(search, world = {}) {
       sessions[machineId] = list.filter((session) => session.tabs.length > 0)
     },
     async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
+      if (openingHangs) {
+        openingHangs = false
+        return new Promise(() => {})
+      }
       const host = machines.find((item) => item.id === machineId)?.host || ''
       const drops = host.startsWith('lost') && !isBack(host)
       if (drops && dropped.has(tmuxName)) {
@@ -749,13 +780,20 @@ export function createMockBackend(search, world = {}) {
         dropped.add(tmuxName)
         setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)
       }
+      const link = { machineId, handlers, silent: false }
+      attached.add(link)
       return {
         async write(bytes) {
+          if (link.silent) {
+            return
+          }
           const echoed = Array.from(bytes, (byte) => (byte === 13 ? '\r\n> ' : byte === 127 ? '\b \b' : String.fromCharCode(byte))).join('')
           handlers.onData(textToBytes(echoed))
         },
         async resize() {},
-        async close() {}
+        async close() {
+          attached.delete(link)
+        }
       }
     }
   }

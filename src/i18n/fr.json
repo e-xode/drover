@@ -280,6 +280,8 @@
     "ended": "Ce terminal s’est arrêté et n’a pas pu être rattaché.",
     "frozen": "Cet écran est figé. Ce que vous tapez n’est pas envoyé.",
     "stillUnanswered": "Nouvel essai : toujours pas de réponse. Drover continue d’essayer.",
+    "resyncing": "Resynchronisation…",
+    "unsent": "Ce que vous avez tapé juste avant ou pendant la coupure n’est peut-être pas arrivé à la machine. Vérifiez l’écran avant de le retaper.",
     "sendingImage": "Envoi de l’image à la machine…"
   },
   "keys": {

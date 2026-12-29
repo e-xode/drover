@@ -1,7 +1,7 @@
 use russh::keys::{Algorithm, PrivateKey};
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session, VerifiedPublicKey};
-use russh::{Channel, ChannelId, ChannelOpenFailure, Pty};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use russh::{Channel, ChannelId, ChannelOpenFailure, Pty, SshId};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{copy_bidirectional, duplex};
@@ -23,7 +23,9 @@ type Terminal = (ChannelId, server::Handle);
 
 struct Mood {
     refusing_channels: AtomicBool,
-    hanging: AtomicBool,
+    answers_left: AtomicI64,
+    answer: Mutex<Vec<u8>>,
+    commands: AtomicU64,
     connections: AtomicU64,
     closed_channels: AtomicU64,
     terminals: Mutex<Vec<Terminal>>,
@@ -96,10 +98,12 @@ impl server::Handler for Visitor {
             self.mood.terminals.lock().unwrap().push(terminal);
             return Ok(());
         }
-        if self.mood.hanging.load(Ordering::SeqCst) {
+        self.mood.commands.fetch_add(1, Ordering::SeqCst);
+        if self.mood.answers_left.fetch_sub(1, Ordering::SeqCst) <= 0 {
             return Ok(());
         }
-        session.data(channel, b"done\n".to_vec())?;
+        let answer = self.mood.answer.lock().unwrap().clone();
+        session.data(channel, answer)?;
         session.exit_status_request(channel, 0)?;
         session.eof(channel)?;
         session.close(channel)
@@ -137,14 +141,25 @@ pub struct StubMachine {
 
 impl StubMachine {
     pub async fn start() -> Self {
+        Self::announcing(server::Config::default()).await
+    }
+
+    pub async fn start_windows() -> Self {
+        let mut config = server::Config::default();
+        config.server_id = SshId::Standard("SSH-2.0-OpenSSH_for_Windows_9.5".into());
+        Self::announcing(config).await
+    }
+
+    async fn announcing(mut config: server::Config) -> Self {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let host_key = key.public_key().to_openssh().unwrap();
-        let mut config = server::Config::default();
         config.keys = vec![key];
         let config = Arc::new(config);
         let mood = Arc::new(Mood {
             refusing_channels: AtomicBool::new(false),
-            hanging: AtomicBool::new(false),
+            answers_left: AtomicI64::new(i64::MAX),
+            answer: Mutex::new(b"done\n".to_vec()),
+            commands: AtomicU64::new(0),
             connections: AtomicU64::new(0),
             closed_channels: AtomicU64::new(0),
             terminals: Mutex::new(Vec::new()),
@@ -185,7 +200,19 @@ impl StubMachine {
     }
 
     pub fn hang_commands(&self) {
-        self.mood.hanging.store(true, Ordering::SeqCst);
+        self.hang_after(0);
+    }
+
+    pub fn hang_after(&self, answers: i64) {
+        self.mood.answers_left.store(answers, Ordering::SeqCst);
+    }
+
+    pub fn answer_with(&self, text: &str) {
+        *self.mood.answer.lock().unwrap() = text.as_bytes().to_vec();
+    }
+
+    pub fn commands(&self) -> u64 {
+        self.mood.commands.load(Ordering::SeqCst)
     }
 
     pub fn freeze(&self) {

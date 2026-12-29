@@ -9,7 +9,7 @@ import { usePulseWhile } from '../shared/usePulse'
 import { demo } from '../shared/demo'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
 import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
-import { afterAsked, afterExit, attemptsAfter, exitCause, mayPass, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
+import { afterAsked, afterExit, afterReturn, afterStall, attemptsAfter, boundWait, exitCause, isTyped, mayBeUnsent, mayPass, openingState, reattachPlan, reattaches, stillAttached, veilOf, within } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
 import { statusReportHandler } from '../shared/statusReport'
@@ -48,7 +48,14 @@ const host = ref(null)
 const veilBox = ref(null)
 const state = ref('connecting')
 const cause = ref('')
-const veil = computed(() => veilOf(state.value, cause.value, fleet.status[props.machineId]?.error?.code))
+const asked = ref(false)
+const redrawing = ref(false)
+const veil = computed(() => {
+  if (redrawing.value) {
+    return { calm: true, immediate: asked.value }
+  }
+  return veilOf(state.value, cause.value, fleet.status[props.machineId], asked.value)
+})
 const unanswered = ref(false)
 const stillUnanswered = computed(() => unanswered.value && mayPass(cause.value) && fleet.status[props.machineId]?.state !== 'ok')
 const ctrlArmed = ref(false)
@@ -57,7 +64,7 @@ const statusError = ref('')
 const offered = ref(null)
 const received = ref(false)
 const spot = shallowRef(null)
-usePulseWhile('loading', () => props.active && !received.value && !veil.value)
+usePulseWhile('loading', () => props.active && (veil.value ? veil.value.calm : !received.value))
 
 let terminal = null
 let fit = null
@@ -78,10 +85,23 @@ let selection = null
 let touchScroll = null
 let spotWatcher = null
 let links = null
+let wroteAt = 0
+let heardAt = 0
+let droppedAt = 0
+let cut = {}
+let relisting = false
+let redrawn = null
+let resumesAtAsk = 0
+const boundAsked = boundWait(askedTooLong)
 
 function send(text) {
   if (connection) {
     outgoing.push(textToBytes(text))
+    if (isTyped(text)) {
+      wroteAt = Date.now()
+    }
+  } else if (veil.value && isTyped(text)) {
+    droppedAt = Date.now()
   }
 }
 
@@ -107,6 +127,68 @@ function onInput(text) {
 function showContent() {
   received.value = true
   emit('settled')
+}
+
+function endRedraw() {
+  redrawing.value = false
+  asked.value = false
+  redrawn?.()
+  redrawn = null
+}
+
+function noteCut() {
+  cut = { wroteAt, heardAt, leftAt: fleet.leftAt, now: Date.now() }
+}
+
+function giveUp(resumesBefore) {
+  const next = afterStall(fleet.resumes !== resumesBefore)
+  clearTimeout(retryTimer)
+  asked.value = false
+  cause.value = next.cause
+  state.value = next.state
+  emit('settled')
+  if (next.attach) {
+    connect()
+  }
+}
+
+function dropSilent() {
+  const silent = connection
+  noteCut()
+  connection = null
+  attachedAt = null
+  ctrlArmed.value = false
+  grid.detached()
+  endRedraw()
+  silent.close().catch((err) => console.error(err))
+}
+
+function boundRedraw(opened) {
+  const resumesBefore = fleet.resumes
+  within(new Promise((resolve) => (redrawn = resolve))).catch((err) => {
+    console.error(err)
+    if (!disposed && connection === opened) {
+      dropSilent()
+      giveUp(resumesBefore)
+    }
+  })
+}
+
+function askedTooLong() {
+  unanswered.value = true
+  if (redrawing.value) {
+    dropSilent()
+  }
+  giveUp(resumesAtAsk)
+}
+
+function tellWhatMayBeUnsent() {
+  if (mayBeUnsent({ ...cut, droppedAt })) {
+    statusError.value = 'terminal.unsent'
+  }
+  cut = {}
+  wroteAt = 0
+  droppedAt = 0
 }
 
 function copyWhenShown(text) {
@@ -279,25 +361,34 @@ function follow(next) {
 async function onExit({ failure = null, lost = false } = {}) {
   connection = null
   ctrlArmed.value = false
+  endRedraw()
   grid.detached()
   if (disposed) {
     return
   }
   emit('settled')
+  if (lost && attachedAt !== null) {
+    noteCut()
+  }
   attempts = attemptsAfter(attempts, attachedAt === null ? 0 : Date.now() - attachedAt)
   attachedAt = null
   cause.value = exitCause({ lost, failure })
   state.value = afterExit({ lost, failure, stopped: false, attempts: 0 }).state
+  if (document.visibilityState === 'hidden' && state.value === 'lost' && !stopsRetrying(failure)) {
+    return
+  }
   if (lost) {
     actions.linkLost(props.machineId)
   }
+  relisting = true
   await actions.refreshSessions(props.machineId)
+  relisting = false
   if (disposed || connection || opening || state.value === 'reconnecting') {
     return
   }
   const status = fleet.status[props.machineId]
   const stopped = stopsRetrying(failure) || stopsTab(status?.error || status?.needs, props.tab)
-  follow(afterExit({ lost, failure, stopped, attempts }))
+  follow(afterExit({ lost, failure, stopped, attempts, reachable: status?.state === 'ok' }))
 }
 
 async function connect() {
@@ -311,11 +402,22 @@ async function connect() {
   let opened = null
   let failure = null
   let lost = false
-  const asked = grid.current()
+  let drawn = false
+  let abandoned = false
+  const size = grid.current()
+  const resumesBefore = fleet.resumes
   try {
-    opened = await backend.terminalOpen(props.machineId, props.tab.tmuxName, asked.cols, asked.rows, {
+    const attempt = backend.terminalOpen(props.machineId, props.tab.tmuxName, size.cols, size.rows, {
       onData(bytes) {
+        if (abandoned) {
+          return
+        }
         terminal.write(bytes)
+        drawn = true
+        heardAt = Date.now()
+        if (redrawing.value) {
+          endRedraw()
+        }
         if (!received.value) {
           showContent()
         }
@@ -328,12 +430,20 @@ async function connect() {
         }
       }
     })
+    opened = await within(attempt, (late) => late.close())
   } catch (err) {
     console.error(err)
     ended = true
     failure = err
   }
   opening = false
+  if (failure?.stalled) {
+    abandoned = true
+    if (!disposed) {
+      giveUp(resumesBefore)
+    }
+    return
+  }
   if (disposed || ended) {
     if (opened) {
       opened.close().catch((err) => console.error(err))
@@ -345,10 +455,17 @@ async function connect() {
   }
   connection = opened
   outgoing = createWriteQueue((bytes) => opened.write(bytes))
-  grid.attached(asked, (cols, rows) => opened.resize(cols, rows))
+  grid.attached(size, (cols, rows) => opened.resize(cols, rows))
   const held = Boolean(veilBox.value?.contains(document.activeElement))
+  redrawing.value = openingState(state.value) === 'reconnecting' && !drawn
+  if (redrawing.value) {
+    boundRedraw(opened)
+  } else {
+    asked.value = false
+  }
   state.value = 'attached'
   unanswered.value = false
+  tellWhatMayBeUnsent()
   attachedAt = Date.now()
   resize()
   followFrame()
@@ -365,25 +482,32 @@ function pause(duration) {
 async function reconnectNow() {
   attempts = 0
   clearTimeout(retryTimer)
+  resumesAtAsk = fleet.resumes
+  asked.value = true
   state.value = 'reconnecting'
   veilBox.value?.focus()
   await Promise.all([actions.reconnect(props.machineId), pause(RETRY_SHOWN_MS)])
-  if (disposed) {
+  const taken = disposed || Boolean(connection) || opening
+  const next = afterAsked({ taken, status: fleet.status[props.machineId], tab: props.tab })
+  if (!next) {
     return
   }
-  const status = fleet.status[props.machineId]
-  const missed = afterAsked(status, stopsTab(status?.error, props.tab))
-  if (!missed) {
+  if (next.attach) {
     connect()
     return
   }
-  cause.value = missed.cause
+  asked.value = false
+  cause.value = next.cause
   unanswered.value = true
-  follow(missed)
+  follow(next)
+}
+
+function coversTheTerminal() {
+  return Boolean(veil.value && !veil.value.calm)
 }
 
 function focus() {
-  focusTerminal(veil.value ? veilBox.value : terminal)
+  focusTerminal(coversTheTerminal() ? veilBox.value : terminal)
 }
 
 function type() {
@@ -485,19 +609,39 @@ watch(
 
 watch([() => props.tab.kind, () => props.tab.engine], () => spotWatcher?.refresh())
 
+watch(asked, boundAsked)
+
+watch(coversTheTerminal, (covers) => {
+  if (covers) {
+    holdFocus()
+  }
+})
+
 watch(
-  () => Boolean(veil.value),
-  (veiled) => {
-    if (veiled) {
-      holdFocus()
+  () => fleet.resumes,
+  () => {
+    const taken = Boolean(connection) || opening
+    const next = afterReturn({ veiled: Boolean(veil.value), taken, status: fleet.status[props.machineId], tab: props.tab })
+    if (!next) {
+      return
     }
+    clearTimeout(retryTimer)
+    unanswered.value = false
+    if (next.attach) {
+      attempts = 0
+      connect()
+      return
+    }
+    asked.value = false
+    cause.value = next.cause
+    state.value = next.state
   }
 )
 
 watch(
   () => fleet.status[props.machineId]?.state,
   (now, before) => {
-    if (reattaches(state.value, before, now)) {
+    if (!relisting && reattaches(state.value, before, now)) {
       const plan = reattachPlan()
       clearTimeout(retryTimer)
       attempts = plan.attempts
@@ -517,6 +661,8 @@ watch(
 
 onBeforeUnmount(() => {
   disposed = true
+  redrawn?.()
+  boundAsked(false)
   clearTimeout(retryTimer)
   clearTimeout(resizeTimer)
   observer?.disconnect()
@@ -582,8 +728,19 @@ defineExpose({
     <div v-else-if="state === 'connecting' || state === 'ended'" class="terminal-pane__status" role="status">
       <span>{{ t('terminal.connecting') }}</span>
     </div>
-    <div v-if="veil" ref="veilBox" class="terminal-pane__veil" tabindex="-1" role="alert">
-      <div class="terminal-pane__lost">
+    <div
+      v-if="veil"
+      ref="veilBox"
+      class="terminal-pane__veil"
+      :class="{ 'terminal-pane__veil--calm': veil.calm, 'terminal-pane__veil--immediate': veil.immediate }"
+      tabindex="-1"
+      :role="veil.calm ? 'status' : 'alert'"
+    >
+      <div v-if="veil.calm" class="terminal-pane__resync">
+        <AppIcon name="loading" large />
+        <span>{{ t('terminal.resyncing') }}</span>
+      </div>
+      <div v-else class="terminal-pane__lost">
         <p class="terminal-pane__reason">{{ t(veil.message) }}</p>
         <p v-if="stillUnanswered" class="terminal-pane__unanswered">{{ t('terminal.stillUnanswered') }}</p>
         <p class="terminal-pane__frozen">{{ t('terminal.frozen') }}</p>
