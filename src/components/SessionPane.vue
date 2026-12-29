@@ -5,7 +5,7 @@ import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
 import { openTabs } from '../shared/kept'
 import { tabLabel } from '../shared/names'
-import { stateLabelKey, tabState, waitingCount } from '../shared/states'
+import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
@@ -159,7 +159,7 @@ async function stop(tab) {
             @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
             @dblclick="renaming = tab.tmuxName"
           >
-            <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" />
+            <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" :finished="finishedTabs(fleet, machine.id, [tab])" />
             <span class="tab__title">{{ label(tab) }}</span>
           </button>
           <button class="tab__close" type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
