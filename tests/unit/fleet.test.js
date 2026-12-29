@@ -4,7 +4,8 @@ import { createMockBackend } from '../../src/backend/mock'
 import { errorKey, normalizeError } from '../../src/shared/errors'
 import { readHidden } from '../../src/shared/hidden'
 import { IMPORT_KEY } from '../../src/shared/keys'
-import { createFleetActions } from '../../src/stores/fleet'
+import { DEFAULT_NOTICES } from '../../src/shared/notices'
+import { createFleetActions, fleet } from '../../src/stores/fleet'
 
 function memory() {
   const values = new Map()
@@ -29,7 +30,10 @@ function setup(search = '', storage = undefined) {
     activeTab: {},
     seen: {},
     hidden: readHidden(storage),
-    peeked: []
+    peeked: [],
+    quiet: [],
+    noticeSettings: DEFAULT_NOTICES,
+    notices: []
   })
   const api = createMockBackend(search)
   return { state, api, actions: createFleetActions(api, state, storage) }
@@ -1043,5 +1047,104 @@ describe('keys under the screen lock of a phone', () => {
     const { api } = setup('?phone=lock&key=locked&storage=passphrase&move=fail', memory())
     const opened = await api.keyUnlock('preview-passphrase')
     expect(opened).toMatchObject({ state: 'ready', moveFailed: true, needsPassphrase: true, deviceLock: false })
+  })
+})
+
+describe('the order of the tabs of a session', () => {
+  async function opened(search = '') {
+    const { state, api, actions } = setup(search, memory())
+    await actions.start()
+    await actions.refreshSessions('m1')
+    const names = () => state.sessions.m1.find((session) => session.name === 'api').tabs.map((tab) => tab.tmuxName)
+    return { state, api, actions, names }
+  }
+
+  it('is shown at once and read back from the machine', async () => {
+    const { actions, names } = await opened()
+    const [first, second] = names()
+    const saving = actions.orderTabs('m1', 'api', [second, first])
+    expect(names()).toEqual([second, first])
+    await saving
+    expect(names()).toEqual([second, first])
+  })
+
+  it('comes back when the machine refuses it', async () => {
+    const { api, actions, names } = await opened()
+    const before = names()
+    api.tabsOrder = async () => Promise.reject({ code: 'machine_busy' })
+    await expect(actions.orderTabs('m1', 'api', [...before].reverse())).rejects.toMatchObject({ code: 'machine_busy' })
+    expect(names()).toEqual(before)
+  })
+
+  it('writes two quick moves one after the other and keeps the last', async () => {
+    const { api, actions, names } = await opened()
+    const [first, second] = names()
+    const writes = counted(api, 'tabsOrder')
+    const forth = actions.orderTabs('m1', 'api', [second, first])
+    const back = actions.orderTabs('m1', 'api', [first, second])
+    await Promise.all([forth, back])
+    expect(writes.map((call) => call[2])).toEqual([
+      [second, first],
+      [first, second]
+    ])
+    expect(names()).toEqual([first, second])
+  })
+
+  it('holds while a list read before the write comes in', async () => {
+    const { api, actions, names } = await opened()
+    const [first, second] = names()
+    let release
+    const held = api.tabsOrder
+    api.tabsOrder = async (...args) => {
+      await new Promise((resolve) => {
+        release = resolve
+      })
+      return held(...args)
+    }
+    const saving = actions.orderTabs('m1', 'api', [second, first])
+    await actions.refreshSessions('m1')
+    expect(names()).toEqual([second, first])
+    release()
+    await saving
+    expect(names()).toEqual([second, first])
+  })
+})
+
+describe('a status report seen in a terminal', () => {
+  it('reads the sessions of that machine at once, then at most once a second', async () => {
+    vi.useFakeTimers()
+    let time = 10000
+    const state = reactive({ ...fleet, machines: [{ id: 'm1' }], sessions: {}, windows: {}, status: { m1: { state: 'ok' } } })
+    const sessionsList = vi.fn(async () => ({ sessions: [] }))
+    const actions = createFleetActions({ sessionsList }, state, memory(), () => time)
+    const listed = () => sessionsList.mock.calls.length
+    const pass = async (ms) => {
+      time += ms
+      await vi.advanceTimersByTimeAsync(ms)
+    }
+    actions.stateReported('m1')
+    actions.stateReported('m1')
+    await pass(0)
+    const first = listed()
+    actions.stateReported('m1')
+    actions.stateReported('m1')
+    await pass(999)
+    expect(listed()).toBe(first)
+    await pass(1)
+    expect(listed()).toBe(first + 1)
+    await pass(5000)
+    expect([first, listed(), vi.getTimerCount()]).toEqual([1, 2, 0])
+    actions.stateReported('gone')
+    await pass(0)
+    expect(listed()).toBe(2)
+    vi.stubGlobal('document', { visibilityState: 'hidden' })
+    actions.stateReported('m1')
+    await pass(1000)
+    vi.unstubAllGlobals()
+    state.status.m1 = { state: 'error', error: { code: 'auth_failed' } }
+    actions.stateReported('m1')
+    await pass(1000)
+    expect(listed()).toBe(2)
+    vi.useRealTimers()
   })
 })

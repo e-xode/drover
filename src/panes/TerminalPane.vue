@@ -7,21 +7,26 @@ import { backend } from '../backend'
 import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../shared/clipboard'
 import { usePulseWhile } from '../shared/usePulse'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
-import { focusTerminal } from '../shared/focus'
+import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
-import { controlByte, textToBytes } from '../shared/bytes'
+import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
+import { statusReportHandler } from '../shared/statusReport'
+import { oneLine } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import AppIcon from '../components/AppIcon.vue'
 import { actions, fleet } from '../stores/fleet'
+import { createComposition } from './composition'
 import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
 import { createPaneGrid } from './paneGrid'
 import { terminalOptions, themeOptions } from './terminalOptions'
+import { createTouchScroll } from './touchScroll'
 
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
 const CLIPBOARD_REQUEST = 52
+const STATUS_REPORT = 7501
 
 const props = defineProps({
   machineId: { type: String, required: true },
@@ -55,7 +60,9 @@ let outgoing = null
 let grid = null
 let resizeTimer = null
 let gpu = null
+let composition = null
 let selection = null
+let touchScroll = null
 
 function send(text) {
   if (connection) {
@@ -63,16 +70,23 @@ function send(text) {
   }
 }
 
-function onInput(text) {
-  if (ctrlArmed.value) {
-    ctrlArmed.value = false
-    const control = controlByte(text)
-    if (control) {
-      send(control)
-      return
-    }
+function takeControl(text) {
+  if (!ctrlArmed.value || text.startsWith('\x1b')) {
+    return false
   }
-  send(text)
+  ctrlArmed.value = false
+  const control = controlByte(text)
+  if (control) {
+    send(control)
+    return true
+  }
+  return isOneCharacter(text)
+}
+
+function onInput(text) {
+  if (!takeControl(text)) {
+    send(text)
+  }
 }
 
 function showContent() {
@@ -174,6 +188,7 @@ async function show() {
     return
   }
   resizeShown()
+  muteKeyboard(terminal.textarea)
   focus()
   start()
 }
@@ -290,6 +305,27 @@ function focus() {
   focusTerminal(veil.value ? veilBox.value : terminal)
 }
 
+function type() {
+  if (touchScroll?.consumeDrag()) {
+    return
+  }
+  unmuteKeyboard(terminal?.textarea)
+  focus()
+}
+
+function submit(text, { enter }) {
+  if (!isAttached()) {
+    return false
+  }
+  composition?.finish()
+  ctrlArmed.value = false
+  terminal.paste(enter || terminal.modes.bracketedPasteMode ? text : oneLine(text))
+  if (enter) {
+    send('\r')
+  }
+  return true
+}
+
 async function holdFocus() {
   await nextTick()
   if (props.active && host.value?.contains(document.activeElement)) {
@@ -302,11 +338,14 @@ onMounted(() => {
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)
+  touchScroll = createTouchScroll(terminal)
+  composition = createComposition(terminal, { coarse: window.matchMedia('(pointer: coarse)').matches, intercept: takeControl })
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
   selection = selectionCopier(terminal, copyWhenShown)
   terminal.onSelectionChange(selection.changed)
   window.addEventListener('mouseup', onPointerReleased)
+  terminal.parser.registerOscHandler(STATUS_REPORT, statusReportHandler(() => actions.stateReported(props.machineId)))
   terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
   grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize })
@@ -333,6 +372,8 @@ watch(
   () => props.active,
   async (active) => {
     if (!active) {
+      ctrlArmed.value = false
+      touchScroll.stop()
       terminal.blur()
       gpu.release()
       return
@@ -389,15 +430,33 @@ onBeforeUnmount(() => {
       .catch((err) => console.error(err))
   }
   gpu?.release()
+  composition?.dispose()
+  touchScroll?.dispose()
   terminal?.dispose()
 })
 
 defineExpose({
-  sendKey: send,
+  sendKey(sequence) {
+    composition?.finish()
+    ctrlArmed.value = false
+    send(sequence)
+  },
   armCtrl() {
     ctrlArmed.value = isAttached() && !ctrlArmed.value
-    focus()
+    if (ctrlArmed.value) {
+      leaveTextField()
+    }
   },
+  openKeyboard() {
+    unmuteKeyboard(terminal.textarea)
+    terminal.blur()
+    terminal.focus()
+  },
+  disarmCtrl() {
+    ctrlArmed.value = false
+  },
+  submit,
+  attached: computed(() => state.value === 'attached'),
   ctrlArmed,
   focus
 })
@@ -405,7 +464,7 @@ defineExpose({
 
 <template>
   <div class="terminal-pane">
-    <div ref="host" class="terminal-pane__screen" @click="focus"></div>
+    <div ref="host" class="terminal-pane__screen" @click="type"></div>
     <div v-if="state === 'attached' && (sendingImage || imageError)" class="terminal-pane__status" role="status">
       <span v-if="sendingImage">{{ t('terminal.sendingImage') }}</span>
       <template v-else>

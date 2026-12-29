@@ -541,7 +541,10 @@ longer reaches the remote program as a control character.
 
 `src/panes/index.js` returns the component that displays a tab. Contract: props `machineId`, `tab`
 (`tmuxName`, `kind`, `index`), `active`; optional exposed methods `sendKey(sequence)`, `armCtrl()`,
-`ctrlArmed`, used by the touch key bar. `TerminalPane` shows the real program through xterm.js. A
+`disarmCtrl()`, `openKeyboard()`, `ctrlArmed`, used by the touch key bar, and
+`submit(text, { enter })` and `attached`, used by the input line of a touch screen. That line pastes the text as one paste, then presses Enter, except
+when the tab's state is waiting; it grows over the terminal without changing its size.
+`TerminalPane` shows the real program through xterm.js. A
 future conversation view replaces the entry for a kind without touching the rest.
 
 What `TerminalPane` does for fluidity and for the processor:

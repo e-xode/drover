@@ -2,14 +2,20 @@
 import AppIcon from './AppIcon.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useBackLayer } from '../shared/useBackLayer'
 
-defineProps({
+const props = defineProps({
   title: { type: String, required: true },
   dismissible: { type: Boolean, default: true }
 })
 const emit = defineEmits(['close'])
 const { t } = useI18n()
 const body = ref(null)
+
+useBackLayer(
+  () => props.dismissible,
+  () => emit('close')
+)
 
 function onKeydown(event) {
   if (event.key === 'Escape') {

@@ -84,9 +84,25 @@ function finished(item) {
   return item.state?.name === 'working' ? inState('done', '', FINISHED_SINCE, item) : { ...item }
 }
 
+const NOTICED_SINCE = 4000
+
+function noticed(params) {
+  const steps = (params.get('notice') || '').split(',').filter(Boolean)
+  return steps.map((step, index) => {
+    const [session, name, kind, read] = step.split(':')
+    return { session, name, kind, read: Number(read) || 2, since: NOTICED_SINCE + index }
+  })
+}
+
+function withNotices(steps, read, session) {
+  const last = steps.filter((step) => step.session === session.name && step.read <= read).pop()
+  return last ? { ...session, tabs: session.tabs.map((item, index) => (index === 0 ? inState(last.name, last.kind, last.since, item) : item)) } : session
+}
+
 const LANGUAGES = ['auto', 'en', 'fr']
 const LOST_AFTER_MS = 600
 const LOST_LISTINGS = 3
+const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relance les tests puis montre-moi le diff' }
 
 function linkSessions() {
   return [
@@ -166,9 +182,15 @@ export function createMockBackend(search) {
   const latency = Number(params.get('latency') || 0)
   const tested = new Map()
   const reads = new Map()
+  const notices = noticed(params)
 
   if (params.has('states') && machines.length) {
     everyState(machines, sessions)
+  }
+
+  if (params.has('now') && machines.length) {
+    const [name, kind] = params.get('now').split(':')
+    sessions.m1[0].tabs[0] = inState(name, kind, 1001, sessions.m1[0].tabs[0])
   }
 
   if (params.has('agents') && machines.length) {
@@ -515,6 +537,18 @@ export function createMockBackend(search) {
       return { ...machines.find((machine) => machine.id === machineId) }
     },
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
+    dictates: () => params.get('dictate') !== 'off',
+    async dictate(language) {
+      await wait()
+      const outcome = params.get('dictate')
+      if (outcome === 'unavailable') {
+        return fail('dictation_unavailable')
+      }
+      if (outcome === 'fail') {
+        return fail('dictation_failed')
+      }
+      return outcome === 'cancel' ? null : (DICTATED[language] || DICTATED.en)
+    },
     windowFullscreen: async () => {},
     async engineInstall(machineId) {
       await wait()
@@ -571,7 +605,7 @@ export function createMockBackend(search) {
       reads.set(machineId, (reads.get(machineId) || 0) + 1)
       const read = params.has('finish') && reads.get(machineId) > 1 ? finished : (item) => ({ ...item })
       return {
-        sessions: (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map(read) })),
+        sessions: (sessions[machineId] || []).map((session) => withNotices(notices, reads.get(machineId), { ...session, tabs: session.tabs.map(read) })),
         engine: code ? { code, message: code } : null,
         outdated: isOutdated(host),
         windowsBuild: host.startsWith('windows') ? 26100 : null
@@ -586,6 +620,16 @@ export function createMockBackend(search) {
         return fail(hidesSessions(machineId))
       }
       sessions[machineId] = inOrder(sessions[machineId] || [], names, 'name')
+    },
+    async tabsOrder(machineId, session, names) {
+      if (hidesSessions(machineId)) {
+        return fail(hidesSessions(machineId))
+      }
+      const target = (sessions[machineId] || []).find((item) => item.name === session)
+      if (!target) {
+        return fail('invalid_input')
+      }
+      target.tabs = inOrder(target.tabs, names, 'tmuxName')
     },
     async machineRename(machineId, label) {
       const machine = machines.find((item) => item.id === machineId)

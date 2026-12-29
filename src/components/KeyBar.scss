@@ -3,16 +3,15 @@
 .key-bar {
   display: none;
   gap: $space-1;
-  padding: $space-1 $space-2 0;
+  padding: $space-1 $space-1 0;
   border-top: 1px solid $color-border;
   background: $color-surface;
-  overflow-x: scroll;
 
   &__key {
-    flex: 1 0 auto;
-    min-width: $touch-target;
+    flex: 1 1 0;
+    min-width: 0;
     min-height: $touch-target;
-    padding: 0 $space-2;
+    padding: 0;
     border: 1px solid $color-border;
     border-radius: $radius-small;
     background: $color-surface-raised;
@@ -21,7 +20,9 @@
 
     &--armed {
       border-color: $color-accent;
-      color: $color-accent;
+      background: $color-accent;
+      color: $color-accent-contrast;
+      font-weight: 600;
     }
   }
 }

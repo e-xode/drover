@@ -23,3 +23,9 @@ export function keepFindBarClosed(event) {
     event.preventDefault()
   }
 }
+
+const MOVE_STEPS = { ArrowLeft: -1, ArrowRight: 1 }
+
+export function moveStep({ key, ctrlKey, altKey, metaKey, shiftKey }) {
+  return altKey && !ctrlKey && !metaKey && !shiftKey ? MOVE_STEPS[key] || 0 : 0
+}

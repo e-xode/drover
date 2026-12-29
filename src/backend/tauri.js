@@ -66,6 +66,8 @@ export function createTauriBackend() {
     machineRemove: (machineId) => invoke('machine_remove', { machineId }),
     machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),
+    dictates: () => /\bAndroid\b/.test(globalThis.navigator?.userAgent || ''),
+    dictate: (language) => invoke('dictate', { language }),
     windowFullscreen: (on) => invoke('window_fullscreen', { on }),
     engineInstall: (machineId) => invoke('engine_install', { machineId }),
     engineUpdate: (machineId) => invoke('engine_update', { machineId }),
@@ -76,6 +78,7 @@ export function createTauriBackend() {
     sessionRename: (machineId, session, name) => invoke('session_rename', { machineId, session, name }),
     machinesOrder: (ids) => invoke('machines_order', { ids }),
     sessionsOrder: (machineId, names) => invoke('sessions_order', { machineId, names }),
+    tabsOrder: (machineId, session, names) => invoke('tabs_order', { machineId, session, names }),
     sessionCreate: (machineId, cols, rows) => invoke('session_create', { machineId, cols, rows }),
     tabCreate: (machineId, session, kind, fromTab, cols, rows) =>
       invoke('tab_create', { machineId, session, kind, fromTab: fromTab || null, cols, rows }),

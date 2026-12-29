@@ -326,6 +326,68 @@ async fn key_pick_drop(drover: Shared<'_>) -> Result<(), CoreError> {
     drover.key_pick_drop()
 }
 
+#[cfg(target_os = "android")]
+const ANDROID_PACKAGE: &str = "net.e_xode.drover";
+
+#[cfg(target_os = "android")]
+struct Dictation(tauri::plugin::PluginHandle<tauri::Wry>);
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct DictationAsked {
+    language: Language,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct Dictated {
+    text: Option<String>,
+}
+
+#[cfg(target_os = "android")]
+fn dictation() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("dictation")
+        .setup(|app, api| {
+            let handle = api.register_android_plugin(ANDROID_PACKAGE, "DictationPlugin")?;
+            app.manage(Dictation(handle));
+            Ok(())
+        })
+        .build()
+}
+
+#[cfg(target_os = "android")]
+async fn hear(webview: tauri::Webview, language: Language) -> Result<Option<String>, CoreError> {
+    use tauri::plugin::mobile::PluginInvokeError;
+    webview
+        .state::<Dictation>()
+        .0
+        .run_mobile_plugin_with_webview_async::<Dictated>(
+            &webview,
+            "dictate",
+            DictationAsked { language },
+        )
+        .await
+        .map(|dictated| dictated.text)
+        .map_err(|err| match err {
+            PluginInvokeError::InvokeRejected(refused)
+                if refused.code.as_deref() == Some("unavailable") =>
+            {
+                CoreError::DictationUnavailable
+            }
+            _ => CoreError::DictationFailed,
+        })
+}
+
+#[cfg(not(target_os = "android"))]
+async fn hear(_webview: tauri::Webview, _language: Language) -> Result<Option<String>, CoreError> {
+    Err(CoreError::InvalidInput("dictate".to_string()))
+}
+
+#[tauri::command]
+async fn dictate(webview: tauri::Webview, language: Language) -> Result<Option<String>, CoreError> {
+    hear(webview, language).await
+}
+
 #[tauri::command]
 async fn key_status(drover: Shared<'_>) -> Result<KeyStatus, CoreError> {
     let drover = drover.inner().clone();
@@ -589,6 +651,16 @@ async fn sessions_order(
 }
 
 #[tauri::command]
+async fn tabs_order(
+    drover: Shared<'_>,
+    machine_id: String,
+    session: String,
+    names: Vec<String>,
+) -> Result<(), CoreError> {
+    drover.tabs_order(&machine_id, &session, &names).await
+}
+
+#[tauri::command]
 async fn session_rename(
     drover: Shared<'_>,
     machine_id: String,
@@ -728,7 +800,8 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_biometric::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(dictation());
     builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -773,6 +846,7 @@ pub fn run() {
             machine_rename,
             machines_order,
             sessions_order,
+            tabs_order,
             session_rename,
             session_create,
             tab_create,
@@ -781,6 +855,7 @@ pub fn run() {
             terminal_open,
             terminal_write,
             image_upload,
+            dictate,
             window_fullscreen,
             terminal_resize,
             terminal_close

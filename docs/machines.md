@@ -46,6 +46,7 @@ for ten minutes, so that the machine does not block your device.
 ## Everyday gestures
 
 - **F11** gives Drover the whole screen, on a computer.
+- **Drag a finger on a terminal** to scroll it, and flick to keep it going, on a touch screen.
 - **Paste an image** and it is copied to the machine, with its path typed for you (not yet on a
   Windows machine).
 - **Ctrl+Backspace** erases a word.

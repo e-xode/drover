@@ -93,7 +93,12 @@ MANIFEST_DUMP="$("$BUILD_TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "$
 echo "$MANIFEST_DUMP" | grep -E 'android:allowBackup\(0x[0-9a-f]+\)=false' || fail "the package allows system backup."
 echo "$MANIFEST_DUMP" | grep -E 'android:fullBackupContent\(0x[0-9a-f]+\)=false' || fail "the package has no full-backup exclusion."
 echo "$MANIFEST_DUMP" | grep -E 'android:dataExtractionRules\(0x[0-9a-f]+\)=@0x[0-9a-f]+' || fail "the package has no data extraction rules."
+echo "$MANIFEST_DUMP" | grep -E 'android:windowSoftInputMode\(0x[0-9a-f]+\)=(\(type 0x11\))?(0x0*10|16)\b' || fail "the activity does not resize above the keyboard."
 "$BUILD_TOOLS/aapt2" dump resources "$OUTPUT" | grep -m1 'xml/data_extraction_rules' || fail "the data extraction rules are not in the package."
+
+say "Checking that the package carries the dictation plugin"
+PLUGIN_FOUND="$(unzip -p "$OUTPUT" 'classes*.dex' | grep -a -c -F 'Lnet/e_xode/drover/DictationPlugin;' || true)"
+[ "$PLUGIN_FOUND" -gt 0 ] || fail "the package does not carry the dictation plugin: it would not start."
 
 say "Checking that the package targets Android API $TARGET_SDK"
 "$BUILD_TOOLS/aapt2" dump badging "$OUTPUT" | grep -x "targetSdkVersion:'$TARGET_SDK'" || fail "the package does not target API $TARGET_SDK."

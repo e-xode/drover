@@ -76,6 +76,30 @@ impl KeyShelf for MemoryShelf {
 type Captured = Arc<Mutex<Vec<u8>>>;
 type Flag = Arc<Mutex<bool>>;
 
+async fn tabs_of(drover: &Drover, machine: &str, session: &str) -> Vec<String> {
+    sessions_of(drover, machine)
+        .await
+        .into_iter()
+        .find(|known| known.name == session)
+        .map(|known| known.tabs.into_iter().map(|tab| tab.tmux_name).collect())
+        .unwrap_or_default()
+}
+
+async fn a_tab_is_moved_and_read_back(
+    writer: &Drover,
+    reader: &Drover,
+    machine: &str,
+    session: &str,
+) {
+    let before = tabs_of(writer, machine, session).await;
+    assert!(before.len() > 1, "{before:?}");
+    let wanted: Vec<String> = before.iter().rev().cloned().collect();
+    writer.tabs_order(machine, session, &wanted).await.unwrap();
+    assert_eq!(tabs_of(reader, machine, session).await, wanted);
+    writer.tabs_order(machine, session, &before).await.unwrap();
+    assert_eq!(tabs_of(reader, machine, session).await, before);
+}
+
 fn collector() -> (TerminalSink, Captured, Flag) {
     let bytes = Arc::new(Mutex::new(Vec::new()));
     let exited = Arc::new(Mutex::new(false));
@@ -370,7 +394,10 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     };
     assert_eq!(
         placed(reader.sessions_list(&machine.id).await.unwrap().sessions),
-        [("demo".to_string(), Some(1)), (other.name.clone(), Some(2))]
+        [
+            ("demo".to_string(), Some(1000)),
+            (other.name.clone(), Some(2000))
+        ]
     );
     fresh
         .session_rename(&machine.id, &other.name, "alpha")
@@ -387,8 +414,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     assert_eq!(
         placed(reader.sessions_list(&machine.id).await.unwrap().sessions),
         [
-            ("demo".to_string(), Some(1)),
-            ("alpha".to_string(), Some(2))
+            ("demo".to_string(), Some(1000)),
+            ("alpha".to_string(), Some(2000))
         ]
     );
     for title in [
@@ -408,7 +435,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             .find(|session| session.name == "alpha")
             .unwrap();
         assert_eq!(alpha.tabs[0].title, title);
-        assert_eq!(alpha.order, Some(2));
+        assert_eq!(alpha.order, Some(2000));
     }
     fresh.tab_kill(&machine.id, &added.tmux_name).await.unwrap();
 
@@ -1126,8 +1153,12 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
         .collect();
     assert_eq!(
         shown,
-        [(other.name.as_str(), Some(1), 1), ("demo", Some(2), 2)]
+        [
+            (other.name.as_str(), Some(1000), 1),
+            ("demo", Some(2000), 2)
+        ]
     );
+    a_tab_is_moved_and_read_back(drover, &fresh, machine, "demo").await;
     assert_eq!(
         bare.tabs().await[1..],
         ["drv_demo_bash_1".to_string(), "drv_demo_bash_2".to_string()]
@@ -1270,13 +1301,14 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
     drover.sessions_order(machine, &wanted).await.unwrap();
     let listed = sessions_of(drover, machine).await;
     assert_eq!(listed[0].name, new.name);
-    assert_eq!(listed[1].order, Some(2));
+    assert_eq!(listed[1].order, Some(2000));
     let titles: Vec<&str> = listed[1]
         .tabs
         .iter()
         .map(|tab| tab.title.as_str())
         .collect();
     assert_eq!(titles, ["l'été; $(id)", "l'été; $(id)"]);
+    a_tab_is_moved_and_read_back(drover, &dev.reopened(), machine, "mixed").await;
 
     an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothing(&dev).await;
 
@@ -1632,6 +1664,7 @@ async fn this_computer_keeps_sessions_without_a_connection() {
         .map(|session| session.name)
         .collect();
     assert_eq!(ordered, [other.name.clone(), "desk".to_string()]);
+    a_tab_is_moved_and_read_back(&drover, &drover, &machine.id, "desk").await;
 
     let typed = drover
         .image_upload(&machine.id, PNG.to_vec())

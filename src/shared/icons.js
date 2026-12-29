@@ -7,6 +7,9 @@ const SPROUT = ['M4.5 14.2h7', 'M8 14.2V8', 'M8 9.6C8 7 6 5.4 2.8 5.4C2.8 8 4.8 
 export const PATHS = {
   chevron: 'M4 6l4 4 4-4',
   plus: 'M8 3v10M3 8h10',
+  mic: 'M6 4.5a2 2 0 0 1 4 0v3a2 2 0 0 1-4 0zM3.8 7.6a4.2 4.2 0 0 0 8.4 0M8 11.8v1.9',
+  send: 'M8 13V3.5M4.2 7.3L8 3.5l3.8 3.8',
+  keyboard: 'M2.6 4h10.8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H2.6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4.2 6.6h.01M6.7 6.6h.01M9.3 6.6h.01M11.8 6.6h.01M5 9.5h6',
   close: 'M4 4l8 8M12 4l-8 8',
   edit: 'M3 13l.8-3 6.9-6.9a1.55 1.55 0 0 1 2.2 2.2L6 12.2zM9.6 4.2l2.2 2.2',
   trash: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M6.8 7v3.5M9.2 7v3.5',
@@ -19,6 +22,7 @@ export const PATHS = {
   expand: 'M2.5 6V2.5H6M10 2.5h3.5V6M2.5 10v3.5H6M13.5 10v3.5H10',
   hide: 'M2 6.2c1.5 2.7 3.5 4 6 4s4.5-1.3 6-4M3.9 9l-1.4 1.9M8 10.2v2.3M12.1 9l1.4 1.9',
   show: 'M2.2 8c1.5-2.6 3.4-3.9 5.8-3.9s4.3 1.3 5.8 3.9c-1.5 2.6-3.4 3.9-5.8 3.9S3.7 10.6 2.2 8zM6.3 8a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0',
+  quiet: 'M4.3 11.3V7.6a3.7 3.7 0 0 1 5.6-3.2M11.7 7.9v3.4l1 1.3H5.6M6.8 13.7a1.3 1.3 0 0 0 2.4 0M2.8 13.4L13.2 2.6',
   collapse: 'M6 2.5V6H2.5M10 2.5V6h3.5M6 13.5V10H2.5M10 13.5V10h3.5',
   waiting: STONES.join(''),
   done: SPROUT.join(''),
@@ -26,7 +30,8 @@ export const PATHS = {
 }
 
 export const FILLED = {
-  waiting: TOP_STONE
+  waiting: TOP_STONE,
+  stop: 'M4 4h8v8H4z'
 }
 
 export const INKS = {

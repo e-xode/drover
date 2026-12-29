@@ -138,6 +138,12 @@
     line-height: $badge-size - 2;
   }
 
+  &__quiet {
+    display: inline-flex;
+    flex: none;
+    color: $color-text-muted;
+  }
+
   &__slot {
     display: inline-flex;
     flex: none;

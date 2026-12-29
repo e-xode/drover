@@ -7,7 +7,9 @@ import { IMPORT_KEY, keySource } from '../shared/keys'
 import { isSkipRemembered, readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
 import { retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
+import { arrivals, currentNotice, isSameTab, readNoticeSettings, standing, tabStamps, writeNoticeSettings } from '../shared/notices'
 import { inOrder } from '../shared/order'
+import { readQuiet, writeQuiet } from '../shared/quiet'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
@@ -15,6 +17,7 @@ import { customOf, shippedAppearance } from '../shared/theme'
 import { CUSTOM, DEFAULT_THEME } from '../shared/themes'
 
 const POLL_INTERVAL_MS = 5000
+const REPORT_GAP_MS = 1000
 const SEEN_ONCE = ['done', 'failed']
 const DEFAULT_COLS = 120
 const DEFAULT_ROWS = 32
@@ -38,7 +41,10 @@ export const fleet = reactive({
   seen: readSeen(),
   collapsed: readCollapsed(),
   hidden: readHidden(),
-  peeked: []
+  peeked: [],
+  quiet: readQuiet(),
+  noticeSettings: readNoticeSettings(),
+  notices: []
 })
 
 let pollTimer = null
@@ -46,14 +52,44 @@ let pollTimer = null
 export function createFleetActions(api = backend, state = fleet, storage = undefined, clock = Date.now) {
   const retries = {}
   const pendingOrder = {}
+  const pendingTabs = {}
+  const writing = {}
   const listing = {}
   const listingNext = {}
   const reconnecting = {}
   const installing = {}
+  const stamps = {}
+  const reportTimers = {}
+  const reportReads = {}
 
   function placed(machineId, sessions) {
     const names = pendingOrder[machineId]
-    return names ? inOrder(sessions, names, 'name') : sessions
+    const ordered = names ? inOrder(sessions, names, 'name') : sessions
+    return ordered.map((session) => {
+      const tabs = pendingTabs[selectionKey(machineId, session.name)]
+      return tabs ? { ...session, tabs: inOrder(session.tabs, tabs, 'tmuxName') } : session
+    })
+  }
+
+  function inTurn(machineId, write) {
+    const turn = (writing[machineId] || Promise.resolve()).then(write)
+    writing[machineId] = turn.catch((error) => console.error(error))
+    return turn
+  }
+
+  function stateReported(machineId) {
+    if (reportTimers[machineId]) {
+      return
+    }
+    const wait = Math.max(0, (reportReads[machineId] ?? -Infinity) + REPORT_GAP_MS - clock())
+    reportTimers[machineId] = setTimeout(() => {
+      delete reportTimers[machineId]
+      reportReads[machineId] = clock()
+      const known = state.machines.some((machine) => machine.id === machineId)
+      if (known && !windowHidden() && asksAlone(machineId, clock())) {
+        refreshSessions(machineId).catch((error) => console.error(error))
+      }
+    }, wait)
   }
 
   function refreshSessions(machineId) {
@@ -99,9 +135,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   function isDue(machineId, now) {
-    if (listing[machineId]) {
-      return false
-    }
+    return !listing[machineId] && asksAlone(machineId, now)
+  }
+
+  function asksAlone(machineId, now) {
     const status = state.status[machineId]
     return status?.state === 'ok' || (retriesAlone(status) && now >= (retries[machineId]?.from || 0))
   }
@@ -125,7 +162,59 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       }
       forgetSeen(machineId, sessions)
       forgetHidden(machineId, sessions)
+      announce(machineId, sessions)
     }
+  }
+
+  function announce(machineId, sessions) {
+    const arrived = arrivals(stamps[machineId], machineId, sessions)
+    stamps[machineId] = tabStamps(sessions)
+    if (standing(state, arrived).length > 0) {
+      state.notices = standing(state, [...state.notices.filter((item) => !arrived.some((other) => isSameTab(item, other))), ...arrived])
+    }
+  }
+
+  function dropNotices(machineId, session) {
+    const others = state.notices.filter((item) => item.machineId !== machineId || item.session !== session)
+    if (others.length < state.notices.length) {
+      state.notices = others
+    }
+  }
+
+  function closeNotice() {
+    state.notices = []
+  }
+
+  function openNotice() {
+    const target = currentNotice(state)?.target
+    closeNotice()
+    if (!target) {
+      return false
+    }
+    fold(target.machineId, false)
+    select(target.machineId, target.session)
+    selectTab(target.machineId, target.session, target.tmuxName)
+    return true
+  }
+
+  function setNotices(change) {
+    state.noticeSettings = { ...state.noticeSettings, ...change }
+    writeNoticeSettings(state.noticeSettings, storage)
+  }
+
+  function setQuiet(machineId, quiet) {
+    if (state.quiet.includes(machineId) === quiet) {
+      return
+    }
+    const others = state.quiet.filter((id) => id !== machineId)
+    state.quiet = quiet ? [...others, machineId] : others
+    writeQuiet(state.quiet, storage)
+  }
+
+  function renameStamps(machineId, session, name) {
+    const before = `drv_${session}_`
+    const renamed = [...(stamps[machineId] || [])].map(([tab, stamp]) => [tab.startsWith(before) ? `drv_${name}_${tab.slice(before.length)}` : tab, stamp])
+    stamps[machineId] = new Map(renamed)
   }
 
   function keepSeen(kept) {
@@ -444,6 +533,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     delete retries[machineId]
     keepSeen((key) => !key.startsWith(seenKey(machineId, '')))
     forgetHiddenOf(machineId)
+    setQuiet(machineId, false)
+    delete stamps[machineId]
     reconcileSelection()
   }
 
@@ -530,6 +621,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
       delete state.sessions[machine.id]
+      delete stamps[machine.id]
       forgetHiddenOf(machine.id)
     }
     if (!moved && hostKey && hostKey !== machine.hostKey) {
@@ -633,7 +725,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     pendingOrder[machineId] = names
     state.sessions[machineId] = placed(machineId, state.sessions[machineId] || [])
     try {
-      await api.sessionsOrder(machineId, names)
+      await inTurn(machineId, () => api.sessionsOrder(machineId, names))
     } catch (error) {
       delete pendingOrder[machineId]
       state.sessions[machineId] = inOrder(state.sessions[machineId] || [], previous, 'name')
@@ -641,6 +733,28 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     await refreshSessions(machineId)
     delete pendingOrder[machineId]
+  }
+
+  async function orderTabs(machineId, session, names) {
+    const key = selectionKey(machineId, session)
+    const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
+    const previous = (listed?.tabs || []).map((tab) => tab.tmuxName)
+    pendingTabs[key] = names
+    state.sessions[machineId] = placed(machineId, state.sessions[machineId] || [])
+    try {
+      await inTurn(machineId, () => api.tabsOrder(machineId, session, names))
+    } catch (error) {
+      if (pendingTabs[key] === names) {
+        pendingTabs[key] = previous
+        state.sessions[machineId] = placed(machineId, state.sessions[machineId] || [])
+        delete pendingTabs[key]
+      }
+      throw error
+    }
+    await refreshSessions(machineId)
+    if (pendingTabs[key] === names) {
+      delete pendingTabs[key]
+    }
   }
 
   async function renameSession(machineId, session, name) {
@@ -655,6 +769,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     renameSeen(machineId, session, name)
     renameHidden(machineId, session, name)
+    renameStamps(machineId, session, name)
     const previousKey = selectionKey(machineId, session)
     const activeTab = state.activeTab[previousKey]
     if (activeTab) {
@@ -675,6 +790,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function select(machineId, session) {
     state.selection = { machineId, session }
+    dropNotices(machineId, session)
     reconcileSelection()
   }
 
@@ -750,8 +866,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     renameSession,
     orderMachines,
     orderSessions,
+    orderTabs,
     trustHostKey,
     refreshSessions,
+    stateReported,
     linkLost,
     select,
     selectTab,
@@ -764,6 +882,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     hide,
     unhide,
     peek,
+    openNotice,
+    closeNotice,
+    setNotices,
+    setQuiet,
     addSession,
     addTab,
     renameTab,
@@ -775,10 +897,14 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
 export const actions = createFleetActions()
 
+function windowHidden() {
+  return globalThis.document?.visibilityState === 'hidden'
+}
+
 export function startPolling() {
   stopPolling()
   pollTimer = setInterval(() => {
-    if (globalThis.document?.visibilityState !== 'hidden') {
+    if (!windowHidden()) {
       actions.pollOnce()
     }
   }, POLL_INTERVAL_MS)

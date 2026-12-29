@@ -5,6 +5,7 @@ import { errorKey } from '../shared/errors'
 import { neighbour } from '../shared/roving'
 import { customOf, isColour, isCustomEdited, shippedAppearance } from '../shared/theme'
 import { ANSI_TOKENS, SCREEN_TOKENS, SHIPPED_NAMES, UI_TOKENS } from '../shared/themes'
+import { useBackLayer } from '../shared/useBackLayer'
 import { actions, fleet } from '../stores/fleet'
 
 const TRANSLUCENT = 'overlay'
@@ -16,6 +17,10 @@ const GROUPS = [
 const GROUP_NAMES = GROUPS.map((group) => group.name)
 
 const emit = defineEmits(['close'])
+useBackLayer(
+  () => true,
+  () => emit('close')
+)
 const { t } = useI18n()
 const draft = reactive(customOf(fleet.appearance))
 const typed = reactive({})

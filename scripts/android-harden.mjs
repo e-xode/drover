@@ -39,6 +39,32 @@ export function setTargetSdk(gradle, level) {
   return gradle.replace(declared, `targetSdk = ${level}`)
 }
 
+export function resizeForKeyboard(xml) {
+  const match = /<activity\b[^>]*android:name="\.MainActivity"[^>]*>/s.exec(xml)
+  if (!match) {
+    throw new Error('no .MainActivity activity in the Android manifest')
+  }
+  const name = 'android:windowSoftInputMode'
+  const existing = new RegExp(`\\s${name}="[^"]*"`)
+  const tag = existing.test(match[0])
+    ? match[0].replace(existing, ` ${name}="adjustResize"`)
+    : match[0].replace(/^<activity\b/, `<activity ${name}="adjustResize"`)
+  return xml.slice(0, match.index) + tag + xml.slice(match.index + match[0].length)
+}
+
+export function activitySource(generated, ours) {
+  const declared = /^package [^\n]+$/m.exec(generated)
+  const expected =
+    /class MainActivity\s*:\s*TauriActivity\(\)/.test(generated) &&
+    generated.includes('enableEdgeToEdge()') &&
+    (generated.match(/\bfun /g) || []).length === 1
+  const applied = generated.includes('fun keepAboveKeyboard(')
+  if (!declared || (!expected && !applied)) {
+    throw new Error('the generated MainActivity is not the one this build knows how to replace')
+  }
+  return ours.replace(/^package [^\n]+$/m, declared[0])
+}
+
 function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const module = join(root, 'src-tauri', 'gen', 'android', 'app')
@@ -47,14 +73,18 @@ function main() {
   const targetSdk = process.argv[2]
   writeFileSync(gradle, setTargetSdk(readFileSync(gradle, 'utf8'), targetSdk))
   const manifest = join(app, 'AndroidManifest.xml')
-  const hardened = hardenManifest(readFileSync(manifest, 'utf8'))
+  const hardened = resizeForKeyboard(hardenManifest(readFileSync(manifest, 'utf8')))
   if (!isHardened(hardened)) {
     throw new Error('the Android manifest could not be hardened')
   }
   writeFileSync(manifest, hardened)
   mkdirSync(join(app, 'res', 'xml'), { recursive: true })
   copyFileSync(join(root, 'src-tauri', 'android', 'data_extraction_rules.xml'), join(app, 'res', 'xml', 'data_extraction_rules.xml'))
-  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled\n`)
+  const sources = join(app, 'java', 'net', 'e_xode', 'drover')
+  const activity = join(sources, 'MainActivity.kt')
+  writeFileSync(activity, activitySource(readFileSync(activity, 'utf8'), readFileSync(join(root, 'src-tauri', 'android', 'MainActivity.kt'), 'utf8')))
+  copyFileSync(join(root, 'src-tauri', 'android', 'DictationPlugin.kt'), join(sources, 'DictationPlugin.kt'))
+  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation added\n`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

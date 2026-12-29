@@ -14,7 +14,9 @@
     "remove": "Retirer",
     "confirm": "Confirmer",
     "save": "Enregistrer",
-    "done": "Terminé"
+    "done": "Terminé",
+    "yes": "Oui",
+    "no": "Non"
   },
   "key": {
     "createIntro": "Drover crée une clé SSH propre à cet appareil. La partie privée n’en sort pas.",
@@ -168,7 +170,10 @@
     "fix": "Corriger la connexion",
     "offline": "hors ligne",
     "offlineRetry": "{label} est hors ligne : réessayer la connexion",
-    "slow": "lente à répondre"
+    "slow": "lente à répondre",
+    "notify": "Prévenir",
+    "quiet": "Silence",
+    "quietHint": "Les marques d'état restent dans la colonne. Aucun avis pour les sessions de cette machine."
   },
   "hooks": {
     "open": "États de Copilot et Grok",
@@ -198,6 +203,7 @@
     "empty": "Choisissez une session à gauche, ou créez-en une sur une machine.",
     "addTab": "Ajouter un onglet",
     "closeTab": "Arrêter cet onglet",
+    "tabMoved": "{tab} : position {position} sur {count}",
     "menu": "Machines et sessions",
     "menuWaiting": "Machines et sessions : {count} session vous attend | Machines et sessions : {count} sessions vous attendent",
     "rename": "Nouveau nom de la session",
@@ -221,6 +227,30 @@
       "question": "Attend votre réponse",
       "auth": "Attend que vous vous connectiez"
     }
+  },
+  "notices": {
+    "one": {
+      "waiting": "{name} vous attend",
+      "failed": "{name} a échoué",
+      "done": "{name} a terminé"
+    },
+    "many": {
+      "waiting": "{count} sessions vous attendent",
+      "failed": "{count} sessions ont échoué",
+      "done": "{count} sessions ont terminé"
+    },
+    "counted": {
+      "waiting": "{count} en attente",
+      "failed": "{count} échec | {count} échecs",
+      "done": "{count} terminée | {count} terminées"
+    },
+    "kinds": {
+      "permission": "autorisation",
+      "question": "réponse",
+      "auth": "connexion"
+    },
+    "close": "Fermer l'avis",
+    "quiet": "En silence : aucun avis de cette machine"
   },
   "kinds": {
     "claude": "Claude",
@@ -253,7 +283,19 @@
   "keys": {
     "esc": "Échap",
     "tab": "Tab",
-    "ctrl": "Ctrl"
+    "ctrl": "Ctrl",
+    "enter": "Entrée",
+    "keyboard": "Ouvrir le clavier"
+  },
+  "prompt": {
+    "placeholder": "Écrire ici…",
+    "label": "Message pour le terminal",
+    "send": "Envoyer",
+    "insert": "Insérer sans valider",
+    "keys": "Touches",
+    "write": "Écrire",
+    "stop": "Arrêter",
+    "dictate": "Dicter"
   },
   "fullscreen": {
     "enter": "Plein écran (F11)",
@@ -265,6 +307,7 @@
     "families": {
       "general": "Général",
       "appearance": "Apparence",
+      "notifications": "Notifications",
       "keyboard": "Clavier",
       "deviceKey": "Clé de Drover",
       "about": "À propos"
@@ -365,15 +408,32 @@
       "copy": "Copier la sélection",
       "paste": "Coller",
       "eraseWord": "Effacer le mot précédent",
+      "moveTab": "Déplacer l’onglet qui a le focus",
       "escape": "Fermer une fenêtre, annuler un renommage",
       "enter": "Valider un renommage"
     },
     "key": {
       "ctrl": "Ctrl",
       "shift": "Maj",
+      "alt": "Alt",
+      "left": "Gauche",
+      "right": "Droite",
       "backspace": "Retour arr.",
       "esc": "Échap",
       "enter": "Entrée"
+    },
+    "notices": {
+      "when": "Prévenir quand une session",
+      "states": {
+        "waiting": "Vous attend",
+        "failed": "A échoué",
+        "done": "A terminé"
+      },
+      "how": "Comment",
+      "inside": "Avis dans Drover",
+      "insideHint": "Quand la session n'est pas à l'écran.",
+      "system": "Notification du système",
+      "later": "Bientôt"
     }
   },
   "about": {
@@ -407,11 +467,11 @@
     "publisher": "Drover est édité par E-XODE, que vous pouvez joindre par www.e-xode.net.",
     "summary": "Drover n'a ni compte, ni publicité, ni mesure d'audience. E-XODE n'exploite aucun serveur pour Drover et ne reçoit aucune donnée de l'application. Drover se connecte directement, en SSH, aux machines que vous ajoutez.",
     "deviceTitle": "Ce qui est gardé sur cet appareil",
-    "device": "La clé SSH de l'appareil et les clés que vous importez, dans le trousseau du système ; sur Android, dans le stockage privé de l'application, chiffrées par une clé du Keystore d'Android que seuls votre empreinte ou le code du téléphone ouvrent, et qu'Android efface si le verrouillage de l'écran est retiré. Là où Drover n'a ni l'un ni l'autre, sur certains ordinateurs et sur un téléphone sans verrouillage d'écran ou avant Android 11, la clé de l'appareil est dans le fichier device_key du dossier de données de l'application, chiffrée par votre phrase de passe, qui n'est jamais enregistrée. La liste de vos machines : nom, adresse, port, utilisateur et clé d'hôte vérifiée. Les réglages, les machines repliées et les sessions terminées déjà consultées. Le contenu des terminaux n'est gardé qu'en mémoire. Sur Android, rien de cela n'entre dans la sauvegarde du système ni dans un transfert vers un autre appareil.",
+    "device": "La clé SSH de l'appareil et les clés que vous importez, dans le trousseau du système ; sur Android, dans le stockage privé de l'application, chiffrées par une clé du Keystore d'Android que seuls votre empreinte ou le code du téléphone ouvrent, et qu'Android efface si le verrouillage de l'écran est retiré. Là où Drover n'a ni l'un ni l'autre, sur certains ordinateurs et sur un téléphone sans verrouillage d'écran ou avant Android 11, la clé de l'appareil est dans le fichier device_key du dossier de données de l'application, chiffrée par votre phrase de passe, qui n'est jamais enregistrée. La liste de vos machines : nom, adresse, port, utilisateur et clé d'hôte vérifiée. Les réglages, les machines repliées, les sessions terminées déjà consultées, les avis choisis et les machines mises en silence, la ligne de touches dépliée ou non et le nom des sessions que vous avez masquées. Le contenu des terminaux, et le texte que vous n'avez pas encore envoyé, ne sont gardés qu'en mémoire. Sur Android, rien de cela n'entre dans la sauvegarde du système ni dans un transfert vers un autre appareil.",
     "sentTitle": "Ce qui est envoyé, et à qui",
     "sent": "Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte. Les liens de la page « À propos » des réglages ouvrent le navigateur du système à une adresse fixe, sur github.com ou www.e-xode.net, seulement quand vous cliquez : Drover lui-même n'y envoie rien, et le site reçoit alors ce que tout site reçoit de votre navigateur.",
     "sharingTitle": "Partage",
-    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles.",
+    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles. Sur Android, quand vous touchez le micro, le service vocal du téléphone enregistre ce que vous dites et peut envoyer le son à son éditeur selon ses propres règles ; Drover ne reçoit que le texte, jamais le son, et ce texte n'atteint une machine que lorsque vous l'envoyez.",
     "permissionsTitle": "Autorisations",
     "permissions": "Sur Android, Drover demande l'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte, pour vous demander d'ouvrir ses clés : il ne voit ni votre empreinte ni votre code. Il ne demande aucun accès au stockage : un fichier de clé que vous choisissez dans le sélecteur du téléphone est lu une fois, et lui seul.",
     "deletionTitle": "Suppression",
@@ -437,6 +497,8 @@
     "tmux_missing": "Le moteur de Drover n’existe pas encore pour ce système, et tmux n’y est pas installé. Installez tmux sur la machine, puis réessayez.",
     "directory_missing": "Ce dossier n'existe pas sur la machine.",
     "remote_command": "La machine a signalé une erreur.",
+    "dictation_unavailable": "Ce téléphone n'a pas de service vocal.",
+    "dictation_failed": "Le service vocal n'a pas répondu.",
     "terminal_not_found": "Ce terminal est fermé.",
     "io": "Le stockage local n'a pas pu être lu ou écrit.",
     "ssh": "La connexion SSH a échoué.",

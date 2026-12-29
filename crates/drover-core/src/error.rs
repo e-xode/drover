@@ -85,6 +85,10 @@ pub enum CoreError {
     EngineLost,
     #[error("the session engine cannot outlive the program that starts it on this machine")]
     EngineConfined,
+    #[error("this device has no speech service")]
+    DictationUnavailable,
+    #[error("the speech service did not answer")]
+    DictationFailed,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -137,6 +141,8 @@ impl CoreError {
             CoreError::EngineRequired => "engine_required",
             CoreError::EngineLost => "engine_lost",
             CoreError::EngineConfined => "engine_confined",
+            CoreError::DictationUnavailable => "dictation_unavailable",
+            CoreError::DictationFailed => "dictation_failed",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

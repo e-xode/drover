@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { readHidden } from '../../src/shared/hidden'
+import { DEFAULT_NOTICES } from '../../src/shared/notices'
 import { readSeen, seenKey } from '../../src/shared/seen'
 import { arrivesDone, asideMark, machineFinished, machineState, mostUrgent, movingStates, sessionFinished, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
 import { createFleetActions } from '../../src/stores/fleet'
@@ -12,7 +13,7 @@ function memory() {
 }
 
 function blank(storage) {
-  return reactive({ ready: false, startupError: null, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, selection: null, activeTab: {}, seen: readSeen(storage), collapsed: [], hidden: readHidden(storage), peeked: [] })
+  return reactive({ ready: false, startupError: null, key: { state: 'missing' }, machines: [], sessions: {}, status: {}, engine: {}, windows: {}, selection: null, activeTab: {}, seen: readSeen(storage), collapsed: [], hidden: readHidden(storage), peeked: [], quiet: [], noticeSettings: DEFAULT_NOTICES, notices: [] })
 }
 
 async function setup(search = 'states', storage = memory(), api = createMockBackend(search)) {

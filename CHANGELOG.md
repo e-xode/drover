@@ -6,6 +6,93 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-29
+
+### Added
+
+- **An input line under the terminal on a touch screen, with its microphone.** Write or dictate
+  there, read it over, then send: the text is pasted into the terminal as one paste, then Enter.
+  While the tab waits for you, the text is inserted without Enter; on an agent tab the states are
+  read again just before sending. A prompt the agent has not reported, or an agent that reports
+  none, can still receive the Enter. The line grows up to five lines over the terminal, which keeps its size. Each
+  tab keeps its own unsent text, in memory only. Typing in the terminal works as before.
+  - At the left of the line, a button unfolds the row of keys: Esc, Ctrl, Tab, Shift+Tab, the four
+    arrows and Enter. The row is folded at first, and remembered apart for agent tabs and shell
+    tabs. Tapping Ctrl puts C, D, R, O, B, L, Z in its place without opening the keyboard; "abc"
+    opens it for another letter. A new set of keys ignores taps for half a second.
+  - While an agent works and the line is empty, a stop button sends one Esc. While it waits for you,
+    the line holds Esc, the two arrows, Enter and a pencil that brings the field back. The line does
+    not change under your finger, while the field holds text or while the keyboard is open: a dot
+    then marks the button of the keys. Shell tabs and agents that report nothing keep the field.
+  - On Android, the microphone opens the speech service of the phone and puts the text in the line,
+    never sending it by itself. Drover asks for no microphone permission.
+  - An armed Ctrl key is now filled with the accent colour, and acts on the first letter typed even
+    when the phone's keyboard holds it in a word being composed. A digit or an accent typed while it
+    is armed is dropped; Enter, a word and a paste go through.
+  - A choice prompt that ignores pasted text also ignores what is inserted while it waits, and the
+    states are refreshed every few seconds: a prompt that has just appeared may not be known yet.
+
+- **Drag the tabs of a session to reorder them.** The tab lifts and follows the pointer, its
+  neighbours open its place, and that place is drawn. On a touch screen, press and hold a tab, then
+  move it; a quick swipe still scrolls the tab bar. With the keyboard, Alt + Left or Right moves the
+  focused tab one place.
+  - The order is kept on the machine that runs the session, as the order of the sessions is: another
+    device shows it at its next list, and it lasts as long as the session. An earlier Drover
+    that reorders the sessions of that machine puts the tabs back in the order they were created.
+  - Tried with preview data in a headless browser and in the test container only: not on Windows, in
+    the Linux application or on an Android phone.
+
+- **A notice when a session needs you and is not on screen.** When a session starts waiting for
+  you, fails or finishes, one notice shows its state, its name and its machine, and for a wait what
+  it waits for (permission, answer, sign-in). It never shows anything of the terminal.
+  - It sits in the sidebar, above "Add a machine", and covers no terminal. On a phone, where the
+    sidebar is hidden, it is a line under the tabs; the terminal gives it that line while it is
+    there, so the program in it is resized when it comes and when it goes.
+  - A click opens the session on the tab concerned and unfolds its machine; the cross closes the
+    notice. It leaves by itself after 8 seconds, 5 for a session that finished, and at once when
+    its state no longer holds. The state mark stays in the sidebar.
+  - One notice at a time: several sessions are counted in it, and the click opens the most urgent
+    (failed, then waiting, then finished).
+  - No notice for the session on screen, for a hidden session, for a machine that does not answer,
+    when Drover starts or when a list is read again without a change.
+  - Settings, "Notifications": each of the three states has its switch, and the notices as a whole.
+    The window of a machine can mute it; a muted machine has a mark after its name. These choices
+    are kept on this device, not in `config.json`.
+  - "System notification" is listed there as coming soon and cannot be turned on yet: Drover shows
+    nothing outside its window, and nothing while it is minimised or closed. It makes no sound.
+  - Nothing new runs at rest: a notice comes from the list Drover already reads every 5 seconds,
+    and one timer runs only while a notice is shown.
+  - Notices follow the states, so an agent that reports none causes none. Tried with preview data
+    in a headless browser only: not with a real agent, nor on Windows, in the Linux application or
+    on Android.
+
+### Changed
+
+- A state that a program in a terminal reports there is shown within about a second: the sessions of
+  that machine are read again at once instead of at the next 5-second read, at most once a second.
+  States reported by a hook still come with the 5-second read.
+- On a touch screen, arriving on a session keeps the terminal's focus without opening the on-screen
+  keyboard; a tap on the terminal opens it.
+
+### Fixed
+
+- On Android, the back button of the phone closed the application: it now closes the open dialog or
+  panel first, then goes from a session to the list, and leaves the application only from the list.
+- On a touch screen, a terminal could not be scrolled: dragging a finger now scrolls it, with
+  momentum, and a drag no longer opens the keyboard. A program that follows the mouse, or one on the
+  alternate screen, receives what a mouse wheel would send it.
+- On Android, the on-screen keyboard covered the bottom of the terminal, where an agent's prompt is:
+  the application is now resized above it.
+- While dictating or composing text on a phone, the text being composed wraps inside the terminal
+  instead of running off the screen on one line.
+- Tapping a key of the key bar or another tab while text was being composed lost that text: it is
+  now sent first.
+
+Not tried on a phone: the input line, the microphone, the keys, finger scrolling, the back button
+and the resize above the keyboard. They were tried with preview data in a headless browser; the
+Android code of the microphone and of the resize is only compiled by the build. Sending two lines
+as a paste then Enter was tried with Claude Code 2.1.358, not with OpenCode or another agent.
+
 ## [0.16.2] - 2026-12-29
 
 ### Fixed
