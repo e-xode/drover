@@ -76,7 +76,9 @@ wrote it, parameters included: the site receives it as from any link you follow.
 full address and its host first whenever it is not written that way on screen (a link whose target is
 hidden, an address the program broke over several lines or partly concealed, a name in another
 alphabet, and any link of a tab where a program changed the terminal's colours), and refuses other
-schemes, a user name in the address and invisible characters. Drover itself requests nothing from
+schemes, a user name in the address and invisible characters. An address a program broke inside a
+margin or a frame is not recognised as one: the part you touch opens as written. Addresses of your
+own computer or network open like any other. Drover itself requests nothing from
 that address.
 
 On Android, the microphone shown on the agent's prompt opens the speech service of your phone, only
@@ -222,6 +224,9 @@ l'adresse complète et son hôte quand elle n'est pas écrite ainsi à l'écran 
 cachée, adresse que le programme a coupée sur plusieurs lignes ou en partie masquée, nom dans un
 autre alphabet, et tout lien d'un onglet où un programme a changé les couleurs du terminal), et
 refuse les autres protocoles, un nom d'utilisateur dans l'adresse et les caractères invisibles.
+Une adresse qu'un programme a coupée avec une marge ou dans un cadre n'est pas reconnue d'un seul
+tenant : la partie que vous touchez s'ouvre telle qu'elle est écrite. Les adresses de votre propre
+ordinateur ou réseau s'ouvrent comme les autres.
 Drover lui-même ne demande rien à cette adresse.
 
 Sur Android, le micro affiché sur l'invite de l'agent ouvre le service vocal de votre téléphone, seulement
