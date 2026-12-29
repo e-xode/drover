@@ -318,7 +318,15 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     await reloadMachines()
   }
 
-  async function importKey(request) {
+  async function stillInState(expected) {
+    await readKey()
+    return state.key.state === expected
+  }
+
+  async function importKey(request, expected = '') {
+    if (expected && !(await stillInState(expected))) {
+      throw { code: 'key_exists', message: 'the key changed since it was shown' }
+    }
     adoptKey(await api.keyImport(request))
     state.status = {}
     await reloadMachines()

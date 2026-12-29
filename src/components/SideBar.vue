@@ -130,7 +130,7 @@ function open(machineId, session) {
 }
 
 function keyNeedOf(machine) {
-  return machine.local ? '' : machineKeyNeed(errorOf(machine.id)?.code, fleet.key, fleet.keyError)
+  return machine.local ? '' : machineKeyNeed(errorOf(machine.id)?.code, fleet.key, fleet.keyError, machine.key)
 }
 
 function errorTextOf(machine) {

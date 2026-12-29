@@ -27,6 +27,9 @@ const asking = ref(false)
 const standing = computed(() => keyStanding(fleet.key, fleet.keyError))
 const keyAction = computed(() => KEY_ACTIONS[standing.value] || 'common.retry')
 const keyState = computed(() => {
+  if (standing.value === 'none' && fleet.key.state === 'unreadable') {
+    return 'settings.deviceKey.unusable'
+  }
   if (standing.value === 'ready') {
     return fleet.key.storage === 'keyring' ? 'settings.deviceKey.kept' : 'settings.deviceKey.protected'
   }
