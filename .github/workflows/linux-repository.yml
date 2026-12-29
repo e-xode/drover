@@ -21,6 +21,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.LINUX_REPOSITORY_KEY_FINGERPRINT != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: linux-repository
     permissions:
       contents: read
     steps:
@@ -42,9 +43,17 @@ jobs:
             deb="Drover_${version}_amd64.deb"
             rpm="Drover-${version}-1.x86_64.rpm"
             mkdir "taken-$tag"
+            release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+            [ "$(jq -r '[.draft, .prerelease, .author.login] | @tsv' <<< "$release")" = "false"$'\t'"false"$'\t'"github-actions[bot]" ] \
+              || refuse "release $tag was not published by the release workflow"
             gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "taken-$tag" -p "$deb" -p "$rpm" -p SHA256SUMS-linux
-            for file in "$deb" "$rpm"; do
+            for file in "$deb" "$rpm" SHA256SUMS-linux; do
               [ -f "taken-$tag/$file" ] && [ ! -L "taken-$tag/$file" ] && [ -s "taken-$tag/$file" ] || refuse "release $tag has no $file"
+              [ "$(jq -r --arg name "$file" '.assets[] | select(.name == $name) | [.uploader.login, .digest] | @tsv' <<< "$release")" \
+                = "github-actions[bot]"$'\t'"sha256:$(sha256sum -- "taken-$tag/$file" | cut -d' ' -f1)" ] \
+                || refuse "$file of $tag is not the file the release workflow uploaded"
+            done
+            for file in "$deb" "$rpm"; do
               [ "$(grep -cE "^[0-9a-f]{64} [ *]$file\$" "taken-$tag/SHA256SUMS-linux")" = 1 ] || refuse "the checksum list of $tag does not name $file once"
             done
             (cd "taken-$tag" && sha256sum --check --strict --ignore-missing SHA256SUMS-linux)

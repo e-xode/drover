@@ -20,6 +20,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.AUR_PACKAGE == 'drover-bin'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: aur
     permissions:
       contents: read
     steps:
@@ -33,12 +34,19 @@ jobs:
           refuse() { echo "$1"; exit 1; }
           version="${ASKED:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name | sed 's/^v//')}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "version $version is not of the form X.Y.Z"
-          [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" -q '[.draft, .prerelease] | @tsv')" = "false"$'\t'"false" ] \
-            || refuse "v$version is not a published release"
+          tag="v$version"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          [ "$(jq -r '[.draft, .prerelease, .author.login] | @tsv' <<< "$release")" = "false"$'\t'"false"$'\t'"github-actions[bot]" ] \
+            || refuse "release $tag was not published by the release workflow"
           deb="Drover_${version}_amd64.deb"
           mkdir taken
           gh release download "v$version" -R "$GITHUB_REPOSITORY" -D taken -p "$deb" -p SHA256SUMS-linux
-          [ -f "taken/$deb" ] && [ ! -L "taken/$deb" ] && [ -s "taken/$deb" ] || refuse "release v$version has no $deb"
+          for file in "$deb" SHA256SUMS-linux; do
+            [ -f "taken/$file" ] && [ ! -L "taken/$file" ] && [ -s "taken/$file" ] || refuse "release v$version has no $file"
+            [ "$(jq -r --arg name "$file" '.assets[] | select(.name == $name) | [.uploader.login, .digest] | @tsv' <<< "$release")" \
+              = "github-actions[bot]"$'\t'"sha256:$(sha256sum -- "taken/$file" | cut -d' ' -f1)" ] \
+              || refuse "$file of $tag is not the file the release workflow uploaded"
+          done
           [ "$(grep -cE "^[0-9a-f]{64} [ *]$deb\$" taken/SHA256SUMS-linux)" = 1 ] || refuse "the checksum list of v$version does not name $deb once"
           (cd taken && sha256sum --check --strict --ignore-missing SHA256SUMS-linux)
           gh api "repos/$GITHUB_REPOSITORY/contents/LICENSE?ref=v$version" -H 'Accept: application/vnd.github.raw' > taken/LICENSE

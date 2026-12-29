@@ -69,8 +69,8 @@ All notable changes to Drover are documented here. The format follows
   Pages.
 - **Android: the package is in the release.** A version tag builds the Android package (arm64),
   signs it with Drover's release key and attaches `Drover_<version>_arm64.apk` and
-  `SHA256SUMS-android`, when the repository holds that key; without it the release is published
-  without Android, never with a test key. A package of 0.15.0 or earlier was signed with a
+  `SHA256SUMS-android`, when the repository holds that key; without it, or when the Android build
+  fails, the release is published without Android, never with a test key. A package of 0.15.0 or earlier was signed with a
   throw-away key and cannot be updated in place: uninstall it first, which erases Drover's data
   on the phone, its key included. Proven: the signing step, on the 0.15.0 test package with a
   throw-away key, and its refusals. Not tried: a release run with the key, and the package on a
@@ -78,7 +78,7 @@ All notable changes to Drover are documented here. The format follows
 - **Arch Linux: a recipe for the AUR**, `drover-bin`, that a release will publish by itself.
   Dormant: the AUR accepted no new account on 2026-12-29. The recipe is on the repository site
   meanwhile, and builds with `makepkg` (tried in an Arch container).
-- The `.deb` and the `.rpm` carry an AppStream description (`dev.exode.drover.metainfo.xml`), so
+- The `.deb` and the `.rpm` carry an AppStream description (`net.e_xode.drover.metainfo.xml`), so
   that software centres show Drover with its text and its screenshot.
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
   keychain not answering) with one button: create it, show its public key, unlock it or retry.

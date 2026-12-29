@@ -4,12 +4,12 @@
     "linux": {
       "deb": {
         "files": {
-          "/usr/share/metainfo/dev.exode.drover.metainfo.xml": "../packaging/linux/dev.exode.drover.metainfo.xml"
+          "/usr/share/metainfo/net.e_xode.drover.metainfo.xml": "../packaging/linux/net.e_xode.drover.metainfo.xml"
         }
       },
       "rpm": {
         "files": {
-          "/usr/share/metainfo/dev.exode.drover.metainfo.xml": "../packaging/linux/dev.exode.drover.metainfo.xml"
+          "/usr/share/metainfo/net.e_xode.drover.metainfo.xml": "../packaging/linux/net.e_xode.drover.metainfo.xml"
         }
       }
     }

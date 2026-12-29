@@ -22,7 +22,7 @@ fingerprints_of() {
 
 [[ "$KEY" =~ ^[0-9A-F]{40}$ ]] || fail "DROVER_REPOSITORY_KEY_FINGERPRINT must be the 40 hexadecimal characters of the signing key."
 [[ "$URL" =~ ^https?://[A-Za-z0-9./_:-]+$ ]] || fail "DROVER_REPOSITORY_URL must be an http or https address without a query."
-[ -f "$PUBLIC_KEY" ] || fail "$PUBLIC_KEY is missing: scripts/linux-repository-key.sh writes it."
+[ -f "$PUBLIC_KEY" ] || fail "$PUBLIC_KEY is missing: scripts/release-keys.sh writes it."
 [ "$(fingerprints_of "$PUBLIC_KEY")" = "$KEY" ] || fail "$PUBLIC_KEY is not the key $KEY alone."
 gpg --batch --list-secret-keys "$KEY" >/dev/null 2>&1 || fail "the key $KEY is not in the keyring: nothing is signed."
 [ ! -e "$SITE" ] || [ -z "$(ls -A "$SITE")" ] || fail "$SITE is not empty."
