@@ -23,6 +23,7 @@ const error = ref('')
 const shown = ref(GROUP_NAMES[0])
 const group = computed(() => GROUPS.find((one) => one.name === shown.value))
 const doneButton = ref(null)
+const baseChoice = ref(null)
 const offered = ref('')
 const segments = []
 let saved = Promise.resolve()
@@ -69,6 +70,16 @@ function restart(base) {
   save()
 }
 
+async function answer(replaces) {
+  if (replaces) {
+    restart(offered.value)
+  } else {
+    offered.value = ''
+  }
+  await nextTick()
+  baseChoice.value?.focus()
+}
+
 function write(values, token, text) {
   const value = text.trim().toLowerCase()
   if (!isColour(token, value)) {
@@ -109,14 +120,14 @@ onMounted(() => doneButton.value?.focus())
     <div class="theme-editor__fixed">
       <label class="theme-editor__row">
         <span class="theme-editor__label">{{ t('settings.theme.base') }}</span>
-        <select class="theme-editor__base" :value="offered || draft.base" @change="offer($event.target.value)">
+        <select ref="baseChoice" class="theme-editor__base" :value="offered || draft.base" @change="offer($event.target.value)">
           <option v-for="name in SHIPPED_NAMES" :key="name" :value="name">{{ t(`settings.theme.names.${name}`) }}</option>
         </select>
       </label>
       <div v-if="offered" class="theme-editor__replace" role="alert">
         <p class="theme-editor__question">{{ t('settings.theme.replace', { base: t(`settings.theme.names.${offered}`) }) }}</p>
-        <button class="button theme-editor__answer" type="button" @click="offered = ''">{{ t('common.cancel') }}</button>
-        <button class="button button--danger theme-editor__answer" type="button" @click="restart(offered)">{{ t('common.confirm') }}</button>
+        <button class="button theme-editor__answer" type="button" @click="answer(false)">{{ t('common.cancel') }}</button>
+        <button class="button button--danger theme-editor__answer" type="button" @click="answer(true)">{{ t('common.confirm') }}</button>
       </div>
       <p v-if="fleet.appearance.ignored.length" class="theme-editor__ignored" role="status">
         {{ t('settings.theme.ignored', { count: fleet.appearance.ignored.length, list: fleet.appearance.ignored.join(', ') }, fleet.appearance.ignored.length) }}

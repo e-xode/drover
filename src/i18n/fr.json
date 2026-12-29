@@ -176,7 +176,13 @@
     "menu": "Machines et sessions",
     "menuWaiting": "Machines et sessions : {count} session vous attend | Machines et sessions : {count} sessions vous attendent",
     "rename": "Nouveau nom de la session",
-    "renameTab": "Nouveau nom de l'onglet"
+    "renameTab": "Nouveau nom de l'onglet",
+    "hidden": "{count} masquée | {count} masquées",
+    "countWithHidden": "{sessions}, dont {hidden}",
+    "hide": "Masquer {name} (la session reste ouverte)",
+    "unhide": "Réafficher {name} dans la colonne",
+    "seeHidden": "Voir les sessions masquées",
+    "foldHidden": "Replier les sessions masquées"
   },
   "states": {
     "working": "Travaille",

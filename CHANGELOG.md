@@ -50,7 +50,8 @@ All notable changes to Drover are documented here. The format follows
   program. "Done", or Escape in the panel, closes it.
   - Reaching "Custom" for the first time starts it from the theme in use when the settings were
     opened, not from a theme passed over with the arrows. Once a colour was edited, "Started
-    from" asks before it replaces the 36 colours.
+    from" asks before it replaces the 36 colours; after the answer the keyboard focus returns
+    to "Started from", so Escape still closes the panel.
 - **The settings button shows a gear** instead of two sliders, at the same place.
 - Tried in the preview interface, in Chromium on Linux, in French and English, with Night and
   Solarized light: not on Windows, not on a phone, and not in the Linux application.
@@ -59,6 +60,40 @@ All notable changes to Drover are documented here. The format follows
 
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
   keychain not answering) with one button: create it, show its public key, unlock it or retry.
+- **Hide a session from the left column without closing it.** A closed eye takes the place of the
+  tab count while a row is under the pointer or holds the keyboard focus (on a touch screen it
+  sits, dim, at the end of each row): one click and the row leaves the column. The session stays
+  open on its machine with its tabs and programs; nothing is sent to the machine.
+  - A line "2 hidden" under the machine says they exist. A click unfolds them: a click on one
+    opens it and leaves it hidden, its open eye puts it back at its place. The list is folded
+    again at the next start. No counter at the top of the column, no menu, no dialog.
+  - A hidden session that works or has finished is silent. One that waits for you or failed puts
+    the amber or red mark on its machine, folded or not, and on the "hidden" line while that
+    line is folded; it still counts in the amber dot of the phone's menu button and does not
+    come back by itself. While the line is unfolded it carries no mark: each hidden row shows
+    its own state there, working and finished included, and the machine keeps the amber or red
+    mark only.
+  - A hidden row is not dragged: the order of the sessions, which is kept on the machine,
+    changes only from the rows of the column, and a hidden session returns at its rank.
+  - The choice is kept on this device only, like folded machines: hiding on the computer hides
+    nothing on the phone. It survives a restart and follows a rename; removing a machine, or
+    changing its address or its account, forgets the names hidden for it. A session created from
+    this device is never born hidden. A hidden session that ends leaves the count once its
+    machine says so; while the machine does not answer, the line stays, dimmed.
+  - A hidden session that is not the one on screen is detached on this device: its terminals
+    are closed here and attach again when it is opened. A hidden session that works no longer
+    keeps the window's state timer running. Read in the code and by the unit tests: memory and
+    processor were not measured.
+  - A double click on an eye hides or brings back one session, never the next one too. A
+    folded machine still counts every session ("5 sessions, 2 hidden").
+  - Known limit: a session has no identity but its name. If a hidden session ends and another
+    device reuses its name between two listings of the machine by this one (Drover closed, its
+    window not visible, the machine not answering, or the few seconds between two listings), the
+    new session starts hidden here; it is counted on the "hidden" line.
+  - Tried in the preview interface (Chromium, mouse, keyboard and emulated touch, Night and Day,
+    English and French) and by the unit tests only: not in the Windows, Linux or Android
+    application, and not on a real phone. Nothing in a tab changes, for Claude Code as for
+    OpenCode.
 
 ### Fixed
 
