@@ -1,6 +1,6 @@
 use crate::conversation;
 use crate::daemon::{Stream, READY};
-use crate::failure::{report_unless_closed, Failure};
+use crate::failure::{past_a_leaving_daemon, report_unless_closed, Failure};
 use crate::protocol::{read_reply, Request, Size};
 use crate::runtime::{Runtime, GENERATION};
 use crate::windows_text::command_line;
@@ -110,7 +110,7 @@ impl Daemons {
             Request::Attach { .. } => Err(Failure::Protocol),
             Request::New { .. } => self.create(request),
             Request::Stop => self.stop(),
-            request => exchange(reach(&self.runtime)?, request),
+            request => past_a_leaving_daemon(|| exchange(reach(&self.runtime)?, request)),
         }
     }
 }
@@ -126,6 +126,14 @@ fn forward_input(mut input: File, pipe: &Pipe) {
     process::exit(0)
 }
 
+fn join(runtime: &Runtime, request: &Request) -> Result<(Arc<Pipe>, BufReader<Stream>), Failure> {
+    let pipe = Arc::new(reach(runtime)?);
+    Stream(pipe.clone()).write_all(request.encode().as_bytes())?;
+    let mut downstream = BufReader::new(Stream(pipe.clone()));
+    read_reply(&mut downstream)?;
+    Ok((pipe, downstream))
+}
+
 pub fn attach(name: String, size: Size, history: u32) -> Result<(), Failure> {
     let (input, mut output) = (own(io::stdin())?, own(io::stdout())?);
     let request = Request::Attach {
@@ -133,13 +141,11 @@ pub fn attach(name: String, size: Size, history: u32) -> Result<(), Failure> {
         size,
         history,
     };
-    let pipe = match reach(&Runtime::locate()?) {
+    let runtime = Runtime::locate()?;
+    let (pipe, mut downstream) = match past_a_leaving_daemon(|| join(&runtime, &request)) {
         Err(Failure::NotRunning) => return Err(Failure::UnknownTab),
-        reached => Arc::new(reached?),
+        joined => joined?,
     };
-    Stream(pipe.clone()).write_all(request.encode().as_bytes())?;
-    let mut downstream = BufReader::new(Stream(pipe.clone()));
-    read_reply(&mut downstream)?;
     thread::Builder::new().spawn(move || forward_input(input, &pipe))?;
     io::copy(&mut downstream, &mut output)?;
     Ok(())

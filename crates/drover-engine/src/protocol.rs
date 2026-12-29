@@ -263,9 +263,14 @@ impl Request {
     }
 }
 
-pub fn read_line(reader: &mut impl BufRead) -> Result<String, Failure> {
+fn received_line(reader: &mut impl BufRead) -> io::Result<String> {
     let mut line = String::new();
     reader.take(REQUEST_MAX).read_line(&mut line)?;
+    Ok(line)
+}
+
+pub fn read_line(reader: &mut impl BufRead) -> Result<String, Failure> {
+    let line = received_line(reader)?;
     if line.ends_with('\n') {
         Ok(line)
     } else {
@@ -281,8 +286,12 @@ pub fn write_reply(writer: &mut impl Write, reply: &Result<String, Failure>) -> 
 }
 
 pub fn read_reply(reader: &mut impl BufRead) -> Result<(), Failure> {
-    let line = read_line(reader)?;
+    let line = received_line(reader)?;
+    if line.is_empty() {
+        return Err(Failure::Io(io::ErrorKind::UnexpectedEof));
+    }
     match line.trim_end_matches('\n').split_once(SEPARATOR) {
+        _ if !line.ends_with('\n') => Err(Failure::Protocol),
         None if line == format!("{ACCEPTED}\n") => Ok(()),
         Some((REFUSED, code)) => Err(Failure::from_code(code)),
         _ => Err(Failure::Protocol),
@@ -477,6 +486,10 @@ mod tests {
         write_reply(&mut wire, &Err(Failure::NameTaken)).unwrap();
         assert_eq!(read_reply(&mut &wire[..]), Err(Failure::NameTaken));
         assert_eq!(read_reply(&mut &b"maybe\n"[..]), Err(Failure::Protocol));
+        assert_eq!(
+            read_reply(&mut &b""[..]),
+            Err(Failure::Io(io::ErrorKind::UnexpectedEof))
+        );
     }
 
     #[test]

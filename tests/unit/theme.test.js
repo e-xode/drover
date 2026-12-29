@@ -11,6 +11,7 @@ import {
   customOf,
   customProblem,
   isColour,
+  isCustomEdited,
   luminance,
   shippedAppearance,
   swatchOf,
@@ -280,6 +281,33 @@ describe('choosing a theme', () => {
     const shown = state.appearance
     await actions.readAppearance()
     expect(state.appearance).toBe(shown)
+  })
+
+  it('starts the custom theme from the theme in use when the window opened, not from the ones passed over', async () => {
+    const { state, actions } = await started('theme=modernLight')
+    await actions.chooseTheme('day', 'modernLight')
+    expect(state.settings.customTheme).toBeFalsy()
+    await actions.chooseTheme('solarizedLight', 'modernLight')
+    await actions.chooseTheme('custom', 'modernLight')
+    expect(state.appearance).toMatchObject({ name: 'custom', base: 'modernLight', ui: SHIPPED.modernLight.ui, terminal: SHIPPED.modernLight.terminal })
+    expect(state.settings.customTheme.base).toBe('modernLight')
+  })
+
+  it('keeps the custom colours already made when Custom is reached again', async () => {
+    const { state, actions } = await started('theme=custom&custom=day')
+    const edited = customOf(state.appearance)
+    edited.ui.accent = '#ff00aa'
+    await actions.customizeTheme(edited)
+    await actions.chooseTheme('night', 'day')
+    await actions.chooseTheme('custom', 'day')
+    expect(state.appearance.ui.accent).toBe('#ff00aa')
+  })
+
+  it('tells colours that were edited from a theme as shipped', () => {
+    const custom = customOf(shippedAppearance('day'))
+    expect(isCustomEdited(custom)).toBe(false)
+    custom.terminal.red = '#ff00aa'
+    expect(isCustomEdited(custom)).toBe(true)
   })
 
   it('copies the theme shown the first time Custom is chosen, and keeps the custom values afterwards', async () => {

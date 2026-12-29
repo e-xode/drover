@@ -11,8 +11,8 @@ import { inOrder } from '../shared/order'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
-import { shippedAppearance } from '../shared/theme'
-import { DEFAULT_THEME } from '../shared/themes'
+import { customOf, shippedAppearance } from '../shared/theme'
+import { CUSTOM, DEFAULT_THEME } from '../shared/themes'
 
 const POLL_INTERVAL_MS = 5000
 const SEEN_ONCE = ['done', 'failed']
@@ -26,6 +26,7 @@ export const fleet = reactive({
   appearance: shippedAppearance(DEFAULT_THEME),
   key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false },
   keyError: null,
+  keyRefusal: null,
   keySkipped: false,
   machines: [],
   sessions: {},
@@ -295,8 +296,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     showAppearance(appearance)
   }
 
-  async function chooseTheme(name) {
-    showAppearance(await api.themeChoose(name))
+  function startsCustom(name, origin) {
+    return name === CUSTOM && Boolean(origin) && !state.settings.customTheme
+  }
+
+  async function chooseTheme(name, origin = '') {
+    const chosen = startsCustom(name, origin) ? api.themeCustomize(customOf(shippedAppearance(origin))) : api.themeChoose(name)
+    showAppearance(await chosen)
     state.settings = await api.settingsGet()
   }
 
@@ -371,9 +377,23 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     return state.key.state === expected
   }
 
+  async function showBehindGate(refusal, gated) {
+    if (gated && passesKeyGate()) {
+      state.keyRefusal = refusal
+      await reloadMachines()
+    }
+  }
+
+  function dismissKeyRefusal() {
+    state.keyRefusal = null
+  }
+
   async function importKey(request, expected = '') {
+    const gated = !passesKeyGate()
     if (expected && !(await stillInState(expected))) {
-      throw { code: 'key_exists', message: 'the key changed since it was shown' }
+      const refusal = { code: 'key_exists', message: 'the key changed since it was shown' }
+      await showBehindGate(refusal, gated)
+      throw refusal
     }
     adoptKey(await api.keyImport(request))
     state.status = {}
@@ -694,6 +714,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     createKey,
     unlockKey,
     importKey,
+    dismissKeyRefusal,
     listKeyCandidates: () => api.keyCandidates(),
     listKeys: () => api.keyList(),
     resolveKey,

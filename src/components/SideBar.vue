@@ -23,6 +23,7 @@ const { t, te } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
 const creating = ref(null)
+const settingsButton = ref(null)
 const MACHINES = 'machines'
 const SESSIONS = 'sessions:'
 const SHELF = ':hidden'
@@ -53,7 +54,11 @@ function unfold(machineId) {
   setCollapsed(machineId, false)
 }
 
-defineExpose({ unfold })
+function focusSettings() {
+  settingsButton.value?.focus()
+}
+
+defineExpose({ unfold, focusSettings })
 
 function sessionsOf(machineId) {
   return fleet.sessions[machineId] || []
@@ -460,7 +465,7 @@ function offlineLabel(machine) {
         <AppIcon class="sidebar__add-mark" name="plus" />
         {{ t('machines.add') }}
       </button>
-      <button class="button button--ghost button--icon sidebar__settings" type="button" :title="t('settings.title')" :aria-label="t('settings.title')" @click="emit('open-settings')"><AppIcon name="settings" /></button>
+      <button ref="settingsButton" class="button button--ghost button--icon sidebar__settings" type="button" :title="t('settings.title')" :aria-label="t('settings.title')" @click="emit('open-settings')"><AppIcon name="settings" /></button>
     </footer>
   </nav>
 </template>

@@ -10,7 +10,8 @@
     "retry": "Retry",
     "remove": "Remove",
     "confirm": "Confirm",
-    "save": "Save"
+    "save": "Save",
+    "done": "Done"
   },
   "key": {
     "createIntro": "Drover creates an SSH key for this device. The private part never leaves it.",
@@ -67,8 +68,8 @@
     "noneTitle": "Drover has no usable key",
     "entryKeychain": "The system keychain holds a Drover entry that Drover cannot read as a key: probably a creation that did not complete in an earlier version, or a damaged key.",
     "entryStorage": "Drover's storage holds an entry that Drover cannot read as a key: probably a creation that did not complete in an earlier version, or a damaged key.",
-    "entryHarmless": "Your own keys and your machines are not affected.",
-    "entryHarmlessOnly": "Your machines are not affected.",
+    "entryHarmless": "Your own keys, and the machines that use them, are not affected.",
+    "entryHarmlessOnly": "The machines that have their own key are not affected.",
     "keychainTitle": "The storage of Drover's key is not answering",
     "keychainIntro": "Drover could not ask for its key: most often the system keychain is locked or stopped. Nothing was changed.",
     "keychainHint": "Until it answers, remote machines cannot connect.",
@@ -231,8 +232,15 @@
   },
   "settings": {
     "title": "Settings",
+    "back": "Back to settings",
+    "families": {
+      "general": "General",
+      "appearance": "Appearance",
+      "keyboard": "Keyboard",
+      "deviceKey": "Drover's key"
+    },
     "theme": {
-      "label": "Appearance",
+      "label": "Theme",
       "names": {
         "night": "Night",
         "day": "Day",
@@ -242,14 +250,19 @@
         "custom": "Custom"
       },
       "hint": "The choice applies at once, to the terminal as to the rest.",
-      "customHint": "Each colour is set below and applies at once.",
+      "customHint": "Started from {base}. Each colour applies at once.",
+      "edit": "Edit the colours",
+      "replace": "Replace your colours with those of {base}?",
+      "panel": "Custom colours",
+      "segments": "Colours",
+      "sample": "Aa",
       "base": "Started from",
       "ignored": "{count} value ignored in the configuration file: {list} | {count} values ignored in the configuration file: {list}",
       "value": "{label}, value",
       "groups": {
         "ui": "Interface",
         "terminal": "Terminal",
-        "ansi": "Sixteen colours of programs"
+        "ansi": "16 colours"
       },
       "tokens": {
         "bg": "Background (fields, empty areas)",
@@ -297,6 +310,7 @@
     "deviceKey": {
       "label": "Drover's key",
       "none": "None",
+      "created": "Created",
       "hint": "Your machines use their own keys.",
       "kept": "Created, kept in the system keychain",
       "protected": "Created, protected by a passphrase",
