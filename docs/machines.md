@@ -27,12 +27,17 @@ for ten minutes, so that the machine does not block your device.
 ## Keys and host keys
 
 - **Your private key is never sent.** It is kept in the system keychain, or encrypted with a
-  passphrase where there is none. A Windows domain account may carry its keychain to its other
+  passphrase where there is none. On an Android phone (11 or later, with a screen lock) keys are
+  encrypted by the phone's Keystore and open with your fingerprint or the phone's code, once per
+  opening of the application; removing the screen lock erases them (built, not tried on a phone
+  yet). A Windows domain account may carry its keychain to its other
   computers. Drover never writes the key in clear.
 - **Each device keeps its own list of machines.** Nothing is synchronised between your computers
   and your phone: a machine is added, with its key, on each device that uses it.
-- **Create a key or use one you have.** On Linux and Windows, Drover imports Ed25519, ECDSA and RSA
-  keys; with a system keychain, a machine can also have a key of its own.
+- **Create a key or use one you have.** Drover imports Ed25519, ECDSA and RSA keys; with a system
+  keychain, a machine can also have a key of its own. On Android the file is chosen in the phone's
+  file picker, for a phone with a screen lock; without one, or before Android 11, the phone uses a
+  single key, created in the application under a passphrase.
 - **Host keys are checked at every connection.** If one changes, Drover stops before signing in and
   lets you decide.
 - **The clipboard.** A machine can write to your clipboard from the tab you are looking at, never

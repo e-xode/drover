@@ -7,8 +7,10 @@ use crate::engine_cli::{self, Survey, Version};
 use crate::error::CoreError;
 use crate::hooks::{self, HookChange, Hooks};
 use crate::images;
-use crate::key_file::{self, KeyCandidate};
-use crate::keys::{decode_stored, encode_unprotected, install_command, DeviceKeyVault, KeyStatus};
+use crate::key_file::{self, KeyCandidate, KeyPick, PickedKey};
+use crate::keys::{
+    decode_stored, encode_unprotected, install_command, DeviceKeyVault, KeyState, KeyStatus,
+};
 use crate::local::{LocalEngine, LocalTerminal};
 use crate::machines::{
     new_machine_id, validate_host, validate_port, validate_user, Machine, MachineChange,
@@ -314,6 +316,7 @@ fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, Co
 pub struct Drover {
     vault: DeviceKeyVault,
     shelf: Option<Box<dyn KeyShelf>>,
+    picked: std::sync::Mutex<Option<PickedKey>>,
     config: ConfigStore,
     connections: Mutex<HashMap<String, MachineLink>>,
     terminals: Arc<Mutex<HashMap<u64, Arc<OpenTerminal>>>>,
@@ -349,6 +352,7 @@ impl Drover {
         Self {
             vault,
             shelf: None,
+            picked: std::sync::Mutex::new(None),
             config,
             connections: Mutex::new(HashMap::new()),
             terminals: Arc::new(Mutex::new(HashMap::new())),
@@ -444,8 +448,14 @@ impl Drover {
         }
         let mut keys = Vec::new();
         for name in self.config.keys()? {
-            let Some(secret) = self.shelf()?.load(&name)? else {
-                continue;
+            let secret = match self.shelf()?.load(&name) {
+                Err(CoreError::KeyLocked) => {
+                    keys.push(StoredKey::unreadable(name));
+                    continue;
+                }
+                Ok(None) => continue,
+                Ok(Some(secret)) => secret,
+                Err(err) => return Err(err),
             };
             keys.push(match decode_stored(&secret) {
                 Ok(key) => StoredKey::new(name, &key)?,
@@ -455,13 +465,60 @@ impl Drover {
         Ok(keys)
     }
 
+    fn picked(&self) -> Result<std::sync::MutexGuard<'_, Option<PickedKey>>, CoreError> {
+        self.picked
+            .lock()
+            .map_err(|_| CoreError::KeyStore("the picked key is unavailable".to_string()))
+    }
+
+    pub fn key_pick(&self, bytes: crate::keys::Secret, hint: &str) -> Result<KeyPick, CoreError> {
+        let mut picked = self.picked()?;
+        *picked = None;
+        let key = PickedKey::new(bytes, hint)?;
+        let described = key.describe();
+        *picked = Some(key);
+        Ok(described)
+    }
+
+    pub fn key_pick_drop(&self) -> Result<(), CoreError> {
+        *self.picked()? = None;
+        Ok(())
+    }
+
+    fn key_from(
+        &self,
+        home: &Path,
+        path: &str,
+        file_passphrase: Option<&str>,
+    ) -> Result<(PrivateKey, String), CoreError> {
+        if let Some(picked) = self
+            .picked()?
+            .as_ref()
+            .filter(|picked| picked.is_named_by(path))
+        {
+            return Ok((picked.read(file_passphrase)?, picked.name().to_string()));
+        }
+        let path = key_file::resolve_path(path, home);
+        let key = key_file::read_key(&path, file_passphrase)?;
+        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+        Ok((key, file_name.into_owned()))
+    }
+
+    fn forget_picked(&self, path: &str) -> Result<(), CoreError> {
+        let mut picked = self.picked()?;
+        if picked.as_ref().is_some_and(|key| key.is_named_by(path)) {
+            *picked = None;
+        }
+        Ok(())
+    }
+
     pub fn key_preview(
         &self,
         home: &Path,
         path: &str,
         file_passphrase: Option<&str>,
     ) -> Result<StoredKey, CoreError> {
-        let key = key_file::read_key(&key_file::resolve_path(path, home), file_passphrase)?;
+        let (key, _) = self.key_from(home, path, file_passphrase)?;
         StoredKey::new(String::new(), &key)
     }
 
@@ -471,18 +528,18 @@ impl Drover {
         path: &str,
         file_passphrase: Option<&str>,
     ) -> Result<StoredKey, CoreError> {
-        let path = key_file::resolve_path(path, home);
-        let key = key_file::read_key(&path, file_passphrase)?;
+        let (key, file_name) = self.key_from(home, path, file_passphrase)?;
         let known = self.key_list()?;
         if let Some(same) = known.iter().find(|stored| stored.holds(&key)) {
+            self.forget_picked(path)?;
             return Ok(same.clone());
         }
-        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
         let (name, already_shelved) = self.free_key_name(&file_name, &key)?;
         if !already_shelved {
             self.shelve(&name, &key)?;
         }
         self.config.add_key(&name)?;
+        self.forget_picked(path)?;
         StoredKey::new(name, &key)
     }
 
@@ -583,10 +640,10 @@ impl Drover {
         validate_port(test.port)?;
         let host_key = parse_host_key(&test.host_key)?;
         let device_key = match &test.file {
-            Some(file) => Arc::new(key_file::read_key(
-                &key_file::resolve_path(&file.path, home),
-                file.file_passphrase.as_deref(),
-            )?),
+            Some(file) => Arc::new(
+                self.key_from(home, &file.path, file.file_passphrase.as_deref())?
+                    .0,
+            ),
             None => {
                 self.require_known_key(&test.key)?;
                 self.machine_key(&test.key)?
@@ -674,7 +731,35 @@ impl Drover {
     }
 
     pub fn key_status(&self) -> Result<KeyStatus, CoreError> {
-        self.vault.status()
+        let mut status = self.vault.status()?;
+        if status.state != KeyState::Locked && self.machine_keys_are_closed()? {
+            status.state = KeyState::Locked;
+            status.needs_passphrase = false;
+        }
+        Ok(status)
+    }
+
+    fn lock_shelf(&self) -> Option<&dyn KeyShelf> {
+        self.shelf
+            .as_deref()
+            .filter(|shelf| shelf.opens_with_device_lock())
+    }
+
+    fn machine_keys_are_closed(&self) -> Result<bool, CoreError> {
+        let Some(shelf) = self.lock_shelf() else {
+            return Ok(false);
+        };
+        for name in self.config.keys()? {
+            if matches!(shelf.load(&name), Err(CoreError::KeyLocked)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn key_move_to_device_lock(&self) -> Result<KeyStatus, CoreError> {
+        self.vault.move_to_device_lock()?;
+        self.key_status()
     }
 
     pub fn key_create(
@@ -686,7 +771,13 @@ impl Drover {
     }
 
     pub fn key_unlock(&self, passphrase: &str) -> Result<KeyStatus, CoreError> {
-        self.vault.unlock(passphrase)
+        if self.lock_shelf().is_none() {
+            return self.vault.unlock(passphrase);
+        }
+        if self.vault.status()?.state == KeyState::Locked {
+            self.vault.unlock(passphrase)?;
+        }
+        self.key_status()
     }
 
     pub fn key_candidates(&self, home: &Path) -> Vec<KeyCandidate> {
@@ -701,8 +792,10 @@ impl Drover {
         passphrase: Option<&str>,
         replace: bool,
     ) -> Result<KeyStatus, CoreError> {
-        let key = key_file::read_key(&key_file::resolve_path(path, home), file_passphrase)?;
-        self.vault.import(key, passphrase, replace)
+        let (key, _) = self.key_from(home, path, file_passphrase)?;
+        let status = self.vault.import(key, passphrase, replace)?;
+        self.forget_picked(path)?;
+        Ok(status)
     }
 
     pub async fn reset_connections(&self) {
@@ -2120,6 +2213,194 @@ mod tests {
         ));
         assert!(shelf.0 .0.lock().unwrap().is_empty());
         assert!(drover.key_list().unwrap().is_empty());
+    }
+
+    fn drover_under(dir: &Path, lock: &crate::fake_lock::FakeLock) -> Drover {
+        Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir, Some(lock.store())))),
+            ConfigStore::new(dir.join("config.json")),
+        )
+        .with_shelf(Box::new(crate::shelf::RememberingShelf::new(lock.shelf())))
+    }
+
+    fn private_lines(dir: &Path, name: &str) -> Vec<String> {
+        std::fs::read_to_string(dir.join(name))
+            .unwrap()
+            .lines()
+            .filter(|line| !line.starts_with("-----"))
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn one_approval_opens_the_default_key_and_every_machine_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        let first = drover_under(dir.path(), &lock);
+        let created = first.key_create(None, false).unwrap();
+        let file = key_file_in(dir.path(), "id_work");
+        first.key_add(dir.path(), &file, None).unwrap();
+
+        lock.close();
+        let started = drover_under(dir.path(), &lock);
+        let locked = started.key_status().unwrap();
+        assert_eq!(locked.state, KeyState::Locked);
+        assert!(!locked.needs_passphrase && locked.device_lock);
+        assert!(matches!(started.key_unlock(""), Err(CoreError::KeyLocked)));
+        assert!(matches!(
+            started.machine_key("id_work"),
+            Err(CoreError::KeyLocked)
+        ));
+        let listed = started.key_list().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].public_key.is_empty());
+
+        lock.open();
+        let opened = started.key_unlock("").unwrap();
+        assert_eq!(opened.state, KeyState::Ready);
+        assert_eq!(opened.public_key, created.public_key);
+        lock.close();
+        assert!(started.machine_key("id_work").is_ok());
+        assert!(started.machine_key("").is_ok());
+        assert_eq!(started.key_status().unwrap().state, KeyState::Ready);
+        assert!(!started.key_list().unwrap()[0].public_key.is_empty());
+    }
+
+    #[test]
+    fn machine_keys_alone_are_opened_by_the_same_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        let file = key_file_in(dir.path(), "id_work");
+        drover_under(dir.path(), &lock)
+            .key_add(dir.path(), &file, None)
+            .unwrap();
+
+        lock.close();
+        let started = drover_under(dir.path(), &lock);
+        let locked = started.key_status().unwrap();
+        assert_eq!(locked.state, KeyState::Locked);
+        assert!(!locked.needs_passphrase);
+        assert_eq!(started.key_unlock("").unwrap().state, KeyState::Locked);
+
+        lock.open();
+        assert_eq!(started.key_unlock("").unwrap().state, KeyState::Missing);
+        lock.close();
+        assert!(started.machine_key("id_work").is_ok());
+        assert_eq!(started.key_status().unwrap().state, KeyState::Missing);
+    }
+
+    #[test]
+    fn erased_machine_keys_are_gone_and_a_file_picked_again_starts_afresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        let file = key_file_in(dir.path(), "id_work");
+        let first = drover_under(dir.path(), &lock);
+        first.key_create(None, false).unwrap();
+        first.key_add(dir.path(), &file, None).unwrap();
+        lock.erase();
+
+        let started = drover_under(dir.path(), &lock);
+        assert_eq!(started.key_status().unwrap().state, KeyState::Unreadable);
+        assert!(started.key_list().unwrap().is_empty());
+        assert!(matches!(
+            started.machine_key("id_work"),
+            Err(CoreError::KeyUnknown)
+        ));
+        assert!(lock.holds("device-key"));
+
+        started.key_add(dir.path(), &file, None).unwrap();
+        assert!(!lock.holds("device-key") && lock.holds("machine-key/id_work-2"));
+        assert_eq!(started.key_status().unwrap().state, KeyState::Missing);
+    }
+
+    #[test]
+    fn a_picked_key_waits_in_one_slot_until_used_or_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = MemoryShelf::default();
+        let drover = Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None))),
+            ConfigStore::new(dir.path().join("config.json")),
+        )
+        .with_shelf(Box::new(shelf.clone()));
+        let bytes = |name: &str| {
+            crate::keys::Secret::new(std::fs::read(key_file_in(dir.path(), name)).unwrap())
+        };
+
+        assert!(matches!(
+            drover.key_pick(crate::keys::Secret::new(b"not a key".to_vec()), "notes.txt"),
+            Err(CoreError::KeyFileUnsupported)
+        ));
+        let first = drover.key_pick(bytes("id_first"), "id_first").unwrap();
+        assert!(drover.key_preview(dir.path(), &first.path, None).is_ok());
+        let second = drover.key_pick(bytes("id_second"), "id_second").unwrap();
+        assert!(matches!(
+            drover.key_preview(dir.path(), &first.path, None),
+            Err(CoreError::KeyFileUnreadable)
+        ));
+        let previewed = drover.key_preview(dir.path(), &second.path, None).unwrap();
+        assert!(drover.key_preview(dir.path(), &second.path, None).is_ok());
+
+        let added = drover.key_add(dir.path(), &second.path, None).unwrap();
+        assert_eq!(added.name, "id_second");
+        assert_eq!(added.public_key, previewed.public_key);
+        assert!(matches!(
+            drover.key_preview(dir.path(), &second.path, None),
+            Err(CoreError::KeyFileUnreadable)
+        ));
+
+        let third = drover.key_pick(bytes("id_third"), "id_third").unwrap();
+        drover.key_pick_drop().unwrap();
+        assert!(matches!(
+            drover.key_add(dir.path(), &third.path, None),
+            Err(CoreError::KeyFileUnreadable)
+        ));
+        let fourth = drover.key_pick(bytes("id_fourth"), "id_fourth").unwrap();
+        assert!(matches!(
+            drover.key_pick(crate::keys::Secret::new(Vec::new()), "empty"),
+            Err(CoreError::KeyFileUnsupported)
+        ));
+        assert!(matches!(
+            drover.key_preview(dir.path(), &fourth.path, None),
+            Err(CoreError::KeyFileUnreadable)
+        ));
+    }
+
+    #[test]
+    fn nothing_returned_to_the_interface_holds_key_material() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        let drover = drover_under(dir.path(), &lock);
+        let file = key_file_in(dir.path(), "id_work");
+        let secret = private_lines(dir.path(), "id_work");
+        assert!(secret.len() > 2);
+        let bytes = crate::keys::Secret::new(std::fs::read(&file).unwrap());
+
+        let pick = drover
+            .key_pick(bytes, "content://provider/id_work")
+            .unwrap();
+        let returned = [
+            serde_json::to_string(&pick).unwrap(),
+            serde_json::to_string(&drover.key_preview(dir.path(), &pick.path, None).unwrap())
+                .unwrap(),
+            serde_json::to_string(&drover.key_import(dir.path(), &pick.path, None, None, false))
+                .unwrap(),
+            serde_json::to_string(&drover.key_pick(
+                crate::keys::Secret::new(std::fs::read(&file).unwrap()),
+                "id_work",
+            ))
+            .unwrap(),
+            serde_json::to_string(&drover.key_add(dir.path(), &file, None).unwrap()).unwrap(),
+            serde_json::to_string(&drover.key_status().unwrap()).unwrap(),
+            serde_json::to_string(&drover.key_list().unwrap()).unwrap(),
+        ];
+        for text in &returned {
+            assert!(!text.contains("PRIVATE KEY"));
+            assert!(!text.contains("content://"));
+            for line in &secret {
+                assert!(!text.contains(line.as_str()));
+            }
+        }
+        assert!(returned[2].contains("ssh-ed25519 "));
     }
 
     #[test]

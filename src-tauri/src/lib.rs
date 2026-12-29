@@ -3,7 +3,9 @@ use base64::Engine;
 use drover_core::config::ConfigStore;
 use drover_core::engine_cli::REPORTING;
 use drover_core::hooks::{HookAction, HookAgent, Hooks};
-use drover_core::key_file::KeyCandidate;
+use drover_core::key_file::{KeyCandidate, KeyPick};
+#[cfg(target_os = "android")]
+use drover_core::keys::KeyState;
 use drover_core::keys::{DeviceKeyVault, KeyStatus, SecretStore, SelectedStore};
 use drover_core::machines::{Machine, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
@@ -12,7 +14,8 @@ use drover_core::ssh::Probe;
 use drover_core::theme::{Appearance, CustomTheme, ThemeName};
 use drover_core::tmux::{Listing, Session, Tab};
 use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -39,7 +42,10 @@ fn build_vault(data_dir: &Path) -> DeviceKeyVault {
     let keychain: Option<Box<dyn SecretStore>> = Some(Box::new(
         drover_core::keys::KeyringStore::new("dev.exode.drover", "device-key"),
     ));
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    let keychain: Option<Box<dyn SecretStore>> =
+        Some(Box::new(drover_core::device_lock::LockStore));
+    #[cfg(target_os = "ios")]
     let keychain: Option<Box<dyn SecretStore>> = None;
     DeviceKeyVault::new(Box::new(SelectedStore::new(data_dir, keychain)))
 }
@@ -68,7 +74,14 @@ fn with_machine_keys(drover: Drover) -> Drover {
     )))
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(target_os = "android")]
+fn with_machine_keys(drover: Drover) -> Drover {
+    drover.with_shelf(Box::new(drover_core::shelf::RememberingShelf::new(
+        Box::new(drover_core::device_lock::LockShelf),
+    )))
+}
+
+#[cfg(target_os = "ios")]
 fn with_machine_keys(drover: Drover) -> Drover {
     drover
 }
@@ -92,6 +105,169 @@ async fn blocking<T: Send + 'static>(
         .map_err(|err| CoreError::KeyStore(err.to_string()))?
 }
 
+#[derive(Clone, Default, Deserialize)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+struct Approval {
+    title: String,
+    subtitle: String,
+}
+
+#[cfg(target_os = "android")]
+const APPROVAL_TITLE: &str = "Drover";
+
+#[cfg(target_os = "android")]
+async fn approve(app: &AppHandle, approval: &Option<Approval>) -> Result<(), CoreError> {
+    use tauri_plugin_biometric::{AuthOptions, BiometricExt};
+    let app = app.clone();
+    let texts = approval.clone().unwrap_or_default();
+    blocking(move || {
+        let written = |text: String| Some(text).filter(|text| !text.trim().is_empty());
+        let options = AuthOptions {
+            allow_device_credential: true,
+            title: written(texts.title).or_else(|| Some(APPROVAL_TITLE.to_string())),
+            subtitle: written(texts.subtitle),
+            ..Default::default()
+        };
+        app.biometric()
+            .authenticate(String::new(), options)
+            .map_err(|_| CoreError::KeyLocked)
+    })
+    .await
+}
+
+#[cfg(target_os = "android")]
+fn awaits_approval(status: &KeyStatus) -> bool {
+    status.state == KeyState::Locked && !status.needs_passphrase
+}
+
+#[cfg(target_os = "android")]
+async fn approval_opens(drover: &Arc<Drover>) -> bool {
+    let drover = drover.clone();
+    let status = blocking(move || drover.key_status()).await;
+    !matches!(status, Ok(status) if status.state == KeyState::Locked && status.needs_passphrase)
+}
+
+#[cfg(target_os = "android")]
+async fn approved<T, F, Fut>(
+    app: &AppHandle,
+    drover: &Arc<Drover>,
+    approval: &Option<Approval>,
+    attempt: F,
+) -> Result<T, CoreError>
+where
+    F: Fn() -> Fut,
+    Fut: Future<Output = Result<T, CoreError>>,
+{
+    match attempt().await {
+        Err(CoreError::KeyLocked) if approval_opens(drover).await => {
+            approve(app, approval).await?;
+            attempt().await
+        }
+        attempted => attempted,
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+async fn approved<T, F, Fut>(
+    _app: &AppHandle,
+    _drover: &Arc<Drover>,
+    _approval: &Option<Approval>,
+    attempt: F,
+) -> Result<T, CoreError>
+where
+    F: Fn() -> Fut,
+    Fut: Future<Output = Result<T, CoreError>>,
+{
+    attempt().await
+}
+
+#[cfg(target_os = "android")]
+async fn unlock(
+    app: &AppHandle,
+    drover: Arc<Drover>,
+    passphrase: String,
+    approval: Option<Approval>,
+) -> Result<KeyStatus, CoreError> {
+    let attempt = || {
+        let drover = drover.clone();
+        let passphrase = passphrase.clone();
+        blocking(move || drover.key_unlock(&passphrase))
+    };
+    let opened = match attempt().await {
+        Ok(status) if !awaits_approval(&status) => status,
+        Ok(_) | Err(CoreError::KeyLocked) => {
+            approve(app, &approval).await?;
+            attempt().await?
+        }
+        Err(err) => return Err(err),
+    };
+    if awaits_approval(&opened) {
+        return Err(CoreError::KeyLocked);
+    }
+    if !opened.moves_to_device_lock {
+        return Ok(opened);
+    }
+    let moving = || {
+        let drover = drover.clone();
+        blocking(move || drover.key_move_to_device_lock())
+    };
+    Ok(approved(app, &drover, &approval, moving)
+        .await
+        .unwrap_or(opened))
+}
+
+#[cfg(not(target_os = "android"))]
+async fn unlock(
+    _app: &AppHandle,
+    drover: Arc<Drover>,
+    passphrase: String,
+    _approval: Option<Approval>,
+) -> Result<KeyStatus, CoreError> {
+    blocking(move || drover.key_unlock(&passphrase)).await
+}
+
+#[cfg(target_os = "android")]
+fn pick(app: &AppHandle, drover: &Drover) -> Result<Option<KeyPick>, CoreError> {
+    use drover_core::key_file::MAX_KEY_FILE;
+    use std::io::Read;
+    use tauri_plugin_dialog::DialogExt;
+    use tauri_plugin_fs::{FsExt, OpenOptions};
+    drover.key_pick_drop()?;
+    let Some(file) = app.dialog().file().blocking_pick_file() else {
+        return Ok(None);
+    };
+    let hint = file.to_string();
+    let mut options = OpenOptions::new();
+    options.read(true);
+    let opened = app
+        .fs()
+        .open(file, options)
+        .map_err(|_| CoreError::KeyFileUnreadable)?;
+    let room = MAX_KEY_FILE + 1;
+    let mut bytes = drover_core::keys::Secret::new(Vec::with_capacity(room as usize));
+    opened
+        .take(room)
+        .read_to_end(&mut bytes)
+        .map_err(|_| CoreError::KeyFileUnreadable)?;
+    drover.key_pick(bytes, &hint).map(Some)
+}
+
+#[cfg(not(target_os = "android"))]
+fn pick(_app: &AppHandle, _drover: &Drover) -> Result<Option<KeyPick>, CoreError> {
+    Err(CoreError::InvalidInput("pick".to_string()))
+}
+
+#[tauri::command]
+async fn key_pick(app: AppHandle, drover: Shared<'_>) -> Result<Option<KeyPick>, CoreError> {
+    let drover = drover.inner().clone();
+    blocking(move || pick(&app, &drover)).await
+}
+
+#[tauri::command]
+async fn key_pick_drop(drover: Shared<'_>) -> Result<(), CoreError> {
+    drover.key_pick_drop()
+}
+
 #[tauri::command]
 async fn key_status(drover: Shared<'_>) -> Result<KeyStatus, CoreError> {
     let drover = drover.inner().clone();
@@ -100,18 +276,29 @@ async fn key_status(drover: Shared<'_>) -> Result<KeyStatus, CoreError> {
 
 #[tauri::command]
 async fn key_create(
+    app: AppHandle,
     drover: Shared<'_>,
     passphrase: Option<String>,
     replace_unreadable: bool,
+    approval: Option<Approval>,
 ) -> Result<KeyStatus, CoreError> {
-    let drover = drover.inner().clone();
-    blocking(move || drover.key_create(passphrase.as_deref(), replace_unreadable)).await
+    let attempt = || {
+        let drover = drover.inner().clone();
+        let passphrase = passphrase.clone();
+        blocking(move || drover.key_create(passphrase.as_deref(), replace_unreadable))
+    };
+    approved(&app, drover.inner(), &approval, attempt).await
 }
 
 #[tauri::command]
-async fn key_unlock(drover: Shared<'_>, passphrase: String) -> Result<KeyStatus, CoreError> {
-    let drover = drover.inner().clone();
-    blocking(move || drover.key_unlock(&passphrase)).await
+async fn key_unlock(
+    app: AppHandle,
+    drover: Shared<'_>,
+    passphrase: Option<String>,
+    approval: Option<Approval>,
+) -> Result<KeyStatus, CoreError> {
+    let passphrase = passphrase.unwrap_or_default();
+    unlock(&app, drover.inner().clone(), passphrase, approval).await
 }
 
 #[tauri::command]
@@ -132,19 +319,24 @@ async fn key_import(
     file_passphrase: Option<String>,
     passphrase: Option<String>,
     replace: bool,
+    approval: Option<Approval>,
 ) -> Result<KeyStatus, CoreError> {
     let home = home_dir(&app)?;
-    let vault = drover.inner().clone();
-    let status = blocking(move || {
-        vault.key_import(
-            &home,
-            &path,
-            file_passphrase.as_deref(),
-            passphrase.as_deref(),
-            replace,
-        )
-    })
-    .await?;
+    let attempt = || {
+        let vault = drover.inner().clone();
+        let (home, path) = (home.clone(), path.clone());
+        let (file_passphrase, passphrase) = (file_passphrase.clone(), passphrase.clone());
+        blocking(move || {
+            vault.key_import(
+                &home,
+                &path,
+                file_passphrase.as_deref(),
+                passphrase.as_deref(),
+                replace,
+            )
+        })
+    };
+    let status = approved(&app, drover.inner(), &approval, attempt).await?;
     drover.reset_connections().await;
     Ok(status)
 }
@@ -161,10 +353,15 @@ async fn key_add(
     drover: Shared<'_>,
     path: String,
     file_passphrase: Option<String>,
+    approval: Option<Approval>,
 ) -> Result<StoredKey, CoreError> {
     let home = home_dir(&app)?;
-    let drover = drover.inner().clone();
-    blocking(move || drover.key_add(&home, &path, file_passphrase.as_deref())).await
+    let attempt = || {
+        let drover = drover.inner().clone();
+        let (home, path, file_passphrase) = (home.clone(), path.clone(), file_passphrase.clone());
+        blocking(move || drover.key_add(&home, &path, file_passphrase.as_deref()))
+    };
+    approved(&app, drover.inner(), &approval, attempt).await
 }
 
 #[tauri::command]
@@ -204,9 +401,11 @@ async fn machine_test(
     app: AppHandle,
     drover: Shared<'_>,
     test: MachineTest,
+    approval: Option<Approval>,
 ) -> Result<(), CoreError> {
     let home = home_dir(&app)?;
-    drover.machine_test(&home, test).await
+    let attempt = || drover.machine_test(&home, test.clone());
+    approved(&app, drover.inner(), &approval, attempt).await
 }
 
 #[tauri::command]
@@ -460,7 +659,13 @@ async fn terminal_close(drover: Shared<'_>, id: u64) -> Result<(), CoreError> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder
+        .plugin(tauri_plugin_biometric::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init());
+    builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -470,6 +675,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            key_pick,
+            key_pick_drop,
             key_status,
             key_create,
             key_unlock,

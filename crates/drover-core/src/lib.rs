@@ -1,8 +1,12 @@
 pub mod ask;
 pub mod config;
+#[cfg(target_os = "android")]
+pub mod device_lock;
 pub mod engine_bundle;
 pub mod engine_cli;
 pub mod error;
+#[cfg(test)]
+mod fake_lock;
 pub mod hooks;
 pub mod images;
 pub mod key_file;

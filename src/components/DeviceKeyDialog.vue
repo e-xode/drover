@@ -13,7 +13,7 @@ const { t } = useI18n()
 const mode = ref('form')
 const settingUp = computed(() => fleet.key.state !== 'ready')
 const importing = computed(() => !settingUp.value && mode.value === 'import')
-const title = computed(() => keySetupTitle(fleet.key.state, mode.value, { keyError: fleet.keyError }))
+const title = computed(() => keySetupTitle(fleet.key.state, mode.value, { keyError: fleet.keyError, key: fleet.key }))
 
 watch(settingUp, () => {
   mode.value = 'form'
@@ -40,6 +40,7 @@ onMounted(async () => {
       <CopyField :value="fleet.key.publicKey || ''" />
       <p class="muted">{{ t('key.installCommand') }}</p>
       <CopyField :value="fleet.key.installCommand || ''" />
+      <p v-if="fleet.key.deviceLock" class="muted">{{ t('key.lockNote') }}</p>
     </template>
     <template v-if="!settingUp && !importing" #actions>
       <button v-if="fleet.key.canImport" class="button" type="button" @click="mode = 'import'">{{ t('key.importAction') }}</button>

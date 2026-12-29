@@ -976,3 +976,42 @@ describe('link of a machine', () => {
     expect(state.status.m1.state).toBe('ok')
   })
 })
+
+describe('keys under the screen lock of a phone', () => {
+  it('asks for the approval once at start-up and goes on when it is given', async () => {
+    const { state, api, actions } = setup('?phone=lock&key=locked', memory())
+    const unlocks = counted(api, 'keyUnlock')
+    await actions.start()
+    expect(unlocks).toHaveLength(1)
+    expect(state.key.state).toBe('ready')
+    expect(state.key.deviceLock).toBe(true)
+    expect(state.machines.length).toBeGreaterThan(0)
+  })
+
+  it('stays locked, without an error, when the approval is refused', async () => {
+    const { state, actions } = setup('?phone=lock&key=locked&approve=off', memory())
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await actions.start()
+    logged.mockRestore()
+    expect(state.key.state).toBe('locked')
+    expect(state.startupError).toBeNull()
+    expect(state.machines).toHaveLength(0)
+  })
+
+  it('never asks for an approval where a passphrase opens the key', async () => {
+    const { state, api, actions } = setup('?key=locked&storage=passphrase', memory())
+    const unlocks = counted(api, 'keyUnlock')
+    await actions.start()
+    expect(unlocks).toHaveLength(0)
+    expect(state.key.state).toBe('locked')
+  })
+
+  it('names a picked file by a token and never by its content', async () => {
+    const { api, actions } = setup('?phone=lock&pick=locked', memory())
+    const picked = await actions.pickKey()
+    expect(Object.keys(picked).sort()).toEqual(['algorithm', 'encrypted', 'fingerprint', 'name', 'path'])
+    await expect(api.keyPreview({ path: picked.path, filePassphrase: '' })).rejects.toMatchObject({ code: 'key_file_locked' })
+    await expect(actions.dropPickedKey()).resolves.toBeUndefined()
+  })
+})
+

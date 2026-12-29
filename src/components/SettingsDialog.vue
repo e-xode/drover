@@ -33,12 +33,19 @@ const showingKey = ref(false)
 const asking = ref(false)
 const standing = computed(() => keyStanding(fleet.key, fleet.keyError))
 const keyAction = computed(() => KEY_ACTIONS[standing.value] || 'common.retry')
+function keptLabel() {
+  if (fleet.key.storage !== 'keyring') {
+    return 'settings.deviceKey.protected'
+  }
+  return fleet.key.deviceLock ? 'settings.deviceKey.underLock' : 'settings.deviceKey.kept'
+}
+
 const keyState = computed(() => {
   if (standing.value === 'none' && fleet.key.state === 'unreadable') {
     return 'settings.deviceKey.unusable'
   }
   if (standing.value === 'ready') {
-    return fleet.key.storage === 'keyring' ? 'settings.deviceKey.kept' : 'settings.deviceKey.protected'
+    return keptLabel()
   }
   return KEY_STATES[standing.value] || errorKey(fleet.keyError)
 })

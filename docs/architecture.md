@@ -12,13 +12,14 @@ functions one to one and turns terminal output into the events `terminal:data` (
 
 ## Device key
 
-`keys.rs`, `key_file.rs`. One key per installation: an Ed25519 key created in the application, or
+`keys.rs`, `key_file.rs`, `device_lock.rs`. One key per installation: an Ed25519 key created in the application, or
 an existing Ed25519, ECDSA or RSA key imported from a file.
 
 | Where | Storage | At start |
 | --- | --- | --- |
 | Linux, Windows with a keychain | system keychain (Secret Service, Windows Credential Manager): OpenSSH text on Linux, binary OpenSSH form on Windows | ready |
-| Android, or no keychain | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
+| Android 11 or later with a secure screen lock | the store `drover` of `android-native-keyring-store`: a private SharedPreferences file whose entries are OpenSSH text encrypted (AES-GCM) by a key of the Android Keystore, which works for 30 seconds after the user authenticated with a strong biometric or the phone's code | locked until the user approves in the system sheet; ready without a prompt within 30 seconds of unlocking the phone |
+| No keychain; Android without a secure lock or before Android 11 | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
 
 The choice is made once, when the first key is saved: the keychain if it answers, the passphrase
 file otherwise. It is recorded next to the application's data (`device_key.storage`) and never
@@ -49,12 +50,45 @@ path and passphrases, never key material. The current key is replaced only on ex
 and restored if the new one does not read back. On Windows, the binary form keeps an RSA 4096 key
 within the 2560 bytes Windows Credential Manager accepts. RSA keys sign with SHA-2 only.
 
+On Android (`device_lock.rs`, compiled for that target only; built, not tried on a phone yet), the
+"keychain" is that Keystore-protected store, with the entry names of the desktop (`device-key`,
+`machine-key/<name>`) and one more state: closed until the phone's owner approves.
+
+- A closed store answers `KeyLocked`: the state is `locked` with `needsPassphrase` false. The
+  command that meets it asks `tauri-plugin-biometric`, from Rust, for the system sheet (fingerprint
+  or phone code), then tries once more. `key_unlock` then reads the default key and every machine
+  key named in `config.json` inside the 30 seconds; they stay in memory for the life of the process
+  (`shelf::RememberingShelf` for machine keys), so one approval serves an opening of the
+  application and reconnections ask nothing. A write after the 30 seconds (a new key, a machine
+  saved with a new key) asks again.
+- The sheet accepts what the phone calls a biometric; the Keystore key opens only for a strong one
+  or the code. A phone whose face unlock is weak passes the sheet and leaves the store closed: the
+  code opens it.
+- Removing the secure lock destroys the Keystore key, and with it every stored key. The store then
+  answers `KeysErased`, shown as `unreadable` with its own text; machines stay listed. Nothing is
+  recreated silently: the erased store is deleted when the user asks for a new Drover key or saves
+  a machine with a key file picked again. If the phone has no lock any more, the new key goes
+  under a passphrase.
+- A phone that already has a passphrase file keeps it (`SelectedStore` records the first choice).
+  After an unlock with the passphrase, when the store can be opened, the key is written to it, read
+  back, the record set to `keyring` and the file deleted (`move_to_device_lock`); if the write or
+  the read-back fails, the file stays and nothing changes.
+- A key file is chosen in the system picker (`tauri-plugin-dialog`, called from Rust; no storage
+  permission). Rust opens the returned `content://` address through `tauri-plugin-fs`, reads at
+  most 64 KiB into a zeroised buffer and keeps the text in one slot in memory (`PickedKey`,
+  replaced by the next pick, dropped when used, on cancel and when the dialog closes). The
+  interface receives a token, a display name, whether the file is encrypted and, when readable,
+  the algorithm and the fingerprint; it gives the token back where a desktop gives a path. The
+  address is neither stored nor sent to the interface.
+- The three plugins are registered on Android only and no capability names them
+  (`capabilities/default.json` stays `core:default`): the webview can call none of them.
+
 Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
 under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).
 Such a key is stored when the machine is saved, and deleted when the last machine using it is
 removed or given another key in the application. A name already in the keychain or cited by a
-machine is never written over. It needs a system keychain: without one,
-and on Android, every machine uses the default key.
+machine is never written over. It needs a system keychain, or on Android the store above: without
+one, every machine uses the default key.
 
 ## Configuration file
 
@@ -526,7 +560,9 @@ sessions on its own, and the five-second poll starts at that moment.
 ## Preview data
 
 In a browser (`npm run dev`), `src/backend/mock.js` stands in for the machine. Query parameters:
-`?key=missing`, `?key=locked`, `?storage=passphrase`, `?empty`, `?refused` (adds a machine that
+`?key=missing`, `?key=locked`, `?storage=passphrase`, `?phone=lock` (a phone whose keys open with
+its screen lock; with `?approve=off` the approval is refused, with `?pick=locked` the picked file
+has a passphrase), `?phone=nolock`, `?empty`, `?refused` (adds a machine that
 refuses the key), `?windows` (adds a Windows machine), `?notmux` (adds a bare x86_64 server, where
 the engine is to be installed), `?engine=<code>` (adds a machine with tmux sessions whose engine is
 in that state, for instance `engine_required` or `engine_lost`), `?install=fail` (installing the

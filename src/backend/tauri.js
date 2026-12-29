@@ -1,6 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { i18n } from '../i18n'
 import { base64ToBytes, bytesToBase64 } from '../shared/bytes'
+
+function approval(title) {
+  return { title: i18n.global.t(title), subtitle: i18n.global.t('key.approveHint') }
+}
 
 export function createTauriBackend() {
   const listeners = new Map()
@@ -31,16 +36,19 @@ export function createTauriBackend() {
 
   return {
     keyStatus: () => invoke('key_status'),
-    keyCreate: (passphrase, replaceUnreadable) => invoke('key_create', { passphrase: passphrase || null, replaceUnreadable: Boolean(replaceUnreadable) }),
-    keyUnlock: (passphrase) => invoke('key_unlock', { passphrase }),
+    keyCreate: (passphrase, replaceUnreadable) =>
+      invoke('key_create', { passphrase: passphrase || null, replaceUnreadable: Boolean(replaceUnreadable), approval: approval('key.approveProtect') }),
+    keyUnlock: (passphrase) => invoke('key_unlock', { passphrase: passphrase || null, approval: approval('key.approveOpen') }),
+    keyPick: () => invoke('key_pick'),
+    keyPickDrop: () => invoke('key_pick_drop'),
     keyCandidates: () => invoke('key_candidates'),
     keyImport: ({ path, filePassphrase, passphrase, replace }) =>
-      invoke('key_import', { path, filePassphrase: filePassphrase || null, passphrase: passphrase || null, replace }),
+      invoke('key_import', { path, filePassphrase: filePassphrase || null, passphrase: passphrase || null, replace, approval: approval('key.approveProtect') }),
     keyList: () => invoke('key_list'),
-    keyAdd: ({ path, filePassphrase }) => invoke('key_add', { path, filePassphrase: filePassphrase || null }),
+    keyAdd: ({ path, filePassphrase }) => invoke('key_add', { path, filePassphrase: filePassphrase || null, approval: approval('key.approveProtect') }),
     keyPreview: ({ path, filePassphrase }) => invoke('key_preview', { path, filePassphrase: filePassphrase || null }),
     keyRelease: (name) => invoke('key_release', { name }),
-    machineTest: (test) => invoke('machine_test', { test }),
+    machineTest: (test) => invoke('machine_test', { test, approval: approval('key.approveOpen') }),
     machineUpdate: (machineId, change) => invoke('machine_update', { machineId, change }),
     machineReconnect: (machineId) => invoke('machine_reconnect', { machineId }),
     settingsGet: () => invoke('settings_get'),

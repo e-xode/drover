@@ -5,6 +5,7 @@ export const KNOWN = new Set([
   'bad_passphrase',
   'passphrase_too_short',
   'key_store',
+  'keys_erased',
   'key_file_unreadable',
   'key_file_unsupported',
   'key_file_locked',

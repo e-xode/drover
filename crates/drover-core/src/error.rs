@@ -21,6 +21,8 @@ pub enum CoreError {
     KeyFileLocked,
     #[error("the key is too large for the system keychain")]
     KeyTooLarge,
+    #[error("the keys kept under the lock of this device were erased")]
+    KeysErased,
     #[error("key storage failed: {0}")]
     KeyStore(String),
     #[error("invalid name: {0}")]
@@ -101,6 +103,7 @@ impl CoreError {
             CoreError::KeyFileUnsupported => "key_file_unsupported",
             CoreError::KeyFileLocked => "key_file_locked",
             CoreError::KeyTooLarge => "key_too_large",
+            CoreError::KeysErased => "keys_erased",
             CoreError::KeyStore(_) => "key_store",
             CoreError::InvalidName(_) => "invalid_name",
             CoreError::InvalidInput(_) => "invalid_input",

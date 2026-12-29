@@ -65,7 +65,7 @@ async function submit() {
 <template>
   <form class="key-import" @submit.prevent="submit">
     <p>{{ t('key.importIntro') }}</p>
-    <p v-if="!fleet.key.needsPassphrase" class="muted">{{ t('key.importUnprotected') }}</p>
+    <p v-if="!fleet.key.needsPassphrase && !fleet.key.deviceLock" class="muted">{{ t('key.importUnprotected') }}</p>
 
     <KeyFilePicker v-model:path="path" v-model:file-passphrase="filePassphrase" :refusal="refusal" @change="forgetRefusal" />
 

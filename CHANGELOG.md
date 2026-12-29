@@ -58,6 +58,32 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
+- **Android: keys open with the fingerprint or the phone's code, and a machine can have its own
+  key.** Built, not tried on a phone yet: nothing below ran on a device or an emulator.
+  - On Android 11 or later with a screen lock, Drover's key and the keys you import are encrypted
+    by a key of the Android Keystore. Drover asks for your fingerprint or the phone's code once
+    per opening of the application, for all keys; not at all when it is opened within 30 seconds
+    of unlocking the phone, and never for a reconnection. Creating a key or saving a machine with
+    a new key later than that asks again. No passphrase is typed any more.
+  - A key file is chosen in the phone's file picker, machine by machine as on a computer, or as
+    Drover's own key. Drover asks for no storage permission, reads only the chosen file, once, and
+    keeps its own copy. The private key never reaches the interface.
+  - A phone that already has a key under a passphrase keeps it: after the next unlock with the
+    passphrase the key moves under the screen lock and the passphrase is no longer asked. The key
+    stays the same. If the move fails, nothing changes.
+  - Removing the screen lock makes Android erase these keys. Drover then says so, keeps the
+    machines listed and recreates nothing by itself: a new Drover key has to be authorised on each
+    machine, and a machine that had its own key gets its file chosen again.
+  - A phone without a screen lock, or before Android 11, keeps the passphrase and a single key;
+    the screen says that a lock removes the passphrase.
+  - The Android package gains the normal permission `USE_BIOMETRIC` and one transparent activity,
+    both from the official Tauri biometric plugin, and no other permission.
+  - Not tried: everything on a real phone, among which whether the phone's Keystore keeps the key
+    in secure hardware, a face unlock that Android classes as weak (the code would still open the
+    keys), real file pickers and the names they give, adding a fingerprint, changing the code.
+    PEM and PuTTY files picked on a phone go through the same reader as on a computer; only
+    OpenSSH files are in the automatic tests of that path.
+
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
   keychain not answering) with one button: create it, show its public key, unlock it or retry.
 - **Hide a session from the left column without closing it.** A closed eye takes the place of the
