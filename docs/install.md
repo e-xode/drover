@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Windows | installer | Tried, except what 0.10.0 adds there: this computer and a Windows PC over SSH. Released installers are code-signed. |
 | Linux | `.deb`, `.rpm`; from 0.16.0, repositories for apt, dnf and pacman | Built; little tried so far. |
-| Android | `.apk` (arm64), in the releases from 0.16.0 | An early version was built; not yet tried on a phone. Keys open with the phone's screen lock (Android 11 or later). |
+| Android | `.apk` (arm64), in the releases from 0.16.1 | An early version was built; not yet tried on a phone. Keys open with the phone's screen lock (Android 11 or later). |
 
 There is no macOS version.
 
@@ -20,7 +20,7 @@ Each version, from 0.10.1 on, is published on the
 | `Drover_<version>_x64-setup.exe` | Windows x86_64, installer signed by E-XODE |
 | `Drover_<version>_amd64.deb` | Debian, Ubuntu and their relatives, x86_64 |
 | `Drover-<version>-1.x86_64.rpm` | Fedora and its relatives, x86_64 |
-| `Drover_<version>_arm64.apk` | Android, arm64, from 0.16.0, signed with Drover's release key |
+| `Drover_<version>_arm64.apk` | Android, arm64, from 0.16.1, signed with Drover's release key |
 | `SHA256SUMS-windows`, `SHA256SUMS-linux`, `SHA256SUMS-android` | the SHA-256 of the files above |
 
 - **deb**: `sudo apt install ./Drover_<version>_amd64.deb`.
