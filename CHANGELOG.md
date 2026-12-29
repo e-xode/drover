@@ -6,6 +6,13 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **"A key for Drover?" no longer comes back once you chose your own keys.** On Android, opening
+  Drover more than 30 seconds after unlocking the phone made it forget that choice. It is now kept
+  until you create or import a Drover key, from Settings, even while the key storage does not answer.
+  If the choice was already forgotten, the screen shows one last time. Not tried on a phone.
+
 ### Removed
 
 - **The ten-minute pause after three refused connections.** It gave no countdown, did not count the

@@ -27,10 +27,11 @@ revisited: a keychain that stops answering is an error shown to the user, never 
 or look for another key. The interface only ever receives the public key.
 
 The key is optional at start: the first screen offers to create it or to continue without it, and
-that choice is remembered on the device (`drover.keySkipped` holds the state it was made for,
-`missing` or `unreadable`) until a key exists or the state changes. Continuing writes and deletes
-nothing. A key behind a passphrase and a key storage that does not answer are skipped for one run
-only, and their screens offer no creation and no replacement. Without the key, This computer works
+that choice is remembered on the device (`drover.keySkipped`) until a Drover key is created or
+imported: a later answer of the key storage, or none, does not bring the screen back. On Android the
+first answer can be "locked" and the next "missing", when only imported keys exist. Continuing
+writes and deletes nothing. A key behind a passphrase is skipped for one run only, and its screen
+offers no creation and no replacement. Without the key, This computer works
 and a remote machine set to it waits for it; the key is then set up from the settings window
 ("Drover's key": its state and one button), from the machine dialog or from the machine's notice
 in the sidebar.

@@ -343,12 +343,14 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     await refreshEveryMachine()
   }
 
+  function choiceCovers() {
+    return readKeySkipped(storage) && (Boolean(state.keyError) || isSkipRemembered(state.key.state))
+  }
+
   function adoptKey(key) {
     state.key = key
     state.keyError = null
-    if (readKeySkipped(storage) !== key.state) {
-      writeKeySkipped('', storage)
-    }
+    state.keySkipped ||= choiceCovers()
   }
 
   async function readKey() {
@@ -415,15 +417,26 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     return state.key.state === 'ready' || state.keySkipped
   }
 
+  async function readKeyAtStart() {
+    try {
+      await readKey()
+    } catch (error) {
+      if (!readKeySkipped(storage)) {
+        throw error
+      }
+      console.error(error)
+    }
+  }
+
   async function start() {
     let keyAsked = false
     try {
       await readAppearance()
       keyAsked = true
-      await readKey()
+      await readKeyAtStart()
       await approveAtStart()
       state.startupError = null
-      state.keySkipped = readKeySkipped(storage) === state.key.state
+      state.keySkipped = choiceCovers()
       if (passesKeyGate()) {
         await listMachines()
         state.ready = true
@@ -448,8 +461,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function skipKey() {
-    if (!state.keyError && isSkipRemembered(state.key.state)) {
-      writeKeySkipped(state.key.state, storage)
+    if (state.keyError || isSkipRemembered(state.key.state)) {
+      writeKeySkipped(true, storage)
     }
     state.keySkipped = true
     state.startupError = null
@@ -465,6 +478,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   async function createKey(passphrase, replaceUnreadable = false) {
     adoptKey(await api.keyCreate(passphrase, replaceUnreadable))
+    writeKeySkipped(false, storage)
     await reloadMachines()
   }
 
@@ -497,6 +511,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       throw refusal
     }
     adoptKey(await api.keyImport(request))
+    writeKeySkipped(false, storage)
     state.status = {}
     await reloadMachines()
   }

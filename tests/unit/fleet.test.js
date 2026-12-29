@@ -152,7 +152,7 @@ describe('fleet store', () => {
     expect(first.state.machines).toHaveLength(3)
     expect(first.state.key.state).toBe('unreadable')
     expect(written.flat()).toHaveLength(0)
-    expect(storage.getItem('drover.keySkipped')).toBe('unreadable')
+    expect(storage.getItem('drover.keySkipped')).toBe('1')
 
     const second = setup('?key=unreadable', storage)
     await second.actions.start()
@@ -161,7 +161,7 @@ describe('fleet store', () => {
     expect(second.state.machines).toHaveLength(3)
   })
 
-  it('shows the screen of another state once, whatever was remembered', async () => {
+  it('never asks again once the choice is made, whatever the key answers later', async () => {
     for (const [stored, search] of [
       ['1', '?key=unreadable'],
       ['missing', '?key=unreadable'],
@@ -171,10 +171,24 @@ describe('fleet store', () => {
       storage.setItem('drover.keySkipped', stored)
       const { state, actions } = setup(search, storage)
       await actions.start()
-      expect(state.keySkipped).toBe(false)
-      expect(state.machines).toHaveLength(0)
-      expect(storage.getItem('drover.keySkipped')).toBeNull()
+      expect(state.keySkipped).toBe(true)
+      expect(state.machines).toHaveLength(3)
+      expect(storage.getItem('drover.keySkipped')).toBe(stored)
     }
+  })
+
+  it('keeps the choice when the phone first answers that the keys are closed', async () => {
+    const storage = memory()
+    storage.setItem('drover.keySkipped', 'missing')
+    const api = createMockBackend('?key=missing')
+    const missing = await api.keyStatus()
+    api.keyStatus = () => Promise.resolve({ ...missing, state: 'locked', deviceLock: true })
+    api.keyUnlock = () => Promise.resolve(missing)
+    const state = setup().state
+    await createFleetActions(api, state, storage).start()
+    expect(state.keySkipped).toBe(true)
+    expect(state.machines).toHaveLength(3)
+    expect(storage.getItem('drover.keySkipped')).toBe('missing')
   })
 
   it('still passes a missing key skipped in an earlier version', async () => {
@@ -185,15 +199,17 @@ describe('fleet store', () => {
     expect(state.keySkipped).toBe(true)
   })
 
-  it('keeps what was remembered while the keychain does not answer', async () => {
+  it('opens directly once chosen, even while the keychain does not answer', async () => {
     const storage = memory()
     storage.setItem('drover.keySkipped', 'unreadable')
     const { state, actions } = setup('?key=down', storage)
+    const silenced = vi.spyOn(console, 'error').mockImplementation(() => {})
     await actions.start()
-    expect(state.keySkipped).toBeFalsy()
-    expect(state.startupError.code).toBe('key_store')
-    await actions.skipKey()
-    expect(storage.getItem('drover.keySkipped')).toBe('unreadable')
+    silenced.mockRestore()
+    expect(state.keySkipped).toBe(true)
+    expect(state.startupError).toBeNull()
+    expect(state.keyError.code).toBe('key_store')
+    expect(state.machines).toHaveLength(3)
   })
 
   it('keeps the failure on screen while it is asked again', async () => {
@@ -253,7 +269,6 @@ describe('fleet store', () => {
 
   it('skips a locked key for this run only', async () => {
     const storage = memory()
-    storage.setItem('drover.keySkipped', '1')
     const first = setup('?key=locked&storage=passphrase', storage)
     await first.actions.start()
     expect(first.state.keySkipped).toBe(false)
@@ -264,7 +279,7 @@ describe('fleet store', () => {
     expect(storage.getItem('drover.keySkipped')).toBeNull()
   })
 
-  it('continues without the key when its storage does not answer, for this run only', async () => {
+  it('remembers continuing without the key while its storage does not answer', async () => {
     const storage = memory()
     const { state, actions } = setup('?key=down', storage)
     await actions.start()
@@ -273,7 +288,7 @@ describe('fleet store', () => {
     await actions.skipKey()
     expect(state.startupError).toBeNull()
     expect(state.machines).toHaveLength(3)
-    expect(storage.getItem('drover.keySkipped')).toBeNull()
+    expect(storage.getItem('drover.keySkipped')).toBe('1')
     const silenced = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(actions.refreshKey()).rejects.toMatchObject({ code: 'key_store' })
     silenced.mockRestore()

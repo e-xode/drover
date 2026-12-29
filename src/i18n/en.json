@@ -77,7 +77,7 @@
     "entryHarmlessOnly": "The machines that have their own key are not affected.",
     "keychainTitle": "The storage of Drover's key is not answering",
     "keychainIntro": "Drover could not ask for its key: most often the system keychain is locked or stopped. Nothing was changed.",
-    "keychainHint": "Until it answers, remote machines cannot connect.",
+    "keychainHint": "Until it answers, remote machines cannot connect. If you continue, Drover will open your machines directly next time.",
     "continueOnce": "Continue without the key this time",
     "replaceEntryConfirm": "Replace Drover's unreadable entry with this key. If that entry was a key, machines that accepted it will refuse Drover until they have the new one.",
     "machineNone": "Set to Drover's key, which Drover does not have.",

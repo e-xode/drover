@@ -1,36 +1,34 @@
 import { defaultStorage } from './storage'
 
 const KEY = 'drover.keySkipped'
-const REMEMBERED = ['missing', 'unreadable']
-const EARLIER = { 1: 'missing' }
+const WITHOUT_KEY = ['missing', 'unreadable']
+const CHOSEN = ['1', ...WITHOUT_KEY]
 
 export function isSkipRemembered(state) {
-  return REMEMBERED.includes(state)
+  return WITHOUT_KEY.includes(state)
 }
 
 export function readKeySkipped(storage) {
   const store = storage ?? defaultStorage()
   if (!store) {
-    return ''
+    return false
   }
   try {
-    const stored = store.getItem(KEY)
-    const state = EARLIER[stored] || stored
-    return isSkipRemembered(state) ? state : ''
+    return CHOSEN.includes(store.getItem(KEY))
   } catch (err) {
     console.error(err)
-    return ''
+    return false
   }
 }
 
-export function writeKeySkipped(state, storage) {
+export function writeKeySkipped(chosen, storage) {
   const store = storage ?? defaultStorage()
   if (!store) {
     return
   }
   try {
-    if (isSkipRemembered(state)) {
-      store.setItem(KEY, state)
+    if (chosen) {
+      store.setItem(KEY, '1')
     } else {
       store.removeItem(KEY)
     }

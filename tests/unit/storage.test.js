@@ -40,7 +40,7 @@ async function useEverything() {
   notices.writeNoticeSettings({ shown: true, states: ['done'] })
   theme.applyAppearance(theme.shippedAppearance('day'), { style: { setProperty: () => {} } })
   keyRow.toggleRow('claude')
-  keySkipped.writeKeySkipped('')
+  keySkipped.writeKeySkipped(false)
   return { read, after: collapsed.readCollapsed() }
 }
 
@@ -65,7 +65,7 @@ describe('what the interface keeps on the device', () => {
   it('is left byte for byte as it was by the demonstration, which keeps its own in memory', async () => {
     const { local, read, after } = await demonstrationOr(true)
     expect(Object.fromEntries(local.kept)).toEqual(REAL)
-    expect(read).toEqual([[], [], {}, [], ''])
+    expect(read).toEqual([[], [], {}, [], false])
     expect(after).toEqual(['m3'])
   })
 
