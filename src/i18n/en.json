@@ -246,6 +246,7 @@
       "hint": "The choice applies at once, to the terminal as to the rest.",
       "customHint": "Started from {base}. Each colour applies at once.",
       "edit": "Edit the colours",
+      "replace": "Replace your colours with those of {base}?",
       "panel": "Custom colours",
       "segments": "Colours",
       "sample": "Aa",

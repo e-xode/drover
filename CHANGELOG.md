@@ -48,6 +48,9 @@ All notable changes to Drover are documented here. The format follows
   background. On a phone and in a narrow window the panel is a sheet over the lower half. The
   panel covers the terminal and does not resize it; keys typed in the terminal still go to its
   program. "Done", or Escape in the panel, closes it.
+  - Reaching "Custom" for the first time starts it from the theme in use when the settings were
+    opened, not from a theme passed over with the arrows. Once a colour was edited, "Started
+    from" asks before it replaces the 36 colours.
 - **The settings button shows a gear** instead of two sliders, at the same place.
 - Tried in the preview interface, in Chromium on Linux, in French and English, with Night and
   Solarized light: not on Windows, not on a phone, and not in the Linux application.

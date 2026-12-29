@@ -47,6 +47,11 @@ export function customOf(appearance) {
   return { base: appearance.base, ui: { ...appearance.ui }, terminal: { ...appearance.terminal } }
 }
 
+export function isCustomEdited(custom) {
+  const shipped = shippedAppearance(custom.base)
+  return Object.keys(TOKEN_GROUPS).some((group) => TOKEN_GROUPS[group].some((token) => custom[group][token] !== shipped[group][token]))
+}
+
 export function customProblem(custom) {
   if (!SHIPPED_NAMES.includes(custom?.base)) {
     return 'base'

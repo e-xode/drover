@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { neighbour } from '../shared/roving'
-import { customOf, isColour, shippedAppearance } from '../shared/theme'
+import { customOf, isColour, isCustomEdited, shippedAppearance } from '../shared/theme'
 import { ANSI_TOKENS, SCREEN_TOKENS, SHIPPED_NAMES, UI_TOKENS } from '../shared/themes'
 import { actions, fleet } from '../stores/fleet'
 
@@ -22,7 +22,8 @@ const typed = reactive({})
 const error = ref('')
 const shown = ref(GROUP_NAMES[0])
 const group = computed(() => GROUPS.find((one) => one.name === shown.value))
-const baseChoice = ref(null)
+const doneButton = ref(null)
+const offered = ref('')
 const segments = []
 let saved = Promise.resolve()
 let saving = 0
@@ -51,7 +52,16 @@ watch(
   }
 )
 
+function offer(base) {
+  if (isCustomEdited(draft)) {
+    offered.value = base === draft.base ? '' : base
+    return
+  }
+  restart(base)
+}
+
 function restart(base) {
+  offered.value = ''
   Object.assign(draft, customOf(shippedAppearance(base)))
   for (const token of Object.keys(typed)) {
     delete typed[token]
@@ -87,22 +97,27 @@ async function onSegmentKeydown(event) {
   segments[GROUP_NAMES.indexOf(next)]?.focus()
 }
 
-onMounted(() => baseChoice.value?.focus())
+onMounted(() => doneButton.value?.focus())
 </script>
 
 <template>
   <aside class="theme-editor" role="complementary" :aria-label="t('settings.theme.panel')" @keydown.esc="emit('close')">
     <header class="theme-editor__header">
       <h2 class="theme-editor__title">{{ t('settings.theme.panel') }}</h2>
-      <button class="button theme-editor__done" type="button" @click="emit('close')">{{ t('common.done') }}</button>
+      <button ref="doneButton" class="button theme-editor__done" type="button" @click="emit('close')">{{ t('common.done') }}</button>
     </header>
     <div class="theme-editor__fixed">
       <label class="theme-editor__row">
         <span class="theme-editor__label">{{ t('settings.theme.base') }}</span>
-        <select ref="baseChoice" class="theme-editor__base" :value="draft.base" @change="restart($event.target.value)">
+        <select class="theme-editor__base" :value="offered || draft.base" @change="offer($event.target.value)">
           <option v-for="name in SHIPPED_NAMES" :key="name" :value="name">{{ t(`settings.theme.names.${name}`) }}</option>
         </select>
       </label>
+      <div v-if="offered" class="theme-editor__replace" role="alert">
+        <p class="theme-editor__question">{{ t('settings.theme.replace', { base: t(`settings.theme.names.${offered}`) }) }}</p>
+        <button class="button theme-editor__answer" type="button" @click="offered = ''">{{ t('common.cancel') }}</button>
+        <button class="button button--danger theme-editor__answer" type="button" @click="restart(offered)">{{ t('common.confirm') }}</button>
+      </div>
       <p v-if="fleet.appearance.ignored.length" class="theme-editor__ignored" role="status">
         {{ t('settings.theme.ignored', { count: fleet.appearance.ignored.length, list: fleet.appearance.ignored.join(', ') }, fleet.appearance.ignored.length) }}
       </p>

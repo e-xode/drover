@@ -57,6 +57,26 @@
     overflow-y: scroll;
   }
 
+  &__replace {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $space-2;
+    margin-bottom: $space-2;
+  }
+
+  &__question {
+    flex: none;
+    width: 100%;
+    margin: 0;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+  }
+
+  &__answer {
+    min-height: $space-6;
+  }
+
   &__segments {
     display: flex;
     gap: $space-1;

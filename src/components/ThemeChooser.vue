@@ -11,6 +11,7 @@ const emit = defineEmits(['edit'])
 const { t } = useI18n()
 const error = ref('')
 const wanted = ref(fleet.appearance.name)
+const origin = fleet.appearance.base
 const rows = []
 let chosen = Promise.resolve()
 let choosing = 0
@@ -44,7 +45,7 @@ function choose(name) {
   choosing += 1
   chosen = chosen.then(async () => {
     if (name !== fleet.appearance.name) {
-      await attempt(() => actions.chooseTheme(name))
+      await attempt(() => actions.chooseTheme(name, origin))
     }
     choosing -= 1
     if (!choosing) {

@@ -55,12 +55,14 @@ function keyLabel(key) {
   return NAMED_KEYS.includes(key) ? t(`settings.key.${key}`) : key
 }
 
-function focusFamily() {
-  familyTabs[FAMILIES.indexOf(family.value)]?.focus()
-}
-
 function isShown(element) {
   return Boolean(element?.getClientRects().length)
+}
+
+function focusFamily() {
+  const tab = familyTabs[FAMILIES.indexOf(family.value)]
+  const held = isShown(tab) ? tab : backButton.value
+  held?.focus()
 }
 
 async function openFamily(name) {

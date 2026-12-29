@@ -10,8 +10,8 @@ import { inOrder } from '../shared/order'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
-import { shippedAppearance } from '../shared/theme'
-import { DEFAULT_THEME } from '../shared/themes'
+import { customOf, shippedAppearance } from '../shared/theme'
+import { CUSTOM, DEFAULT_THEME } from '../shared/themes'
 
 const POLL_INTERVAL_MS = 5000
 const SEEN_ONCE = ['done', 'failed']
@@ -248,8 +248,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     showAppearance(appearance)
   }
 
-  async function chooseTheme(name) {
-    showAppearance(await api.themeChoose(name))
+  function startsCustom(name, origin) {
+    return name === CUSTOM && Boolean(origin) && !state.settings.customTheme
+  }
+
+  async function chooseTheme(name, origin = '') {
+    const chosen = startsCustom(name, origin) ? api.themeCustomize(customOf(shippedAppearance(origin))) : api.themeChoose(name)
+    showAppearance(await chosen)
     state.settings = await api.settingsGet()
   }
 

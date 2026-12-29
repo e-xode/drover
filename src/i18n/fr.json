@@ -246,6 +246,7 @@
       "hint": "Le choix s'applique tout de suite, au terminal comme au reste.",
       "customHint": "Parti de {base}. Chaque couleur s'applique tout de suite.",
       "edit": "Modifier les couleurs",
+      "replace": "Remplacer vos couleurs par celles de {base} ?",
       "panel": "Couleurs personnalisées",
       "segments": "Couleurs",
       "sample": "Aa",
