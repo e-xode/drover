@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { backend } from '../backend'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
 import { lineState } from '../shared/lineState'
@@ -9,17 +10,20 @@ import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
 import { tabLabel } from '../shared/names'
-import { draftId, keepDraft } from '../shared/prompt'
+import { draftId, holdReason, keepDraft } from '../shared/prompt'
 import { within } from '../shared/within'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
+import { useAgentControls } from '../shared/useAgentControls'
+import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
+import AnswerKeys from './AnswerKeys.vue'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
 import KeyBar from './KeyBar.vue'
-import PromptField from './PromptField.vue'
+import PromptSpot from './PromptSpot.vue'
 import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
 
@@ -48,7 +52,8 @@ const activePane = computed(() => panes.value[props.activeTab] || null)
 const activeItem = computed(() => props.session.tabs.find((tab) => tab.tmuxName === props.activeTab))
 const activeKind = computed(() => activeItem.value?.kind)
 const keysOpen = computed(() => rowOpen(activeKind.value))
-const waitsForHim = computed(() => activeItem.value?.state?.name === 'waiting')
+const tabId = (tmuxName) => draftId(props.machine.id, tmuxName)
+const dictates = backend.dictates()
 const opened = computed(() => openTabs(byCreation(props.session.tabs), props.activeTab, { settled: settled.value }))
 const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
 const root = ref(null)
@@ -56,12 +61,10 @@ const waiting = computed(() => waitingCount(fleet))
 const menuLabel = computed(() => (waiting.value > 0 ? t('sessions.menuWaiting', { count: waiting.value }, waiting.value) : t('sessions.menu')))
 
 const strip = ref(null)
-const slot = ref(null)
 const moved = ref('')
 const tabIds = () => props.session.tabs.map((tab) => tab.tmuxName)
 const drag = useDragSlot({
-  list: strip,
-  slot,
+  scroller: strip,
   ids: () => tabIds().join(' '),
   onDrop: reorder,
   onSettle: (focused) => {
@@ -70,8 +73,6 @@ const drag = useDragSlot({
     }
   }
 })
-const { lifted, gliding } = drag
-
 async function reorder(names) {
   error.value = ''
   try {
@@ -184,6 +185,10 @@ function rename(tab, title) {
   return endRename(() => actions.renameTab(props.machine.id, tab.tmuxName, title))
 }
 
+function sendKey(sequence) {
+  activePane.value?.sendKey?.(sequence)
+}
+
 function toggleKeys() {
   if (!toggleRow(activeKind.value)) {
     activePane.value?.disarmCtrl?.()
@@ -194,19 +199,39 @@ async function readState(machineId, tmuxName) {
   await actions.refreshSessions(machineId)
   await nextTick()
   const tab = props.session.tabs.find((item) => item.tmuxName === tmuxName)
-  return fleet.status[machineId]?.state !== 'ok' || !tab || tab.state?.name === 'waiting'
+  return holdReason(fleet.status[machineId]?.state, tab)
 }
 
-async function readWaiting() {
-  if (activeKind.value === 'bash') {
-    return false
+async function readHold(tmuxName) {
+  if (props.session.tabs.find((item) => item.tmuxName === tmuxName)?.kind === 'bash') {
+    return ''
   }
-  return within(readState(props.machine.id, props.activeTab), STATE_READ_MS, true)
+  return within(readState(props.machine.id, tmuxName), STATE_READ_MS, 'unread')
 }
 
 function report(key) {
   error.value = key ? t(key) : ''
 }
+
+const controls = useAgentControls({
+  tabId: () => tabId(props.activeTab),
+  state: () => lineState(activeItem.value),
+  send: sendKey,
+  spot: () => activePane.value?.spot
+})
+const { waiting: asks, answering, marked, lingering, stopping, stopRests } = controls
+const { listening, listen, keeps } = useDictation({
+  dictate: () => backend.dictate(fleet.settings.language),
+  readHold,
+  panes: () => panes.value,
+  scope: () => `${props.machine.id}/${props.session.name}`,
+  tabs: () => props.session.tabs,
+  idOf: tabId,
+  status: () => fleet.status[props.machine.id],
+  report
+})
+const spot = computed(() => lingering.value?.spot || activePane.value?.spot)
+const kept = computed(() => keeps(props.activeTab))
 
 async function stop(tab) {
   closing.value = true
@@ -230,18 +255,17 @@ async function stop(tab) {
       <div
         ref="strip"
         class="session-pane__tabs scroll-edge"
-        :class="{ 'session-pane__tabs--dragging': lifted, 'session-pane__tabs--gliding': gliding }"
         role="tablist"
         @click.capture="drag.filterClick"
       >
-        <span ref="slot" class="session-pane__slot" aria-hidden="true"></span>
+        <span class="session-pane__slot" data-drag-slot aria-hidden="true"></span>
         <div
           v-for="tab in session.tabs"
           :key="tab.tmuxName"
           class="tab"
-          :class="{ 'tab--active': tab.tmuxName === activeTab, 'tab--lifted': tab.tmuxName === lifted }"
+          :class="{ 'tab--active': tab.tmuxName === activeTab }"
           :data-drag-id="tab.tmuxName"
-          @pointerdown="(event) => drag.start(event, tab.tmuxName)"
+          @pointerdown="drag.start"
         >
           <InlineRename
             v-if="renaming === tab.tmuxName"
@@ -275,11 +299,16 @@ async function stop(tab) {
       <div class="session-pane__add">
         <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
       </div>
+      <button class="button button--ghost button--icon session-pane__keys" :class="{ 'session-pane__keys--open': keysOpen }" type="button" :aria-expanded="keysOpen" :title="t('prompt.keys')" :aria-label="t('prompt.keys')" @mousedown.prevent @click="toggleKeys">
+        <AppIcon name="keyboard" />
+        <span v-if="marked" class="session-pane__pip" role="status" :aria-label="t('states.waiting')"></span>
+      </button>
     </header>
 
     <SessionNotice v-if="visible" line />
 
     <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
+    <p v-if="kept" class="session-pane__notice muted" role="status">{{ t('prompt.kept') }}</p>
 
     <div class="session-pane__body">
       <div v-for="tab in opened" v-show="tab.tmuxName === activeTab" :key="tab.tmuxName" class="session-pane__view" role="tabpanel">
@@ -292,17 +321,28 @@ async function stop(tab) {
           @settled="settle"
         />
       </div>
+      <PromptSpot
+        v-if="spot"
+        :spot="spot"
+        :mic="dictates && (!asks || Boolean(lingering))"
+        :listening="listening"
+        :frozen="Boolean(lingering)"
+        :stop="lingering ? lingering.stop : stopping"
+        :stop-rests="stopRests"
+        @dictate="listen(activeTab)"
+        @stop="controls.stop"
+      />
     </div>
+
+    <AnswerKeys v-if="answering" @key="controls.press" />
 
     <KeyBar
       v-if="keysOpen"
       :ctrl-armed="Boolean(activePane?.ctrlArmed)"
-      @key="(sequence) => activePane?.sendKey?.(sequence)"
+      @key="sendKey"
       @ctrl="activePane?.armCtrl?.()"
       @keyboard="activePane?.openKeyboard?.()"
     />
-
-    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" :read-waiting="readWaiting" :state="lineState(activeItem)" :keys-open="keysOpen" @report="report" @keys="toggleKeys" />
   </section>
 </template>
 

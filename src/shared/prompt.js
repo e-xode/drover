@@ -34,6 +34,17 @@ export function withSpoken(draft, heard) {
   return !draft || /\s$/.test(draft) ? `${draft}${spoken}` : `${draft} ${spoken}`
 }
 
+export function holdReason(status, tab) {
+  if (status !== 'ok' || !tab) {
+    return 'unread'
+  }
+  return tab.state?.name === 'waiting' ? 'waiting' : ''
+}
+
 export function oneLine(text) {
   return text.replace(/\s*\n\s*/g, ' ')
+}
+
+export function spaced(text, before) {
+  return before.trim() ? ` ${text}` : text
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { draftId, draftOf, keepDraft, oneLine, spokenText, typedText, withSpoken } from '../../src/shared/prompt'
+import { draftId, draftOf, holdReason, keepDraft, oneLine, spaced, spokenText, typedText, withSpoken } from '../../src/shared/prompt'
 
 describe('the unsent text of a tab', () => {
   it('is kept per tab and forgotten once empty', () => {
@@ -37,5 +37,25 @@ describe('dictated text', () => {
     expect(withSpoken('dis', 'bonjour')).toBe('dis bonjour')
     expect(withSpoken('dis ', 'bonjour')).toBe('dis bonjour')
     expect(withSpoken('dis', null)).toBe('dis')
+  })
+})
+
+describe('dictated text in the terminal', () => {
+  it('is kept apart from what is before the cursor', () => {
+    expect(spaced('the tests', 'n')).toBe(' the tests')
+    expect(spaced('the tests', ' ')).toBe('the tests')
+    expect(spaced('the tests', '\u00a0')).toBe('the tests')
+    expect(spaced('the tests', '')).toBe('the tests')
+  })
+})
+
+describe('what holds the Enter back', () => {
+  it('tells a tab that waits from states that could not be read', () => {
+    expect(holdReason('ok', { state: { name: 'working' } })).toBe('')
+    expect(holdReason('ok', {})).toBe('')
+    expect(holdReason('ok', { state: { name: 'waiting' } })).toBe('waiting')
+    expect(holdReason('busy', { state: { name: 'working' } })).toBe('unread')
+    expect(holdReason('error', undefined)).toBe('unread')
+    expect(holdReason('ok', undefined)).toBe('unread')
   })
 })

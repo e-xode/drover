@@ -6,6 +6,75 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
+### Added
+
+- **Links written in a terminal open.** Ctrl+click on a computer, a tap on a touch screen (which
+  opens no keyboard): plain `http` and `https` addresses, over several lines too, and the links a
+  program declares with their own text. A program that follows the mouse does not receive that click.
+  An address the terminal wrapped over several rows opens directly. When the address is not written
+  that way on screen (hidden target, lines a program broke itself, a name in another alphabet), a
+  dialog shows it in full, with its host, before it opens; for broken lines it also offers the
+  address of the touched line alone, since the join can be wrong. An address a program broke inside
+  a margin or a frame is not joined: the piece you touch opens as written. Addresses of this computer
+  or of a local network open like any other. Other schemes, user names in
+  an address and invisible characters are refused. An address at the top of the screen that may have started above it, one with concealed text, or text of a colour
+  barely different from its background, is shown in that dialog first; so is every address of a tab where a
+  program changed the terminal's colours, and one longer than the rows Drover joins. The dialog's
+  buttons ignore a tap for half a second. Drover may therefore ask the system to open any
+  `http` or `https` address, where it could only open the pages of its « About » page. Tried with
+  preview data in a headless Chromium: not on Windows, in the Linux application, on a phone, nor with
+  the system browser of any of them.
+
+### Changed
+
+- **One input on a phone: the agent's own prompt, with the mic at its right.** The "Type here…"
+  field under the terminal is gone. Tap the prompt to type, as in the terminal. The mic sits at the
+  right of the prompt of Claude Code and OpenCode, and moves above it when what is typed comes under
+  it; on any other screen (menu, shell, scrolled history, another agent) it stays at the bottom right
+  of the terminal. Tapping it opens no keyboard.
+  - A dictated text is put into the terminal of the tab where you tapped the mic, without Enter (a
+    program that does not take pasted text as one block, a pager or a one-key question, acts on it
+    as on typing). One that has to wait cannot be read or cancelled meanwhile. You
+    no longer read it over in a field first: it reaches the machine at once, and the program acts on
+    it when you press ↵. If that tab waits for your answer, has lost its connection or, for an
+    agent that reports states, if they cannot be read, the text is kept and put in afterwards; a
+    line says so. A prompt that ignores pasted text and that the agent
+    has not reported still loses it.
+  - While an agent works, a stop button sits beside the mic. While it waits for you, the mic is
+    hidden and a row under the terminal holds 1, 2, 3, ↑, ↓, ↵ and Esc. A digit chooses that answer at once, and
+    2 is often "yes, and do not ask again"; after an answer the keys ignore a tap for half a second. The mic first stays where
+    it was, inactive, until your finger is up and half a second more, so that a tap meant for it
+    does not reach the question. An agent that draws its question before Drover learns of it may
+    still have moved the mic.
+  - The button of the other keys moved to the right of the tab bar.
+  - Tried with preview data and screens captured from Claude Code 2.1.358 and OpenCode 2.6.7 in a
+    headless Chromium with emulated touch: not on a phone, not with the Android speech service, not
+    with OpenCode 1.x.
+- **Machines and sessions are dragged like tabs.** The item lifts and follows the pointer, the
+  others slide aside and its place is drawn; the list scrolls near its edges and Escape puts the
+  item back. A machine is carried as its header and session count; a session stays in its machine.
+  The six-dot grip is gone: on a touch screen, keep a finger still on a machine name or a session,
+  then drag; a finger that moves first scrolls. Alt+Up and Alt+Down move a focused session, or a
+  machine from a button of its header. Tried in a headless Chromium with preview data, with
+  emulated touch: not on a real Windows computer, in the Linux application or on a phone.
+
+### Fixed
+
+- A second reordering of the sessions made while the first was still being written no longer
+  flashes or falls back to the earlier order.
+- On a touch screen, dragging a finger scrolled Claude Code very slowly. In a tab kept by Drover's
+  engine, one line of finger travel now sends it one wheel report instead of one for three lines.
+  Other tabs keep one for three, tmux moving five lines on each. Short swipes in the same direction
+  now add up. Not tried on a phone.
+
+### Not tried
+
+- On a real phone, with the Android speech service or keyboard, on Windows, in the Linux
+  application, with any system browser, or with OpenCode 1.x. What is above was tried with preview
+  data and captured screens only.
+
 ## [0.17.0] - 2026-12-29
 
 ### Added

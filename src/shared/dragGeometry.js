@@ -22,11 +22,16 @@ export function targetIndex(boxes, from, offset) {
   return passed === -1 ? from : passed
 }
 
+function spacing(boxes) {
+  return boxes.length > 1 ? boxes[1].start - end(boxes[0]) : 0
+}
+
 export function shiftOf(boxes, from, to, index) {
+  const step = boxes[from].size + spacing(boxes)
   if (index > from && index <= to) {
-    return -boxes[from].size
+    return -step
   }
-  return index < from && index >= to ? boxes[from].size : 0
+  return index < from && index >= to ? step : 0
 }
 
 export function slotStart(boxes, from, to) {

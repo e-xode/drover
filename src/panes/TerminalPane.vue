@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -12,16 +12,21 @@ import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reatta
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
 import { statusReportHandler } from '../shared/statusReport'
-import { oneLine } from '../shared/prompt'
+import { lineState } from '../shared/lineState'
+import { oneLine, spaced } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
+import { linkTo } from '../shared/webAddress'
 import AppIcon from '../components/AppIcon.vue'
+import LinkDialog from '../components/LinkDialog.vue'
 import { actions, fleet } from '../stores/fleet'
 import { createComposition } from './composition'
 import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
+import { createLinks } from './links'
 import { createPaneGrid } from './paneGrid'
+import { createSpotWatcher } from './promptSpot'
 import { terminalOptions, themeOptions } from './terminalOptions'
-import { createTouchScroll } from './touchScroll'
+import { createTouchScroll, rowsPerReport } from './touchScroll'
 
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
@@ -35,6 +40,9 @@ const props = defineProps({
 })
 const emit = defineEmits(['settled'])
 const { t } = useI18n()
+const coarse = window.matchMedia('(pointer: coarse)').matches
+const dictates = backend.dictates()
+const root = ref(null)
 const host = ref(null)
 const veilBox = ref(null)
 const state = ref('connecting')
@@ -42,8 +50,11 @@ const cause = ref('')
 const veil = computed(() => veilOf(state.value, cause.value, fleet.status[props.machineId]?.error?.code))
 const ctrlArmed = ref(false)
 const sendingImage = ref(false)
-const imageError = ref('')
+const statusError = ref('')
+const offered = ref(null)
 const received = ref(false)
+const spot = shallowRef(null)
+const spotButtons = computed(() => (lineState(props.tab) === 'working' && dictates ? 2 : 1))
 usePulseWhile('loading', () => props.active && !received.value && !veil.value)
 
 let terminal = null
@@ -63,6 +74,8 @@ let gpu = null
 let composition = null
 let selection = null
 let touchScroll = null
+let spotWatcher = null
+let links = null
 
 function send(text) {
   if (connection) {
@@ -106,7 +119,7 @@ function isAttached() {
 
 async function sendImage(file) {
   sendingImage.value = true
-  imageError.value = ''
+  statusError.value = ''
   const through = connection
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
@@ -117,9 +130,37 @@ async function sendImage(file) {
     }
   } catch (err) {
     console.error(err)
-    imageError.value = errorKey(err)
+    statusError.value = errorKey(err)
   }
   sendingImage.value = false
+}
+
+async function launch(address) {
+  offered.value = null
+  statusError.value = ''
+  try {
+    await backend.openLink(address)
+  } catch (err) {
+    console.error(err)
+    statusError.value = 'about.openFailed'
+  }
+}
+
+function openAddress(uri, shown, alone) {
+  const link = linkTo(uri, shown, alone)
+  if (link?.direct) {
+    launch(link.address)
+  } else if (link) {
+    offered.value = link
+  }
+}
+
+async function dismissLink() {
+  offered.value = null
+  if (!coarse) {
+    await nextTick()
+    focus()
+  }
 }
 
 function onPaste(event) {
@@ -182,6 +223,22 @@ function followFrame() {
   return !props.active && grid.followFrame()
 }
 
+function measureScreen() {
+  const screen = terminal.element.querySelector('.xterm-screen').getBoundingClientRect()
+  const pane = root.value.getBoundingClientRect()
+  return screen.width ? { left: screen.left - pane.left, top: screen.top - pane.top, width: screen.width, height: screen.height, paneWidth: pane.width } : null
+}
+
+function watchPrompt() {
+  return createSpotWatcher(terminal, {
+    kind: () => props.tab.kind,
+    buttons: () => spotButtons.value,
+    active: () => props.active,
+    measure: measureScreen,
+    moved: (next) => (spot.value = next)
+  })
+}
+
 async function show() {
   await gpu.attach()
   if (disposed || !props.active) {
@@ -191,6 +248,7 @@ async function show() {
   muteKeyboard(terminal.textarea)
   focus()
   start()
+  spotWatcher?.refresh()
 }
 
 function resizeAfterPause() {
@@ -306,24 +364,36 @@ function focus() {
 }
 
 function type() {
-  if (touchScroll?.consumeDrag()) {
+  const scrolled = touchScroll?.consumeDrag()
+  if (links?.consume() || scrolled) {
     return
   }
   unmuteKeyboard(terminal?.textarea)
   focus()
 }
 
-function submit(text, { enter }) {
-  if (!isAttached()) {
+function textBeforeCursor() {
+  const buffer = terminal.buffer.active
+  return buffer.getLine(buffer.baseY + buffer.cursorY)?.getCell(buffer.cursorX - 1)?.getChars() || ''
+}
+
+function insert(text) {
+  if (disposed || !isAttached()) {
     return false
   }
   composition?.finish()
   ctrlArmed.value = false
-  terminal.paste(enter || terminal.modes.bracketedPasteMode ? text : oneLine(text))
-  if (enter) {
-    send('\r')
-  }
+  const spread = spaced(text, textBeforeCursor())
+  terminal.paste(terminal.modes.bracketedPasteMode ? spread : oneLine(spread))
   return true
+}
+
+function hush() {
+  composition?.finish()
+  ctrlArmed.value = false
+  leaveTextField()
+  muteKeyboard(terminal.textarea)
+  terminal.blur()
 }
 
 async function holdFocus() {
@@ -338,8 +408,12 @@ onMounted(() => {
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)
-  touchScroll = createTouchScroll(terminal)
-  composition = createComposition(terminal, { coarse: window.matchMedia('(pointer: coarse)').matches, intercept: takeControl })
+  touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
+  links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
+  composition = createComposition(terminal, { coarse, intercept: takeControl })
+  if (coarse) {
+    spotWatcher = watchPrompt()
+  }
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
   selection = selectionCopier(terminal, copyWhenShown)
@@ -373,6 +447,7 @@ watch(
   async (active) => {
     if (!active) {
       ctrlArmed.value = false
+      offered.value = null
       touchScroll.stop()
       terminal.blur()
       gpu.release()
@@ -384,6 +459,8 @@ watch(
     }
   }
 )
+
+watch([() => props.tab.kind, spotButtons], () => spotWatcher?.refresh())
 
 watch(
   () => Boolean(veil.value),
@@ -431,6 +508,8 @@ onBeforeUnmount(() => {
   }
   gpu?.release()
   composition?.dispose()
+  spotWatcher?.dispose()
+  links?.dispose()
   touchScroll?.dispose()
   terminal?.dispose()
 })
@@ -455,7 +534,9 @@ defineExpose({
   disarmCtrl() {
     ctrlArmed.value = false
   },
-  submit,
+  insert,
+  hush,
+  spot: computed(() => (state.value === 'attached' && received.value && !veil.value ? spot.value : null)),
   attached: computed(() => state.value === 'attached'),
   ctrlArmed,
   focus
@@ -463,13 +544,13 @@ defineExpose({
 </script>
 
 <template>
-  <div class="terminal-pane">
+  <div ref="root" class="terminal-pane">
     <div ref="host" class="terminal-pane__screen" @click="type"></div>
-    <div v-if="state === 'attached' && (sendingImage || imageError)" class="terminal-pane__status" role="status">
+    <div v-if="state === 'attached' && (sendingImage || statusError)" class="terminal-pane__status" role="status">
       <span v-if="sendingImage">{{ t('terminal.sendingImage') }}</span>
       <template v-else>
-        <span class="error-text">{{ t(imageError) }}</span>
-        <button class="button" type="button" @click="imageError = ''">{{ t('common.close') }}</button>
+        <span class="error-text">{{ t(statusError) }}</span>
+        <button class="button" type="button" @click="statusError = ''">{{ t('common.close') }}</button>
       </template>
     </div>
     <div v-if="!received && !veil" class="terminal-pane__waiting" role="status" :aria-label="t('terminal.connecting')">
@@ -487,6 +568,9 @@ defineExpose({
         </button>
       </div>
     </div>
+    <Teleport to="body">
+      <LinkDialog v-if="offered" :address="offered.address" :host="offered.host" :alone="offered.alone" @open="launch" @close="dismissLink" />
+    </Teleport>
   </div>
 </template>
 

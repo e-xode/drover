@@ -1,0 +1,22 @@
+@use 'variables' as *;
+
+@mixin lifted {
+  z-index: 2;
+  border-radius: $radius-small;
+  background: $color-surface-raised;
+  outline: 1px solid $color-border-strong;
+  outline-offset: -1px;
+  scale: $drag-lift-scale;
+}
+
+@mixin imprint {
+  display: none;
+  border: 1px solid $color-border-strong;
+  border-radius: $radius-small;
+  background: $color-bg;
+  pointer-events: none;
+
+  &[data-drag-shown] {
+    display: block;
+  }
+}

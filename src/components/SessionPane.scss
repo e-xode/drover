@@ -1,3 +1,4 @@
+@use '../styles/drag';
 @use '../styles/variables' as *;
 
 .session-pane {
@@ -44,27 +45,19 @@
     overflow: scroll hidden;
     touch-action: pan-x;
 
-    &--dragging {
+    &[data-dragging] {
       cursor: grabbing;
 
       .tab__select {
         cursor: grabbing;
       }
 
-      .tab {
+      .tab:not([data-drag-lifted]) {
         transition: transform $transition-fast;
-      }
-
-      .tab--lifted {
-        transition: none;
-      }
-
-      .session-pane__slot {
-        display: block;
       }
     }
 
-    &--gliding .tab--lifted {
+    &[data-gliding] .tab[data-drag-lifted] {
       transition: transform $transition-fast;
     }
   }
@@ -74,11 +67,8 @@
     top: $space-1;
     bottom: $space-1 + $scroll-grab-flat;
     left: 0;
-    display: none;
-    border: 1px solid $color-border-strong;
-    border-radius: $radius-small;
-    background: $color-bg;
-    pointer-events: none;
+
+    @include drag.imprint;
   }
 
   &__add {
@@ -86,6 +76,18 @@
     flex: none;
     align-items: center;
     padding: 0 $space-2;
+  }
+
+  &__keys {
+    position: relative;
+    display: none;
+    align-self: center;
+    margin: 0 $space-1 0 auto;
+
+    &--open {
+      background: $color-surface-raised;
+      color: $color-accent;
+    }
   }
 
   &__notice {
@@ -140,15 +142,11 @@
     }
   }
 
-  &--lifted {
+  &[data-drag-lifted] {
     position: relative;
-    z-index: 2;
-    border-radius: $radius-small;
-    background: $color-surface-raised;
     color: $color-text;
-    outline: 1px solid $color-border-strong;
-    outline-offset: -1px;
-    scale: $drag-lift-scale;
+
+    @include drag.lifted;
   }
 
   &__select {
@@ -209,12 +207,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .session-pane__tabs--dragging .tab,
-  .session-pane__tabs--gliding .tab--lifted {
+  .session-pane__tabs[data-dragging] .tab:not([data-drag-lifted]),
+  .session-pane__tabs[data-gliding] .tab[data-drag-lifted] {
     transition: none;
   }
 
-  .tab--lifted {
+  .tab[data-drag-lifted] {
     scale: none;
   }
 }
@@ -224,5 +222,11 @@
     &__menu {
       display: inline-flex;
     }
+  }
+}
+
+@media (pointer: coarse) {
+  .session-pane__keys {
+    display: inline-flex;
   }
 }

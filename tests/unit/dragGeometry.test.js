@@ -24,6 +24,17 @@ describe('where a lifted tab lands', () => {
     expect(targetIndex(boxes, 1, 0)).toBe(1)
   })
 
+  it('counts the space between items in the place it opens', () => {
+    const spaced = [
+      { start: 8, size: 30 },
+      { start: 50, size: 200 },
+      { start: 262, size: 90 }
+    ]
+    expect([0, 1, 2].map((index) => shiftOf(spaced, 0, 2, index))).toEqual([0, -42, -42])
+    expect(slotStart(spaced, 0, 2)).toBe(322)
+    expect(slotStart(spaced, 2, 0)).toBe(8)
+  })
+
   it('opens a place of its own size', () => {
     expect([0, 1, 2].map((index) => shiftOf(boxes, 0, 2, index))).toEqual([0, -100, -100])
     expect([0, 1, 2].map((index) => shiftOf(boxes, 2, 0, index))).toEqual([140, 140, 0])

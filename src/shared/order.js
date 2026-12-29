@@ -1,10 +1,7 @@
-export function moved(ids, id, targetId, after) {
-  if (id === targetId || !ids.includes(id) || !ids.includes(targetId)) {
-    return null
-  }
-  const next = ids.filter((item) => item !== id)
-  next.splice(next.indexOf(targetId) + (after ? 1 : 0), 0, id)
-  return next.some((item, index) => item !== ids[index]) ? next : null
+export function woven(all, part) {
+  const queue = [...part]
+  const held = new Set(part)
+  return all.map((item) => (held.has(item) ? queue.shift() : item))
 }
 
 export function inOrder(items, ids, key) {

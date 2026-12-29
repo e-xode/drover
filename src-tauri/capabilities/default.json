@@ -1,21 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core events, the application commands and the links of the About page",
+  "description": "Main window: core events, the application commands, and the opening of an http or https address in the system browser",
   "windows": ["main"],
   "permissions": [
     "core:default",
     {
       "identifier": "opener:allow-open-url",
       "allow": [
-        { "url": "https://github.com/e-xode/drover" },
-        { "url": "https://github.com/e-xode/drover/blob/main/CONTRIBUTING.md" },
-        { "url": "https://github.com/e-xode/drover/releases/tag/v[0-9].[0-9].[0-9]" },
-        { "url": "https://github.com/e-xode/drover/releases/tag/v[0-9].[0-9].[0-9][0-9]" },
-        { "url": "https://github.com/e-xode/drover/releases/tag/v[0-9].[0-9][0-9].[0-9]" },
-        { "url": "https://github.com/e-xode/drover/releases/tag/v[0-9].[0-9][0-9].[0-9][0-9]" },
-        { "url": "https://www.e-xode.net/en/products/drover" },
-        { "url": "https://www.e-xode.net/fr/produits/drover" }
+        { "url": "https://*" },
+        { "url": "http://*" }
       ]
     }
   ]

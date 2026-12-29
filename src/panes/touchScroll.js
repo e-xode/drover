@@ -1,5 +1,6 @@
 const SLOP_PX = 8
 const ROWS_PER_REPORT = 3
+const CARRY_MS = 600
 const SAMPLE_MS = 100
 const FLING_PX_PER_MS = 0.3
 const REST_PX_PER_MS = 0.05
@@ -7,9 +8,18 @@ const FRAME_CAP_MS = 100
 const DECAY_MS = 325
 const LINE_DELTA = 1
 
+export function rowsPerReport(tab) {
+  return tab.engine && tab.kind === 'claude' ? 1 : ROWS_PER_REPORT
+}
+
 export function createTouchScroll(
   terminal,
-  { requestFrame = (step) => requestAnimationFrame(step), cancelFrame = (id) => cancelAnimationFrame(id), now = () => performance.now() } = {}
+  {
+    rowsForReport = () => ROWS_PER_REPORT,
+    requestFrame = (step) => requestAnimationFrame(step),
+    cancelFrame = (id) => cancelAnimationFrame(id),
+    now = () => performance.now()
+  } = {}
 ) {
   const element = terminal.element
   const screen = element.querySelector('.xterm-screen')
@@ -18,6 +28,9 @@ export function createTouchScroll(
   let dragged = false
   let rest = 0
   let reported = 0
+  let perReport = ROWS_PER_REPORT
+  let heading = 0
+  let movedAt = 0
   let rowHeight = 0
   let point = { clientX: 0, clientY: 0 }
 
@@ -33,8 +46,8 @@ export function createTouchScroll(
   function turn(rows) {
     if (reports()) {
       reported += rows
-      const count = Math.trunc(reported / ROWS_PER_REPORT)
-      reported -= count * ROWS_PER_REPORT
+      const count = Math.trunc(reported / perReport)
+      reported -= count * perReport
       wheel(count)
       return true
     }
@@ -47,7 +60,16 @@ export function createTouchScroll(
     return terminal.buffer.active.viewportY !== before
   }
 
+  function carry(distance) {
+    if (Math.sign(distance) !== heading || now() - movedAt > CARRY_MS) {
+      rest = 0
+      reported = 0
+    }
+  }
+
   function travel(distance) {
+    heading = Math.sign(distance) || heading
+    movedAt = now()
     const total = rest + distance
     const rows = Math.trunc(total / rowHeight)
     rest = total - rows * rowHeight
@@ -95,8 +117,7 @@ export function createTouchScroll(
     }
     const { identifier, clientY } = event.touches[0]
     dragged = caught
-    rest = 0
-    reported = 0
+    perReport = rowsForReport()
     rowHeight = screen.getBoundingClientRect().height / terminal.rows
     touch = { identifier, startY: clientY, lastY: clientY, dragging: false, samples: [{ time: now(), y: clientY }] }
   }
@@ -106,8 +127,11 @@ export function createTouchScroll(
       return
     }
     const { clientX, clientY } = event.touches[0]
-    if (!touch.dragging && Math.abs(clientY - touch.startY) < SLOP_PX) {
-      return
+    if (!touch.dragging) {
+      if (Math.abs(clientY - touch.startY) < SLOP_PX) {
+        return
+      }
+      carry(touch.lastY - clientY)
     }
     touch.dragging = true
     dragged = true
@@ -143,8 +167,10 @@ export function createTouchScroll(
   return {
     stop() {
       touch = null
+      heading = 0
       stop()
     },
+    isDrag: () => dragged,
     consumeDrag() {
       const was = dragged
       dragged = false
