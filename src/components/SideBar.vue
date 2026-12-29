@@ -7,7 +7,7 @@ import { machineKeyNeed } from '../shared/keys'
 import { isOffline } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
 import { moved } from '../shared/order'
-import { asideMark, machineState, sessionState } from '../shared/states'
+import { asideMark, machineFinished, machineState, sessionFinished, sessionState } from '../shared/states'
 import { useDragOrder } from '../shared/useDragOrder'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
@@ -315,7 +315,7 @@ function offlineLabel(machine) {
         <header class="machine__header">
           <span v-if="!isRenaming(machine.id)" class="grip" data-drag-handle aria-hidden="true" @pointerdown="press($event, MACHINES, machine.id)"><AppIcon name="grip" /></span>
           <span class="machine__slot">
-            <StateMark v-if="frontState(machine.id)" :name="frontState(machine.id)" />
+            <StateMark v-if="frontState(machine.id)" :name="frontState(machine.id)" :finished="machineFinished(fleet, machine.id)" />
             <span v-else class="machine__dot" :class="`machine__dot--${dotOf(machine)}`" aria-hidden="true"></span>
           </span>
           <InlineRename
@@ -447,7 +447,7 @@ function offlineLabel(machine) {
                   @dblclick="startRename(machine.id, row.session.name)"
                 >
                   <span class="session__name">{{ row.session.label }}</span>
-                  <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" />
+                  <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" :finished="sessionFinished(fleet, machine.id, row.session)" />
                   <span class="session__count" role="img" :aria-label="tabCount(row.session)" :title="tabCount(row.session)">{{ row.session.tabs.length }}</span>
                 </button>
                 <button class="button button--ghost button--icon session__aside" type="button" :title="asideLabel(row)" :aria-label="asideLabel(row)" @click="setAside($event, machine.id, row.session.name, !row.aside)">

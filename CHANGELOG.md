@@ -8,6 +8,26 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
+- **The state marks move in one manner.** A mark that moves shows its whole shape in grey, the
+  grey of the tab counters, and takes its colour, which is the text colour of the theme for a
+  working tab.
+  - Working: the three pebbles light up from the bottom one, then go out in the same order, the
+    first lit being the first out, and rest grey for a moment before starting again. They no
+    longer disappear.
+  - Waiting for you, and failed: a stroke runs along the shape and gives it its colour, amber or
+    red; once whole it returns to grey from where the stroke began, and starts again. A failure
+    already seen stays red and still.
+  - Finished: when a tab finishes while its mark is on screen, the sprout is drawn once, in a
+    little over two seconds, then stays as before, white until seen and grey afterwards. It is
+    not drawn when Drover opens, when a list is read again or when a machine is unfolded.
+  - With reduced motion asked from the system, nothing moves and each mark is whole in its
+    colour. Nothing runs when no such mark is shown or when the window is hidden.
+  - Smooth motion costs more than the jumps it replaces. Measured in a headless browser on the
+    development server with about ten marks on screen, the main thread of the page goes from
+    0.2 % of a core to 0.6 % when only working marks move, their fade being left to the
+    compositor, and to 2.3 % when waiting or failed marks are drawn; it stays at 0.03 % when
+    none moves. Not tried on Windows, in the Linux application or on Android.
+
 - **Drover's own key is optional, and start-up says what is true.** The first screen asks
   "A key for Drover?" once: create one, or continue with your own keys. The choice is kept and the
   screen does not come back.
@@ -82,6 +102,19 @@ All notable changes to Drover are documented here. The format follows
   that software centres show Drover with its text and its screenshot.
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
   keychain not answering) with one button: create it, show its public key, unlock it or retry.
+- **Settings, "About".** A fifth and last page of the settings: the version, the MIT licence, the
+  source code, how to contribute or report a problem, the release notes of the version, the
+  publisher, the privacy policy and the licences of Drover and of its components. Nothing is added
+  to the working screen.
+  - The four links open the browser of the system, through the Tauri opener plugin, new in the
+    application. The interface may ask for these addresses only: the repository, its
+    `CONTRIBUTING.md`, the release notes of a version (`releases/tag/v` followed by three numbers)
+    and the page of Drover on `www.e-xode.net`, in English or in French. It may open no file, no
+    folder and no other address. Drover itself makes no request to these sites;
+    `docs/privacy.md` says what a click does.
+  - The privacy policy and the licences are read from the application, without the network.
+  - Not tried in an installed application: this version was checked in the preview and by the
+    tests only, so the opening of the browser on Windows, Linux and Android is built and not tried.
 - **Hide a session from the left column without closing it.** A closed eye takes the place of the
   tab count while a row is under the pointer or holds the keyboard focus (on a touch screen it
   sits, dim, at the end of each row): one click and the row leaves the column. The session stays

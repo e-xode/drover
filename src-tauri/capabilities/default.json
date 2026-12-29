@@ -1,7 +1,22 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core events and the application commands",
+  "description": "Main window: core events, the application commands and the links of the About page",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://github.com/e-xode/drover" },
+        { "url": "https://github.com/e-xode/drover/blob/main/CONTRIBUTING.md" },
+        { "url": "https://github.com/e-xode/drover/releases/tag/v[0-9].[0-9].[0-9]" },
+        { "url": "https://github.com/e-xode/drover/releases/tag/v[0-9].[0-9].[0-9][0-9]" },
+        { "url": "https://github.com/e-xode/drover/releases/tag/v[0-9].[0-9][0-9].[0-9]" },
+        { "url": "https://github.com/e-xode/drover/releases/tag/v[0-9].[0-9][0-9].[0-9][0-9]" },
+        { "url": "https://www.e-xode.net/en/products/drover" },
+        { "url": "https://www.e-xode.net/fr/produits/drover" }
+      ]
+    }
+  ]
 }

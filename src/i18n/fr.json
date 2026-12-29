@@ -237,7 +237,8 @@
       "general": "Général",
       "appearance": "Apparence",
       "keyboard": "Clavier",
-      "deviceKey": "Clé de Drover"
+      "deviceKey": "Clé de Drover",
+      "about": "À propos"
     },
     "theme": {
       "label": "Thème",
@@ -331,6 +332,31 @@
     },
     "key": { "ctrl": "Ctrl", "shift": "Maj", "backspace": "Retour arr.", "esc": "Échap", "enter": "Entrée" }
   },
+  "about": {
+    "purpose": "Beaucoup de machines, beaucoup d'agents, une seule fenêtre.",
+    "release": "Version {version} · logiciel libre, licence MIT",
+    "groups": {
+      "project": "Projet",
+      "publisher": "Éditeur",
+      "notices": "Mentions"
+    },
+    "links": {
+      "source": "Code source",
+      "contribute": "Contribuer ou signaler un problème",
+      "notes": "Nouveautés de cette version",
+      "publisher": "Conçu et édité par E-XODE"
+    },
+    "notices": {
+      "privacy": "Politique de confidentialité",
+      "licences": "Licences de Drover et de ses composants"
+    },
+    "opens": "S'ouvre dans le navigateur",
+    "openFailed": "Le navigateur n'a pas pu être ouvert.",
+    "licencesTitle": "Licences",
+    "components": "Composants",
+    "licencesLoading": "Lecture…",
+    "licencesFailed": "Les licences n'ont pas pu être lues."
+  },
   "privacy": {
     "open": "Politique de confidentialité",
     "title": "Politique de confidentialité",
@@ -339,7 +365,7 @@
     "deviceTitle": "Ce qui est gardé sur cet appareil",
     "device": "La clé SSH de l'appareil, dans le trousseau du système ; là où Drover n'en a pas à sa disposition, sur Android et sur certains ordinateurs, dans le fichier device_key du dossier de données de l'application, chiffrée par votre phrase de passe, qui n'est jamais enregistrée. Sur un ordinateur, les clés que vous importez, dans le trousseau du système. La liste de vos machines : nom, adresse, port, utilisateur et clé d'hôte vérifiée. Les réglages, les machines repliées et les sessions terminées déjà consultées. Le contenu des terminaux n'est gardé qu'en mémoire. Sur Android, rien de cela n'entre dans la sauvegarde du système ni dans un transfert vers un autre appareil.",
     "sentTitle": "Ce qui est envoyé, et à qui",
-    "sent": "Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte.",
+    "sent": "Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte. Les liens de la page « À propos » des réglages ouvrent le navigateur du système à une adresse fixe, sur github.com ou www.e-xode.net, seulement quand vous cliquez : Drover lui-même n'y envoie rien, et le site reçoit alors ce que tout site reçoit de votre navigateur.",
     "sharingTitle": "Partage",
     "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles.",
     "permissionsTitle": "Autorisations",
