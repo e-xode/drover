@@ -8,6 +8,7 @@ import { PROJECT_LINKS, PUBLISHER_LINK, VERSION, addressOf } from '../shared/abo
 import { errorKey } from '../shared/errors'
 import { everyMachineHasItsKey, keyStanding } from '../shared/keys'
 import { NOTICE_STATES } from '../shared/notices'
+import { useCover } from '../shared/overlays'
 import { neighbour } from '../shared/roving'
 import { NAMED_KEYS, shortcutsFor } from '../shared/shortcuts'
 import { useBackLayer } from '../shared/useBackLayer'
@@ -34,6 +35,8 @@ const props = defineProps({
   canFullscreen: { type: Boolean, default: false }
 })
 const emit = defineEmits(['close', 'edit-colours'])
+
+useCover()
 const { t, locale } = useI18n()
 const family = ref(FAMILIES[0])
 const paged = ref(false)

@@ -209,6 +209,7 @@ function canFit() {
 function resize() {
   if (canFit()) {
     grid.fitVisible()
+    spotWatcher?.refresh()
   }
 }
 

@@ -87,15 +87,17 @@ export function useDictation({ dictate, halt, drop, shown, readHold, panes, scop
     report('')
     const asked = now()
     let began = false
+    let left = false
     try {
       const heard = await dictate({
         recording: () => {
           began = true
           phase.value = 'recording'
           follow()
-        }
+        },
+        dropped: () => (left = true)
       })
-      if (heard === null && !began && now() - asked < CLOSED_AT_ONCE_MS) {
+      if (heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS) {
         report('errors.dictation_failed')
       }
       keepDraft(id, withSpoken(draftOf(id), heard))

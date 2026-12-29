@@ -31,9 +31,11 @@ describe('dictation through the core', () => {
     expect(backend.calls).toEqual([['dictation_start', { language: 'fr' }], ['dictate', { language: 'fr' }]])
   })
 
-  it('gives nothing when the recording was cancelled before it began', async () => {
+  it('gives nothing, and says so, when the recording was dropped before it began', async () => {
     const backend = core({ dictation_start: ['cancelled'] })
-    expect(await backend.dictate('en')).toBeNull()
+    let dropped = 0
+    expect(await backend.dictate('en', { dropped: () => (dropped += 1) })).toBeNull()
+    expect(dropped).toBe(1)
     expect(backend.commands()).toEqual(['dictation_start'])
   })
 

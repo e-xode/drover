@@ -72,7 +72,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun startRecording(invoke: Invoke) {
-    recording?.cancel()
+    recording?.giveWay()
     outcome = null
     if (!SpeechRecognizer.isRecognitionAvailable(activity)) return state(invoke, "sheet")
     when (getPermissionState(MICROPHONE)) {
@@ -96,7 +96,10 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
         outcome = null
         ready(invoke)
       }
-      recording != null -> waiting = invoke
+      recording != null -> {
+        waiting?.resolve(JSObject())
+        waiting = invoke
+      }
       else -> invoke.reject("no recording", "failed")
     }
   }

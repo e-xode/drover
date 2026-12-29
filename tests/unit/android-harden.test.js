@@ -117,6 +117,20 @@ describe('the dictation plugin', () => {
     expect(() => allowDictation('<application />')).toThrow()
   })
 
+  it('ends a recording even when the recogniser cannot be freed, and on an empty result', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(recording).toMatch(/try \{\s*recognizer\.destroy\(\)\s*\} catch \(e: IllegalArgumentException\) \{\s*\}/)
+    expect(recording).toMatch(/release\(\)\s*said\.clear\(\)\s*partial = ""\s*ended\(ending, text\)/)
+    expect(recording).toContain('if (stopping || heard.isBlank()) settle(false) else listen()')
+  })
+
+  it('settles one recording with its words before the next, and leaves no call unanswered', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(read('src-tauri/android/Recording.kt')).toContain('if (begun) settle(false) else cancel()')
+    expect(plugin).toContain('recording?.giveWay()')
+    expect(plugin).toMatch(/waiting\?\.resolve\(JSObject\(\)\)\s*waiting = invoke/)
+  })
+
   it('records from a source copied with it, frees the recogniser and logs nothing', () => {
     const recording = read('src-tauri/android/Recording.kt')
     expect(recording).toContain('package net.e_xode.drover\n')

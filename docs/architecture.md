@@ -549,7 +549,7 @@ longer reaches the remote program as a control character.
 A touch screen has no text field of Drover's: the program's own prompt is the input line.
 `src/panes/promptSpot.js` says where the mic goes over the terminal, as a sibling of it, or that
 there is no place for it. It knows the input box of two agents, from their screens: Claude Code, the
-lowest `❯` (or `!`) row between two rules, whichever its renderer, and OpenCode, the block of `┃`
+lowest `❯` (`>` on Windows, or `!`) row between two rules, whichever its renderer, and OpenCode, the block of `┃`
 rows closed by `╹▀`. The mic takes the last four columns of the lowest row of that box where they
 are free, a word being composed counted as text; dim text of Claude Code, its suggestions, lies
 under a patch of the terminal's background. It never leaves the box, and is hidden when no row is
@@ -559,7 +559,8 @@ row when free, and none over a full-screen program of an engine tab, which tmux 
 apart. Only the pane on screen looks, after a drawing of the terminal or a change of the composed
 word, and only on a touch screen with a speech service; no timer runs. While a dictation is
 recorded, the mic is a red square that stops it, kept at its last place when the box is no longer
-found.
+found, inside the screen, or at the bottom right when none is known
+(`src/shared/promptControl.js`).
 
 The mic is a transparent target larger than its icon. `src/shared/press.js` acts when the finger
 lifts over it and cancels the touch events, so that the browser makes no click, long press or
@@ -568,8 +569,10 @@ place while a finger is on it, and nothing of xterm.js can lie above it: the ter
 stacking context of its own.
 
 `src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
-then the backend's `dictate`, which says when it records. The square, a change of tab or session and
-the pane going away stop the recording; the back button and the closing of the tab cancel it. The
+then the backend's `dictate`, which says when it records. The square, a change of tab or session,
+the pane going away and anything that covers it (the list of sessions on a narrow screen, a dialog,
+the settings: `src/shared/overlays.js`) stop the recording; the back button and the closing of the
+tab cancel it. The
 text is pasted once, when the recording is over, into the terminal of the tab where the mic was
 tapped, never followed by Enter. While that tab waits for an answer (its states are read again just
 before) or its terminal is not attached, the text is kept in memory and pasted afterwards. A speech

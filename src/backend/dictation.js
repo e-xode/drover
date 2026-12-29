@@ -12,7 +12,7 @@ export function createDictation(invoke) {
   }
 
   return {
-    async dictate(language, { recording = () => {} } = {}) {
+    async dictate(language, { recording = () => {}, dropped = () => {} } = {}) {
       if (sheetNext) {
         sheetNext = false
         return sheet(language)
@@ -22,7 +22,11 @@ export function createDictation(invoke) {
         recording()
         return heard()
       }
-      return state === 'sheet' ? sheet(language) : null
+      if (state === 'sheet') {
+        return sheet(language)
+      }
+      dropped()
+      return null
     },
     dictationStop: () => invoke('dictation_stop'),
     dictationCancel: () => invoke('dictation_cancel')

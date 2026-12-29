@@ -47,6 +47,10 @@ class Recording(
     finish(Ending.DROPPED, "")
   }
 
+  fun giveWay() {
+    if (begun) settle(false) else cancel()
+  }
+
   private fun listen() {
     segmented = false
     partial = ""
@@ -86,10 +90,17 @@ class Recording(
     if (over) return
     over = true
     clock.removeCallbacksAndMessages(null)
-    recognizer.destroy()
+    release()
     said.clear()
     partial = ""
     ended(ending, text)
+  }
+
+  private fun release() {
+    try {
+      recognizer.destroy()
+    } catch (e: IllegalArgumentException) {
+    }
   }
 
   private fun first(results: Bundle?): String =
@@ -120,8 +131,9 @@ class Recording(
 
   override fun onResults(results: Bundle?) {
     if (over) return
-    if (!segmented) keep(first(results).ifBlank { partial })
-    if (stopping) settle(false) else listen()
+    val heard = first(results).ifBlank { partial }
+    if (!segmented) keep(heard)
+    if (stopping || heard.isBlank()) settle(false) else listen()
   }
 
   override fun onError(error: Int) {

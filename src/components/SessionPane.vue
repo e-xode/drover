@@ -9,8 +9,10 @@ import { rowOpen, toggleRow } from '../shared/keyRow'
 import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
+import { paneCovered } from '../shared/overlays'
 import { tabLabel } from '../shared/names'
 import { draftId, holdReason, keepDraft } from '../shared/prompt'
+import { keepsControl } from '../shared/promptControl'
 import { within } from '../shared/within'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
@@ -232,7 +234,7 @@ const {
   dictate: (events) => backend.dictate(fleet.settings.language, events),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
-  shown: () => (props.visible ? tabId(props.activeTab) : ''),
+  shown: () => (props.visible && !paneCovered.value ? tabId(props.activeTab) : ''),
   readHold,
   panes: () => panes.value,
   scope: () => `${props.machine.id}/${props.session.name}`,
@@ -334,7 +336,7 @@ async function stop(tab) {
         />
       </div>
       <PromptSpot
-        v-if="dictates && (recording || !asks || lingering)"
+        v-if="dictates && keepsControl({ listening, asks, lingering })"
         :spot="spot"
         :listening="listening"
         :recording="recording"

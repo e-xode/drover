@@ -1,7 +1,9 @@
 import { effectScope, nextTick, reactive, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockBackend } from '../../src/backend/mock'
+import { paneCovered, useCover } from '../../src/shared/overlays'
 import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
+import { controlPlace, keepsControl } from '../../src/shared/promptControl'
 import { CLOSED_AT_ONCE_MS, useDictation } from '../../src/shared/useDictation'
 
 const ID = draftId('m1', 'tab-1')
@@ -47,7 +49,7 @@ function setup({ query = '?dictate=sheet', hushes = true, readHold, dictate, now
       dictate: dictate || ((events) => backend.dictate('en', events)),
       halt: () => backend.dictationStop(),
       drop: () => backend.dictationCancel(),
-      shown: () => onScreen.value,
+      shown: () => (paneCovered.value ? '' : onScreen.value),
       now,
       readHold: readHold || (async () => (session.tabs[0]?.state?.name === 'waiting' ? 'waiting' : '')),
       panes: () => panes.value,
@@ -308,6 +310,60 @@ describe('a dictation recorded inside Drover', () => {
     scope.stop()
     await done
     expect([inserted, draftOf(ID)]).toEqual([[], SPOKEN])
+  })
+
+  it('stops when the list of sessions or a dialog covers the pane, and keeps the text', async () => {
+    const harness = await speaking()
+    const covered = ref(false)
+    const cover = effectScope()
+    cover.run(() => useCover(() => covered.value))
+    covered.value = true
+    await harness.done
+    await settle()
+    expect(harness.ended).toHaveBeenCalledTimes(1)
+    expect(harness.dropped).not.toHaveBeenCalled()
+    expect(harness.inserted).toEqual([SPOKEN])
+    cover.stop()
+  })
+
+  it('has a stop control for as long as it records, whatever the agent asks meanwhile', async () => {
+    const harness = setup({ query: '' })
+    const asks = ref(false)
+    const held = () => keepsControl({ listening: harness.dictation.listening.value, asks: asks.value, lingering: null })
+    const done = harness.dictation.listen('tab-1')
+    asks.value = true
+    expect(harness.dictation.recording.value).toBe(false)
+    expect(held()).toBe(true)
+    await settle()
+    expect(harness.dictation.recording.value).toBe(true)
+    expect(held()).toBe(true)
+    expect(controlPlace({ held: null, spot: null, last: null, recording: true })).not.toBeNull()
+    harness.dictation.stop()
+    await done
+    expect(held()).toBe(false)
+  })
+
+  it('says nothing when Drover is left before it records', async () => {
+    const { reports, inserted, dictation } = setup({ query: '?dictate=left', now: () => 0 })
+    await dictation.listen('tab-1')
+    await settle()
+    expect(reports).toEqual([''])
+    expect(inserted).toEqual([])
+    expect(dictation.listening.value).toBe(false)
+  })
+
+  it('keeps the words of a recording that another one follows', async () => {
+    const backend = createMockBackend('')
+    let began = 0
+    const recording = () => (began += 1)
+    const first = backend.dictate('en', { recording })
+    await settle()
+    const second = backend.dictate('en', { recording })
+    await expect(first).resolves.toBe(SPOKEN)
+    await settle()
+    await backend.dictationCancel()
+    await expect(second).resolves.toBeNull()
+    expect(began).toBe(2)
   })
 
   it('records once at a time', async () => {

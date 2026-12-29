@@ -2,6 +2,7 @@
 import AppIcon from './AppIcon.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useCover } from '../shared/overlays'
 import { useBackLayer } from '../shared/useBackLayer'
 
 const props = defineProps({
@@ -11,6 +12,8 @@ const props = defineProps({
 const emit = defineEmits(['close'])
 const { t } = useI18n()
 const body = ref(null)
+
+useCover()
 
 useBackLayer(
   () => props.dismissible,

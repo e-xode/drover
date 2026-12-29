@@ -2,6 +2,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { createPress } from '../shared/press'
+import { controlPlace, controlStyle } from '../shared/promptControl'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps({
@@ -23,7 +24,7 @@ watch(
   },
   { immediate: true }
 )
-const place = computed(() => held.value || props.spot || (props.recording ? last.value : null))
+const place = computed(() => controlPlace({ held: held.value, spot: props.spot, last: last.value, recording: props.recording }))
 const label = computed(() => t(props.recording ? 'prompt.stop' : 'prompt.dictate'))
 const press = createPress({
   act: () => emit(props.recording ? 'stop' : 'dictate'),
@@ -36,8 +37,8 @@ const press = createPress({
   <button
     v-if="place"
     class="prompt-spot"
-    :class="{ 'prompt-spot--recording': recording }"
-    :style="{ top: `${place.top}px`, right: `${place.right}px` }"
+    :class="{ 'prompt-spot--recording': recording, 'prompt-spot--corner': place.corner }"
+    :style="controlStyle(place)"
     type="button"
     :disabled="!recording && (frozen || listening)"
     :title="label"

@@ -548,11 +548,17 @@ export function createMockBackend(search, world = {}) {
     },
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
     dictates: () => params.get('dictate') !== 'off',
-    async dictate(language, { recording = () => {} } = {}) {
+    async dictate(language, { recording = () => {}, dropped = () => {} } = {}) {
       const outcome = params.get('dictate')
       const spoken = DICTATED[language] || DICTATED.en
+      if (outcome === 'left') {
+        await wait()
+        dropped()
+        return null
+      }
       if (!outcome) {
         await wait()
+        endDictation(true)
         const ended = new Promise((resolve) => {
           endDictation = (kept) => resolve(kept ? spoken : null)
         })
