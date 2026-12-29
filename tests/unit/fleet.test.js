@@ -177,6 +177,14 @@ describe('fleet store', () => {
     }
   })
 
+  it('forgets the choice once a Drover key answers, so that its loss is shown', async () => {
+    const storage = memory()
+    storage.setItem('drover.keySkipped', '1')
+    const { actions } = setup('', storage)
+    await actions.start()
+    expect(storage.getItem('drover.keySkipped')).toBeNull()
+  })
+
   it('keeps the choice when the phone first answers that the keys are closed', async () => {
     const storage = memory()
     storage.setItem('drover.keySkipped', 'missing')

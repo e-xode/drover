@@ -17,8 +17,9 @@ All notable changes to Drover are documented here. The format follows
 
 - **The ten-minute pause after three refused connections.** It gave no countdown, did not count the
   time a phone spent asleep, and closing Drover was the only way to end it sooner. A refused machine
-  is still left alone until you act: Drover does not try again on its own. A server that bans
-  repeated failures may now block your address if you keep trying with a key it refuses.
+  is still left alone until you act, and a late failure of an earlier request no longer cuts that
+  short. Each machine saved with a refused key is tried once at each start, several on one server
+  included. A server that bans repeated failures may block your address if you keep trying.
 
 ### Added
 

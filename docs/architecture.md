@@ -27,8 +27,8 @@ revisited: a keychain that stops answering is an error shown to the user, never 
 or look for another key. The interface only ever receives the public key.
 
 The key is optional at start: the first screen offers to create it or to continue without it, and
-that choice is remembered on the device (`drover.keySkipped`) until a Drover key is created or
-imported: a later answer of the key storage, or none, does not bring the screen back. On Android the
+that choice is remembered on the device (`drover.keySkipped`) until a Drover key is created,
+imported or read: a later answer of the key storage, or none, does not bring the screen back. On Android the
 first answer can be "locked" and the next "missing", when only imported keys exist. Continuing
 writes and deletes nothing. A key behind a passphrase is skipped for one run only, and its screen
 offers no creation and no replacement. Without the key, This computer works
@@ -168,7 +168,8 @@ Drover does not repeat a refused attempt on its own, which a server that bans re
 - after a refusal, the machine is latched: tabs and listings get the same error without touching
   the network, until Retry (`machine_reconnect`), an edit of its connection or a change of the
   device key;
-- what the user asks again is tried again: Drover counts no refusals and imposes no wait.
+- what the user asks again is tried again: Drover counts no refusals and imposes no wait. The wait
+  is kept per machine and in memory: each start tries each machine once, several on one host included.
 
 ## Sessions and tabs
 

@@ -350,6 +350,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   function adoptKey(key) {
     state.key = key
     state.keyError = null
+    if (key.state === 'ready') {
+      writeKeySkipped(false, storage)
+    }
     state.keySkipped ||= choiceCovers()
   }
 
