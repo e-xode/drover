@@ -46,6 +46,15 @@ describe('what the interface may ask the system to open', () => {
     expect(opener.every((permission) => !permission.deny)).toBe(true)
   })
 
+  it('gives an address and nothing else in each entry', () => {
+    const entries = opener.flatMap((permission) => permission.allow)
+    expect(entries.length).toBeGreaterThan(0)
+    for (const entry of entries) {
+      expect(Object.keys(entry)).toEqual(['url'])
+    }
+    expect(opener.every((permission) => Object.keys(permission).sort().join() === 'allow,identifier')).toBe(true)
+  })
+
   it('has no wildcard and only https addresses of the two sites', () => {
     for (const pattern of patterns) {
       expect(pattern).not.toMatch(/[*?{}!]/)
