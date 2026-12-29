@@ -1294,8 +1294,15 @@ fn tabs_of_an_earlier_daemon_are_driven_beside_those_of_this_one() {
     engine.ok(&["order", "3", "drv_old_bash_1", "drv_old_bash_3"]);
     let listed = engine.sessions();
     assert_eq!(listed[0].order, Some(3));
-    let names: Vec<_> = listed[0].tabs.iter().map(|tab| tab.tmux_name.as_str()).collect();
-    assert_eq!(names, ["drv_old_bash_3", "drv_old_bash_1", "drv_old_claude_2"]);
+    let names: Vec<_> = listed[0]
+        .tabs
+        .iter()
+        .map(|tab| tab.tmux_name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["drv_old_bash_3", "drv_old_bash_1", "drv_old_claude_2"]
+    );
     assert_eq!(listed[0].tabs[0].title, "started");
     assert!(earlier.was_asked("title drv_old_bash_1 kept"));
     assert!(earlier.was_asked("order 3 drv_old_bash_1 drv_old_bash_3"));
