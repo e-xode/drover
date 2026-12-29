@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { base64ToBytes, bytesToBase64 } from '../shared/bytes'
 
 export function createTauriBackend() {
@@ -30,6 +31,7 @@ export function createTauriBackend() {
   }
 
   return {
+    openLink: (address) => openUrl(address),
     keyStatus: () => invoke('key_status'),
     keyCreate: (passphrase, replaceUnreadable) => invoke('key_create', { passphrase: passphrase || null, replaceUnreadable: Boolean(replaceUnreadable) }),
     keyUnlock: (passphrase) => invoke('key_unlock', { passphrase }),

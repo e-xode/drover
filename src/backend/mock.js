@@ -320,6 +320,9 @@ export function createMockBackend(search) {
   }
 
   return {
+    openLink: async (address) => {
+      globalThis.open?.(address, '_blank', 'noopener')
+    },
     keyStatus: async () => (key.state === 'down' ? fail('key_store') : status()),
     async keyCreate(passphrase, replaceUnreadable) {
       if (key.state !== 'missing' && !(replaceUnreadable && key.state === 'unreadable')) {
