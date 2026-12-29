@@ -9,6 +9,8 @@ import { everyMachineHasItsKey, keyStanding } from '../shared/keys'
 import { NOTICE_STATES } from '../shared/notices'
 import { neighbour } from '../shared/roving'
 import { NAMED_KEYS, shortcutsFor } from '../shared/shortcuts'
+import { useBackLayer } from '../shared/useBackLayer'
+import { useNarrow } from '../shared/useNarrow'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
@@ -111,6 +113,13 @@ async function onRailKeydown(event) {
   await nextTick()
   focusFamily()
 }
+
+const narrow = useNarrow()
+useBackLayer(
+  () => true,
+  () => emit('close')
+)
+useBackLayer(() => narrow.value && paged.value, backToFamilies)
 
 function onKeydown(event) {
   if (event.key === 'Escape' && !showingKey.value && !notice.value) {

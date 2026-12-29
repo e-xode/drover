@@ -22,7 +22,9 @@ import { currentNotice } from './shared/notices'
 import { movingStates } from './shared/states'
 import { applyAppearance } from './shared/theme'
 import { CUSTOM } from './shared/themes'
+import { SCREEN_LAYER, useBackLayer } from './shared/useBackLayer'
 import { useFullscreen } from './shared/useFullscreen'
+import { useNarrow } from './shared/useNarrow'
 import { useNoticeTimer } from './shared/useNoticeTimer'
 import { useWindowPulse } from './shared/usePulse'
 import { actions, fleet, findSession, startPolling, stopPolling } from './stores/fleet'
@@ -51,6 +53,13 @@ const {
   toggle: toggleFullscreen,
   onKeyDown
 } = useFullscreen({ apply: backend.windowFullscreen, userAgent: navigator.userAgent })
+
+const narrow = useNarrow()
+useBackLayer(
+  () => narrow.value && Boolean(current.value) && !menuOpen.value && !editingColours.value,
+  () => (menuOpen.value = true),
+  SCREEN_LAYER
+)
 
 useWindowPulse(computed(() => movingStates(fleet, currentNotice(fleet)?.state)))
 useNoticeTimer(() => fleet.notices, actions.closeNotice)

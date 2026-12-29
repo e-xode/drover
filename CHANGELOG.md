@@ -72,6 +72,8 @@ All notable changes to Drover are documented here. The format follows
 
 ### Fixed
 
+- On Android, the back button of the phone closed the application: it now closes the open dialog or
+  panel first, then goes from a session to the list, and leaves the application only from the list.
 - On a touch screen, a terminal could not be scrolled: dragging a finger now scrolls it, with
   momentum, and a drag no longer opens the keyboard. A program that follows the mouse, or one on the
   alternate screen, receives what a mouse wheel would send it.
