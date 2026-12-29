@@ -50,7 +50,8 @@ All notable changes to Drover are documented here. The format follows
   program. "Done", or Escape in the panel, closes it.
   - Reaching "Custom" for the first time starts it from the theme in use when the settings were
     opened, not from a theme passed over with the arrows. Once a colour was edited, "Started
-    from" asks before it replaces the 36 colours.
+    from" asks before it replaces the 36 colours; after the answer the keyboard focus returns
+    to "Started from", so Escape still closes the panel.
 - **The settings button shows a gear** instead of two sliders, at the same place.
 - Tried in the preview interface, in Chromium on Linux, in French and English, with Night and
   Solarized light: not on Windows, not on a phone, and not in the Linux application.
