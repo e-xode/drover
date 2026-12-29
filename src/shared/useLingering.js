@@ -11,7 +11,7 @@ export function useLingering({ key, state, finger, snapshot }) {
       if (id !== before || now !== 'waiting') {
         lingering.value = null
       } else if (was !== 'waiting') {
-        lingering.value = snapshot(was)
+        lingering.value = snapshot()
       }
     }
   )

@@ -3,41 +3,23 @@
 .prompt-spot {
   position: absolute;
   z-index: 1;
-  display: flex;
-  gap: $space-2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: $action-target;
+  height: $action-target;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: $color-accent;
 
-  &--frozen {
+  &:disabled {
     opacity: $opacity-dragged;
   }
 
-  &__button {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: $touch-target;
-    height: $touch-target;
-    padding: 0;
-    border: 1px solid $color-border-strong;
-    border-radius: 50%;
-    background: $color-surface-raised;
-  }
-
-  &__mic {
-    color: $color-accent;
-
-    &--listening {
-      border-color: $color-accent;
-      background: $color-accent;
-      color: $color-accent-contrast;
-    }
-  }
-
-  &__stop {
-    color: $color-danger;
-
-    &:disabled {
-      opacity: $opacity-dragged;
-    }
+  &__patch {
+    position: absolute;
+    z-index: -1;
+    background: $color-terminal-bg;
   }
 }

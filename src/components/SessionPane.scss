@@ -106,12 +106,14 @@
     position: relative;
     flex: 1;
     min-height: 0;
+    overflow: hidden;
     isolation: isolate;
   }
 
   &__view {
     position: absolute;
     inset: 0;
+    isolation: isolate;
   }
 }
 

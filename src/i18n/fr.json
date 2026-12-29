@@ -290,7 +290,6 @@
   },
   "prompt": {
     "keys": "Touches",
-    "stop": "Arrêter",
     "dictate": "Dicter",
     "kept": "Dictée gardée : elle ira dans le terminal dès que l’onglet pourra la recevoir."
   },
@@ -496,6 +495,7 @@
     "remote_command": "La machine a signalé une erreur.",
     "dictation_unavailable": "Ce téléphone n'a pas de service vocal.",
     "dictation_failed": "Le service vocal n'a pas répondu.",
+    "dictation_nothing": "Rien n'a été entendu.",
     "terminal_not_found": "Ce terminal est fermé.",
     "io": "Le stockage local n'a pas pu être lu ou écrit.",
     "ssh": "La connexion SSH a échoué.",

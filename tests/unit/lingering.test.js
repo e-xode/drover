@@ -8,9 +8,10 @@ const scopes = []
 function setup() {
   const tab = reactive({ id: 'tab-1', state: 'working' })
   const finger = ref(false)
+  let place = { top: 10, right: 0 }
   const scope = effectScope()
   scopes.push(scope)
-  const lingering = scope.run(() => useLingering({ key: () => tab.id, state: () => tab.state, finger, snapshot: (was) => ({ stop: was === 'working' }) }))
+  const lingering = scope.run(() => useLingering({ key: () => tab.id, state: () => tab.state, finger, snapshot: () => place }))
   const becomes = async (values) => {
     Object.assign(tab, values)
     await nextTick()
@@ -19,7 +20,8 @@ function setup() {
     finger.value = down
     await nextTick()
   }
-  return { lingering, becomes, touch }
+  const hidden = () => (place = null)
+  return { lingering, becomes, touch, hidden }
 }
 
 describe('the mic when its tab starts to wait', () => {
@@ -32,7 +34,7 @@ describe('the mic when its tab starts to wait', () => {
   it('stays for the guard time, then goes', async () => {
     const { lingering, becomes } = setup()
     await becomes({ state: 'waiting' })
-    expect(lingering.value).toEqual({ stop: true })
+    expect(lingering.value).toEqual({ top: 10, right: 0 })
     vi.advanceTimersByTime(SWAP_GUARD_MS - 1)
     expect(lingering.value).not.toBeNull()
     vi.advanceTimersByTime(1)
@@ -60,8 +62,17 @@ describe('the mic when its tab starts to wait', () => {
     expect(lingering.value).toBeNull()
     await becomes({ state: null })
     await becomes({ state: 'waiting' })
-    expect(lingering.value).toEqual({ stop: false })
+    expect(lingering.value).toEqual({ top: 10, right: 0 })
     await becomes({ state: 'working' })
+    expect(lingering.value).toBeNull()
+  })
+})
+
+describe('a mic already hidden when its tab starts to wait', () => {
+  it('does not come back', async () => {
+    const { lingering, becomes, hidden } = setup()
+    hidden()
+    await becomes({ state: 'waiting' })
     expect(lingering.value).toBeNull()
   })
 })
