@@ -17,6 +17,10 @@ All notable changes to Drover are documented here. The format follows
     arrows and Enter. The row is folded at first, and remembered apart for agent tabs and shell
     tabs. Tapping Ctrl puts C, D, R, O, B, L, Z in its place without opening the keyboard; "abc"
     opens it for another letter. A new set of keys ignores taps for half a second.
+  - While an agent works and the line is empty, a stop button sends one Esc. While it waits for you,
+    the line holds Esc, the two arrows, Enter and a pencil that brings the field back. The line does
+    not change under your finger, while the field holds text or while the keyboard is open: a dot
+    then marks the button of the keys. Shell tabs and agents that report nothing keep the field.
   - On Android, the microphone opens the speech service of the phone and puts the text in the line,
     never sending it by itself. Drover asks for no microphone permission.
   - An armed Ctrl key is now filled with the accent colour, and acts on the first letter typed even

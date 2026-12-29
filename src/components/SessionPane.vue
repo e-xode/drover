@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { paneFor } from '../panes'
 import { errorKey } from '../shared/errors'
+import { lineState } from '../shared/lineState'
 import { rowOpen, toggleRow } from '../shared/keyRow'
 import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
@@ -41,9 +42,10 @@ const settled = ref(false)
 let settleBound = null
 
 const activePane = computed(() => panes.value[props.activeTab] || null)
-const activeKind = computed(() => props.session.tabs.find((tab) => tab.tmuxName === props.activeTab)?.kind)
+const activeItem = computed(() => props.session.tabs.find((tab) => tab.tmuxName === props.activeTab))
+const activeKind = computed(() => activeItem.value?.kind)
 const keysOpen = computed(() => rowOpen(activeKind.value))
-const waitsForHim = computed(() => props.session.tabs.find((tab) => tab.tmuxName === props.activeTab)?.state?.name === 'waiting')
+const waitsForHim = computed(() => activeItem.value?.state?.name === 'waiting')
 const opened = computed(() => openTabs(byCreation(props.session.tabs), props.activeTab, { settled: settled.value }))
 const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
 const root = ref(null)
@@ -283,7 +285,7 @@ async function stop(tab) {
       @keyboard="activePane?.openKeyboard?.()"
     />
 
-    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" :keys-open="keysOpen" @report="report" @keys="toggleKeys" />
+    <PromptField :draft-id="draftId(machine.id, activeTab)" :pane="activePane" :waiting="waitsForHim" :state="lineState(activeItem)" :keys-open="keysOpen" @report="report" @keys="toggleKeys" />
   </section>
 </template>
 

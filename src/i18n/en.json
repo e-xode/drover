@@ -293,6 +293,8 @@
     "send": "Send",
     "insert": "Insert without confirming",
     "keys": "Keys",
+    "write": "Write",
+    "stop": "Stop",
     "dictate": "Dictate"
   },
   "fullscreen": {

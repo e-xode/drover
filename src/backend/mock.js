@@ -188,6 +188,11 @@ export function createMockBackend(search) {
     everyState(machines, sessions)
   }
 
+  if (params.has('now') && machines.length) {
+    const [name, kind] = params.get('now').split(':')
+    sessions.m1[0].tabs[0] = inState(name, kind, 1001, sessions.m1[0].tabs[0])
+  }
+
   if (params.has('agents') && machines.length) {
     sessions.m1.unshift(otherAgents())
   }

@@ -30,7 +30,8 @@ export const PATHS = {
 }
 
 export const FILLED = {
-  waiting: TOP_STONE
+  waiting: TOP_STONE,
+  stop: 'M4 4h8v8H4z'
 }
 
 export const INKS = {

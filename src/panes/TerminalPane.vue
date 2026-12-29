@@ -455,6 +455,7 @@ defineExpose({
     ctrlArmed.value = false
   },
   submit,
+  attached: computed(() => state.value === 'attached'),
   ctrlArmed,
   focus
 })
