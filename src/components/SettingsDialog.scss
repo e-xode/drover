@@ -1,6 +1,133 @@
 @use '../styles/variables' as *;
 
 .settings {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(#{$space-4} + #{$safe-top}) calc(#{$space-4} + #{$safe-right}) calc(#{$space-4} + #{$safe-bottom})
+    calc(#{$space-4} + #{$safe-left});
+  background: $color-overlay;
+
+  &__panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: $settings-width;
+    height: 100%;
+    max-height: $settings-height;
+    border: 1px solid $color-border;
+    border-radius: $radius-medium;
+    background: $color-surface;
+  }
+
+  &__header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: $space-3;
+    padding: $space-4 $space-4 0;
+  }
+
+  &__back {
+    display: none;
+    margin-left: -$space-2;
+  }
+
+  &__back-mark {
+    transform: rotate(90deg);
+  }
+
+  &__title {
+    margin: 0 auto 0 0;
+    font-size: $font-size-large;
+    font-weight: 600;
+  }
+
+  &__title-family {
+    display: none;
+  }
+
+  &__columns {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    margin-top: $space-3;
+    border-top: 1px solid $color-border;
+  }
+
+  &__rail {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: $space-1;
+    width: $settings-rail-width;
+    padding: $space-3 $space-2;
+    border-right: 1px solid $color-border;
+  }
+
+  &__family {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: $space-2;
+    min-height: $touch-target;
+    padding: 0 $space-2 0 $space-5;
+    border: 0;
+    border-radius: $radius-small;
+    background: transparent;
+    color: $color-text-muted;
+    text-align: left;
+    transition: background-color $transition-fast;
+
+    &:hover {
+      color: $color-text;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+      outline-offset: 2px;
+    }
+
+    &[aria-selected='true'] {
+      background: $color-surface-raised;
+      color: $color-text;
+    }
+
+    &[aria-selected='true']::before {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: $mark-inset;
+      width: $mark-thickness;
+      height: $mark-length;
+      margin: auto 0;
+      border-radius: $mark-radius;
+      background: $color-text;
+      content: '';
+    }
+  }
+
+  &__family-name {
+    margin-right: auto;
+  }
+
+  &__family-value,
+  &__family-mark {
+    display: none;
+  }
+
+  &__page {
+    flex: 1;
+    min-width: 0;
+    margin: 0 (-$scroll-line) $radius-medium 0;
+    padding: $space-4 ($space-4 - $scroll-grab + $scroll-line) ($space-4 - $radius-medium) $space-4;
+    overflow-y: scroll;
+  }
+
   &__field {
     margin-bottom: $space-5;
 
@@ -111,5 +238,90 @@
     font-size: $font-size-small;
     line-height: $kbd-height;
     text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings__family {
+    transition: none;
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .settings {
+    padding: $safe-top $safe-right $safe-bottom $safe-left;
+
+    &__panel {
+      max-width: none;
+      max-height: none;
+      border: 0;
+      border-radius: 0;
+    }
+
+    &__columns {
+      flex-direction: column;
+    }
+
+    &__rail {
+      gap: 0;
+      width: auto;
+      padding: $space-1 $space-2;
+      border-right: 0;
+    }
+
+    &__family {
+      min-height: $touch-target + $space-2;
+      padding: 0 $space-2;
+      border-bottom: 1px solid $color-border;
+      border-radius: 0;
+      color: $color-text;
+
+      &:last-child {
+        border-bottom: 0;
+      }
+
+      &[aria-selected='true'] {
+        background: transparent;
+      }
+
+      &[aria-selected='true']::before {
+        content: none;
+      }
+    }
+
+    &__family-value {
+      display: inline;
+      color: $color-text-muted;
+      font-size: $font-size-small;
+    }
+
+    &__family-mark {
+      display: block;
+      color: $color-text-muted;
+      transform: rotate(-90deg);
+    }
+
+    &__page {
+      display: none;
+      margin: 0;
+      padding: $space-3 ($space-4 - $scroll-grab) $space-3 $space-4;
+    }
+
+    &--paged &__rail,
+    &--paged &__title-all {
+      display: none;
+    }
+
+    &--paged &__page {
+      display: block;
+    }
+
+    &--paged &__back {
+      display: inline-flex;
+    }
+
+    &--paged &__title-family {
+      display: inline;
+    }
   }
 }

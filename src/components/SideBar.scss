@@ -268,6 +268,20 @@
     position: relative;
     display: flex;
     align-items: center;
+
+    &:hover .session {
+      background: $color-surface-raised;
+    }
+
+    &:hover .session__aside,
+    &:focus-within .session__aside {
+      opacity: 1;
+    }
+
+    &:hover .session__count,
+    &:focus-within .session__count {
+      visibility: hidden;
+    }
   }
 }
 
@@ -318,8 +332,31 @@
     padding-left: $space-2;
   }
 
-  .machine__session .session--selected::before {
+  .machine__session .session--selected::before,
+  .machine__session .shelf--current::before {
     left: $mark-inset-tight;
+  }
+
+  .machine__session .session__aside {
+    position: static;
+    width: $touch-target;
+    height: $touch-target;
+    color: $color-border-strong;
+    opacity: 1;
+  }
+
+  .machine__session .session--aside + .session__aside {
+    color: $color-text-muted;
+  }
+
+  .machine__session:hover .session__count,
+  .machine__session:focus-within .session__count {
+    visibility: visible;
+  }
+
+  .machine__session .shelf {
+    min-height: $touch-target;
+    padding-left: $touch-target + $space-2;
   }
 }
 
@@ -390,6 +427,78 @@
   &--lost &__count {
     opacity: $opacity-lost;
   }
+
+  &--aside &__name {
+    color: $color-text-muted;
+  }
+
+  &__aside {
+    position: absolute;
+    top: calc(($touch-target - $space-6) / 2);
+    right: calc($space-2 + ($badge-size - $space-6) / 2);
+    opacity: 0;
+    transition: opacity $transition-fast;
+  }
+}
+
+.shelf {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+  width: 100%;
+  min-height: $space-6;
+  padding: 0 $space-1 0 $space-5;
+  border: 0;
+  border-radius: $radius-small;
+  background: transparent;
+  color: $color-text-muted;
+  font-size: $font-size-small;
+  text-align: left;
+
+  &:hover {
+    background: $color-surface-raised;
+    color: $color-text;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $color-accent;
+    outline-offset: -2px;
+  }
+
+  &__text {
+    flex: 1;
+  }
+
+  &__chevron {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: $space-6;
+    height: $space-6;
+
+    .app-icon {
+      transition: transform $transition-fast;
+    }
+  }
+
+  &[aria-expanded='false'] &__chevron .app-icon {
+    transform: rotate(-90deg);
+  }
+
+  &--current {
+    background: $color-surface-raised;
+    color: $color-text;
+
+    &::before {
+      @extend %mark;
+    }
+  }
+
+  &--lost &__text {
+    opacity: $opacity-lost;
+  }
 }
 
 @media (max-width: $breakpoint-narrow) {
@@ -405,7 +514,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .machine__toggle .app-icon {
+  .machine__toggle .app-icon,
+  .shelf__chevron .app-icon,
+  .session__aside {
     transition: none;
   }
 }

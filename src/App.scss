@@ -21,7 +21,8 @@
     text-align: center;
   }
 
-  &__failure p {
+  &__failure p,
+  &__refusal {
     margin: 0;
   }
 

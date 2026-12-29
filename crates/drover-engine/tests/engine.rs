@@ -8,7 +8,7 @@ use drover_engine::runtime::{own_uid, BASE_VARIABLE, GENERATION};
 use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File, Permissions};
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::{symlink, FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -1333,6 +1333,73 @@ fn tabs_of_an_earlier_daemon_are_driven_beside_those_of_this_one() {
     engine.ok(&["stop"]);
     assert!(earlier.tabs().is_empty());
     assert!(engine.sessions().is_empty());
+}
+
+fn listen_as_a_daemon(engine: &Engine) -> UnixListener {
+    for folder in [engine.folder(), engine.directory()] {
+        fs::create_dir_all(&folder).unwrap();
+        fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
+    }
+    let listener = UnixListener::bind(engine.socket()).unwrap();
+    fs::set_permissions(engine.socket(), Permissions::from_mode(0o600)).unwrap();
+    listener
+}
+
+fn leave_as_a_client_arrives(engine: &Engine) -> thread::JoinHandle<()> {
+    let listener = listen_as_a_daemon(engine);
+    let socket = engine.socket();
+    thread::spawn(move || {
+        let arrived = listener.accept().unwrap();
+        fs::remove_file(&socket).unwrap();
+        drop(listener);
+        drop(arrived);
+    })
+}
+
+#[test]
+fn a_daemon_that_leaves_as_a_client_arrives_is_taken_for_no_daemon() {
+    let engine = Engine::new();
+    let unknown = (3, "drover-engine: unknown_tab".to_string());
+    let name = "drv_a_bash_1";
+    let refused: [&[&str]; 4] = [
+        &["has", name],
+        &["kill", name],
+        &["title", name, "late"],
+        &["attach", name, "--frames"],
+    ];
+    for arguments in refused {
+        let leaving = leave_as_a_client_arrives(&engine);
+        assert_eq!(engine.refused(arguments), unknown, "{arguments:?}");
+        leaving.join().unwrap();
+    }
+    let leaving = leave_as_a_client_arrives(&engine);
+    assert!(engine.sessions().is_empty());
+    leaving.join().unwrap();
+    let leaving = leave_as_a_client_arrives(&engine);
+    engine.ok(&["new", name]);
+    leaving.join().unwrap();
+    assert_eq!(tabs_of(&engine), [name]);
+}
+
+#[test]
+fn a_stop_that_meets_a_leaving_daemon_is_not_sent_to_the_next_one() {
+    let engine = Engine::new();
+    let leaving = listen_as_a_daemon(&engine);
+    let next_socket = engine.directory().join("next.sock");
+    let next = UnixListener::bind(&next_socket).unwrap();
+    fs::set_permissions(&next_socket, Permissions::from_mode(0o600)).unwrap();
+    next.set_nonblocking(true).unwrap();
+    let socket = engine.socket();
+    let replaced = thread::spawn(move || {
+        let arrived = leaving.accept().unwrap();
+        fs::rename(&next_socket, &socket).unwrap();
+        drop(leaving);
+        drop(arrived);
+    });
+    engine.ok(&["stop"]);
+    replaced.join().unwrap();
+    assert_eq!(next.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+    fs::remove_file(engine.socket()).unwrap();
 }
 
 fn watched(mut output: impl Read + Send + 'static) -> Receiver<Vec<u8>> {

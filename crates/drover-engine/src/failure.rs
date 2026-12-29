@@ -56,6 +56,17 @@ impl Failure {
             .map_or(Failure::Io(io::ErrorKind::Other), |(failure, _)| *failure)
     }
 
+    fn hung_up(self) -> bool {
+        matches!(
+            self,
+            Failure::Io(
+                io::ErrorKind::BrokenPipe
+                    | io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::UnexpectedEof
+            )
+        )
+    }
+
     pub fn exit_status(self) -> u8 {
         match self {
             Failure::Usage | Failure::InvalidName | Failure::InvalidInput => 2,
@@ -86,6 +97,13 @@ impl From<io::Error> for Failure {
 impl From<rustix::io::Errno> for Failure {
     fn from(error: rustix::io::Errno) -> Self {
         Failure::Io(io::Error::from(error).kind())
+    }
+}
+
+pub fn past_a_leaving_daemon<T>(ask: impl Fn() -> Result<T, Failure>) -> Result<T, Failure> {
+    match ask() {
+        Err(failure) if failure.hung_up() => ask(),
+        reply => reply,
     }
 }
 
