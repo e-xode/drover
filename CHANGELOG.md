@@ -8,6 +8,26 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
+- **Drover's identifier is `net.e-xode.drover`**, after the domain of its publisher, E-XODE; it was
+  `dev.exode.drover`. An update from 0.15.0 keeps everything:
+  - at its first start, before anything else is opened, Drover renames its data folder to the new
+    name: `~/.local/share/net.e-xode.drover` on Linux, `%APPDATA%\net.e-xode.drover` and
+    `%LOCALAPPDATA%\net.e-xode.drover` on Windows. The passphrase-protected key, the record of
+    where the key is kept and what the interface remembers (folded machines, hidden sessions) come
+    with it. A folder already in use under the new name is never replaced, and when the folder
+    cannot be renamed Drover stops instead of starting empty: the next start tries again;
+  - the keys in the system keychain do not move: their entries keep the name `dev.exode.drover`.
+    Moving a private key from one entry to another could fail half-way; a name nobody sees is
+    not worth that;
+  - machines and settings (`~/.drover/config.json`) and the sessions of this computer (engine,
+    socket or pipe) never depended on the identifier;
+  - the Windows installer replaces the installed version in place, and the Linux packages keep
+    their name. Installers and packages now name E-XODE as publisher, where they said `exode`.
+  - The Android package is `net.e_xode.drover` (a package name takes no hyphen). No Android
+    package was published under the earlier name.
+  - Not tried on a real Windows or Linux desktop: the renaming is covered by unit tests, the
+    installer's behaviour was read in its template. Going back to 0.15.0 afterwards would start
+    it without its data folder.
 - **Drover's own key is optional, and start-up says what is true.** The first screen asks
   "A key for Drover?" once: create one, or continue with your own keys. The choice is kept and the
   screen does not come back.

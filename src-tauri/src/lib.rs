@@ -34,10 +34,24 @@ struct TerminalExit {
     lost: bool,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const KEYCHAIN_SERVICE: &str = "dev.exode.drover";
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn take_over_earlier_folders(identifier: &str) -> Result<(), CoreError> {
+    let roots = [dirs::data_dir(), dirs::data_local_dir()];
+    drover_core::data_folders::take_over_under(roots.into_iter().flatten(), identifier)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn take_over_earlier_folders(_identifier: &str) -> Result<(), CoreError> {
+    Ok(())
+}
+
 fn build_vault(data_dir: &Path) -> DeviceKeyVault {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let keychain: Option<Box<dyn SecretStore>> = Some(Box::new(
-        drover_core::keys::KeyringStore::new("dev.exode.drover", "device-key"),
+        drover_core::keys::KeyringStore::new(KEYCHAIN_SERVICE, "device-key"),
     ));
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let keychain: Option<Box<dyn SecretStore>> = None;
@@ -64,7 +78,7 @@ fn config_store(_app: &tauri::App, data_dir: &Path) -> tauri::Result<ConfigStore
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn with_machine_keys(drover: Drover) -> Drover {
     drover.with_shelf(Box::new(drover_core::shelf::KeychainShelf::new(
-        "dev.exode.drover",
+        KEYCHAIN_SERVICE,
     )))
 }
 
@@ -460,6 +474,9 @@ async fn terminal_close(drover: Shared<'_>, id: u64) -> Result<(), CoreError> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    take_over_earlier_folders(&context.config().identifier)
+        .expect("error while taking over the data of an earlier Drover");
     tauri::Builder::default()
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -514,6 +531,6 @@ pub fn run() {
             terminal_resize,
             terminal_close
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Drover");
 }

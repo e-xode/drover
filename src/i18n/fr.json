@@ -345,7 +345,7 @@
     "permissionsTitle": "Autorisations",
     "permissions": "Sur Android, Drover ne demande que l'accès à Internet, pour joindre vos machines.",
     "deletionTitle": "Suppression",
-    "deletion": "Retirer une machine dans Drover efface son enregistrement sur cet appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur un ordinateur, les machines et les réglages sont dans le fichier ~/.drover/config.json, les clés dans le trousseau du système et, quand une phrase de passe protège la clé, dans le dossier de données de l'application dev.exode.drover (sous ~/.local/share sous Linux, %APPDATA% sous Windows). Ce qui est sur vos machines, vous le supprimez vous-même : la ligne de Drover dans ~/.ssh/authorized_keys, le dossier ~/.cache/drover et le moteur.",
+    "deletion": "Retirer une machine dans Drover efface son enregistrement sur cet appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur un ordinateur, les machines et les réglages sont dans le fichier ~/.drover/config.json, les clés dans le trousseau du système et, quand une phrase de passe protège la clé, dans le dossier de données de l'application net.e-xode.drover (sous ~/.local/share sous Linux, %APPDATA% sous Windows). Ce qui est sur vos machines, vous le supprimez vous-même : la ligne de Drover dans ~/.ssh/authorized_keys, le dossier ~/.cache/drover et le moteur.",
     "page": "Cette politique est publiée, avec sa date, à l'adresse :"
   },
   "errors": {
