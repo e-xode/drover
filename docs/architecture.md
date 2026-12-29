@@ -632,8 +632,12 @@ switching (high precision) among the phone's languages, plus French and English 
 phone's on-device recogniser makes the recording only when it says within a second that it has the
 phone's first language and at least one other of these installed, and is then limited to the installed
 ones; Drover asks for no model download. A recording that fails with this request starts again at once
-with the default recogniser and the plain request, a speech window that fails is opened again the same
-way, and after an attempt that heard nothing or failed, the next tap is made without detection.
+with the default recogniser and the plain request, and a speech window that fails is opened again the
+same way. An attempt with detection that fails, or two in a row that hear nothing, end detection
+until Drover restarts; one that returns words starts that count again. Closing the speech window,
+stopping before any speech began and leaving Drover before a word is heard do not count. Each
+recogniser has a listener of its own, deaf once another has taken its place: from Android 15 a
+discarded one can still report.
 `TerminalPane` shows the real program through xterm.js. A
 future conversation view replaces the entry for a kind without touching the rest.
 
