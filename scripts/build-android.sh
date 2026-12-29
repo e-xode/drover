@@ -100,6 +100,18 @@ say "Checking that the package carries the dictation plugin"
 PLUGIN_FOUND="$(unzip -p "$OUTPUT" 'classes*.dex' | grep -a -c -F 'Lnet/e_xode/drover/DictationPlugin;' || true)"
 [ "$PLUGIN_FOUND" -gt 0 ] || fail "the package does not carry the dictation plugin: it would not start."
 
+say "Checking the permissions of the package"
+BADGING="$("$BUILD_TOOLS/aapt2" dump badging "$OUTPUT")"
+EXPECTED_PERMISSIONS="android.permission.INTERNET
+android.permission.RECORD_AUDIO
+android.permission.USE_BIOMETRIC
+android.permission.USE_FINGERPRINT
+net.e_xode.drover.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+FOUND_PERMISSIONS="$(sed -n "s/^uses-permission[^:]*: name='\([^']*\)'.*/\1/p" <<< "$BADGING" | LC_ALL=C sort -u)"
+[ "$FOUND_PERMISSIONS" = "$EXPECTED_PERMISSIONS" ] || { echo "$FOUND_PERMISSIONS" >&2; fail "the package does not ask for exactly the expected permissions."; }
+grep -q "uses-feature-not-required: name='android.hardware.microphone'" <<< "$BADGING" || fail "the microphone is not optional."
+grep -q 'android.speech.RecognitionService' <<< "$MANIFEST_DUMP" || fail "the package cannot see the speech service."
+
 say "Checking that the package targets Android API $TARGET_SDK"
 "$BUILD_TOOLS/aapt2" dump badging "$OUTPUT" | grep -x "targetSdkVersion:'$TARGET_SDK'" || fail "the package does not target API $TARGET_SDK."
 

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { createPress } from '../shared/press'
 import AppIcon from './AppIcon.vue'
@@ -7,15 +7,27 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps({
   spot: { type: Object, default: null },
   listening: { type: Boolean, default: false },
+  recording: { type: Boolean, default: false },
   frozen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['dictate'])
+const emit = defineEmits(['dictate', 'stop'])
 const { t } = useI18n()
 const held = shallowRef(null)
-const place = computed(() => held.value || props.spot)
+const last = shallowRef(null)
+watch(
+  () => props.spot,
+  (spot) => {
+    if (spot) {
+      last.value = spot
+    }
+  },
+  { immediate: true }
+)
+const place = computed(() => held.value || props.spot || (props.recording ? last.value : null))
+const label = computed(() => t(props.recording ? 'prompt.stop' : 'prompt.dictate'))
 const press = createPress({
-  act: () => emit('dictate'),
-  held: () => (held.value = props.spot),
+  act: () => emit(props.recording ? 'stop' : 'dictate'),
+  held: () => (held.value = place.value),
   released: () => (held.value = null)
 })
 </script>
@@ -24,11 +36,12 @@ const press = createPress({
   <button
     v-if="place"
     class="prompt-spot"
+    :class="{ 'prompt-spot--recording': recording }"
     :style="{ top: `${place.top}px`, right: `${place.right}px` }"
     type="button"
-    :disabled="frozen || listening"
-    :title="t('prompt.dictate')"
-    :aria-label="t('prompt.dictate')"
+    :disabled="!recording && (frozen || listening)"
+    :title="label"
+    :aria-label="label"
     @mousedown.prevent
     @touchstart="press.touchstart"
     @touchend="press.touchend"
@@ -36,7 +49,7 @@ const press = createPress({
     @click="press.click"
   >
     <span v-if="place.patch" class="prompt-spot__patch" :style="{ width: `${place.patch.width}px`, height: `${place.patch.height}px` }" aria-hidden="true"></span>
-    <AppIcon name="mic" />
+    <AppIcon :name="recording ? 'stop' : 'mic'" />
   </button>
 </template>
 

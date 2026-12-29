@@ -54,6 +54,23 @@ function counted(api, name) {
 }
 
 describe('fleet store', () => {
+  it('tells whether any machine is kept, without the key and without contacting one', async () => {
+    const kept = setup('?key=missing')
+    const contacted = counted(kept.api, 'sessionsList')
+    expect(await kept.actions.hasNoMachine()).toBe(false)
+    expect(contacted).toEqual([])
+    expect(await setup('?key=missing&empty').actions.hasNoMachine()).toBe(true)
+  })
+
+  it('does not say there is no machine when the list cannot be read', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { api, actions } = setup('?key=missing&empty')
+    api.machinesList = () => Promise.reject({ code: 'config_invalid', message: 'unreadable' })
+    expect(await actions.hasNoMachine()).toBe(false)
+    expect(logged).toHaveBeenCalledTimes(1)
+    logged.mockRestore()
+  })
+
   it('loads machines and their sessions once the key is ready', async () => {
     const { state, actions } = setup()
     await actions.start()

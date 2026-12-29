@@ -15,6 +15,7 @@ import { within } from '../shared/within'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useAgentControls } from '../shared/useAgentControls'
+import { useBackLayer } from '../shared/useBackLayer'
 import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
 import { kindLabelKey } from '../shared/windows'
@@ -220,8 +221,18 @@ const controls = useAgentControls({
   spot: () => activePane.value?.spot
 })
 const { waiting: asks, answering, marked, lingering } = controls
-const { listening, listen, keeps } = useDictation({
-  dictate: () => backend.dictate(fleet.settings.language),
+const {
+  listening,
+  recording,
+  listen,
+  stop: stopDictation,
+  cancel: cancelDictation,
+  keeps
+} = useDictation({
+  dictate: (events) => backend.dictate(fleet.settings.language, events),
+  halt: () => backend.dictationStop(),
+  drop: () => backend.dictationCancel(),
+  shown: () => (props.visible ? tabId(props.activeTab) : ''),
   readHold,
   panes: () => panes.value,
   scope: () => `${props.machine.id}/${props.session.name}`,
@@ -230,6 +241,7 @@ const { listening, listen, keeps } = useDictation({
   status: () => fleet.status[props.machine.id],
   report
 })
+useBackLayer(() => recording.value, cancelDictation)
 const spot = computed(() => lingering.value || activePane.value?.spot)
 const kept = computed(() => keeps(props.activeTab))
 
@@ -322,11 +334,13 @@ async function stop(tab) {
         />
       </div>
       <PromptSpot
-        v-if="dictates && (!asks || lingering)"
+        v-if="dictates && (recording || !asks || lingering)"
         :spot="spot"
         :listening="listening"
+        :recording="recording"
         :frozen="Boolean(lingering)"
         @dictate="listen(activeTab)"
+        @stop="stopDictation"
       />
     </div>
 

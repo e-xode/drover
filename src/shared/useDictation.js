@@ -1,11 +1,15 @@
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { errorKey } from './errors'
 import { draftOf, keepDraft, typedText, withSpoken } from './prompt'
 
 export const CLOSED_AT_ONCE_MS = 1000
 
-export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, status, report, now = () => performance.now() }) {
-  const listening = ref(false)
+export function useDictation({ dictate, halt, drop, shown, readHold, panes, scope, tabs, idOf, status, report, now = () => performance.now() }) {
+  const phase = ref('')
+  const listening = computed(() => phase.value !== '')
+  const recording = computed(() => phase.value === 'recording')
+  let target = null
+  let disposed = false
   const delivering = new Set()
   const unread = reactive(new Set())
 
@@ -45,15 +49,53 @@ export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, stat
     }
   }
 
+  function end(ask) {
+    if (!recording.value) {
+      return
+    }
+    phase.value = 'ending'
+    ask().catch((err) => console.error(err))
+  }
+
+  function stop() {
+    end(halt)
+  }
+
+  function cancel() {
+    end(drop)
+  }
+
+  function follow() {
+    if (!recording.value) {
+      return
+    }
+    if (scope() === target.scope && !tabs().some((tab) => tab.tmuxName === target.tmuxName)) {
+      cancel()
+    } else if (disposed || shown() !== target.id) {
+      stop()
+    }
+  }
+
   async function listen(tmuxName) {
+    if (phase.value) {
+      return
+    }
     const id = idOf(tmuxName)
+    target = { tmuxName, id, scope: scope() }
     panes()[tmuxName]?.hush?.()
-    listening.value = true
+    phase.value = 'starting'
     report('')
     const asked = now()
+    let began = false
     try {
-      const heard = await dictate()
-      if (heard === null && now() - asked < CLOSED_AT_ONCE_MS) {
+      const heard = await dictate({
+        recording: () => {
+          began = true
+          phase.value = 'recording'
+          follow()
+        }
+      })
+      if (heard === null && !began && now() - asked < CLOSED_AT_ONCE_MS) {
         report('errors.dictation_failed')
       }
       keepDraft(id, withSpoken(draftOf(id), heard))
@@ -61,8 +103,15 @@ export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, stat
       console.error(err)
       report(errorKey(err))
     }
-    listening.value = false
+    phase.value = ''
   }
+
+  watch(() => `${shown()} ${tabs().map((tab) => tab.tmuxName).join(' ')}`, follow)
+
+  onScopeDispose(() => {
+    disposed = true
+    stop()
+  })
 
   watch(
     () => ready.value.join(' '),
@@ -81,5 +130,5 @@ export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, stat
     }
   )
 
-  return { listening, listen, keeps }
+  return { listening, recording, listen, stop, cancel, keeps }
 }

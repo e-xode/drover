@@ -21,6 +21,13 @@ export function enterDemo(settings) {
   globalThis.location.reload()
 }
 
+export function abandonDemo(err) {
+  console.error(err)
+  if (demo) {
+    leaveDemo()
+  }
+}
+
 export function leaveDemo() {
   try {
     globalThis.sessionStorage.removeItem(KEY)

@@ -2,8 +2,8 @@
 <component type="desktop-application">
   <id>net.e_xode.drover</id>
   <name>Drover</name>
-  <summary>Coding agents on your machines, from one window</summary>
-  <summary xml:lang="fr">Vos agents de code sur vos machines, dans une seule fenêtre</summary>
+  <summary>Agents on your machines, from one window</summary>
+  <summary xml:lang="fr">Vos agents sur vos machines, dans une seule fenêtre</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <developer id="net.e_xode">
@@ -11,7 +11,7 @@
   </developer>
   <description>
     <p>
-      Drover is for people who run coding agents on several machines, with several sessions on
+      Drover is for people who run agents on several machines, with several sessions on
       each. It keeps them all in one list: every machine, every session, one click from the
       terminal where the agent is working.
     </p>

@@ -23,7 +23,7 @@ pencil next to a machine edits or removes it.
 
 A machine that refuses the key is left alone until you act: Drover does not try it again until it
 is started anew.
-It does not count your own attempts, so a server that bans repeated failures may block your address
+Your own attempts are not limited, so a server that bans repeated failures may block your address
 if you keep trying with a key it refuses.
 
 ## Keys and host keys

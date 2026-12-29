@@ -81,11 +81,12 @@ margin or a frame is not recognised as one: the part you touch opens as written.
 own computer or network open like any other. Drover itself requests nothing from
 that address.
 
-On Android, the microphone shown on the agent's prompt opens the speech service of your phone, only
-when you tap it. That service records what you say and may send the audio to its publisher, under its
-own rules and your settings. Drover receives the text only, never the audio: it puts it in the
-terminal of the tab where you tapped, so the text reaches that machine as soon as it is inserted.
-Drover presses no Enter: the program there acts on it when you confirm. A program that does not take
+On Android, when you tap the microphone shown on the agent's prompt, Drover asks the phone's speech
+service to listen, until you tap the red square, leave Drover or stay silent, and for five minutes at
+most. That service may send the audio to its publisher, under its own rules and your settings. Drover
+receives the text only: it neither receives nor keeps the audio. It puts the text in the terminal of
+the tab where you tapped, so the text reaches that machine as soon as it is inserted. Drover presses
+no Enter: the program there acts on it when you confirm. A program that does not take
 pasted text as one block (a pager, a yes or no question in one key) acts on it as on typing.
 
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
@@ -102,8 +103,9 @@ reports that the store provides to publishers.
 
 Internet access, to reach your machines, and the use of the fingerprint reader
 (`USE_BIOMETRIC`, and its older name `USE_FINGERPRINT`), to show the system sheet that asks for your fingerprint or the phone's code. No
-storage permission: only the file you choose in the phone's file picker is read. No microphone
-permission: the phone's speech service does the recording, not Drover.
+storage permission: only the file you choose in the phone's file picker is read. The microphone
+(`RECORD_AUDIO`), for dictation only, asked the first time you tap the mic. You can refuse: dictation
+then uses the phone's own speech window.
 
 ## Retention and deletion
 
@@ -229,10 +231,11 @@ tenant : la partie que vous touchez s'ouvre telle qu'elle est écrite. Les adres
 ordinateur ou réseau s'ouvrent comme les autres.
 Drover lui-même ne demande rien à cette adresse.
 
-Sur Android, le micro affiché sur l'invite de l'agent ouvre le service vocal de votre téléphone, seulement
-quand vous le touchez. Ce service enregistre ce que vous dites et peut envoyer le son à son
-éditeur, selon ses propres règles et vos réglages. Drover ne reçoit que le texte, jamais le son :
-il le place dans le terminal de l'onglet où vous l'avez touché : le texte atteint donc cette machine
+Sur Android, quand vous touchez le micro affiché sur l'invite de l'agent, Drover demande au service
+vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez
+le silence, et cinq minutes au plus. Ce service peut envoyer le son à son éditeur, selon ses propres
+règles et vos réglages. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Il place le
+texte dans le terminal de l'onglet où vous avez touché le micro : le texte atteint donc cette machine
 dès qu'il est inséré. Drover n'appuie pas sur Entrée : le programme agit quand vous validez. Un
 programme qui ne reçoit pas un texte collé d'un seul bloc (un pageur, une question à une touche)
 agit dessus comme sur une frappe.
@@ -252,8 +255,9 @@ E-XODE peut voir les statistiques et les rapports d'erreurs que la boutique four
 L'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte
 (`USE_BIOMETRIC`, et son ancien nom `USE_FINGERPRINT`), pour afficher la fenêtre du système qui demande votre empreinte ou le code du
 téléphone. Aucune autorisation de stockage : seul le fichier que vous choisissez dans le sélecteur
-du téléphone est lu. Aucune autorisation d'accès au micro : c'est le service vocal du téléphone
-qui enregistre, pas Drover.
+du téléphone est lu. L'accès au micro (`RECORD_AUDIO`), pour la dictée seulement, demandé la
+première fois que vous touchez le micro. Vous pouvez refuser : la dictée passe alors par la fenêtre
+vocale du téléphone.
 
 ## Conservation et suppression
 

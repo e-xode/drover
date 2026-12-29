@@ -36,6 +36,8 @@ const CALLS = {
   imageUpload: ['m1', new Uint8Array([1])],
   dictates: [],
   dictate: ['en'],
+  dictationStop: [],
+  dictationCancel: [],
   windowFullscreen: [true],
   engineInstall: ['m1'],
   engineUpdate: ['m1'],
