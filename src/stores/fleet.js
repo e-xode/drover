@@ -334,6 +334,15 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.machines = await api.machinesList()
   }
 
+  async function hasNoMachine() {
+    try {
+      return (await api.machinesList()).length === 0
+    } catch (error) {
+      console.error(error)
+      return false
+    }
+  }
+
   function refreshEveryMachine() {
     return Promise.all(state.machines.map((machine) => refreshSessions(machine.id)))
   }
@@ -859,6 +868,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   return {
     start,
+    hasNoMachine,
     skipKey,
     refreshKey,
     createKey,

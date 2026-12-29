@@ -13,6 +13,15 @@
   background: transparent;
   color: $color-accent;
 
+  &--recording {
+    color: $color-danger;
+  }
+
+  &--corner {
+    right: $space-3;
+    bottom: $space-3;
+  }
+
   &:disabled {
     opacity: $opacity-dragged;
   }

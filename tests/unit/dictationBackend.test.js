@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { createDictation } from '../../src/backend/dictation'
+
+function core(answers) {
+  const calls = []
+  const invoke = async (command, args) => {
+    calls.push(args ? [command, args] : [command])
+    const answer = answers[command]?.shift()
+    if (answer instanceof Error) {
+      throw answer
+    }
+    return answer
+  }
+  return { calls, commands: () => calls.map(([command]) => command), ...createDictation(invoke) }
+}
+
+const refusal = (code) => Object.assign(new Error(code), { code })
+
+describe('dictation through the core', () => {
+  it('says it records before it waits for the text', async () => {
+    const backend = core({ dictation_start: ['recording'], dictation_heard: ['hello'] })
+    let asked = null
+    expect(await backend.dictate('fr', { recording: () => (asked = backend.commands()) })).toBe('hello')
+    expect(asked).toEqual(['dictation_start'])
+    expect(backend.calls).toEqual([['dictation_start', { language: 'fr' }], ['dictation_heard']])
+  })
+
+  it('opens the speech window when the phone cannot record inside Drover', async () => {
+    const backend = core({ dictation_start: ['sheet'], dictate: ['hello'] })
+    expect(await backend.dictate('fr')).toBe('hello')
+    expect(backend.calls).toEqual([['dictation_start', { language: 'fr' }], ['dictate', { language: 'fr' }]])
+  })
+
+  it('gives nothing, and says so, when the recording was dropped before it began', async () => {
+    const backend = core({ dictation_start: ['cancelled'] })
+    let dropped = 0
+    expect(await backend.dictate('en', { dropped: () => (dropped += 1) })).toBeNull()
+    expect(dropped).toBe(1)
+    expect(backend.commands()).toEqual(['dictation_start'])
+  })
+
+  it('opens no window on the tap that was refused the microphone', async () => {
+    const backend = core({ dictation_start: [refusal('dictation_denied')] })
+    await expect(backend.dictate('en')).rejects.toMatchObject({ code: 'dictation_denied' })
+    expect(backend.commands()).toEqual(['dictation_start'])
+  })
+
+  it('opens the speech window once after a recording that failed', async () => {
+    const backend = core({
+      dictation_start: ['recording', 'recording'],
+      dictation_heard: [refusal('dictation_failed'), 'again'],
+      dictate: ['from the window']
+    })
+    await expect(backend.dictate('en')).rejects.toMatchObject({ code: 'dictation_failed' })
+    expect(await backend.dictate('en')).toBe('from the window')
+    expect(await backend.dictate('en')).toBe('again')
+    expect(backend.commands()).toEqual(['dictation_start', 'dictation_heard', 'dictate', 'dictation_start', 'dictation_heard'])
+  })
+
+  it('records again after a recording that heard nothing', async () => {
+    const backend = core({ dictation_start: ['recording', 'recording'], dictation_heard: [refusal('dictation_nothing'), 'again'] })
+    await expect(backend.dictate('en')).rejects.toMatchObject({ code: 'dictation_nothing' })
+    expect(await backend.dictate('en')).toBe('again')
+  })
+
+  it('stops and cancels with a command of their own', async () => {
+    const backend = core({})
+    await backend.dictationStop()
+    await backend.dictationCancel()
+    expect(backend.commands()).toEqual(['dictation_stop', 'dictation_cancel'])
+  })
+})

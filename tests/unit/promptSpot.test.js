@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { SPOT_COLUMNS, SPOT_SIZE_PX, claudeBox, createSpotWatcher, opencodeBox, placeSpot } from '../../src/panes/promptSpot'
 
@@ -39,6 +40,14 @@ describe('the prompt of Claude Code on screen', () => {
     expect(claudeBox(claude('❯ this is a fairly long line of typed text', '  that must wrap onto a second row of the', '  box'), COLS)).toMatchObject({ first: 3, last: 5 })
     expect(claudeBox(claude('!'), COLS)).toMatchObject({ first: 3 })
     expect(claudeBox(claude('❯ with a title').map((row, index) => (index === 2 ? `${'─'.repeat(30)} my-project ──` : row)), COLS)).toMatchObject({ first: 3 })
+  })
+
+  it('is the > row on a Windows machine, under a rule that bears the name of the session', () => {
+    const titled = `${'─'.repeat(COLS - 14)} my-session ─`
+    const windows = ['● Ready.', '', titled, '> ', RULE, '  ⏵⏵ auto mode on (shift+tab to cycle)']
+    expect(claudeBox(windows, COLS)).toEqual({ first: 3, last: 3, right: COLS, start: 2, patch: true })
+    expect(claudeBox(['> a quoted line', '  and its end', RULE], COLS)).toBeNull()
+    expect(claudeBox([RULE, '> a quoted line under a rule', '', 'and more text'], COLS)).toBeNull()
   })
 
   it('is the lowest one, not an earlier message nor a menu', () => {
@@ -230,5 +239,12 @@ describe('the watch of the prompt', () => {
       render(0, 3)
       expect(Boolean(moves.at(-1))).toBe(shown)
     }
+  })
+})
+
+describe('the terminal pane given its size back', () => {
+  it('reads the prompt again, though nothing new is drawn', () => {
+    const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
+    expect(pane).toMatch(/function resize\(\) \{\s*if \(canFit\(\)\) \{\s*grid\.fitVisible\(\)\s*spotWatcher\?\.refresh\(\)/)
   })
 })

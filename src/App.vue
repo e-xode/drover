@@ -26,6 +26,7 @@ import { applyAppearance } from './shared/theme'
 import { CUSTOM } from './shared/themes'
 import { SCREEN_LAYER, useBackLayer } from './shared/useBackLayer'
 import { useFullscreen } from './shared/useFullscreen'
+import { useCover } from './shared/overlays'
 import { useNarrow } from './shared/useNarrow'
 import { useNoticeTimer } from './shared/useNoticeTimer'
 import { useWindowPulse } from './shared/usePulse'
@@ -57,6 +58,7 @@ const {
 } = useFullscreen({ apply: backend.windowFullscreen, userAgent: navigator.userAgent, enabled: !demo })
 
 const narrow = useNarrow()
+useCover(() => narrow.value && (menuOpen.value || !current.value))
 useBackLayer(() => Boolean(demo), leaveDemo, SCREEN_LAYER)
 useBackLayer(
   () => narrow.value && Boolean(current.value) && !menuOpen.value && !editingColours.value,

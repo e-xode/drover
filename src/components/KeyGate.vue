@@ -1,8 +1,8 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { keySetupTitle, keyStanding } from '../shared/keys'
-import { fleet } from '../stores/fleet'
+import { actions, fleet } from '../stores/fleet'
 import GateCard from './GateCard.vue'
 import KeySetup from './KeySetup.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
@@ -12,7 +12,11 @@ const { t } = useI18n()
 const mode = ref('form')
 const privacy = ref(false)
 const title = computed(() => keySetupTitle(fleet.key.state, mode.value, { offer: true, keyError: fleet.keyError, key: fleet.key }))
-const offersDemo = computed(() => mode.value === 'form' && keyStanding(fleet.key, fleet.keyError) === 'none')
+const noMachine = ref(false)
+const offersDemo = computed(() => noMachine.value && mode.value === 'form' && keyStanding(fleet.key, fleet.keyError) === 'none')
+onMounted(async () => {
+  noMachine.value = await actions.hasNoMachine()
+})
 </script>
 
 <template>

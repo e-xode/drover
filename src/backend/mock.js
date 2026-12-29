@@ -262,6 +262,8 @@ export function createMockBackend(search, world = {}) {
     sessions.m5 = []
   }
 
+  let endDictation = () => {}
+
   function wait() {
     return latency ? new Promise((resolve) => setTimeout(resolve, latency)) : Promise.resolve()
   }
@@ -546,11 +548,29 @@ export function createMockBackend(search, world = {}) {
     },
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
     dictates: () => params.get('dictate') !== 'off',
-    async dictate(language) {
+    async dictate(language, { recording = () => {}, dropped = () => {} } = {}) {
+      const outcome = params.get('dictate')
+      const spoken = DICTATED[language] || DICTATED.en
+      if (outcome === 'left') {
+        await wait()
+        dropped()
+        return null
+      }
+      if (!outcome) {
+        await wait()
+        endDictation(true)
+        const ended = new Promise((resolve) => {
+          endDictation = (kept) => resolve(kept ? spoken : null)
+        })
+        recording()
+        return ended
+      }
       const held = globalThis.document?.activeElement
       await wait()
       held?.focus?.()
-      const outcome = params.get('dictate')
+      if (outcome === 'denied') {
+        return fail('dictation_denied')
+      }
       if (outcome === 'unavailable') {
         return fail('dictation_unavailable')
       }
@@ -563,8 +583,10 @@ export function createMockBackend(search, world = {}) {
       if (outcome === 'cancel') {
         await new Promise((resolve) => setTimeout(resolve, SHEET_CLOSED_MS))
       }
-      return outcome === 'cancel' || outcome === 'closed' ? null : (DICTATED[language] || DICTATED.en)
+      return outcome === 'cancel' || outcome === 'closed' ? null : spoken
     },
+    dictationStop: async () => endDictation(true),
+    dictationCancel: async () => endDictation(false),
     windowFullscreen: async () => {},
     async engineInstall(machineId) {
       await wait()

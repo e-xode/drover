@@ -9,7 +9,7 @@ import { createFleetActions } from '../../src/stores/fleet'
 
 function memory() {
   const values = new Map()
-  return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
+  return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }
 }
 
 function blank(storage) {

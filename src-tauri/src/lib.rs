@@ -355,27 +355,53 @@ fn dictation() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum RecordingState {
+    Recording,
+    Sheet,
+    Cancelled,
+}
+
 #[cfg(target_os = "android")]
-async fn hear(webview: tauri::Webview, language: Language) -> Result<Option<String>, CoreError> {
+#[derive(Deserialize)]
+struct RecordingStarted {
+    state: RecordingState,
+}
+
+#[cfg(target_os = "android")]
+fn dictation_error(err: tauri::plugin::mobile::PluginInvokeError) -> CoreError {
     use tauri::plugin::mobile::PluginInvokeError;
+    match err {
+        PluginInvokeError::InvokeRejected(refused) => match refused.code.as_deref() {
+            Some("unavailable") => CoreError::DictationUnavailable,
+            Some("nothing") => CoreError::DictationNothing,
+            Some("denied") => CoreError::DictationDenied,
+            _ => CoreError::DictationFailed,
+        },
+        _ => CoreError::DictationFailed,
+    }
+}
+
+#[cfg(target_os = "android")]
+async fn ask_plugin<T: serde::de::DeserializeOwned>(
+    webview: &tauri::Webview,
+    command: &str,
+    payload: impl Serialize,
+) -> Result<T, CoreError> {
     webview
         .state::<Dictation>()
         .0
-        .run_mobile_plugin_with_webview_async::<Dictated>(
-            &webview,
-            "dictate",
-            DictationAsked { language },
-        )
+        .run_mobile_plugin_with_webview_async::<T>(webview, command, payload)
+        .await
+        .map_err(dictation_error)
+}
+
+#[cfg(target_os = "android")]
+async fn hear(webview: tauri::Webview, language: Language) -> Result<Option<String>, CoreError> {
+    ask_plugin::<Dictated>(&webview, "dictate", DictationAsked { language })
         .await
         .map(|dictated| dictated.text)
-        .map_err(|err| match err {
-            PluginInvokeError::InvokeRejected(refused) => match refused.code.as_deref() {
-                Some("unavailable") => CoreError::DictationUnavailable,
-                Some("nothing") => CoreError::DictationNothing,
-                _ => CoreError::DictationFailed,
-            },
-            _ => CoreError::DictationFailed,
-        })
 }
 
 #[cfg(not(target_os = "android"))]
@@ -386,6 +412,69 @@ async fn hear(_webview: tauri::Webview, _language: Language) -> Result<Option<St
 #[tauri::command]
 async fn dictate(webview: tauri::Webview, language: Language) -> Result<Option<String>, CoreError> {
     hear(webview, language).await
+}
+
+#[cfg(target_os = "android")]
+async fn start_recording(
+    webview: tauri::Webview,
+    language: Language,
+) -> Result<RecordingState, CoreError> {
+    ask_plugin::<RecordingStarted>(&webview, "startRecording", DictationAsked { language })
+        .await
+        .map(|started| started.state)
+}
+
+#[cfg(not(target_os = "android"))]
+async fn start_recording(
+    _webview: tauri::Webview,
+    _language: Language,
+) -> Result<RecordingState, CoreError> {
+    Err(CoreError::InvalidInput("dictation_start".to_string()))
+}
+
+#[cfg(target_os = "android")]
+async fn recorded(webview: tauri::Webview) -> Result<Option<String>, CoreError> {
+    ask_plugin::<Dictated>(&webview, "recorded", ())
+        .await
+        .map(|dictated| dictated.text)
+}
+
+#[cfg(not(target_os = "android"))]
+async fn recorded(_webview: tauri::Webview) -> Result<Option<String>, CoreError> {
+    Err(CoreError::InvalidInput("dictation_heard".to_string()))
+}
+
+#[cfg(target_os = "android")]
+async fn end_recording(webview: tauri::Webview, command: &str) -> Result<(), CoreError> {
+    ask_plugin::<()>(&webview, command, ()).await
+}
+
+#[cfg(not(target_os = "android"))]
+async fn end_recording(_webview: tauri::Webview, command: &str) -> Result<(), CoreError> {
+    Err(CoreError::InvalidInput(command.to_string()))
+}
+
+#[tauri::command]
+async fn dictation_start(
+    webview: tauri::Webview,
+    language: Language,
+) -> Result<RecordingState, CoreError> {
+    start_recording(webview, language).await
+}
+
+#[tauri::command]
+async fn dictation_heard(webview: tauri::Webview) -> Result<Option<String>, CoreError> {
+    recorded(webview).await
+}
+
+#[tauri::command]
+async fn dictation_stop(webview: tauri::Webview) -> Result<(), CoreError> {
+    end_recording(webview, "stopRecording").await
+}
+
+#[tauri::command]
+async fn dictation_cancel(webview: tauri::Webview) -> Result<(), CoreError> {
+    end_recording(webview, "cancelRecording").await
 }
 
 #[tauri::command]
@@ -856,6 +945,10 @@ pub fn run() {
             terminal_write,
             image_upload,
             dictate,
+            dictation_start,
+            dictation_heard,
+            dictation_stop,
+            dictation_cancel,
             window_fullscreen,
             terminal_resize,
             terminal_close

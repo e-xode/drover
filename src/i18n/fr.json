@@ -291,6 +291,7 @@
   "prompt": {
     "keys": "Touches",
     "dictate": "Dicter",
+    "stop": "Arrêter la dictée",
     "kept": "Dictée gardée : elle ira dans le terminal dès que l’onglet pourra la recevoir."
   },
   "fullscreen": {
@@ -467,9 +468,9 @@
     "sentTitle": "Ce qui est envoyé, et à qui",
     "sent": "Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte. Les liens de la page « À propos » des réglages ouvrent le navigateur du système à une adresse fixe, sur github.com ou www.e-xode.net, seulement quand vous cliquez : Drover lui-même n'y envoie rien, et le site reçoit alors ce que tout site reçoit de votre navigateur. Un lien web écrit dans un terminal s'ouvre aussi dans ce navigateur, seulement quand vous faites Ctrl+clic dessus ou que vous le touchez ; quand son adresse n'est pas écrite ainsi à l'écran, Drover vous la montre d'abord.",
     "sharingTitle": "Partage",
-    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles. Sur Android, quand vous touchez le micro, le service vocal du téléphone enregistre ce que vous dites et peut envoyer le son à son éditeur selon ses propres règles ; Drover ne reçoit que le texte, jamais le son, et le place dans le terminal de cet onglet sans appuyer sur Entrée.",
+    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles. Sur Android, quand vous touchez le micro, Drover demande au service vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez le silence, et cinq minutes au plus. Ce service peut envoyer le son à son éditeur selon ses propres règles. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son, et place le texte dans le terminal de cet onglet sans appuyer sur Entrée.",
     "permissionsTitle": "Autorisations",
-    "permissions": "Sur Android, Drover demande l'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte, pour vous demander d'ouvrir ses clés : il ne voit ni votre empreinte ni votre code. Il ne demande aucun accès au stockage : un fichier de clé que vous choisissez dans le sélecteur du téléphone est lu une fois, et lui seul.",
+    "permissions": "Sur Android, Drover demande l'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte, pour vous demander d'ouvrir ses clés : il ne voit ni votre empreinte ni votre code. Il ne demande aucun accès au stockage : un fichier de clé que vous choisissez dans le sélecteur du téléphone est lu une fois, et lui seul. Il demande l'accès au micro la première fois que vous touchez le micro, pour la dictée seulement. Vous pouvez refuser : la dictée passe alors par la fenêtre vocale du téléphone.",
     "deletionTitle": "Suppression",
     "deletion": "Retirer une machine dans Drover efface son enregistrement sur cet appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur un ordinateur, les machines et les réglages sont dans le fichier ~/.drover/config.json, les clés dans le trousseau du système et, quand une phrase de passe protège la clé, dans le dossier de données de l'application net.e-xode.drover (sous ~/.local/share sous Linux, %APPDATA% sous Windows). Ce qui est sur vos machines, vous le supprimez vous-même : la ligne de Drover dans ~/.ssh/authorized_keys, le dossier ~/.cache/drover et le moteur.",
     "page": "Cette politique est publiée, avec sa date, à l'adresse :"
@@ -496,6 +497,7 @@
     "dictation_unavailable": "Ce téléphone n'a pas de service vocal.",
     "dictation_failed": "Le service vocal n'a pas répondu.",
     "dictation_nothing": "Rien n'a été entendu.",
+    "dictation_denied": "Drover n'a pas accès au micro. Touchez de nouveau le micro pour dicter dans la fenêtre vocale de votre téléphone.",
     "terminal_not_found": "Ce terminal est fermé.",
     "io": "Le stockage local n'a pas pu être lu ou écrit.",
     "ssh": "La connexion SSH a échoué.",

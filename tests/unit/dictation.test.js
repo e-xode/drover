@@ -1,7 +1,9 @@
 import { effectScope, nextTick, reactive, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockBackend } from '../../src/backend/mock'
+import { paneCovered, useCover } from '../../src/shared/overlays'
 import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
+import { controlPlace, keepsControl } from '../../src/shared/promptControl'
 import { CLOSED_AT_ONCE_MS, useDictation } from '../../src/shared/useDictation'
 
 const ID = draftId('m1', 'tab-1')
@@ -22,7 +24,7 @@ async function settle() {
   }
 }
 
-function setup({ query = '', hushes = true, readHold, dictate, now } = {}) {
+function setup({ query = '?dictate=sheet', hushes = true, readHold, dictate, now } = {}) {
   const listing = ref({ state: 'ok' })
   const page = fakePage()
   vi.stubGlobal('document', page)
@@ -39,11 +41,15 @@ function setup({ query = '', hushes = true, readHold, dictate, now } = {}) {
   const session = reactive({ name: 'api', tabs: [{ tmuxName: 'tab-1', state: null }] })
   const reports = []
   const panes = ref({ 'tab-1': pane })
+  const onScreen = ref(ID)
   const scope = effectScope()
   scopes.push(scope)
   const dictation = scope.run(() =>
     useDictation({
-      dictate: dictate || (() => backend.dictate('en')),
+      dictate: dictate || ((events) => backend.dictate('en', events)),
+      halt: () => backend.dictationStop(),
+      drop: () => backend.dictationCancel(),
+      shown: () => (paneCovered.value ? '' : onScreen.value),
       now,
       readHold: readHold || (async () => (session.tabs[0]?.state?.name === 'waiting' ? 'waiting' : '')),
       panes: () => panes.value,
@@ -54,7 +60,7 @@ function setup({ query = '', hushes = true, readHold, dictate, now } = {}) {
       report: (key) => reports.push(key)
     })
   )
-  return { page, backend, pane, session, listing, inserted, reports, dictation, panes, scope }
+  return { page, backend, pane, session, listing, inserted, reports, dictation, panes, scope, onScreen }
 }
 
 afterEach(() => {
@@ -220,5 +226,161 @@ describe('a dictation from the mic on the prompt', () => {
     const { reports, dictation } = closedAfter(CLOSED_AT_ONCE_MS - 1)
     await dictation.listen('tab-1')
     expect(reports.at(-1)).toBe('errors.dictation_failed')
+  })
+})
+
+const OTHER = draftId('m1', 'tab-2')
+
+function withSecondTab(harness) {
+  const inserted = []
+  harness.session.tabs.push({ tmuxName: 'tab-2', state: null })
+  harness.panes.value['tab-2'] = reactive({ attached: true, insert: (text) => Boolean(inserted.push(text)) })
+  return inserted
+}
+
+async function speaking() {
+  const harness = setup({ query: '' })
+  const ended = vi.spyOn(harness.backend, 'dictationStop')
+  const dropped = vi.spyOn(harness.backend, 'dictationCancel')
+  const done = harness.dictation.listen('tab-1')
+  await settle()
+  return { ...harness, ended, dropped, done }
+}
+
+describe('a dictation recorded inside Drover', () => {
+  afterEach(() => keepDraft(OTHER, ''))
+
+  it('gives the terminal nothing before it is stopped, and the text once after', async () => {
+    const { dictation, inserted, done } = await speaking()
+    expect(dictation.recording.value).toBe(true)
+    expect([inserted, draftOf(ID)]).toEqual([[], ''])
+    dictation.stop()
+    dictation.stop()
+    expect(dictation.recording.value).toBe(false)
+    await done
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+    expect(dictation.listening.value).toBe(false)
+  })
+
+  it('inserts and reports nothing when it is cancelled', async () => {
+    const { dictation, inserted, reports, done, dropped } = await speaking()
+    dictation.cancel()
+    await done
+    await settle()
+    expect(dropped).toHaveBeenCalledTimes(1)
+    expect([inserted, reports, draftOf(ID)]).toEqual([[], [''], ''])
+    expect(dictation.listening.value).toBe(false)
+  })
+
+  it('stops on a change of tab, and the text goes to the tab where it started', async () => {
+    const harness = await speaking()
+    const elsewhere = withSecondTab(harness)
+    harness.onScreen.value = OTHER
+    await harness.done
+    await settle()
+    expect(harness.ended).toHaveBeenCalledTimes(1)
+    expect([harness.inserted, elsewhere]).toEqual([[SPOKEN], []])
+  })
+
+  it('stops as soon as it records when the tab was left while it started', async () => {
+    const harness = setup({ query: '' })
+    const elsewhere = withSecondTab(harness)
+    const done = harness.dictation.listen('tab-1')
+    harness.onScreen.value = OTHER
+    await done
+    await settle()
+    expect([harness.inserted, elsewhere]).toEqual([[SPOKEN], []])
+  })
+
+  it('is cancelled when its tab is closed, even as another one takes the screen', async () => {
+    const harness = await speaking()
+    const elsewhere = withSecondTab(harness)
+    harness.session.tabs.shift()
+    harness.onScreen.value = OTHER
+    await harness.done
+    await settle()
+    expect(harness.dropped).toHaveBeenCalledTimes(1)
+    expect(harness.ended).not.toHaveBeenCalled()
+    expect([harness.inserted, elsewhere, draftOf(ID)]).toEqual([[], [], ''])
+  })
+
+  it('keeps the text as a draft when its screen goes away', async () => {
+    const { scope, inserted, done } = await speaking()
+    scope.stop()
+    await done
+    expect([inserted, draftOf(ID)]).toEqual([[], SPOKEN])
+  })
+
+  it('stops when the list of sessions or a dialog covers the pane, and keeps the text', async () => {
+    const harness = await speaking()
+    const covered = ref(false)
+    const cover = effectScope()
+    cover.run(() => useCover(() => covered.value))
+    covered.value = true
+    await harness.done
+    await settle()
+    expect(harness.ended).toHaveBeenCalledTimes(1)
+    expect(harness.dropped).not.toHaveBeenCalled()
+    expect(harness.inserted).toEqual([SPOKEN])
+    cover.stop()
+  })
+
+  it('has a stop control for as long as it records, whatever the agent asks meanwhile', async () => {
+    const harness = setup({ query: '' })
+    const asks = ref(false)
+    const held = () => keepsControl({ listening: harness.dictation.listening.value, asks: asks.value, lingering: null })
+    const done = harness.dictation.listen('tab-1')
+    asks.value = true
+    expect(harness.dictation.recording.value).toBe(false)
+    expect(held()).toBe(true)
+    await settle()
+    expect(harness.dictation.recording.value).toBe(true)
+    expect(held()).toBe(true)
+    expect(controlPlace({ held: null, spot: null, last: null, recording: true })).not.toBeNull()
+    harness.dictation.stop()
+    await done
+    expect(held()).toBe(false)
+  })
+
+  it('says nothing when Drover is left before it records', async () => {
+    const { reports, inserted, dictation } = setup({ query: '?dictate=left', now: () => 0 })
+    await dictation.listen('tab-1')
+    await settle()
+    expect(reports).toEqual([''])
+    expect(inserted).toEqual([])
+    expect(dictation.listening.value).toBe(false)
+  })
+
+  it('keeps the words of a recording that another one follows', async () => {
+    const backend = createMockBackend('')
+    let began = 0
+    const recording = () => (began += 1)
+    const first = backend.dictate('en', { recording })
+    await settle()
+    const second = backend.dictate('en', { recording })
+    await expect(first).resolves.toBe(SPOKEN)
+    await settle()
+    await backend.dictationCancel()
+    await expect(second).resolves.toBeNull()
+    expect(began).toBe(2)
+  })
+
+  it('records once at a time', async () => {
+    const { backend, dictation, done } = await speaking()
+    const asked = vi.spyOn(backend, 'dictate')
+    await dictation.listen('tab-1')
+    expect(asked).not.toHaveBeenCalled()
+    dictation.cancel()
+    await done
+  })
+
+  it('says that the microphone was refused', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { inserted, reports, dictation } = setup({ query: '?dictate=denied' })
+    await dictation.listen('tab-1')
+    expect(reports.at(-1)).toBe('errors.dictation_denied')
+    expect(inserted).toEqual([])
+    vi.restoreAllMocks()
   })
 })

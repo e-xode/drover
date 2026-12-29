@@ -277,6 +277,11 @@ package does not say so. It also replaces the generated activity so that the app
 above the on-screen keyboard. The same script makes the package target API level 36, and the build
 fails if it targets another.
 
+It also copies the two Kotlin files of dictation and adds what they need to the manifest: the
+`RECORD_AUDIO` permission, the microphone declared optional, and the right to see the phone's speech
+service. The build fails if the finished package asks for any permission other than the expected
+ones, listed in `scripts/build-android.sh`.
+
 ## Windows
 
 On a tag, `installers` signs the session engine for Windows, then the application that carries it,

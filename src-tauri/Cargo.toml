@@ -1,6 +1,6 @@
 [package]
 name = "drover"
-description = "Desktop and mobile client for coding agents running on remote machines"
+description = "Desktop and mobile client for agents running on remote machines"
 version.workspace = true
 edition.workspace = true
 publish = false

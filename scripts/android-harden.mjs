@@ -8,6 +8,33 @@ const BACKUP_ATTRIBUTES = {
   'android:dataExtractionRules': '@xml/data_extraction_rules'
 }
 
+const DICTATION_ENTRIES = [
+  {
+    present: /<uses-permission\b[^>]*android:name="android\.permission\.RECORD_AUDIO"/,
+    entry: '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
+  },
+  {
+    present: /<uses-feature\b[^>]*android:name="android\.hardware\.microphone"/,
+    entry: '<uses-feature android:name="android.hardware.microphone" android:required="false" />'
+  },
+  {
+    present: /android:name="android\.speech\.RecognitionService"/,
+    entry: '<queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>'
+  }
+]
+
+export function allowDictation(xml) {
+  const match = /<manifest\b[^>]*>/s.exec(xml)
+  if (!match) {
+    throw new Error('no <manifest> element in the Android manifest')
+  }
+  const missing = DICTATION_ENTRIES.filter(({ present }) => !present.test(xml))
+    .map(({ entry }) => `\n    ${entry}`)
+    .join('')
+  const end = match.index + match[0].length
+  return xml.slice(0, end) + missing + xml.slice(end)
+}
+
 export function hardenManifest(xml) {
   const match = /<application\b[^>]*>/s.exec(xml)
   if (!match) {
@@ -77,14 +104,16 @@ function main() {
   if (!isHardened(hardened)) {
     throw new Error('the Android manifest could not be hardened')
   }
-  writeFileSync(manifest, hardened)
+  writeFileSync(manifest, allowDictation(hardened))
   mkdirSync(join(app, 'res', 'xml'), { recursive: true })
   copyFileSync(join(root, 'src-tauri', 'android', 'data_extraction_rules.xml'), join(app, 'res', 'xml', 'data_extraction_rules.xml'))
   const sources = join(app, 'java', 'net', 'e_xode', 'drover')
   const activity = join(sources, 'MainActivity.kt')
   writeFileSync(activity, activitySource(readFileSync(activity, 'utf8'), readFileSync(join(root, 'src-tauri', 'android', 'MainActivity.kt'), 'utf8')))
-  copyFileSync(join(root, 'src-tauri', 'android', 'DictationPlugin.kt'), join(sources, 'DictationPlugin.kt'))
-  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation added\n`)
+  for (const source of ['DictationPlugin.kt', 'Recording.kt']) {
+    copyFileSync(join(root, 'src-tauri', 'android', source), join(sources, source))
+  }
+  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation added with the microphone permission\n`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

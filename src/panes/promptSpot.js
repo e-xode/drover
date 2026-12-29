@@ -2,7 +2,7 @@ export const SPOT_SIZE_PX = 48
 export const SPOT_COLUMNS = 4
 
 const RULE_SHARE = 0.6
-const CLAUDE_PROMPT = /^[❯!](\s|$)/
+const CLAUDE_PROMPT = /^[❯>!](\s|$)/
 const OPENCODE_EDGE = /^( *)╹▀{3,}/
 const OPENCODE_ROWS = 4
 

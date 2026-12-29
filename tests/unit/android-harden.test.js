@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { activitySource, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk } from '../../scripts/android-harden.mjs'
+import { activitySource, allowDictation, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk } from '../../scripts/android-harden.mjs'
 
 const GENERATED = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -103,5 +103,41 @@ describe('the dictation plugin', () => {
     expect(plugin).toContain(`package ${identifier}\n`)
     expect(plugin).toContain('class DictationPlugin(')
     expect(read('src-tauri/src/lib.rs')).toContain(`const ANDROID_PACKAGE: &str = "${identifier}";`)
+  })
+
+  it('asks for the microphone, leaves it optional and sees the speech service, once', () => {
+    const allowed = allowDictation(GENERATED)
+    const count = (part) => allowed.split(part).length - 1
+    expect(count('<uses-permission android:name="android.permission.RECORD_AUDIO" />')).toBe(1)
+    expect(count('<uses-feature android:name="android.hardware.microphone" android:required="false" />')).toBe(1)
+    expect(count('<queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>')).toBe(1)
+    expect(count('<uses-permission')).toBe(2)
+    expect(allowed.indexOf('RECORD_AUDIO')).toBeLessThan(allowed.indexOf('<application'))
+    expect(allowDictation(allowed)).toBe(allowed)
+    expect(() => allowDictation('<application />')).toThrow()
+  })
+
+  it('ends a recording even when the recogniser cannot be freed, and on an empty result', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(recording).toMatch(/try \{\s*recognizer\.destroy\(\)\s*\} catch \(e: IllegalArgumentException\) \{\s*\}/)
+    expect(recording).toMatch(/release\(\)\s*said\.clear\(\)\s*partial = ""\s*ended\(ending, text\)/)
+    expect(recording).toContain('if (stopping || heard.isBlank()) settle(false) else listen()')
+  })
+
+  it('settles one recording with its words before the next, and leaves no call unanswered', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(read('src-tauri/android/Recording.kt')).toContain('if (begun) settle(false) else cancel()')
+    expect(plugin).toContain('recording?.giveWay()')
+    expect(plugin).toMatch(/waiting\?\.resolve\(JSObject\(\)\)\s*waiting = invoke/)
+  })
+
+  it('records from a source copied with it, frees the recogniser and logs nothing', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(recording).toContain('package net.e_xode.drover\n')
+    expect(recording).toContain('recognizer.destroy()')
+    expect(read('scripts/android-harden.mjs')).toContain("['DictationPlugin.kt', 'Recording.kt']")
+    for (const source of [recording, read('src-tauri/android/DictationPlugin.kt')]) {
+      expect(source).not.toMatch(/\bLog\.|println/)
+    }
   })
 })

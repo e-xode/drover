@@ -290,6 +290,9 @@ export function createDemoBackend(settings) {
     ...mock,
     keyStatus: async () => ({ ...(await mock.keyStatus()), publicKey: null, installCommand: null }),
     dictates: () => false,
+    dictate: async () => null,
+    dictationStop: async () => {},
+    dictationCancel: async () => {},
     openLink: () => Promise.reject({ code: 'demo', message: 'demo' }),
     terminalOpen: createTerminals(world.sessions)
   }
