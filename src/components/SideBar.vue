@@ -7,7 +7,7 @@ import { errorKey } from '../shared/errors'
 import { moveStep } from '../shared/keyboard'
 import { isHidden } from '../shared/hidden'
 import { machineKeyNeed } from '../shared/keys'
-import { isOffline } from '../shared/link'
+import { isOffline, isReturning } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
 import { woven } from '../shared/order'
 import { isQuiet } from '../shared/quiet'
@@ -303,6 +303,14 @@ function isLost(machineId) {
   return isOffline(fleet.status[machineId], sessionsOf(machineId))
 }
 
+function isComingBack(machineId) {
+  return isReturning(fleet.status[machineId], sessionsOf(machineId))
+}
+
+function isDown(machineId) {
+  return isLost(machineId) || isComingBack(machineId)
+}
+
 function isBusy(machineId) {
   return fleet.status[machineId]?.state === 'busy'
 }
@@ -316,8 +324,8 @@ function frontState(machineId) {
 }
 
 function dotOf(machine) {
-  if (isLost(machine.id)) {
-    return 'error'
+  if (isDown(machine.id)) {
+    return isLost(machine.id) && !isConnecting(machine.id) ? 'error' : 'loading'
   }
   return keyNeedOf(machine) === 'none' ? 'idle' : fleet.status[machine.id]?.state || 'idle'
 }
@@ -372,7 +380,7 @@ function offlineLabel(machine) {
           />
           <span v-else class="machine__title" :title="machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`" @pointerdown="drag.start" @dblclick="startRename(machine.id)">
             <span class="machine__label">{{ machine.label }}</span>
-            <span v-if="isListed(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
+            <span v-if="isListed(machine.id) || isComingBack(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
             <span v-if="isQuiet(fleet, machine.id)" class="machine__quiet" role="img" :aria-label="t('notices.quiet')" :title="t('notices.quiet')"><AppIcon name="quiet" /></span>
           </span>
           <button v-if="isLost(machine.id)" class="machine__offline" type="button" :title="offlineLabel(machine)" :aria-label="offlineLabel(machine)" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
@@ -402,7 +410,7 @@ function offlineLabel(machine) {
             <button class="button" type="button" @click="emit('set-up-key')">{{ t('key.createDroverKey') }}</button>
           </div>
         </div>
-        <div v-else-if="errorOf(machine.id) && !isLost(machine.id)" class="machine__notice" role="alert">
+        <div v-else-if="errorOf(machine.id) && !isDown(machine.id)" class="machine__notice" role="alert">
           <p class="error-text">{{ t(errorTextOf(machine)) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
           <div class="machine__actions">
@@ -422,7 +430,7 @@ function offlineLabel(machine) {
             </template>
           </div>
         </div>
-        <p v-else-if="isConnecting(machine.id) && !isLost(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
+        <p v-else-if="isConnecting(machine.id) && !isDown(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
         <div v-else-if="needsOf(machine.id) && !isCollapsed(machine.id)" class="machine__notice">
           <p class="muted">{{ needsText(machine) }}</p>
           <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>

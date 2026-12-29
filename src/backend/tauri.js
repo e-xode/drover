@@ -54,6 +54,7 @@ export function createTauriBackend() {
     machineTest: (test) => invoke('machine_test', { test, approval: approval('key.approveOpen') }),
     machineUpdate: (machineId, change) => invoke('machine_update', { machineId, change }),
     machineReconnect: (machineId) => invoke('machine_reconnect', { machineId }),
+    machineCheck: (machineId) => invoke('machine_check', { machineId }),
     settingsGet: () => invoke('settings_get'),
     settingsLanguage: (language) => invoke('settings_language', { language }),
     themeGet: () => invoke('theme_get'),

@@ -18,6 +18,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(20);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(90);
 const PING_TIMEOUT: Duration = Duration::from_secs(10);
+const WAKE_PATIENCE: Duration = Duration::from_secs(3);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const KEEPALIVE: Duration = Duration::from_secs(20);
 const ANNOUNCE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -354,6 +355,15 @@ impl Connection {
         matches!(answered, Ok(Ok(()))) && !self.handle.is_closed()
     }
 
+    pub async fn answers_now(&self) -> bool {
+        if self.is_closed() {
+            return false;
+        }
+        let heard = self.heard.load(Ordering::SeqCst);
+        let answered = self.answers_a_ping(WAKE_PATIENCE).await;
+        judge_silence(answered, heard, self.heard.load(Ordering::SeqCst)) == Silence::Busy
+    }
+
     async fn after_silence(&self, patience: Duration) -> CoreError {
         let heard = self.heard.load(Ordering::SeqCst);
         let answered = self.answers_a_ping(patience).await;
@@ -650,6 +660,15 @@ mod tests {
         assert!(connection.has_terminals());
         drop(reader);
         assert!(!connection.has_terminals());
+    }
+
+    #[tokio::test]
+    async fn a_link_asked_on_return_is_alive_only_when_it_answers() {
+        let machine = StubMachine::start().await;
+        let connection = opened(&machine).await;
+        assert!(connection.answers_now().await);
+        machine.freeze();
+        assert!(!connection.answers_now().await);
     }
 
     #[tokio::test]

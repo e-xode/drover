@@ -205,11 +205,25 @@ A command that gets no answer in 20 seconds is followed by one SSH ping of 10 se
 (`ssh.rs`). A machine that answers it, or whose terminals still receive bytes, keeps its
 connection and is listed as slow (`machine_busy`); otherwise the connection is closed and its
 terminals end with `terminal:exit` saying that the link was lost. The interface
-(`src/shared/link.js`) then keeps the last screen of each terminal of that machine under a veil,
-drops what is typed, and tries again: each terminal after 1.5, 3, 6 and 12 seconds, the machine
-after 5, 10, 20, 40 then every 60 seconds, on the listing that already runs every five seconds
-and never while an attempt is pending. A refused key or a changed host key is never retried by
-itself.
+(`src/shared/link.js`) then keeps the last screen of each terminal of that machine, drops what is
+typed, and tries again: each terminal at once when the machine answers, then after 1.5, 3, 6 and
+12 seconds, the machine after 5, 10, 20, 40 then every 60 seconds, on the listing that already
+runs every five seconds and never while an attempt is pending. A refused key or a changed host
+key is never retried by itself.
+
+For the first 20 seconds of such a failure the interface says only that it is resynchronising,
+with a small card that appears after half a second; the red message, Retry and the offline mark
+of the column come after that. After a reattachment the card stays until the first bytes arrive.
+A line warns when something typed just before or during the cut may not have reached the machine;
+nothing is kept or sent again.
+
+Nothing is listed or retried for a terminal whose link is lost while the window is hidden. When
+the window shows again, when the system says the network is back, or when the five-second timer
+finds that it slept for more than 15 seconds, the interface looks at every remote machine again:
+`machine_check` sends one SSH ping on the connection that is held and closes it if neither a
+reply nor a terminal byte arrives within 3 seconds (`ssh.rs`), then the machine is listed. The
+check opens no connection and does not lift the latch of a refused attempt. A machine that
+refused the key or whose host key changed, and this computer, are left alone.
 
 ## This computer
 
@@ -649,7 +663,9 @@ refuses the key), `?windows` (adds a Windows machine), `?notmux` (adds a bare x8
 the engine is to be installed), `?engine=<code>` (adds a machine with tmux sessions whose engine is
 in that state, for instance `engine_required` or `engine_lost`), `?install=fail` (installing the
 engine fails), `?lost` (adds a machine whose connection is lost after its first listing;
-`?lost=back` brings it back), `?busy` (adds a machine that is only slow), `?local=off` (this
+`?lost=back` brings it back), `?away=cut` (the terminals die while the window is hidden and say so
+when it shows again), `?away=mute` (they say so only once the link is checked), `?attach=<ms>`
+(how long an attached terminal takes to draw), `?busy` (adds a machine that is only slow), `?local=off` (this
 computer is not offered), `?local=engine` and `?local=outdated` (this computer, once added, needs
 its engine installed or updated), `?latency=<ms>`. A new machine whose host starts with `windows`,
 `notmux` (`notmux-arm` stands for a system without the engine and without tmux), `refused` or

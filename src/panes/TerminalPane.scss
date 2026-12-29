@@ -82,19 +82,36 @@
     &:focus {
       outline: 0;
     }
+
+    &--calm {
+      background: none;
+      animation: terminal-pane-waiting 0s $resync-delay both;
+    }
+
+    &--immediate {
+      animation: terminal-pane-waiting 0s 0s both;
+    }
   }
 
-  &__lost {
+  &__lost,
+  &__resync {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: $space-2;
-    max-width: $veil-width;
     padding: $space-4 $space-5;
     border: 1px solid $color-border;
     border-radius: $radius-medium;
     background: $color-surface;
     text-align: center;
+  }
+
+  &__lost {
+    max-width: $veil-width;
+  }
+
+  &__resync {
+    color: $color-text-muted;
   }
 
   &__reason {

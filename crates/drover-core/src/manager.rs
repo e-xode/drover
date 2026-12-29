@@ -568,6 +568,18 @@ impl Drover {
         Ok(())
     }
 
+    pub async fn machine_check(&self, id: &str) -> Result<(), CoreError> {
+        self.config.get(id)?;
+        let held = self.link(id).await.lock().await.connection.clone();
+        let Some(connection) = held else {
+            return Ok(());
+        };
+        if !connection.answers_now().await {
+            self.drop_broken(id, &connection).await;
+        }
+        Ok(())
+    }
+
     pub async fn machine_test(&self, home: &Path, test: MachineTest) -> Result<(), CoreError> {
         validate_host(&test.host)?;
         validate_user(&test.user)?;
@@ -1699,6 +1711,70 @@ mod tests {
             Err(CoreError::Ssh(_))
         ));
         assert_eq!(stub.connections(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_check_drops_a_silent_link_and_loses_its_terminals() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let (sink, exits) = exit_collector();
+        drover
+            .terminal_open(&machine.id, "drv_a_bash_1", 80, 24, sink)
+            .await
+            .unwrap();
+
+        stub.freeze();
+        drover.machine_check(&machine.id).await.unwrap();
+
+        assert_eq!(exits_after(&exits, 1).await, vec![true]);
+        let link = drover.link(&machine.id).await;
+        assert!(link.lock().await.connection.is_none());
+        assert_eq!(stub.connections(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_check_keeps_a_link_that_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        let (sink, exits) = exit_collector();
+        let terminal = drover
+            .terminal_open(&machine.id, "drv_a_bash_1", 80, 24, sink)
+            .await
+            .unwrap();
+
+        drover.machine_check(&machine.id).await.unwrap();
+
+        assert!(drover.terminal_write(terminal, b"x".to_vec()).await.is_ok());
+        assert!(exits.lock().unwrap().is_empty());
+        assert_eq!(stub.connections(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_check_contacts_no_machine_without_a_connection_and_lifts_no_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, host_key) = plain_drover(dir.path());
+        let (port, accepted) = counted_port().await;
+        let machine = drover
+            .machine_add(machine_at("refused", port, &host_key))
+            .unwrap();
+
+        drover.machine_check(&machine.id).await.unwrap();
+        drover.link(&machine.id).await.lock().await.refused = true;
+        drover.machine_check(&machine.id).await.unwrap();
+
+        assert!(matches!(
+            drover.sessions_list(&machine.id).await,
+            Err(CoreError::AuthFailed)
+        ));
+        assert_eq!(accepted.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

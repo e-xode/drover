@@ -6,6 +6,24 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
+### Changed
+
+- **Coming back to Drover no longer opens on an error.** The last screen stays readable under a small
+  "Resynchronising…" card while Drover reconnects by itself; nothing shows when it takes less than half
+  a second. The red message, "Retry" and "offline" in the list now come only when the machine still does
+  not answer after 20 seconds, or at once when it refuses. A tap on "Retry" shows the card right away.
+- **Drover checks the connection as soon as you return.** When the window shows again, the network comes
+  back or a computer wakes, each remote machine is asked for a sign of life and reconnected if none
+  comes within 3 seconds. A link lost while Drover is hidden is not retried until you are back.
+- **A line tells you when something you typed may be lost.** If you typed just before or during a cut,
+  Drover asks you to check the screen. Nothing is kept or sent a second time.
+
+Tried with preview data in a headless Chromium with emulated touch, and the connection check against the
+test server of the Rust tests: not on a phone, not with a real machine or network, not with a real Claude
+Code or OpenCode session, and not in the Windows or Linux application.
+
 ## [0.19.1] - 2026-12-29
 
 ### Fixed

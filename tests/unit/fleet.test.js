@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { errorKey, normalizeError } from '../../src/shared/errors'
 import { readHidden } from '../../src/shared/hidden'
 import { IMPORT_KEY } from '../../src/shared/keys'
 import { DEFAULT_NOTICES } from '../../src/shared/notices'
-import { createFleetActions, fleet } from '../../src/stores/fleet'
+import { actions as windowActions, createFleetActions, fleet, startPolling, stopPolling } from '../../src/stores/fleet'
 
 function memory() {
   const values = new Map()
@@ -33,7 +33,9 @@ function setup(search = '', storage = undefined) {
     peeked: [],
     quiet: [],
     noticeSettings: DEFAULT_NOTICES,
-    notices: []
+    notices: [],
+    resumes: 0,
+    leftAt: 0
   })
   const api = createMockBackend(search)
   return { state, api, actions: createFleetActions(api, state, storage) }
@@ -1057,6 +1059,160 @@ describe('link of a machine', () => {
     expect(state.status.m4.error.code).toBe('auth_failed')
     await actions.refreshSessions('m1')
     expect(state.status.m1.state).toBe('ok')
+  })
+})
+
+describe('a machine that stays away', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('is said to be offline 20 seconds after the first failure, and no longer once it answers', async () => {
+    const { state, actions } = setup('?lost=1')
+    await actions.start()
+    await actions.refreshSessions('m11')
+    expect(state.status.m11.settled).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(15000)
+    await actions.refreshSessions('m11')
+    expect(state.status.m11.settled).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(state.status.m11.settled).toBe(true)
+    await actions.refreshSessions('m11')
+    expect(state.status.m11.settled).toBe(true)
+    await actions.reconnect('m11')
+    expect(state.status.m11.settled).toBe(true)
+    actions.linkLost('m1')
+    await actions.refreshSessions('m1')
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(state.status.m1).toMatchObject({ state: 'ok' })
+    expect(state.status.m1.settled).toBeUndefined()
+  })
+
+  it('is looked for again on return, without waiting and calm again', async () => {
+    const { state, api, actions } = setup('?lost=1')
+    const lists = counted(api, 'sessionsList')
+    const checks = counted(api, 'machineCheck')
+    const reconnects = counted(api, 'machineReconnect')
+    await actions.start()
+    await actions.refreshSessions('m11')
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(state.status.m11.settled).toBe(true)
+    lists.length = 0
+
+    await actions.resumed()
+
+    expect(state.resumes).toBe(1)
+    expect(state.status.m11.settled).toBeUndefined()
+    expect(lists.map(([id]) => id).sort()).toEqual(['m1', 'm11', 'm2'])
+    expect(checks.map(([id]) => id).sort()).toEqual(['m1', 'm2'])
+    expect(reconnects).toEqual([])
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(state.status.m11.settled).toBe(true)
+  })
+
+  it('checks a link before it lists the machine', async () => {
+    const { api, actions } = setup()
+    await actions.start()
+    const asked = []
+    const check = api.machineCheck
+    const list = api.sessionsList
+    api.machineCheck = async (id) => {
+      await check(id)
+      asked.push(`checked ${id}`)
+    }
+    api.sessionsList = (id) => {
+      asked.push(`listed ${id}`)
+      return list(id)
+    }
+
+    await actions.resumed()
+
+    expect(asked.indexOf('checked m1')).toBeLessThan(asked.indexOf('listed m1'))
+  })
+
+  it('never asks anything of a machine that refused, whose host key changed, or of this computer', async () => {
+    const { state, api, actions } = setup('?refused=1')
+    await actions.start()
+    await actions.addLocalMachine('Here')
+    const lists = counted(api, 'sessionsList')
+    const checks = counted(api, 'machineCheck')
+    const reconnects = counted(api, 'machineReconnect')
+
+    await actions.resumed()
+
+    const contacted = [...lists, ...checks].map(([id]) => id)
+    expect(contacted).not.toContain('m3')
+    expect(contacted).not.toContain('m4')
+    expect(contacted).not.toContain(state.machines.find((machine) => machine.local).id)
+    expect(reconnects).toEqual([])
+  })
+
+  it('is looked for again when the window slept through ticks, shows again or finds the network', async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    const network = new EventTarget()
+    vi.stubGlobal('document', page)
+    vi.stubGlobal('window', network)
+    const resumed = vi.spyOn(windowActions, 'resumed').mockImplementation(async () => {})
+    const polled = vi.spyOn(windowActions, 'pollOnce').mockImplementation(async () => {})
+    const see = (visibility) => {
+      page.visibilityState = visibility
+      page.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    startPolling()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([polled.mock.calls.length, resumed.mock.calls.length]).toEqual([1, 0])
+    vi.setSystemTime(Date.now() + 60000)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([polled.mock.calls.length, resumed.mock.calls.length]).toEqual([1, 1])
+    see('hidden')
+    network.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(30000)
+    expect([polled.mock.calls.length, resumed.mock.calls.length]).toEqual([1, 1])
+    expect(fleet.leftAt).toBeGreaterThan(0)
+    see('visible')
+    network.dispatchEvent(new Event('online'))
+    expect(resumed.mock.calls.length).toBe(3)
+    stopPolling()
+    see('visible')
+    network.dispatchEvent(new Event('online'))
+    expect(resumed.mock.calls.length).toBe(3)
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('the preview of a link cut while away', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  async function left(away) {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    vi.stubGlobal('document', page)
+    const api = createMockBackend(`?away=${away}`)
+    const exits = []
+    await api.terminalOpen('m1', 'drv_api_claude_1', 80, 24, { onData: () => {}, onExit: (exit) => exits.push(exit) })
+    const see = (visibility) => {
+      page.visibilityState = visibility
+      page.dispatchEvent(new Event('visibilitychange'))
+    }
+    see('hidden')
+    expect(exits).toEqual([])
+    see('visible')
+    return { api, exits }
+  }
+
+  it('says the link is lost on return', async () => {
+    expect((await left('cut')).exits).toEqual([{ lost: true }])
+  })
+
+  it('says nothing until the link is checked when it went silent', async () => {
+    const { api, exits } = await left('mute')
+    expect(exits).toEqual([])
+    await api.machineCheck('m2')
+    expect(exits).toEqual([])
+    await api.machineCheck('m1')
+    expect(exits).toEqual([{ lost: true }])
   })
 })
 
