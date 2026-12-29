@@ -68,10 +68,8 @@ environment_for() {
 }
 
 immutable_releases() {
-  local enabled
-  enabled="$(gh api "repos/$REPOSITORY/immutable-releases" -q .enabled)" \
-    || fail "whether the releases of $REPOSITORY are immutable could not be read."
-  [ "$enabled" = "true" ] || gh api -X PUT "repos/$REPOSITORY/immutable-releases" >/dev/null
+  gh api -X PUT "repos/$REPOSITORY/immutable-releases" >/dev/null \
+    || fail "the releases of $REPOSITORY could not be made immutable: nothing was stored."
 }
 
 read_passphrase() {

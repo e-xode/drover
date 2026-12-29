@@ -12,7 +12,7 @@ need openssl "Install openssl."
 umask 077
 mkdir -p "$(dirname "$KEYSTORE")" "$(dirname "$PASSWORD_FILE")"
 head -c 32 /dev/urandom | base64 | tr -d '\n' > "$PASSWORD_FILE"
-openssl req -x509 -newkey rsa:4096 -sha256 -days 10000 -noenc -subj "/CN=Drover" -keyout /dev/stdout -out /dev/stdout 2>/dev/null \
+openssl req -x509 -newkey rsa:4096 -sha256 -days 10000 -noenc -subj "/CN=Drover/O=E-XODE" -keyout /dev/stdout -out /dev/stdout 2>/dev/null \
   | openssl pkcs12 -export -name "$KEY_ALIAS" -passout "file:$PASSWORD_FILE" -out "$KEYSTORE"
 [ -s "$KEYSTORE" ] || fail "no keystore was written."
 say "Release key created at $KEYSTORE. Back it up: without it, updates cannot be installed over the current application."
