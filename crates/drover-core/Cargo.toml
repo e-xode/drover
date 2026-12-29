@@ -21,6 +21,10 @@ zeroize = "1"
 rand = { version = "0.10", features = ["thread_rng"] }
 keyring = { version = "3", optional = true, default-features = false, features = ["async-secret-service", "tokio", "crypto-rust", "windows-native"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2"
+keyring-core = "1"
+
 [dev-dependencies]
 sha2 = "0.10"
 tempfile = "3"

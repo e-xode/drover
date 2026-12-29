@@ -14,13 +14,20 @@ you add.
 
 ## What is kept on your device
 
-- The SSH key of the device, created by the application. It is kept in the system keychain. Where
-  there is none that Drover can use (Android always, a computer sometimes), it is kept in the file
-  `device_key` of the application data folder, encrypted with your passphrase; the passphrase is
-  never stored and cannot be recovered. On a computer, the keys you import are kept in the system
-  keychain.
-- The list of your machines: name, address, port, user, verified host key and, on a computer, the
-  name of the key a machine uses.
+- The SSH key of the device, created by the application, and the keys you import. On a computer
+  they are kept in the system keychain. On Android they are kept in the application's private
+  storage, encrypted with a key of the Android Keystore that only your fingerprint or the phone's
+  code opens; Android erases that key, and the keys with it, if the screen lock is removed. Drover
+  never sees your fingerprint or your code. A key file you import is chosen in the phone's file
+  picker and read once; Drover keeps neither its address nor any access to it.
+- Where Drover has neither (a computer sometimes; a phone without a screen lock, or before
+  Android 11), the key of the device is kept in the file `device_key` of the application data
+  folder, encrypted with your passphrase; the passphrase is never stored and cannot be recovered.
+  On such a phone no key can be imported. Once the phone has a screen lock, that key moves under
+  it the next time you type the passphrase, and the file is deleted at a later opening, once the
+  key has been read back from the phone's storage.
+- The list of your machines: name, address, port, user, verified host key and the name of the key
+  a machine uses.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
   last theme is also kept in the local storage of the application, to show it from start-up.
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
@@ -72,7 +79,9 @@ reports that the store provides to publishers.
 
 ## Permissions on Android
 
-Internet access only, to reach your machines.
+Internet access, to reach your machines, and the use of the fingerprint reader
+(`USE_BIOMETRIC`, and its older name `USE_FINGERPRINT`), to show the system sheet that asks for your fingerprint or the phone's code. No
+storage permission: only the file you choose in the phone's file picker is read.
 
 ## Retention and deletion
 
@@ -123,14 +132,22 @@ aux machines que vous ajoutez.
 
 ## Ce qui est gardé sur votre appareil
 
-- La clé SSH de l'appareil, créée par l'application. Elle est gardée dans le trousseau du système.
-  Là où Drover n'en a pas à sa disposition (toujours sur Android, parfois sur un ordinateur), elle
-  est gardée dans le fichier `device_key` du dossier de données de l'application, chiffrée par
-  votre phrase de passe ; la phrase de passe n'est jamais enregistrée et ne peut pas être
-  retrouvée. Sur un ordinateur, les clés que vous importez sont gardées dans le trousseau du
-  système.
-- La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et, sur un
-  ordinateur, le nom de la clé qu'une machine utilise.
+- La clé SSH de l'appareil, créée par l'application, et les clés que vous importez. Sur un
+  ordinateur, elles sont gardées dans le trousseau du système. Sur Android, elles sont gardées dans
+  le stockage privé de l'application, chiffrées par une clé du Keystore d'Android que seuls votre
+  empreinte ou le code du téléphone ouvrent ; Android efface cette clé, et les clés avec elle, si
+  le verrouillage de l'écran est retiré. Drover ne voit jamais votre empreinte ni votre code. Un
+  fichier de clé que vous importez est choisi dans le sélecteur du téléphone et lu une fois ;
+  Drover n'en garde ni l'adresse ni un accès.
+- Là où Drover n'a ni l'un ni l'autre (parfois sur un ordinateur ; sur un téléphone sans
+  verrouillage d'écran, ou avant Android 11), la clé de l'appareil est gardée dans le fichier
+  `device_key` du dossier de données de l'application, chiffrée par votre phrase de passe ; la
+  phrase de passe n'est jamais enregistrée et ne peut pas être retrouvée. Sur un tel téléphone,
+  aucune clé ne peut être importée. Dès que le téléphone a un verrouillage d'écran, cette clé
+  passe sous sa protection à la prochaine saisie de la phrase de passe, et le fichier est supprimé
+  à une ouverture suivante, une fois la clé relue depuis le stockage du téléphone.
+- La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et le nom de la
+  clé qu'une machine utilise.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
   démarrage.
@@ -186,7 +203,10 @@ E-XODE peut voir les statistiques et les rapports d'erreurs que la boutique four
 
 ## Autorisations sur Android
 
-L'accès à Internet seulement, pour joindre vos machines.
+L'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte
+(`USE_BIOMETRIC`, et son ancien nom `USE_FINGERPRINT`), pour afficher la fenêtre du système qui demande votre empreinte ou le code du
+téléphone. Aucune autorisation de stockage : seul le fichier que vous choisissez dans le sélecteur
+du téléphone est lu.
 
 ## Conservation et suppression
 

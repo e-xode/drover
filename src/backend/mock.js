@@ -8,6 +8,7 @@ import { CUSTOM, DEFAULT_THEME, THEME_NAMES } from '../shared/themes'
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
 const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewHostKeyPreviewHostKeyPreviewHostK'
 const IMPORTED_KEY = 'ssh-rsa AAAAB3NzaC1yc2EAAAAPreviewOnlyNotARealKeyPreviewOnlyNotARealKey dev@laptop'
+const PICKED_PATH = 'picked:preview'
 const FILE_PASSPHRASE = 'preview-passphrase'
 const CANDIDATES = [
   { name: 'id_ed25519', path: '/home/dev/.ssh/id_ed25519', encrypted: false },
@@ -136,8 +137,14 @@ export function createMockBackend(search) {
     needsPassphrase: params.get('storage') === 'passphrase',
     storage: params.get('storage') || 'keyring'
   }
+  const phone = params.get('phone') || ''
+  const approval = params.get('approve') || ''
+  const approves = !['off', 'weak'].includes(approval)
+  const moves = params.get('move') || ''
+  let moveFailed = false
+  const pickEncrypted = params.get('pick') === 'locked'
   const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params) }
-  const canImport = params.get('import') !== 'off'
+  const canImport = params.get('import') !== 'off' && phone !== 'nolock'
   const ownKey = params.get('keys') === 'own' ? 'id_work' : ''
   const machines = params.has('empty')
     ? []
@@ -301,7 +308,7 @@ export function createMockBackend(search) {
     if (path.endsWith('.pub')) {
       return 'key_file_unsupported'
     }
-    const encrypted = CANDIDATES.some((candidate) => candidate.path === path && candidate.encrypted)
+    const encrypted = path === PICKED_PATH ? pickEncrypted : CANDIDATES.some((candidate) => candidate.path === path && candidate.encrypted)
     if (encrypted && !filePassphrase) {
       return 'key_file_locked'
     }
@@ -322,7 +329,10 @@ export function createMockBackend(search) {
       installCommand: publicKey && installLine(publicKey),
       canImport,
       needsPassphrase: key.needsPassphrase,
-      storage: key.storage
+      storage: key.storage,
+      deviceLock: phone === 'lock' && !key.needsPassphrase,
+      movesToDeviceLock: phone === 'lock' && key.needsPassphrase && !moveFailed,
+      moveFailed
     }
   }
 
@@ -342,12 +352,22 @@ export function createMockBackend(search) {
       return status()
     },
     async keyUnlock(passphrase) {
-      if (passphrase !== 'preview-passphrase') {
+      if (status().deviceLock && !approves) {
+        return fail(approval === 'weak' ? 'key_needs_code' : 'key_locked')
+      }
+      if (!status().deviceLock && passphrase !== 'preview-passphrase') {
         return fail('bad_passphrase')
+      }
+      moveFailed = status().movesToDeviceLock && moves === 'fail'
+      if (status().movesToDeviceLock) {
+        key.needsPassphrase = false
+        key.storage = 'keyring'
       }
       key.state = 'ready'
       return status()
     },
+    keyPick: async () => ({ path: PICKED_PATH, name: 'id_atelier', encrypted: pickEncrypted, algorithm: 'ssh-ed25519', fingerprint: FINGERPRINT }),
+    keyPickDrop: async () => undefined,
     keyCandidates: async () => CANDIDATES.map((candidate) => ({ ...candidate })),
     async keyImport({ path, filePassphrase, passphrase, replace }) {
       if (key.state !== 'missing' && !replace) {

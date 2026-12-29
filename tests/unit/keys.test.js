@@ -38,6 +38,17 @@ describe('a device without a usable key', () => {
     expect(keySetupTitle('missing', 'form', { keyError: { code: 'io' } })).toBe('key.dialogTitle')
   })
 
+  it('titles the keys of a phone by its screen lock', () => {
+    const underLock = { needsPassphrase: false, deviceLock: true }
+    expect(keySetupTitle('locked', 'form', { offer: true, key: underLock })).toBe('key.lockedTitle')
+    expect(keySetupTitle('locked', 'form', { key: underLock })).toBe('key.lockedTitle')
+    expect(keySetupTitle('locked', 'form', { offer: true, key: { needsPassphrase: true, deviceLock: false } })).toBe('key.unlockTitle')
+    expect(keySetupTitle('unreadable', 'form', { offer: true, key: underLock })).toBe('key.erasedTitle')
+    expect(keySetupTitle('unreadable', 'form', { offer: true, key: { needsPassphrase: false, deviceLock: false } })).toBe('key.noneTitle')
+    expect(keySetupTitle('unreadable', 'form', { key: underLock })).toBe('key.createDrover')
+    expect(keySetupTitle('missing', 'form', { offer: true, key: underLock })).toBe('key.offerTitle')
+  })
+
   it('offers a creation only when no key exists and the storage answered', () => {
     expect(keyStanding({ state: 'missing' }, null)).toBe('none')
     expect(keyStanding({ state: 'unreadable' }, null)).toBe('none')
@@ -62,6 +73,10 @@ describe('a device without a usable key', () => {
     expect(machineKeyNeed('key_store', { state: 'ready' }, { code: 'key_store' }, 'id_work')).toBe('')
     expect(machineKeyNeed('key_missing', { state: 'missing' }, null, 'id_work')).toBe('')
     expect(machineKeyNeed('key_store', { state: 'unreadable' }, null, '')).toBe('none')
+  })
+
+  it('offers to unlock when the key of a machine itself is closed', () => {
+    expect(machineKeyNeed('key_locked', { state: 'locked' }, null, 'id_work')).toBe('locked')
   })
 
   it('says that machines use their own keys only when every remote one does', () => {

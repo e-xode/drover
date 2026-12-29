@@ -24,7 +24,7 @@ export const fleet = reactive({
   startupError: null,
   settings: DEFAULT_SETTINGS,
   appearance: shippedAppearance(DEFAULT_THEME),
-  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false },
+  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false, deviceLock: false, movesToDeviceLock: false, moveFailed: false },
   keyError: null,
   keyRefusal: null,
   keySkipped: false,
@@ -311,6 +311,17 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.settings = await api.settingsGet()
   }
 
+  async function approveAtStart() {
+    if (state.key.state !== 'locked' || !state.key.deviceLock || state.key.needsPassphrase) {
+      return
+    }
+    try {
+      adoptKey(await api.keyUnlock(null))
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
   function passesKeyGate() {
     return state.key.state === 'ready' || state.keySkipped
   }
@@ -321,6 +332,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       await readAppearance()
       keyAsked = true
       await readKey()
+      await approveAtStart()
       state.startupError = null
       state.keySkipped = readKeySkipped(storage) === state.key.state
       if (passesKeyGate()) {
@@ -717,6 +729,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     dismissKeyRefusal,
     listKeyCandidates: () => api.keyCandidates(),
     listKeys: () => api.keyList(),
+    pickKey: () => api.keyPick(),
+    dropPickedKey: () => api.keyPickDrop(),
     resolveKey,
     previewKey,
     releaseKey,

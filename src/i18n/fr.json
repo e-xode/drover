@@ -1,5 +1,8 @@
 {
-  "app": { "name": "Drover", "loading": "Démarrage…" },
+  "app": {
+    "name": "Drover",
+    "loading": "Démarrage…"
+  },
   "common": {
     "cancel": "Annuler",
     "close": "Fermer",
@@ -76,7 +79,29 @@
     "continueOnce": "Continuer sans la clé pour cette fois",
     "replaceEntryConfirm": "Remplacer l’entrée illisible de Drover par cette clé. Si cette entrée était une clé, les machines qui l’acceptaient refuseront Drover tant qu’elles n’auront pas la nouvelle.",
     "machineNone": "Réglée sur la clé de Drover, que Drover n’a pas.",
-    "choose": "Choisir une clé"
+    "choose": "Choisir une clé",
+    "offerLock": "Sur ce téléphone, les clés s’ouvrent avec votre empreinte ou le code du téléphone. Aucune phrase de passe à retenir.",
+    "approveOpen": "Ouvrir les clés de Drover",
+    "approveProtect": "Protéger la clé de Drover",
+    "approveHint": "Empreinte ou code du téléphone",
+    "lockNote": "Protégée par le verrouillage de ce téléphone. Si vous retirez ce verrouillage, Android efface les clés de Drover.",
+    "createLock": "Elle sera protégée par le verrouillage de ce téléphone : votre empreinte ou son code l’ouvrent. Si vous retirez ce verrouillage, Android efface les clés de Drover.",
+    "choicePick": "Un fichier de clé…",
+    "pick": "Choisir un fichier",
+    "pickChange": "Changer",
+    "pickHint": "Drover en garde une copie, protégée par le verrouillage de ce téléphone. Votre fichier n’est pas modifié.",
+    "pickPassphraseHint": "Demandée une seule fois : la copie gardée par Drover est protégée par le verrouillage du téléphone, et Drover ne la redemandera pas.",
+    "lockedTitle": "Les clés de Drover sont verrouillées",
+    "lockedIntro": "Ouvrez-les avec votre empreinte ou le code du téléphone pour vous connecter à vos machines.",
+    "continueOnceKeys": "Continuer sans les clés pour cette fois",
+    "unlockLast": "C’est la dernière fois : ensuite, votre empreinte ou le code du téléphone suffira. La clé reste la même, vos machines ne voient aucun changement.",
+    "erasedTitle": "Les clés de Drover ont été effacées",
+    "erasedIntro": "Android efface les clés protégées quand le verrouillage de l’écran est retiré. Vos machines sont toujours dans la liste, et leurs sessions continuent.",
+    "erasedNext": "Une nouvelle clé Drover devra être autorisée sur chaque machine. Pour une machine qui avait sa propre clé, choisissez à nouveau son fichier dans sa fiche.",
+    "noLockIntro": "Ce téléphone n’a pas de verrouillage d’écran (code, schéma ou empreinte), ou son Android est antérieur à la version 11. Avec un verrouillage, Drover protège ses clés sans rien vous demander de retenir, et chaque machine peut avoir sa propre clé.",
+    "noLockPassphrase": "Sans verrouillage, Drover crée sa clé sous une phrase de passe que vous saisirez à chaque ouverture.",
+    "lockSet": "J’ai activé le verrouillage",
+    "createWithPassphrase": "Créer avec une phrase de passe"
   },
   "machines": {
     "toggle": "Sessions de {label}",
@@ -225,7 +250,11 @@
     "frozen": "Cet écran est figé. Ce que vous tapez n’est pas envoyé.",
     "sendingImage": "Envoi de l’image à la machine…"
   },
-  "keys": { "esc": "Échap", "tab": "Tab", "ctrl": "Ctrl" },
+  "keys": {
+    "esc": "Échap",
+    "tab": "Tab",
+    "ctrl": "Ctrl"
+  },
   "fullscreen": {
     "enter": "Plein écran (F11)",
     "leave": "Quitter le plein écran (F11)"
@@ -305,8 +334,15 @@
       }
     },
     "language": "Langue",
-    "languages": { "auto": "Automatique", "en": "English", "fr": "Français" },
-    "languageInText": { "en": "anglais", "fr": "français" },
+    "languages": {
+      "auto": "Automatique",
+      "en": "English",
+      "fr": "Français"
+    },
+    "languageInText": {
+      "en": "anglais",
+      "fr": "français"
+    },
     "autoHint": "Automatique : la langue du système, ici {language}.",
     "deviceKey": {
       "label": "Clé de Drover",
@@ -317,7 +353,9 @@
       "protected": "Créée, protégée par une phrase de passe",
       "unusable": "Aucune utilisable",
       "locked": "Verrouillée",
-      "show": "Voir la clé publique"
+      "show": "Voir la clé publique",
+      "underLock": "Créée, protégée par le verrouillage de ce téléphone",
+      "moveFailed": "La clé n’a pas pu être placée sous le verrouillage de ce téléphone. La phrase de passe reste, et Drover réessaie au prochain déverrouillage."
     },
     "shortcuts": "Raccourcis clavier",
     "or": "ou",
@@ -330,7 +368,13 @@
       "escape": "Fermer une fenêtre, annuler un renommage",
       "enter": "Valider un renommage"
     },
-    "key": { "ctrl": "Ctrl", "shift": "Maj", "backspace": "Retour arr.", "esc": "Échap", "enter": "Entrée" }
+    "key": {
+      "ctrl": "Ctrl",
+      "shift": "Maj",
+      "backspace": "Retour arr.",
+      "esc": "Échap",
+      "enter": "Entrée"
+    }
   },
   "about": {
     "purpose": "Beaucoup de machines, beaucoup d'agents, une seule fenêtre.",
@@ -363,13 +407,13 @@
     "publisher": "Drover est édité par E-XODE, que vous pouvez joindre par www.e-xode.net.",
     "summary": "Drover n'a ni compte, ni publicité, ni mesure d'audience. E-XODE n'exploite aucun serveur pour Drover et ne reçoit aucune donnée de l'application. Drover se connecte directement, en SSH, aux machines que vous ajoutez.",
     "deviceTitle": "Ce qui est gardé sur cet appareil",
-    "device": "La clé SSH de l'appareil, dans le trousseau du système ; là où Drover n'en a pas à sa disposition, sur Android et sur certains ordinateurs, dans le fichier device_key du dossier de données de l'application, chiffrée par votre phrase de passe, qui n'est jamais enregistrée. Sur un ordinateur, les clés que vous importez, dans le trousseau du système. La liste de vos machines : nom, adresse, port, utilisateur et clé d'hôte vérifiée. Les réglages, les machines repliées et les sessions terminées déjà consultées. Le contenu des terminaux n'est gardé qu'en mémoire. Sur Android, rien de cela n'entre dans la sauvegarde du système ni dans un transfert vers un autre appareil.",
+    "device": "La clé SSH de l'appareil et les clés que vous importez, dans le trousseau du système ; sur Android, dans le stockage privé de l'application, chiffrées par une clé du Keystore d'Android que seuls votre empreinte ou le code du téléphone ouvrent, et qu'Android efface si le verrouillage de l'écran est retiré. Là où Drover n'a ni l'un ni l'autre, sur certains ordinateurs et sur un téléphone sans verrouillage d'écran ou avant Android 11, la clé de l'appareil est dans le fichier device_key du dossier de données de l'application, chiffrée par votre phrase de passe, qui n'est jamais enregistrée. La liste de vos machines : nom, adresse, port, utilisateur et clé d'hôte vérifiée. Les réglages, les machines repliées et les sessions terminées déjà consultées. Le contenu des terminaux n'est gardé qu'en mémoire. Sur Android, rien de cela n'entre dans la sauvegarde du système ni dans un transfert vers un autre appareil.",
     "sentTitle": "Ce qui est envoyé, et à qui",
     "sent": "Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte. Les liens de la page « À propos » des réglages ouvrent le navigateur du système à une adresse fixe, sur github.com ou www.e-xode.net, seulement quand vous cliquez : Drover lui-même n'y envoie rien, et le site reçoit alors ce que tout site reçoit de votre navigateur.",
     "sharingTitle": "Partage",
     "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles.",
     "permissionsTitle": "Autorisations",
-    "permissions": "Sur Android, Drover ne demande que l'accès à Internet, pour joindre vos machines.",
+    "permissions": "Sur Android, Drover demande l'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte, pour vous demander d'ouvrir ses clés : il ne voit ni votre empreinte ni votre code. Il ne demande aucun accès au stockage : un fichier de clé que vous choisissez dans le sélecteur du téléphone est lu une fois, et lui seul.",
     "deletionTitle": "Suppression",
     "deletion": "Retirer une machine dans Drover efface son enregistrement sur cet appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur un ordinateur, les machines et les réglages sont dans le fichier ~/.drover/config.json, les clés dans le trousseau du système et, quand une phrase de passe protège la clé, dans le dossier de données de l'application net.e-xode.drover (sous ~/.local/share sous Linux, %APPDATA% sous Windows). Ce qui est sur vos machines, vous le supprimez vous-même : la ligne de Drover dans ~/.ssh/authorized_keys, le dossier ~/.cache/drover et le moteur.",
     "page": "Cette politique est publiée, avec sa date, à l'adresse :"
@@ -421,6 +465,8 @@
     "engine_confined": "Le moteur Drover ne peut pas rester en marche ici : le programme qui le lance fermerait ses sessions en se terminant. Aucune session n’a été ouverte.",
     "engine_lost": "Le moteur Drover tourne encore sur cette machine, mais son fichier a disparu. Réinstallez-le pour retrouver ses sessions.",
     "windows_machine": "Cette construction de Drover n’embarque pas le moteur pour Windows : elle n’ouvre aucune session sur une machine Windows. Pour utiliser ce PC depuis cet appareil, installez-y Linux (WSL) avec un serveur SSH, puis ajoutez ce Linux avec son propre port.",
-    "attempts_paused": "Trois refus de suite. Drover fait une pause pour que la machine ne vous bloque pas : réessayez dans 10 minutes."
+    "attempts_paused": "Trois refus de suite. Drover fait une pause pour que la machine ne vous bloque pas : réessayez dans 10 minutes.",
+    "keys_erased": "Les clés de Drover ont été effacées avec le verrouillage de ce téléphone.",
+    "key_needs_code": "Android n’a pas ouvert les clés de Drover avec ce visage ou cette empreinte. Déverrouillez à nouveau en choisissant le code du téléphone."
   }
 }

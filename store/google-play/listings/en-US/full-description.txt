@@ -12,7 +12,7 @@ Real terminals
 Each tab is a full terminal. A bar adds Ctrl, Esc, Tab and the arrows to the phone's keyboard. Run what you want in it: Claude Code, OpenCode or a plain shell.
 
 Your key stays on the device
-Drover creates an SSH key for this phone. It is stored encrypted with a passphrase you choose and type when the app starts. The private part is never sent. The identity of each server is checked at every connection; if it changes, nothing is sent until you decide.
+Drover creates an SSH key for this phone, or uses the ones you choose among your files. They are encrypted by the phone and open with your fingerprint or its code; without a screen lock, with a passphrase you choose. The private part is never sent. The identity of each server is checked at every connection; if it changes, nothing is sent until you decide.
 
 No account, no ads, no tracking
 Drover connects directly to your machines. No server in between, no analytics.

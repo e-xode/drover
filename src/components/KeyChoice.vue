@@ -44,7 +44,7 @@ onMounted(async () => {
     if (choice && choice !== IMPORT_KEY && !keys.value.some((key) => key.name === choice)) {
       selection.value = { ...selection.value, missing: true }
     }
-    if (canPick.value) {
+    if (canPick.value && !fleet.key.deviceLock) {
       found.value = await actions.listKeyCandidates()
     }
   } catch (err) {
@@ -66,11 +66,11 @@ onMounted(async () => {
       <optgroup v-if="found.length" :label="t('key.groupFound')">
         <option v-for="candidate in found" :key="candidate.path" :value="`${FOUND}${candidate.path}`">{{ candidate.name }}</option>
       </optgroup>
-      <option v-if="canPick" :value="IMPORT_KEY">{{ t('key.choiceImport') }}</option>
+      <option v-if="canPick" :value="IMPORT_KEY">{{ t(fleet.key.deviceLock ? 'key.choicePick' : 'key.choiceImport') }}</option>
     </select>
   </label>
   <template v-if="selection.choice === IMPORT_KEY">
-    <p class="muted">{{ t('key.importUnprotected') }}</p>
+    <p v-if="!fleet.key.deviceLock" class="muted">{{ t('key.importUnprotected') }}</p>
     <KeyFilePicker
       :key="selection.listed ? selection.path : IMPORT_KEY"
       v-model:path="selection.path"

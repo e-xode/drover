@@ -160,7 +160,7 @@ pub struct MachineChange {
     pub host_key: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyFileChoice {
     pub path: String,
@@ -168,7 +168,7 @@ pub struct KeyFileChoice {
     pub file_passphrase: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MachineTest {
     pub host: String,

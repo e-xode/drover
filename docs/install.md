@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Windows | installer | Tried, except what 0.10.0 adds there: this computer and a Windows PC over SSH. Released installers are code-signed. |
 | Linux | `.deb`, `.rpm`; from 0.16.0, repositories for apt, dnf and pacman | Built; little tried so far. |
-| Android | `.apk` (arm64), in the releases from 0.16.0 | An early version was built; not yet tried on a phone. Uses a single key, created in the application. |
+| Android | `.apk` (arm64), in the releases from 0.16.0 | An early version was built; not yet tried on a phone. Keys open with the phone's screen lock (Android 11 or later). |
 
 There is no macOS version.
 

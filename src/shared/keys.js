@@ -20,19 +20,25 @@ export function keyStanding(key, keyError) {
   return STANDINGS[key.state] || 'failed'
 }
 
-export function keySetupTitle(state, mode, { offer = false, keyError = null } = {}) {
+export function keySetupTitle(state, mode, { offer = false, keyError = null, key = null } = {}) {
   if (keyError) {
     return isKeychainSilent(keyError) ? 'key.keychainTitle' : 'key.dialogTitle'
   }
   if (mode === 'import') {
     return 'key.importTitle'
   }
+  if (state === 'locked' && key && !key.needsPassphrase) {
+    return 'key.lockedTitle'
+  }
+  if (offer && mode === 'form' && state === 'unreadable' && key?.deviceLock) {
+    return 'key.erasedTitle'
+  }
   return (offer && mode === 'form' && OFFER_TITLES[state]) || SETUP_TITLES[state] || 'key.dialogTitle'
 }
 
 export function machineKeyNeed(code, key, keyError, ownKey = '') {
   if (ownKey) {
-    return ''
+    return code === 'key_locked' ? 'locked' : ''
   }
   if (code !== 'key_store') {
     return MACHINE_NEEDS[code] || ''

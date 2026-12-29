@@ -7,6 +7,29 @@
     border: 0;
   }
 
+  &__picked {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+    margin-bottom: $space-3;
+  }
+
+  &__file {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__print {
+    font-size: $font-size-small;
+    overflow-wrap: anywhere;
+  }
+
+  &__pick {
+    margin-bottom: $space-3;
+  }
+
   &__choice {
     display: flex;
     align-items: center;

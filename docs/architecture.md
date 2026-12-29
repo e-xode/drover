@@ -12,13 +12,14 @@ functions one to one and turns terminal output into the events `terminal:data` (
 
 ## Device key
 
-`keys.rs`, `key_file.rs`. One key per installation: an Ed25519 key created in the application, or
+`keys.rs`, `key_file.rs`, `device_lock.rs`. One key per installation: an Ed25519 key created in the application, or
 an existing Ed25519, ECDSA or RSA key imported from a file.
 
 | Where | Storage | At start |
 | --- | --- | --- |
 | Linux, Windows with a keychain | system keychain (Secret Service, Windows Credential Manager): OpenSSH text on Linux, binary OpenSSH form on Windows | ready |
-| Android, or no keychain | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
+| Android 11 or later with a secure screen lock | the store `drover` of `android-native-keyring-store`: a private SharedPreferences file whose entries are OpenSSH text encrypted (AES-GCM) by a key of the Android Keystore, which works for 30 seconds after the user authenticated with a strong biometric or the phone's code | locked until the user approves in the system sheet; ready without a prompt within 30 seconds of unlocking the phone |
+| No keychain; Android without a secure lock or before Android 11 | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
 
 The choice is made once, when the first key is saved: the keychain if it answers, the passphrase
 file otherwise. It is recorded next to the application's data (`device_key.storage`) and never
@@ -49,12 +50,60 @@ path and passphrases, never key material. The current key is replaced only on ex
 and restored if the new one does not read back. On Windows, the binary form keeps an RSA 4096 key
 within the 2560 bytes Windows Credential Manager accepts. RSA keys sign with SHA-2 only.
 
+On Android (`device_lock.rs`, compiled for that target only; built, not tried on a phone yet), the
+"keychain" is that Keystore-protected store, with the entry names of the desktop (`device-key`,
+`machine-key/<name>`) and one more state: closed until the phone's owner approves.
+
+- A closed store answers `KeyLocked`: the state is `locked` with `needsPassphrase` false. The
+  command that meets it asks `tauri-plugin-biometric`, from Rust, for the system sheet (fingerprint
+  or phone code), then tries once more. `key_unlock` then reads the default key and every machine
+  key named in `config.json` inside the 30 seconds; they stay in memory for the life of the process
+  (`shelf::RememberingShelf` for machine keys), so one approval serves an opening of the
+  application and reconnections ask nothing. A write after the 30 seconds (a new key, a machine
+  saved with a new key) asks again.
+- The sheet accepts what the phone calls a biometric; the Keystore key opens only for a strong one
+  or the code. A phone whose face unlock is weak passes the sheet and leaves the store closed:
+  the command then answers `key_needs_code`, whose text asks to unlock again with the phone's
+  code, which the sheet always offers (it asks for a confirmation after a face, so that the code
+  can be chosen first).
+- Removing the secure lock destroys the Keystore key, and with it every stored key. The store then
+  answers `KeysErased`, shown as `unreadable` with its own text; machines stay listed. Nothing is
+  recreated silently: the erased store is given up when the user asks for a new Drover key or
+  saves a machine with a key file picked again; for a machine key, only once another store has
+  opened, so that a phone left without a lock keeps its state and says that the keys were erased. If the phone has no lock any more, the new key
+  goes under a passphrase. The library keeps an opened store for the life of the process and
+  cannot delete or re-key it: when the lock was removed while Drover runs, `DeviceLock` sees the
+  missing key at the next use, empties that store and takes the next one (`drover-2`, …), whose
+  number is the file `device_lock.turn` of the application data; an erased store met at start-up
+  is deleted and reused. `device_lock.rs` holds this logic over the trait `Safe`, implemented for
+  Android by `Keystore` and in the tests by a fake that models an opened store.
+- A phone that already has a passphrase file keeps it (`SelectedStore` records the first choice).
+  After an unlock with the passphrase, when the store can be opened, the key is written to it, read
+  back, and the record set to `moving` (`move_to_device_lock`); the file stays. The library does
+  not report a write that did not reach the disk and reads back from memory, so the move ends
+  only in a later run: once the key read from the store is the one of the file (same public
+  key), the record becomes `keyring` and the file is deleted; a record `keyring` beside a file
+  left by a stop in between ends the same way. A store that holds nothing or another key puts
+  the record back to `passphrase`. A move that fails is reported (`moveFailed` in the key
+  status, shown in the settings), the file and its passphrase stay, and the next unlock tries
+  again.
+- A key file is chosen in the system picker (`tauri-plugin-dialog`, called from Rust; no storage
+  permission). Rust opens the returned `content://` address through `tauri-plugin-fs`, reads at
+  most 64 KiB into a zeroised buffer and keeps the text in one slot in memory (`PickedKey`,
+  replaced by the next pick, dropped when used, on cancel and when the dialog closes). The
+  interface receives a token, a display name, whether the file is encrypted and, when readable,
+  the algorithm and the fingerprint; it gives the token back where a desktop gives a path. The
+  address is neither stored nor sent to the interface.
+- The three plugins are registered on Android only and no capability names them
+  (`capabilities/default.json` holds `core:default` and the opener's `allow-open-url` for the
+  links of the About page, nothing else): the webview can call none of them.
+
 Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
 under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).
 Such a key is stored when the machine is saved, and deleted when the last machine using it is
 removed or given another key in the application. A name already in the keychain or cited by a
-machine is never written over. It needs a system keychain: without one,
-and on Android, every machine uses the default key.
+machine is never written over. It needs a system keychain, or on Android the store above: without
+one, every machine uses the default key.
 
 ## Configuration file
 
@@ -526,7 +575,10 @@ sessions on its own, and the five-second poll starts at that moment.
 ## Preview data
 
 In a browser (`npm run dev`), `src/backend/mock.js` stands in for the machine. Query parameters:
-`?key=missing`, `?key=locked`, `?storage=passphrase`, `?empty`, `?refused` (adds a machine that
+`?key=missing`, `?key=locked`, `?storage=passphrase`, `?phone=lock` (a phone whose keys open with
+its screen lock; with `?approve=off` the approval is refused, with `?approve=weak` it is given by a biometric
+that does not open the keys, with `?move=fail` the key stays under its passphrase, with
+`?pick=locked` the picked file has a passphrase), `?phone=nolock`, `?empty`, `?refused` (adds a machine that
 refuses the key), `?windows` (adds a Windows machine), `?notmux` (adds a bare x86_64 server, where
 the engine is to be installed), `?engine=<code>` (adds a machine with tmux sessions whose engine is
 in that state, for instance `engine_required` or `engine_lost`), `?install=fail` (installing the
