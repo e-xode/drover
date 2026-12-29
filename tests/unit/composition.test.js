@@ -97,3 +97,25 @@ describe('composed text and a key of the key bar', () => {
     expect(Object.keys(textarea.listeners)).toEqual([])
   })
 })
+
+describe('a frame outside a composition', () => {
+  it('reads nothing of the screen', () => {
+    let rendered = null
+    const read = vi.fn(() => 0)
+    const screen = Object.defineProperties(node(), { clientWidth: { get: read }, clientHeight: { get: read } })
+    const parts = { '.xterm-screen': screen, '.xterm-helpers': node(), '.composition-view': node() }
+    createComposition(
+      {
+        textarea: { ...node(), value: '' },
+        element: { querySelector: (selector) => parts[selector] },
+        onRender: (listener) => {
+          rendered = listener
+          return { dispose: vi.fn() }
+        }
+      },
+      { coarse: true }
+    )
+    rendered()
+    expect(read).not.toHaveBeenCalled()
+  })
+})

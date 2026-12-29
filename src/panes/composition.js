@@ -30,8 +30,11 @@ export function createComposition(terminal, { coarse }) {
   }
 
   function layout() {
+    if (!composing) {
+      return
+    }
     const key = [view.textContent, view.style.left, view.style.top, screen.clientWidth, screen.clientHeight].join('|')
-    if (!composing || key === placed) {
+    if (key === placed) {
       return
     }
     unwrap()

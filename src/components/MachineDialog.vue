@@ -175,6 +175,9 @@ async function fail(err) {
 }
 
 function finish(id) {
+  if (editing && !removing.value) {
+    actions.setQuiet(id, quiet.value)
+  }
   emit('changed', id)
   emit('close')
 }
@@ -195,9 +198,6 @@ async function save(withEngine = false) {
 
 function submit() {
   const warned = windows.value === 'announced'
-  if (editing) {
-    actions.setQuiet(current.value.id, quiet.value)
-  }
   return run(async () => {
     probe.value = null
     windowsServer.value = null

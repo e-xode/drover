@@ -13,7 +13,8 @@ All notable changes to Drover are documented here. The format follows
   move it; a quick swipe still scrolls the tab bar. With the keyboard, Alt + Left or Right moves the
   focused tab one place.
   - The order is kept on the machine that runs the session, as the order of the sessions is: another
-    device shows it at its next list, and it lasts as long as the session.
+    device shows it at its next list, and it lasts as long as the session. An earlier Drover
+    that reorders the sessions of that machine puts the tabs back in the order they were created.
   - Tried with preview data in a headless browser and in the test container only: not on Windows, in
     the Linux application or on an Android phone.
 

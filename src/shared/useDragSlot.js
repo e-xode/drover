@@ -37,10 +37,10 @@ export function useDragSlot({ list, slot, axis = 'x', ids, onDrop, onSettle }) {
   }
 
   function start(event, id) {
+    swallowClick = false
     if (press || !event.isPrimary || event.button !== 0 || event.target.closest('[data-drag-block]')) {
       return
     }
-    swallowClick = false
     const touch = event.pointerType !== 'mouse'
     press = {
       id,
@@ -196,7 +196,7 @@ export function useDragSlot({ list, slot, axis = 'x', ids, onDrop, onSettle }) {
     }
     element.addEventListener('transitionend', landed)
     press.guard = setTimeout(finish, GLIDE_GUARD_MS)
-    requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
       element.style.transform = home
     })
   }
