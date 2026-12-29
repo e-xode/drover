@@ -1,6 +1,6 @@
 use crate::conversation;
 use crate::daemon::READY;
-use crate::failure::{report, report_unless_closed, Failure};
+use crate::failure::{past_a_leaving_daemon, report, report_unless_closed, Failure};
 use crate::outbox::locked;
 use crate::protocol::{
     read_reply, resize_payload, write_frame, Request, Size, INPUT_FRAME, RESIZE_FRAME,
@@ -142,11 +142,11 @@ impl Daemons {
     }
 
     fn ask_current(&self, request: &Request) -> Result<String, Failure> {
-        exchange(reach(&self.current)?, request)
+        past_a_leaving_daemon(|| exchange(reach(&self.current)?, request))
     }
 
     fn ask_earlier(&self, request: &Request) -> Result<String, Failure> {
-        exchange(self.reach_earlier()?, request)
+        past_a_leaving_daemon(|| exchange(self.reach_earlier()?, request))
     }
 
     fn ask_the_owner(&self, request: &Request) -> Result<String, Failure> {
@@ -210,9 +210,9 @@ impl Daemons {
     }
 
     fn join(&self, request: &Request) -> Result<Joined, Failure> {
-        match join(reach(&self.current), request) {
+        match past_a_leaving_daemon(|| join(reach(&self.current), request)) {
             Err(Failure::UnknownTab | Failure::NotRunning) => {
-                match join(self.reach_earlier(), request) {
+                match past_a_leaving_daemon(|| join(self.reach_earlier(), request)) {
                     Err(Failure::NotRunning) => Err(Failure::UnknownTab),
                     joined => joined,
                 }

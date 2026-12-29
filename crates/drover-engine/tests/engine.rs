@@ -1335,6 +1335,47 @@ fn tabs_of_an_earlier_daemon_are_driven_beside_those_of_this_one() {
     assert!(engine.sessions().is_empty());
 }
 
+fn leave_as_a_client_arrives(engine: &Engine) -> thread::JoinHandle<()> {
+    for folder in [engine.folder(), engine.directory()] {
+        fs::create_dir_all(&folder).unwrap();
+        fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
+    }
+    let socket = engine.socket();
+    let listener = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, Permissions::from_mode(0o600)).unwrap();
+    thread::spawn(move || {
+        let arrived = listener.accept().unwrap();
+        fs::remove_file(&socket).unwrap();
+        drop(listener);
+        drop(arrived);
+    })
+}
+
+#[test]
+fn a_daemon_that_leaves_as_a_client_arrives_is_taken_for_no_daemon() {
+    let engine = Engine::new();
+    let unknown = (3, "drover-engine: unknown_tab".to_string());
+    let name = "drv_a_bash_1";
+    let refused: [&[&str]; 4] = [
+        &["has", name],
+        &["kill", name],
+        &["title", name, "late"],
+        &["attach", name, "--frames"],
+    ];
+    for arguments in refused {
+        let leaving = leave_as_a_client_arrives(&engine);
+        assert_eq!(engine.refused(arguments), unknown, "{arguments:?}");
+        leaving.join().unwrap();
+    }
+    let leaving = leave_as_a_client_arrives(&engine);
+    assert!(engine.sessions().is_empty());
+    leaving.join().unwrap();
+    let leaving = leave_as_a_client_arrives(&engine);
+    engine.ok(&["new", name]);
+    leaving.join().unwrap();
+    assert_eq!(tabs_of(&engine), [name]);
+}
+
 fn watched(mut output: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
     let (sender, received) = channel();
     thread::spawn(move || {

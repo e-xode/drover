@@ -6,6 +6,15 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Closing the last tab no longer ends now and then in "the session engine answered io".** The
+  engine leaves with its last tab; a request that reached it at that very moment (the list, a
+  close, a rename, opening a tab) was reported as an error instead of "no session". It concerns
+  this computer and machines over SSH. An engine that is already installed keeps the old
+  behaviour until it is replaced. The Windows engine gets the same correction, not tried on
+  Windows.
+
 ## [0.15.0] - 2026-12-28
 
 ### Added
