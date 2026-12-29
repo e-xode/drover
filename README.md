@@ -2,7 +2,7 @@
 
 **Many machines, many agents, one quiet window.**
 
-Drover is for people who run agents on several machines, with several sessions on each. It
+Drover is for people who run many agents on many machines. It
 keeps them all in one list: every machine, every session, one click from the terminal where the
 agent is working.
 
