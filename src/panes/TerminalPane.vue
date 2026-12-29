@@ -7,13 +7,14 @@ import { backend } from '../backend'
 import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../shared/clipboard'
 import { usePulseWhile } from '../shared/usePulse'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
-import { focusTerminal } from '../shared/focus'
+import { focusTerminal, muteKeyboard, unmuteKeyboard } from '../shared/focus'
 import { afterExit, attemptsAfter, exitCause, openingState, reattachPlan, reattaches, stillAttached, veilOf } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, textToBytes } from '../shared/bytes'
 import { createWriteQueue } from '../shared/writeQueue'
 import AppIcon from '../components/AppIcon.vue'
 import { actions, fleet } from '../stores/fleet'
+import { createComposition } from './composition'
 import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
 import { createPaneGrid } from './paneGrid'
@@ -55,6 +56,7 @@ let outgoing = null
 let grid = null
 let resizeTimer = null
 let gpu = null
+let composition = null
 let selection = null
 
 function send(text) {
@@ -174,6 +176,7 @@ async function show() {
     return
   }
   resizeShown()
+  muteKeyboard(terminal.textarea)
   focus()
   start()
 }
@@ -290,6 +293,11 @@ function focus() {
   focusTerminal(veil.value ? veilBox.value : terminal)
 }
 
+function type() {
+  unmuteKeyboard(terminal?.textarea)
+  focus()
+}
+
 async function holdFocus() {
   await nextTick()
   if (props.active && host.value?.contains(document.activeElement)) {
@@ -302,6 +310,7 @@ onMounted(() => {
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(host.value)
+  composition = createComposition(terminal, { coarse: window.matchMedia('(pointer: coarse)').matches })
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
   selection = selectionCopier(terminal, copyWhenShown)
@@ -389,14 +398,18 @@ onBeforeUnmount(() => {
       .catch((err) => console.error(err))
   }
   gpu?.release()
+  composition?.dispose()
   terminal?.dispose()
 })
 
 defineExpose({
-  sendKey: send,
+  sendKey(sequence) {
+    composition?.finish()
+    send(sequence)
+  },
   armCtrl() {
     ctrlArmed.value = isAttached() && !ctrlArmed.value
-    focus()
+    type()
   },
   ctrlArmed,
   focus
@@ -405,7 +418,7 @@ defineExpose({
 
 <template>
   <div class="terminal-pane">
-    <div ref="host" class="terminal-pane__screen" @click="focus"></div>
+    <div ref="host" class="terminal-pane__screen" @click="type"></div>
     <div v-if="state === 'attached' && (sendingImage || imageError)" class="terminal-pane__status" role="status">
       <span v-if="sendingImage">{{ t('terminal.sendingImage') }}</span>
       <template v-else>

@@ -3,16 +3,16 @@
 .key-bar {
   display: none;
   gap: $space-1;
-  padding: $space-1 $space-2 0;
+  padding: $space-1 $space-1 0;
   border-top: 1px solid $color-border;
   background: $color-surface;
   overflow-x: scroll;
 
   &__key {
-    flex: 1 0 auto;
-    min-width: $touch-target;
+    flex: 1 1 auto;
+    min-width: $touch-target - $space-1;
     min-height: $touch-target;
-    padding: 0 $space-2;
+    padding: 0 $space-1;
     border: 1px solid $color-border;
     border-radius: $radius-small;
     background: $color-surface-raised;
