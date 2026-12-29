@@ -14,8 +14,10 @@ All notable changes to Drover are documented here. The format follows
     name: `~/.local/share/net.e-xode.drover` on Linux, `%APPDATA%\net.e-xode.drover` and
     `%LOCALAPPDATA%\net.e-xode.drover` on Windows. The passphrase-protected key, the record of
     where the key is kept and what the interface remembers (folded machines, hidden sessions) come
-    with it. A folder already in use under the new name is never replaced, and when the folder
-    cannot be renamed Drover stops instead of starting empty: the next start tries again;
+    with it. A folder already in use under the new name is never replaced. A folder that cannot
+    be renamed (a program still holds it) is tried again for two seconds; after that Drover runs
+    this once on the folders of the earlier name, exactly as 0.15.0 did, and tries again at the
+    next start: it never starts empty;
   - the keys in the system keychain do not move: their entries keep the name `dev.exode.drover`.
     Moving a private key from one entry to another could fail half-way; a name nobody sees is
     not worth that;
@@ -25,6 +27,10 @@ All notable changes to Drover are documented here. The format follows
     their name. Installers and packages now name E-XODE as publisher, where they said `exode`.
   - The Android package is `net.e_xode.drover` (a package name takes no hyphen). No Android
     package was published under the earlier name.
+  - **On Windows, when the installer offers to uninstall the installed version first, leave
+    "Delete the application data" unticked** in the uninstaller of 0.15.0 (it is unticked by
+    default): ticked, it erases the data folder before 0.16.0 can take it over, as it would
+    before any update. The keys kept in the system keychain are not in that folder.
   - Not tried on a real Windows or Linux desktop: the renaming is covered by unit tests, the
     installer's behaviour was read in its template. Going back to 0.15.0 afterwards would start
     it without its data folder.
