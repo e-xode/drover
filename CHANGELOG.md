@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-29
+
 ### Added
 
 - **An input line under the terminal on a touch screen, with its microphone.** Write or dictate
