@@ -6,6 +6,18 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Links written in a terminal open.** Ctrl+click on a computer, a tap on a touch screen (which
+  opens no keyboard): plain `http` and `https` addresses, over several lines too, and the links a
+  program declares with their own text. A program that follows the mouse does not receive that click.
+  When the address is not written that way on screen (hidden target, several lines, a name in another
+  alphabet), a dialog shows it in full, with its host, before it opens. Other schemes, user names in
+  an address and invisible characters are refused. Drover may therefore ask the system to open any
+  `http` or `https` address, where it could only open the pages of its « About » page. Tried with
+  preview data in a headless Chromium: not on Windows, in the Linux application, on a phone, nor with
+  the system browser of any of them.
+
 ### Changed
 
 - **One input on a phone: the agent's own prompt, with the mic at its right.** The "Type here…"

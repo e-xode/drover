@@ -15,11 +15,14 @@ import { statusReportHandler } from '../shared/statusReport'
 import { lineState } from '../shared/lineState'
 import { oneLine, spaced } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
+import { linkTo } from '../shared/webAddress'
 import AppIcon from '../components/AppIcon.vue'
+import LinkDialog from '../components/LinkDialog.vue'
 import { actions, fleet } from '../stores/fleet'
 import { createComposition } from './composition'
 import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
+import { createLinks } from './links'
 import { createPaneGrid } from './paneGrid'
 import { createSpotWatcher } from './promptSpot'
 import { terminalOptions, themeOptions } from './terminalOptions'
@@ -47,7 +50,8 @@ const cause = ref('')
 const veil = computed(() => veilOf(state.value, cause.value, fleet.status[props.machineId]?.error?.code))
 const ctrlArmed = ref(false)
 const sendingImage = ref(false)
-const imageError = ref('')
+const statusError = ref('')
+const offered = ref(null)
 const received = ref(false)
 const spot = shallowRef(null)
 const spotButtons = computed(() => (lineState(props.tab) === 'working' && dictates ? 2 : 1))
@@ -71,6 +75,7 @@ let composition = null
 let selection = null
 let touchScroll = null
 let spotWatcher = null
+let links = null
 
 function send(text) {
   if (connection) {
@@ -114,7 +119,7 @@ function isAttached() {
 
 async function sendImage(file) {
   sendingImage.value = true
-  imageError.value = ''
+  statusError.value = ''
   const through = connection
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
@@ -125,9 +130,37 @@ async function sendImage(file) {
     }
   } catch (err) {
     console.error(err)
-    imageError.value = errorKey(err)
+    statusError.value = errorKey(err)
   }
   sendingImage.value = false
+}
+
+async function launch(address) {
+  offered.value = null
+  statusError.value = ''
+  try {
+    await backend.openLink(address)
+  } catch (err) {
+    console.error(err)
+    statusError.value = 'about.openFailed'
+  }
+}
+
+function openAddress(uri, shown) {
+  const link = linkTo(uri, shown)
+  if (link?.direct) {
+    launch(link.address)
+  } else if (link) {
+    offered.value = link
+  }
+}
+
+async function dismissLink() {
+  offered.value = null
+  if (!coarse) {
+    await nextTick()
+    focus()
+  }
 }
 
 function onPaste(event) {
@@ -331,7 +364,8 @@ function focus() {
 }
 
 function type() {
-  if (touchScroll?.consumeDrag()) {
+  const scrolled = touchScroll?.consumeDrag()
+  if (links?.consume() || scrolled) {
     return
   }
   unmuteKeyboard(terminal?.textarea)
@@ -375,6 +409,7 @@ onMounted(() => {
   terminal.loadAddon(fit)
   terminal.open(host.value)
   touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
+  links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
   composition = createComposition(terminal, { coarse, intercept: takeControl })
   if (coarse) {
     spotWatcher = watchPrompt()
@@ -412,6 +447,7 @@ watch(
   async (active) => {
     if (!active) {
       ctrlArmed.value = false
+      offered.value = null
       touchScroll.stop()
       terminal.blur()
       gpu.release()
@@ -473,6 +509,7 @@ onBeforeUnmount(() => {
   gpu?.release()
   composition?.dispose()
   spotWatcher?.dispose()
+  links?.dispose()
   touchScroll?.dispose()
   terminal?.dispose()
 })
@@ -509,11 +546,11 @@ defineExpose({
 <template>
   <div ref="root" class="terminal-pane">
     <div ref="host" class="terminal-pane__screen" @click="type"></div>
-    <div v-if="state === 'attached' && (sendingImage || imageError)" class="terminal-pane__status" role="status">
+    <div v-if="state === 'attached' && (sendingImage || statusError)" class="terminal-pane__status" role="status">
       <span v-if="sendingImage">{{ t('terminal.sendingImage') }}</span>
       <template v-else>
-        <span class="error-text">{{ t(imageError) }}</span>
-        <button class="button" type="button" @click="imageError = ''">{{ t('common.close') }}</button>
+        <span class="error-text">{{ t(statusError) }}</span>
+        <button class="button" type="button" @click="statusError = ''">{{ t('common.close') }}</button>
       </template>
     </div>
     <div v-if="!received && !veil" class="terminal-pane__waiting" role="status" :aria-label="t('terminal.connecting')">
@@ -531,6 +568,9 @@ defineExpose({
         </button>
       </div>
     </div>
+    <Teleport to="body">
+      <LinkDialog v-if="offered" :address="offered.address" :host="offered.host" @open="launch(offered.address)" @close="dismissLink" />
+    </Teleport>
   </div>
 </template>
 

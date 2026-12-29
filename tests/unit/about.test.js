@@ -5,18 +5,8 @@ import { PROJECT_LINKS, PUBLISHER_LINK, VERSION, addressOf } from '../../src/sha
 const capability = JSON.parse(readFileSync(new URL('../../src-tauri/capabilities/default.json', import.meta.url), 'utf8'))
 const packageVersion = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version
 const opener = capability.permissions.filter((permission) => typeof permission === 'object')
-const patterns = opener.flatMap((permission) => permission.allow.map((entry) => entry.url))
 const LINKS = [...PROJECT_LINKS, PUBLISHER_LINK].map((link) => link.name)
 const LOCALES = ['en', 'fr']
-
-function allows(pattern, address) {
-  const escaped = pattern.replace(/[.*+?^${}()|\\/]/g, '\\$&')
-  return new RegExp(`^${escaped}$`).test(address)
-}
-
-function allowed(address) {
-  return patterns.some((pattern) => allows(pattern, address))
-}
 
 describe('the links of the About page', () => {
   it('shows the version of the package', () => {
@@ -55,48 +45,15 @@ describe('what the interface may ask the system to open', () => {
     expect(opener.every((permission) => Object.keys(permission).sort().join() === 'allow,identifier')).toBe(true)
   })
 
-  it('has no wildcard and only https addresses of the two sites', () => {
-    for (const pattern of patterns) {
-      expect(pattern).not.toMatch(/[*?{}!]/)
-      expect(pattern).toMatch(/^https:\/\/(github\.com\/e-xode\/drover|www\.e-xode\.net\/)/)
-      expect(pattern.replaceAll('[0-9]', '')).not.toMatch(/[[\]]/)
-    }
+  it('is any http or https address and no other scheme, exactly', () => {
+    expect(opener.flatMap((permission) => permission.allow)).toEqual([{ url: 'https://*' }, { url: 'http://*' }])
   })
 
-  it('allows every link of the page, in both languages', () => {
+  it('allows every link of the page, in both languages, on the two sites only', () => {
     for (const locale of LOCALES) {
       for (const name of LINKS) {
-        expect(allowed(addressOf(name, locale))).toBe(true)
+        expect(addressOf(name, locale)).toMatch(/^https:\/\/(github\.com\/e-xode\/drover|www\.e-xode\.net\/)/)
       }
     }
-  })
-
-  it('allows the release notes of versions to come', () => {
-    for (const release of ['0.9.9', '0.16.0', '0.16.12', '1.0.0', '1.2.34']) {
-      expect(allowed(addressOf('notes', 'en', release))).toBe(true)
-    }
-  })
-
-  it('allows every pattern to be reached by a link, and nothing else', () => {
-    const reachable = ['0.0.0', '0.0.10', '0.10.0', '0.10.10'].map((release) => addressOf('notes', 'en', release))
-    const every = [...LOCALES.flatMap((locale) => LINKS.map((name) => addressOf(name, locale))), ...reachable]
-    expect(patterns.filter((pattern) => !every.some((address) => allows(pattern, address)))).toEqual([])
-  })
-
-  it('refuses any other address', () => {
-    const refused = [
-      'http://github.com/e-xode/drover',
-      'https://github.com/e-xode/drover/',
-      'https://github.com/e-xode/drover/issues',
-      'https://github.com/e-xode/drover.evil',
-      'https://github.com/e-xode/drover/releases/tag/v0.16.0/../../../../other',
-      'https://github.com/e-xode/drover/releases/tag/v0.16.x',
-      'https://github.com/e-xode/drover/releases/tag/v0a16b0',
-      'https://www.e-xode.net/',
-      'https://www.e-xode.net/fr/produits/drover?x=1',
-      'https://example.test/',
-      'file:///etc/passwd'
-    ]
-    expect(refused.filter(allowed)).toEqual([])
   })
 })

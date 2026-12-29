@@ -170,6 +170,7 @@ export function createTouchScroll(
       heading = 0
       stop()
     },
+    isDrag: () => dragged,
     consumeDrag() {
       const was = dragged
       dragged = false

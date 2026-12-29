@@ -95,8 +95,8 @@ On Android (`device_lock.rs`, compiled for that target only; built, not tried on
   the algorithm and the fingerprint; it gives the token back where a desktop gives a path. The
   address is neither stored nor sent to the interface.
 - The three plugins are registered on Android only and no capability names them
-  (`capabilities/default.json` holds `core:default` and the opener's `allow-open-url` for the
-  links of the About page, nothing else): the webview can call none of them.
+  (`capabilities/default.json` holds `core:default` and the opener's `allow-open-url` for `http`
+  and `https` addresses, nothing else): the webview can call none of them.
 
 Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
 under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).
@@ -559,6 +559,19 @@ tapped, never followed by Enter. While that tab waits for an answer (its states 
 before) or its terminal is not attached, the text is kept in memory and pasted afterwards.
 `TerminalPane` shows the real program through xterm.js. A
 future conversation view replaces the entry for a kind without touching the rest.
+
+Links. `src/panes/links.js` gives xterm.js the handler of the hyperlinks a program declares
+(OSC 8) and a provider of the plain `http` and `https` addresses of the buffer, which joins the rows
+the terminal wrapped, and the rows a program broke itself when a row is full to its last column. It
+reads the buffer only for the row under the pointer. xterm.js looks for a link only when the
+pointer changes cell, so a tap or a Ctrl press first makes it look again. A link is activated by Ctrl+click, or by a tap
+on a touch screen; the press of such a click is kept from the program that follows the mouse and
+opens no on-screen keyboard. `src/shared/webAddress.js` refuses every other scheme, user names,
+control, bidirectional and invisible characters and long addresses, and only the normalised address
+is opened. When that address is not the text of the cells (hidden target, several rows, punycode),
+`LinkDialog.vue` shows it with its host before anything opens. The system browser is opened by the
+opener plugin, whose capability allows `http://*` and `https://*`: that check of the interface is
+what narrows it.
 
 What `TerminalPane` does for fluidity and for the processor:
 
