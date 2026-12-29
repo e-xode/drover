@@ -86,7 +86,7 @@ fi
 say "Running '$MODE' in a container: this server has no Rust toolchain"
 docker create --name "$RUN_ID" "${NETWORK[@]}" \
   -v "$REGISTRY_VOLUME:/usr/local/cargo/registry" -v "$TARGET_VOLUME:/target" \
-  -e DROVER_MIN_FREE_GB="${DROVER_MIN_FREE_GB:-8}" -e DROVER_KEEP_TARGET="${DROVER_KEEP_TARGET:-0}" -e DROVER_LINUX_BUNDLES="${DROVER_LINUX_BUNDLES:-deb,appimage,rpm}" "${WINDOWS_ENGINE[@]}" \
+  -e DROVER_MIN_FREE_GB="${DROVER_MIN_FREE_GB:-8}" -e DROVER_KEEP_TARGET="${DROVER_KEEP_TARGET:-0}" -e DROVER_LINUX_BUNDLES="${DROVER_LINUX_BUNDLES:-deb,rpm}" "${WINDOWS_ENGINE[@]}" \
   "$TOOLS_IMAGE" bash -c "$COMMAND" >/dev/null
 (cd "$ROOT" && git ls-files -z --cached --others --exclude-standard | tar --null --ignore-failed-read -T - -cf -) \
   | docker cp - "$RUN_ID:/build"

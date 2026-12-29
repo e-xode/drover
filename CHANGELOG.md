@@ -135,7 +135,28 @@ All notable changes to Drover are documented here. The format follows
     again with the phone's code), real file pickers and the names they give, adding a fingerprint, changing the code.
     PEM and PuTTY files picked on a phone go through the same reader as on a computer; only
     OpenSSH files are in the automatic tests of that path.
-
+- **Linux: repositories for apt, dnf and pacman, so that Drover updates with the system.** Each
+  release rebuilds three signed repositories on <https://e-xode.github.io/drover/> from the `.deb`
+  and the `.rpm` of the last three releases; the commands are in
+  [docs/install.md](docs/install.md). They work once the repository is live: it is published
+  only after its signing key exists, and the first publication has not run. Proven with a
+  repository built by the same script and a throw-away key, in containers: install of 0.14.0 then
+  update to 0.15.0 with `apt` (Debian 13, Ubuntu 24.04), `dnf` (Fedora) and `pacman` (Arch), and
+  the refusal of a repository signed by another key. Not tried: the workflow itself and GitHub
+  Pages.
+- **Android: the package is in the release.** A version tag builds the Android package (arm64),
+  signs it with Drover's release key and attaches `Drover_<version>_arm64.apk` and
+  `SHA256SUMS-android`, when the repository holds that key; without it, or when the Android build
+  fails, the release is published without Android, never with a test key. A test package of
+  0.15.0 or earlier carries the earlier identifier: the new one installs beside it and starts
+  empty. Remove the old one once your machines accept the new key. Proven: the signing step, on the 0.15.0 test package with a
+  throw-away key, and its refusals. Not tried: a release run with the key, and the package on a
+  phone.
+- **Arch Linux: a recipe for the AUR**, `drover-bin`, that a release will publish by itself.
+  Dormant: the AUR accepted no new account on 2026-12-29. The recipe is on the repository site
+  meanwhile, and builds with `makepkg` (tried in an Arch container).
+- The `.deb` and the `.rpm` carry an AppStream description (`net.e_xode.drover.metainfo.xml`), so
+  that software centres show Drover with its text and its screenshot.
 - **Settings, "Drover's key".** One line says whether Drover has a key (none, created, locked,
   keychain not answering) with one button: create it, show its public key, unlock it or retry.
 - **Settings, "About".** A fifth and last page of the settings: the version, the MIT licence, the
@@ -185,6 +206,12 @@ All notable changes to Drover are documented here. The format follows
     English and French) and by the unit tests only: not in the Windows, Linux or Android
     application, and not on a real phone. Nothing in a tab changes, for Claude Code as for
     OpenCode.
+
+### Removed
+
+- **No AppImage from this version on.** The releases hold the `.deb` and the `.rpm`; the
+  repositories above replace it for updates. The AppImage of an earlier release stays where it
+  is and still works.
 
 ### Fixed
 

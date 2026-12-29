@@ -1,0 +1,88 @@
+name: aur
+run-name: aur ${{ inputs.version || 'latest release' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, as X.Y.Z (empty for the latest release)
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: aur
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && vars.AUR_PACKAGE == 'drover-bin'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: aur
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Write the recipe from the files of the published release
+        id: recipe
+        shell: bash
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          version="${ASKED:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name | sed 's/^v//')}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "version $version is not of the form X.Y.Z"
+          tag="v$version"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          [ "$(jq -r '[.draft, .prerelease, .author.login] | @tsv' <<< "$release")" = "false"$'\t'"false"$'\t'"github-actions[bot]" ] \
+            || refuse "release $tag was not published by the release workflow"
+          deb="Drover_${version}_amd64.deb"
+          mkdir taken
+          gh release download "v$version" -R "$GITHUB_REPOSITORY" -D taken -p "$deb" -p SHA256SUMS-linux
+          for file in "$deb" SHA256SUMS-linux; do
+            [ -f "taken/$file" ] && [ ! -L "taken/$file" ] && [ -s "taken/$file" ] || refuse "release v$version has no $file"
+            [ "$(jq -r --arg name "$file" '.assets[] | select(.name == $name) | [.uploader.login, .digest] | @tsv' <<< "$release")" \
+              = "github-actions[bot]"$'\t'"sha256:$(sha256sum -- "taken/$file" | cut -d' ' -f1)" ] \
+              || refuse "$file of $tag is not the file the release workflow uploaded"
+          done
+          [ "$(grep -cE "^[0-9a-f]{64} [ *]$deb\$" taken/SHA256SUMS-linux)" = 1 ] || refuse "the checksum list of v$version does not name $deb once"
+          (cd taken && sha256sum --check --strict --ignore-missing SHA256SUMS-linux)
+          gh api "repos/$GITHUB_REPOSITORY/contents/LICENSE?ref=v$version" -H 'Accept: application/vnd.github.raw' > taken/LICENSE
+          [ -s taken/LICENSE ] || refuse "release v$version has no LICENSE"
+          ./scripts/aur-package.sh "$version" "$(sha256sum -- "taken/$deb" | cut -d' ' -f1)" "$(sha256sum -- taken/LICENSE | cut -d' ' -f1)" recipe
+          cat recipe/PKGBUILD
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.version }}
+      - name: Push the recipe to the AUR, whose host keys are the ones kept in this repository
+        shell: bash
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          [ -n "$AUR_SSH_KEY" ] || refuse "the secret AUR_SSH_KEY is empty"
+          keys="$RUNNER_TEMP/aur-key"
+          install -d -m 700 "$keys"
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077; printf '%s\n' "$AUR_SSH_KEY" > "$keys/key")
+          export GIT_SSH_COMMAND="ssh -i $keys/key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/packaging/aur/known_hosts -o GlobalKnownHostsFile=/dev/null"
+          git clone "ssh://aur@aur.archlinux.org/$PACKAGE.git" "$RUNNER_TEMP/aur"
+          cd "$RUNNER_TEMP/aur"
+          if [ -f .SRCINFO ]; then
+            published="$(sed -n 's/^\tpkgver = //p' .SRCINFO)"
+            [ "$(printf '%s\n' "$published" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ] || refuse "the AUR holds $published, newer than $VERSION"
+          fi
+          cp "$GITHUB_WORKSPACE/recipe/PKGBUILD" "$GITHUB_WORKSPACE/recipe/.SRCINFO" .
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "The AUR already holds $PACKAGE $VERSION" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit --quiet -m "Update to $VERSION"
+          git push origin HEAD:master
+          echo "Published https://aur.archlinux.org/packages/$PACKAGE at $VERSION" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+          PACKAGE: ${{ vars.AUR_PACKAGE }}
+          VERSION: ${{ steps.recipe.outputs.version }}

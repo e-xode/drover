@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.e_xode.drover</id>
+  <name>Drover</name>
+  <summary>Coding agents on your machines, from one window</summary>
+  <summary xml:lang="fr">Vos agents de code sur vos machines, dans une seule fenêtre</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="net.e_xode">
+    <name>E-XODE</name>
+  </developer>
+  <description>
+    <p>
+      Drover is for people who run coding agents on several machines, with several sessions on
+      each. It keeps them all in one list: every machine, every session, one click from the
+      terminal where the agent is working.
+    </p>
+    <ul>
+      <li>Remote machines over SSH and the computer you sit at, side by side</li>
+      <li>What each agent is doing at a glance: working, waiting for you, finished or failed</li>
+      <li>Sessions that outlive the window: close Drover or lose the network, the agents keep working</li>
+      <li>Real terminals built for fluid scrolling</li>
+      <li>A private key that is never sent, and a host key checked before anything is sent to a machine</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">Drover.desktop</launchable>
+  <icon type="stock">drover</icon>
+  <url type="homepage">https://github.com/e-xode/drover</url>
+  <url type="bugtracker">https://github.com/e-xode/drover/issues</url>
+  <url type="vcs-browser">https://github.com/e-xode/drover</url>
+  <url type="help">https://github.com/e-xode/drover/blob/main/docs/install.md</url>
+  <categories>
+    <category>Development</category>
+    <category>TerminalEmulator</category>
+  </categories>
+  <keywords>
+    <keyword>ssh</keyword>
+    <keyword>terminal</keyword>
+    <keyword>agent</keyword>
+    <keyword>session</keyword>
+  </keywords>
+  <provides>
+    <binary>drover</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Machines and their sessions on the left, the tabs and the terminal of a session on the right</caption>
+      <image type="source" width="1920" height="1400">https://raw.githubusercontent.com/e-xode/drover/main/docs/images/overview.png</image>
+    </screenshot>
+  </screenshots>
+</component>
