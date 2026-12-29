@@ -36,6 +36,12 @@ watch(
   }
 )
 
+watch(path, (value) => {
+  if (!value) {
+    picked.value = null
+  }
+})
+
 function forgetSecret() {
   asked.value = false
   filePassphrase.value = ''

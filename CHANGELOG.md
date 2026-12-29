@@ -6,6 +6,16 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-29
+
+### Fixed
+
+- On Android, adding a machine with a key file failed with « This file cannot be read. » once the
+  machine's identity was trusted: Drover forgot the chosen file when it left the form. The same
+  happened after going back a step, or after cancelling the removal of a machine.
+
+Not tried on a phone.
+
 ## [0.16.1] - 2026-12-29
 
 ### Fixed
