@@ -45,23 +45,20 @@ const RENAMING_PATIENCE: drover_core::data_folders::Patience =
     };
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn settle_data_folders<R: tauri::Runtime>(
-    context: &mut tauri::Context<R>,
-) -> Result<(), CoreError> {
+fn settle_data_folders<R: tauri::Runtime>(context: &mut tauri::Context<R>) {
     use drover_core::data_folders::{settle, Home, EARLIER_IDENTIFIER};
     let roots = [dirs::data_local_dir(), dirs::data_dir()];
     let settled = settle(
         roots.into_iter().flatten(),
         &context.config().identifier,
         RENAMING_PATIENCE,
-    )?;
+    );
     for remark in &settled.remarks {
         eprintln!("{remark}");
     }
     if settled.home == Home::Earlier {
         context.config_mut().identifier = EARLIER_IDENTIFIER.to_string();
     }
-    Ok(())
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -498,8 +495,7 @@ async fn terminal_close(drover: Shared<'_>, id: u64) -> Result<(), CoreError> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut context = tauri::generate_context!();
-    settle_data_folders(&mut context)
-        .expect("error while taking over the data of an earlier Drover");
+    settle_data_folders(&mut context);
     tauri::Builder::default()
         .plugin(
             tauri_plugin_opener::Builder::new()

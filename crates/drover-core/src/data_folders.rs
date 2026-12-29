@@ -1,4 +1,3 @@
-use crate::error::CoreError;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -101,29 +100,35 @@ fn pairs(roots: impl IntoIterator<Item = PathBuf>, identifier: &str) -> Vec<(Pat
 fn put_back(
     moved: &[&(PathBuf, PathBuf)],
     rename: &mut impl FnMut(&Path, &Path) -> io::Result<()>,
-) -> Result<(), CoreError> {
+    remarks: &mut Vec<String>,
+) {
     for (earlier, current) in moved.iter().rev() {
-        rename(current, earlier)?;
+        if let Err(err) = rename(current, earlier) {
+            remarks.push(format!(
+                "{} could not be put back to {} ({err})",
+                current.display(),
+                earlier.display()
+            ));
+        }
     }
-    Ok(())
 }
 
 fn settle_with(
     roots: impl IntoIterator<Item = PathBuf>,
     identifier: &str,
     mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
-) -> Result<Settled, CoreError> {
+) -> Settled {
     let mut remarks = Vec::new();
     if identifier == EARLIER_IDENTIFIER {
-        return Ok(Settled {
+        return Settled {
             home: Home::Current,
             remarks,
-        });
+        };
     }
     let pairs = pairs(roots, identifier);
-    let settled_before = pairs
-        .iter()
-        .any(|(_, current)| in_use(current).unwrap_or(false));
+    let keys_already_moved = pairs
+        .last()
+        .is_some_and(|(_, keys)| in_use(keys).unwrap_or(false));
     let mut moved = Vec::new();
     for pair in &pairs {
         let (earlier, current) = pair;
@@ -135,35 +140,35 @@ fn settle_with(
                 earlier.display(),
                 current.display()
             )),
-            Err(err) if settled_before => remarks.push(format!(
+            Err(err) if keys_already_moved => remarks.push(format!(
                 "{} could not be taken over ({err}): it is left as it is",
                 earlier.display()
             )),
             Err(err) => {
-                put_back(&moved, &mut rename)?;
+                put_back(&moved, &mut rename, &mut remarks);
                 remarks.push(format!(
                     "{} could not be renamed to {} ({err}): this run keeps the earlier folders, the next start tries again",
                     earlier.display(),
                     current.display()
                 ));
-                return Ok(Settled {
+                return Settled {
                     home: Home::Earlier,
                     remarks,
-                });
+                };
             }
         }
     }
-    Ok(Settled {
+    Settled {
         home: Home::Current,
         remarks,
-    })
+    }
 }
 
 pub fn settle(
     roots: impl IntoIterator<Item = PathBuf>,
     identifier: &str,
     patience: Patience,
-) -> Result<Settled, CoreError> {
+) -> Settled {
     settle_with(roots, identifier, |from, to| {
         insisting(patience, || fs::rename(from, to))
     })
@@ -191,7 +196,7 @@ mod tests {
     }
 
     fn settle_in(root: &Path) -> Settled {
-        settle([root.to_path_buf()], CURRENT, AT_ONCE).unwrap()
+        settle([root.to_path_buf()], CURRENT, AT_ONCE)
     }
 
     fn text(file: PathBuf) -> String {
@@ -306,8 +311,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let earlier = earlier_with(root.path(), &[("device_key", "sealed")]);
 
-        let settled =
-            settle_with([root.path().to_path_buf()], CURRENT, refusing(root.path())).unwrap();
+        let settled = settle_with([root.path().to_path_buf()], CURRENT, refusing(root.path()));
 
         assert_eq!(settled.home, Home::Earlier);
         assert_eq!(settled.remarks.len(), 1);
@@ -331,8 +335,7 @@ mod tests {
                 return Err(io::Error::new(ErrorKind::PermissionDenied, "held"));
             }
             fs::rename(from, to)
-        })
-        .unwrap();
+        });
 
         assert_eq!(settled.home, Home::Earlier);
         assert_eq!(renames, 3);
@@ -351,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn what_cannot_be_put_back_is_an_error() {
+    fn what_cannot_be_put_back_still_keeps_this_run_on_the_keys() {
         let local = tempfile::tempdir().unwrap();
         let roaming = tempfile::tempdir().unwrap();
         earlier_with(local.path(), &[("EBWebView/state", "hidden")]);
@@ -367,7 +370,12 @@ mod tests {
             fs::rename(from, to)
         });
 
-        assert!(settled.is_err());
+        assert_eq!(settled.home, Home::Earlier);
+        assert_eq!(settled.remarks.len(), 2);
+        assert_eq!(
+            text(roaming.path().join(EARLIER_IDENTIFIER).join("device_key")),
+            "sealed"
+        );
     }
 
     #[test]
@@ -379,11 +387,27 @@ mod tests {
         let leftover = earlier_with(local.path(), &[("EBWebView/state", "older")]);
         let roots = [local.path().to_path_buf(), roaming.path().to_path_buf()];
 
-        let settled = settle_with(roots, CURRENT, refusing(local.path())).unwrap();
+        let settled = settle_with(roots, CURRENT, refusing(local.path()));
 
         assert_eq!(settled.home, Home::Current);
         assert_eq!(settled.remarks.len(), 1);
         assert_eq!(text(leftover.join("EBWebView/state")), "older");
+    }
+
+    #[test]
+    fn a_moved_view_folder_does_not_make_a_run_leave_the_keys_behind() {
+        let local = tempfile::tempdir().unwrap();
+        let roaming = tempfile::tempdir().unwrap();
+        fs::create_dir(local.path().join(CURRENT)).unwrap();
+        fs::write(local.path().join(CURRENT).join("state"), "moved").unwrap();
+        let earlier = earlier_with(roaming.path(), &[("device_key", "sealed")]);
+        let roots = [local.path().to_path_buf(), roaming.path().to_path_buf()];
+
+        let settled = settle_with(roots, CURRENT, refusing(roaming.path()));
+
+        assert_eq!(settled.home, Home::Earlier);
+        assert_eq!(text(earlier.join("device_key")), "sealed");
+        assert!(!roaming.path().join(CURRENT).exists());
     }
 
     #[test]
@@ -398,7 +422,7 @@ mod tests {
             local.path().to_path_buf(),
         ];
 
-        let settled = settle(roots, CURRENT, AT_ONCE).unwrap();
+        let settled = settle(roots, CURRENT, AT_ONCE);
 
         assert_eq!(settled.home, Home::Current);
         assert!(settled.remarks.is_empty());
@@ -419,7 +443,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let earlier = earlier_with(root.path(), &[("device_key", "sealed")]);
 
-        let settled = settle([root.path().to_path_buf()], EARLIER_IDENTIFIER, AT_ONCE).unwrap();
+        let settled = settle([root.path().to_path_buf()], EARLIER_IDENTIFIER, AT_ONCE);
 
         assert_eq!(settled.home, Home::Current);
         assert_eq!(text(earlier.join("device_key")), "sealed");
