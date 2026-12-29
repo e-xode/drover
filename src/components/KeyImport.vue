@@ -21,12 +21,13 @@ const refusal = ref('')
 const busy = ref(false)
 const error = ref('')
 
+const confirms = computed(() => props.replacing && fleet.key.state !== 'unreadable')
 const mismatch = computed(() => repeat.value !== '' && repeat.value !== passphrase.value)
 const blocked = computed(
   () =>
     busy.value ||
     !path.value.trim() ||
-    (props.replacing && !confirmed.value) ||
+    (confirms.value && !confirmed.value) ||
     (fleet.key.needsPassphrase && (passphrase.value.length < MIN_PASSPHRASE || repeat.value !== passphrase.value))
 )
 
@@ -76,7 +77,8 @@ async function submit() {
       <p v-if="mismatch" class="error-text">{{ t('key.passphraseMismatch') }}</p>
     </template>
 
-    <label v-if="replacing" class="key-import__choice">
+    <p v-if="replacing && !confirms" class="muted">{{ t('key.overEntry') }}</p>
+    <label v-if="confirms" class="key-import__choice">
       <input v-model="confirmed" type="checkbox" />
       <span>{{ t('key.replaceConfirm') }}</span>
     </label>

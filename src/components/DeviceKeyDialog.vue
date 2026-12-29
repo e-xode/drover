@@ -13,7 +13,7 @@ const { t } = useI18n()
 const mode = ref('form')
 const settingUp = computed(() => fleet.key.state !== 'ready')
 const importing = computed(() => !settingUp.value && mode.value === 'import')
-const title = computed(() => (fleet.keyError ? 'key.dialogTitle' : keySetupTitle(fleet.key.state, mode.value)))
+const title = computed(() => keySetupTitle(fleet.key.state, mode.value, { keyError: fleet.keyError }))
 
 watch(settingUp, () => {
   mode.value = 'form'
@@ -33,7 +33,7 @@ onMounted(async () => {
 
 <template>
   <BaseDialog :title="t(title)" @close="emit('close')">
-    <KeySetup v-if="settingUp" v-model:mode="mode" />
+    <KeySetup v-if="settingUp" v-model:mode="mode" @cancel="emit('close')" />
     <KeyImport v-else-if="importing" replacing @done="mode = 'form'" @cancel="mode = 'form'" />
     <template v-else>
       <p>{{ t('key.dialogIntro') }}</p>

@@ -47,6 +47,14 @@
     }
   }
 
+  &__line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2 $space-3;
+  }
+
   &__hint {
     margin: $space-2 0 0;
     color: $color-text-muted;

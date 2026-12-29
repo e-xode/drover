@@ -3,7 +3,7 @@
 .key-setup {
   &__actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-flow: row-reverse wrap;
     gap: $space-2;
     margin-top: $space-3;
   }
@@ -45,12 +45,13 @@
     margin-top: $space-5;
   }
 
-  &--gate &__skip {
-    align-self: center;
-    min-height: $touch-target;
-  }
-
   &--gate &__hint {
     margin-top: $space-3;
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .key-setup__actions {
+    flex-flow: column nowrap;
   }
 }
