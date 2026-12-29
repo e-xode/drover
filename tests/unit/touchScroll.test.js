@@ -50,7 +50,7 @@ function setup({ mouse = 'none', buffer = 'normal', top = 0, bottom = 1000 } = {
     return count
   }
   const lines = () => terminal.scrollLines.mock.calls.reduce((sum, [rows]) => sum + rows, 0)
-  return { listeners, wheels, frames, terminal, scroll, touches, down, move, up, run, lines }
+  return { listeners, wheels, frames, terminal, scroll, touches, down, move, up, run, lines, clock }
 }
 
 describe('finger scrolling', () => {
@@ -127,6 +127,20 @@ describe('finger scrolling', () => {
     expect(count).toBeGreaterThan(5)
     expect(count).toBeLessThan(200)
     expect(frames.size).toBe(0)
+  })
+
+  it('travels no further than one short frame after the application was hidden', () => {
+    const { down, move, up, frames, clock, lines } = setup()
+    down(500)
+    move(460)
+    move(420)
+    const dragged = lines()
+    up()
+    const step = frames.values().next().value
+    frames.clear()
+    clock.time += 600000
+    step()
+    expect(lines() - dragged).toBeLessThan(20)
   })
 
   it('has no momentum after a slow drag or a finger that rested', () => {

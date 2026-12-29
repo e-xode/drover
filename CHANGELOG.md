@@ -86,7 +86,10 @@ All notable changes to Drover are documented here. The format follows
 - Tapping a key of the key bar or another tab while text was being composed lost that text: it is
   now sent first.
 
-Not tried on a phone.
+Not tried on a phone: the input line, the microphone, the keys, finger scrolling, the back button
+and the resize above the keyboard. They were tried with preview data in a headless browser; the
+Android code of the microphone and of the resize is only compiled by the build. Sending two lines
+as a paste then Enter was tried with Claude Code 2.1.358, not with OpenCode or another agent.
 
 ## [0.16.2] - 2026-12-29
 

@@ -5,6 +5,7 @@ import { backend } from '../backend'
 import { errorKey } from '../shared/errors'
 import { draftOf, keepDraft, typedText, withSpoken } from '../shared/prompt'
 import { createTapGuard } from '../shared/tapGuard'
+import { useChoice } from '../shared/useChoice'
 import { useHeld } from '../shared/useHeld'
 import { fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
@@ -36,24 +37,12 @@ const sendLabel = computed(() => t(props.waiting ? 'prompt.insert' : 'prompt.sen
 const { finger, keyboard } = useHeld()
 const guard = createTapGuard()
 const writing = ref(false)
-const choosing = ref(false)
 const stopping = ref(false)
 const stopRests = ref(false)
 let stopTimer = null
 const wantsChoice = computed(() => props.state === 'waiting' && !draft.value && !writing.value)
+const choosing = useChoice({ draftId: () => props.draftId, wanted: wantsChoice, finger, keyboard, swap: () => guard.swap() })
 const marked = computed(() => wantsChoice.value && !choosing.value)
-
-watch(
-  [wantsChoice, draft, finger, keyboard],
-  () => {
-    const held = finger.value || keyboard.value || Boolean(draft.value)
-    if (choosing.value !== wantsChoice.value && !held) {
-      choosing.value = wantsChoice.value
-      guard.swap()
-    }
-  },
-  { immediate: true }
-)
 
 watch(
   [() => props.state === 'working', finger],
@@ -64,6 +53,11 @@ watch(
     }
   },
   { immediate: true }
+)
+
+watch(
+  () => props.draftId,
+  () => (stopping.value = props.state === 'working')
 )
 
 watch(

@@ -5,7 +5,7 @@ import { errorKey, normalizeError } from '../../src/shared/errors'
 import { readHidden } from '../../src/shared/hidden'
 import { IMPORT_KEY } from '../../src/shared/keys'
 import { DEFAULT_NOTICES } from '../../src/shared/notices'
-import { createFleetActions } from '../../src/stores/fleet'
+import { createFleetActions, fleet } from '../../src/stores/fleet'
 
 function memory() {
   const values = new Map()
@@ -1114,7 +1114,7 @@ describe('a status report seen in a terminal', () => {
   it('reads the sessions of that machine at once, then at most once a second', async () => {
     vi.useFakeTimers()
     let time = 10000
-    const state = reactive({ machines: [{ id: 'm1' }], sessions: {}, status: {} })
+    const state = reactive({ ...fleet, machines: [{ id: 'm1' }], sessions: {}, windows: {}, status: { m1: { state: 'ok' } } })
     const sessionsList = vi.fn(async () => ({ sessions: [] }))
     const actions = createFleetActions({ sessionsList }, state, memory(), () => time)
     const listed = () => sessionsList.mock.calls.length
@@ -1136,6 +1136,14 @@ describe('a status report seen in a terminal', () => {
     expect([first, listed(), vi.getTimerCount()]).toEqual([1, 2, 0])
     actions.stateReported('gone')
     await pass(0)
+    expect(listed()).toBe(2)
+    vi.stubGlobal('document', { visibilityState: 'hidden' })
+    actions.stateReported('m1')
+    await pass(1000)
+    vi.unstubAllGlobals()
+    state.status.m1 = { state: 'error', error: { code: 'auth_failed' } }
+    actions.stateReported('m1')
+    await pass(1000)
     expect(listed()).toBe(2)
     vi.useRealTimers()
   })

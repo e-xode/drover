@@ -3,6 +3,7 @@ const ROWS_PER_REPORT = 3
 const SAMPLE_MS = 100
 const FLING_PX_PER_MS = 0.3
 const REST_PX_PER_MS = 0.05
+const FRAME_CAP_MS = 100
 const DECAY_MS = 325
 const LINE_DELTA = 1
 
@@ -66,7 +67,7 @@ export function createTouchScroll(
     function step() {
       frame = null
       const time = now()
-      const elapsed = time - last
+      const elapsed = Math.min(time - last, FRAME_CAP_MS)
       last = time
       const moved = !arrows() && travel(velocity * elapsed)
       velocity *= Math.exp(-elapsed / DECAY_MS)

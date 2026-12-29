@@ -85,7 +85,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     reportTimers[machineId] = setTimeout(() => {
       delete reportTimers[machineId]
       reportReads[machineId] = clock()
-      if (state.machines.some((machine) => machine.id === machineId)) {
+      const known = state.machines.some((machine) => machine.id === machineId)
+      if (known && !windowHidden() && asksAlone(machineId, clock())) {
         refreshSessions(machineId).catch((error) => console.error(error))
       }
     }, wait)
@@ -134,9 +135,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   function isDue(machineId, now) {
-    if (listing[machineId]) {
-      return false
-    }
+    return !listing[machineId] && asksAlone(machineId, now)
+  }
+
+  function asksAlone(machineId, now) {
     const status = state.status[machineId]
     return status?.state === 'ok' || (retriesAlone(status) && now >= (retries[machineId]?.from || 0))
   }
@@ -895,10 +897,14 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
 export const actions = createFleetActions()
 
+function windowHidden() {
+  return globalThis.document?.visibilityState === 'hidden'
+}
+
 export function startPolling() {
   stopPolling()
   pollTimer = setInterval(() => {
-    if (globalThis.document?.visibilityState !== 'hidden') {
+    if (!windowHidden()) {
       actions.pollOnce()
     }
   }, POLL_INTERVAL_MS)
