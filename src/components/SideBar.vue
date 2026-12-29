@@ -7,11 +7,13 @@ import { machineKeyNeed } from '../shared/keys'
 import { isOffline } from '../shared/link'
 import { suggestSessionName } from '../shared/names'
 import { moved } from '../shared/order'
+import { isQuiet } from '../shared/quiet'
 import { asideMark, machineFinished, machineState, sessionFinished, sessionState } from '../shared/states'
 import { useDragOrder } from '../shared/useDragOrder'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
+import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
 
 defineProps({
@@ -27,7 +29,7 @@ const settingsButton = ref(null)
 const MACHINES = 'machines'
 const SESSIONS = 'sessions:'
 const SHELF = ':hidden'
-const ASIDE_GUARD_MS = 500
+const REPEAT_GUARD_MS = 500
 const list = ref(null)
 let guardedUntil = 0
 const { drag, press, forgetDrag, filterClick } = useDragOrder(drop)
@@ -109,8 +111,12 @@ function asideLabel(row) {
   return t(row.aside ? 'sessions.unhide' : 'sessions.hide', { name: row.session.label })
 }
 
+function guardRepeatedClick(event) {
+  guardedUntil = event.timeStamp + REPEAT_GUARD_MS
+}
+
 async function setAside(event, machineId, session, aside) {
-  guardedUntil = event.timeStamp + ASIDE_GUARD_MS
+  guardRepeatedClick(event)
   if (aside) {
     actions.hide(machineId, session)
   } else {
@@ -329,6 +335,7 @@ function offlineLabel(machine) {
           <span v-else class="machine__title" :title="machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`" @pointerdown="press($event, MACHINES, machine.id)" @dblclick="startRename(machine.id)">
             <span class="machine__label">{{ machine.label }}</span>
             <span v-if="isCollapsed(machine.id) && isListed(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
+            <span v-if="isQuiet(fleet, machine.id)" class="machine__quiet" role="img" :aria-label="t('notices.quiet')" :title="t('notices.quiet')"><AppIcon name="quiet" /></span>
           </span>
           <button v-if="isLost(machine.id)" class="machine__offline" type="button" :title="offlineLabel(machine)" :aria-label="offlineLabel(machine)" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
             {{ t('machines.offline') }}
@@ -459,6 +466,8 @@ function offlineLabel(machine) {
         </ul>
       </section>
     </div>
+
+    <SessionNotice @click="guardRepeatedClick" @opened="emit('navigate')" />
 
     <footer class="sidebar__footer">
       <button class="button sidebar__add" type="button" @click="emit('add-machine')">

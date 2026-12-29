@@ -1,0 +1,104 @@
+@use '../styles/variables' as *;
+
+.session-notice {
+  flex: none;
+
+  &__box {
+    display: flex;
+    align-items: center;
+    margin: 0 $space-2 $space-2;
+    padding-right: $space-1;
+    border: 1px solid $color-border;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+
+    &:hover {
+      border-color: $color-text-muted;
+    }
+  }
+
+  &__open {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: $space-2;
+    min-width: 0;
+    min-height: $touch-target;
+    padding: $space-1 $space-2 $space-1 $space-3;
+    border: 0;
+    border-radius: $radius-small;
+    background: transparent;
+    text-align: left;
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+      outline-offset: 2px;
+    }
+  }
+
+  &__mark {
+    display: inline-flex;
+    flex: none;
+  }
+
+  &__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__what,
+  &__where {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__what--mixed {
+    white-space: normal;
+  }
+
+  &__where {
+    color: $color-text-muted;
+    font-size: $font-size-small;
+  }
+
+  &--line {
+    display: none;
+  }
+
+  &--line &__box {
+    margin: 0;
+    border: 0;
+    border-bottom: 1px solid $color-border;
+    border-radius: 0;
+  }
+
+  &--line &__open:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.session-notice-enter-active,
+.session-notice-leave-active {
+  transition: opacity $transition-fast;
+}
+
+.session-notice-enter-from,
+.session-notice-leave-to {
+  opacity: 0;
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .session-notice--line {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-notice-enter-active,
+  .session-notice-leave-active {
+    transition: none;
+  }
+}

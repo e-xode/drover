@@ -61,8 +61,8 @@ function rowState(fleet, machineId, session) {
   return isPeeked(fleet, machineId) ? sessionState(fleet, machineId, session) : reportedState(fleet, machineId, session)
 }
 
-export function movingStates(fleet) {
-  const shown = new Set()
+export function movingStates(fleet, noticed = null) {
+  const shown = new Set([noticed])
   for (const machine of fleet.machines) {
     const sessions = fleet.sessions[machine.id] || []
     sessions.filter((session) => isShown(fleet, machine.id, session)).forEach((session) => session.tabs.forEach((tab) => shown.add(tabState(fleet, machine.id, tab))))

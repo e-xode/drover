@@ -32,7 +32,9 @@ you add.
   last theme is also kept in the local storage of the application, to show it from start-up.
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
   the finished sessions you have already looked at and the names of the sessions you hid from the
-  column, in the local storage of the application (`drover.hidden`).
+  column, in the local storage of the application (`drover.hidden`). The states you want a notice
+  for (`drover.notices`) and the machines you muted (`drover.quiet`) are kept there too; the notices
+  themselves are made on the device, from the state of your sessions, and are not kept.
   Removing a machine, or changing its address or its account, erases the names hidden for it.
 
 Terminal content is kept in memory only, while it is displayed. On Android, Drover keeps all of
@@ -153,7 +155,10 @@ aux machines que vous ajoutez.
   démarrage.
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
   sessions terminées déjà consultées et le nom des sessions que vous avez masquées de la colonne,
-  dans le stockage local de l'application (`drover.hidden`). Retirer une machine, ou changer son
+  dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
+  avis (`drover.notices`) et les machines mises en silence (`drover.quiet`) y sont aussi gardés ;
+  les avis eux-mêmes sont faits sur l'appareil, d'après l'état de vos sessions, et ne sont pas
+  gardés. Retirer une machine, ou changer son
   adresse ou son compte, efface les noms masqués pour elle.
 
 Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage. Sur Android, Drover

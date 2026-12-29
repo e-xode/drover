@@ -7,7 +7,9 @@ import { IMPORT_KEY, keySource } from '../shared/keys'
 import { isSkipRemembered, readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
 import { retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
+import { arrivals, currentNotice, isSameTab, readNoticeSettings, standing, tabStamps, writeNoticeSettings } from '../shared/notices'
 import { inOrder } from '../shared/order'
+import { readQuiet, writeQuiet } from '../shared/quiet'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
@@ -38,7 +40,10 @@ export const fleet = reactive({
   seen: readSeen(),
   collapsed: readCollapsed(),
   hidden: readHidden(),
-  peeked: []
+  peeked: [],
+  quiet: readQuiet(),
+  noticeSettings: readNoticeSettings(),
+  notices: []
 })
 
 let pollTimer = null
@@ -50,6 +55,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   const listingNext = {}
   const reconnecting = {}
   const installing = {}
+  const stamps = {}
 
   function placed(machineId, sessions) {
     const names = pendingOrder[machineId]
@@ -125,7 +131,59 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       }
       forgetSeen(machineId, sessions)
       forgetHidden(machineId, sessions)
+      announce(machineId, sessions)
     }
+  }
+
+  function announce(machineId, sessions) {
+    const arrived = arrivals(stamps[machineId], machineId, sessions)
+    stamps[machineId] = tabStamps(sessions)
+    if (standing(state, arrived).length > 0) {
+      state.notices = standing(state, [...state.notices.filter((item) => !arrived.some((other) => isSameTab(item, other))), ...arrived])
+    }
+  }
+
+  function dropNotices(machineId, session) {
+    const others = state.notices.filter((item) => item.machineId !== machineId || item.session !== session)
+    if (others.length < state.notices.length) {
+      state.notices = others
+    }
+  }
+
+  function closeNotice() {
+    state.notices = []
+  }
+
+  function openNotice() {
+    const target = currentNotice(state)?.target
+    closeNotice()
+    if (!target) {
+      return false
+    }
+    fold(target.machineId, false)
+    select(target.machineId, target.session)
+    selectTab(target.machineId, target.session, target.tmuxName)
+    return true
+  }
+
+  function setNotices(change) {
+    state.noticeSettings = { ...state.noticeSettings, ...change }
+    writeNoticeSettings(state.noticeSettings, storage)
+  }
+
+  function setQuiet(machineId, quiet) {
+    if (state.quiet.includes(machineId) === quiet) {
+      return
+    }
+    const others = state.quiet.filter((id) => id !== machineId)
+    state.quiet = quiet ? [...others, machineId] : others
+    writeQuiet(state.quiet, storage)
+  }
+
+  function renameStamps(machineId, session, name) {
+    const before = `drv_${session}_`
+    const renamed = [...(stamps[machineId] || [])].map(([tab, stamp]) => [tab.startsWith(before) ? `drv_${name}_${tab.slice(before.length)}` : tab, stamp])
+    stamps[machineId] = new Map(renamed)
   }
 
   function keepSeen(kept) {
@@ -444,6 +502,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     delete retries[machineId]
     keepSeen((key) => !key.startsWith(seenKey(machineId, '')))
     forgetHiddenOf(machineId)
+    setQuiet(machineId, false)
+    delete stamps[machineId]
     reconcileSelection()
   }
 
@@ -530,6 +590,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
       delete state.sessions[machine.id]
+      delete stamps[machine.id]
       forgetHiddenOf(machine.id)
     }
     if (!moved && hostKey && hostKey !== machine.hostKey) {
@@ -655,6 +716,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     renameSeen(machineId, session, name)
     renameHidden(machineId, session, name)
+    renameStamps(machineId, session, name)
     const previousKey = selectionKey(machineId, session)
     const activeTab = state.activeTab[previousKey]
     if (activeTab) {
@@ -675,6 +737,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function select(machineId, session) {
     state.selection = { machineId, session }
+    dropNotices(machineId, session)
     reconcileSelection()
   }
 
@@ -764,6 +827,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     hide,
     unhide,
     peek,
+    openNotice,
+    closeNotice,
+    setNotices,
+    setQuiet,
     addSession,
     addTab,
     renameTab,

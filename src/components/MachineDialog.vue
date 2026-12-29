@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
 import { isKeySelectionComplete, isLastUseOfKey, keyStanding, needsDeviceKey, newKeySelection } from '../shared/keys'
+import { isQuiet } from '../shared/quiet'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AgentHooks from './AgentHooks.vue'
@@ -29,6 +30,7 @@ const form = reactive({
   user: props.machine?.user || ''
 })
 const selection = ref(newKeySelection(props.machine?.key))
+const quiet = ref(editing && isQuiet(fleet, props.machine.id))
 const step = ref('form')
 const probe = ref(null)
 const pasted = ref('')
@@ -189,6 +191,9 @@ async function save(withEngine = false) {
 
 function submit() {
   const warned = windows.value === 'announced'
+  if (editing) {
+    actions.setQuiet(current.value.id, quiet.value)
+  }
   return run(async () => {
     probe.value = null
     windowsServer.value = null
@@ -314,6 +319,13 @@ function remove() {
           <span>{{ t('key.dropConfirm') }}</span>
         </label>
       </fieldset>
+      <div v-if="editing" class="field">
+        <span class="field__label">{{ t('settings.families.notifications') }}</span>
+        <div class="choices" role="group" :aria-label="t('settings.families.notifications')">
+          <button v-for="muted in [false, true]" :key="muted" class="choice" type="button" :disabled="busy" :aria-pressed="quiet === muted" @click="quiet = muted">{{ t(muted ? 'machines.quiet' : 'machines.notify') }}</button>
+        </div>
+        <span v-if="quiet" class="field__hint">{{ t('machines.quietHint') }}</span>
+      </div>
       <AgentHooks v-if="editing && status?.state === 'ok'" :machine-id="current.id" />
       <p v-if="windows" class="machine-dialog__notice" role="alert">
         {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}

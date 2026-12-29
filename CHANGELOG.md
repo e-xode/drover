@@ -6,6 +6,32 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A notice when a session needs you and is not on screen.** When a session starts waiting for
+  you, fails or finishes, one notice shows its state, its name and its machine, and for a wait what
+  it waits for (permission, answer, sign-in). It never shows anything of the terminal.
+  - It sits in the sidebar, above "Add a machine", and covers no terminal. On a phone, where the
+    sidebar is hidden, it is a line under the tabs; the terminal gives it that line while it is
+    there, so the program in it is resized when it comes and when it goes.
+  - A click opens the session on the tab concerned and unfolds its machine; the cross closes the
+    notice. It leaves by itself after 8 seconds, 5 for a session that finished, and at once when
+    its state no longer holds. The state mark stays in the sidebar.
+  - One notice at a time: several sessions are counted in it, and the click opens the most urgent
+    (failed, then waiting, then finished).
+  - No notice for the session on screen, for a hidden session, for a machine that does not answer,
+    when Drover starts or when a list is read again without a change.
+  - Settings, "Notifications": each of the three states has its switch, and the notices as a whole.
+    The window of a machine can mute it; a muted machine has a mark after its name. These choices
+    are kept on this device, not in `config.json`.
+  - "System notification" is listed there as coming soon and cannot be turned on yet: Drover shows
+    nothing outside its window, and nothing while it is minimised or closed. It makes no sound.
+  - Nothing new runs at rest: a notice comes from the list Drover already reads every 5 seconds,
+    and one timer runs only while a notice is shown.
+  - Notices follow the states, so an agent that reports none causes none. Tried with preview data
+    in a headless browser only: not with a real agent, nor on Windows, in the Linux application or
+    on Android.
+
 ## [0.16.0] - 2026-12-29
 
 ### Changed

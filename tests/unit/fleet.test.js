@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { errorKey, normalizeError } from '../../src/shared/errors'
 import { readHidden } from '../../src/shared/hidden'
+import { DEFAULT_NOTICES } from '../../src/shared/notices'
 import { createFleetActions } from '../../src/stores/fleet'
 
 function memory() {
@@ -28,7 +29,10 @@ function setup(search = '', storage = undefined) {
     activeTab: {},
     seen: {},
     hidden: readHidden(storage),
-    peeked: []
+    peeked: [],
+    quiet: [],
+    noticeSettings: DEFAULT_NOTICES,
+    notices: []
   })
   const api = createMockBackend(search)
   return { state, api, actions: createFleetActions(api, state, storage) }

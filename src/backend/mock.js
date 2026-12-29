@@ -84,6 +84,21 @@ function finished(item) {
   return item.state?.name === 'working' ? inState('done', '', FINISHED_SINCE, item) : { ...item }
 }
 
+const NOTICED_SINCE = 4000
+
+function noticed(params) {
+  const steps = (params.get('notice') || '').split(',').filter(Boolean)
+  return steps.map((step, index) => {
+    const [session, name, kind, read] = step.split(':')
+    return { session, name, kind, read: Number(read) || 2, since: NOTICED_SINCE + index }
+  })
+}
+
+function withNotices(steps, read, session) {
+  const last = steps.filter((step) => step.session === session.name && step.read <= read).pop()
+  return last ? { ...session, tabs: session.tabs.map((item, index) => (index === 0 ? inState(last.name, last.kind, last.since, item) : item)) } : session
+}
+
 const LANGUAGES = ['auto', 'en', 'fr']
 const LOST_AFTER_MS = 600
 const LOST_LISTINGS = 3
@@ -165,6 +180,7 @@ export function createMockBackend(search) {
   const latency = Number(params.get('latency') || 0)
   const tested = new Map()
   const reads = new Map()
+  const notices = noticed(params)
 
   if (params.has('states') && machines.length) {
     everyState(machines, sessions)
@@ -563,7 +579,7 @@ export function createMockBackend(search) {
       reads.set(machineId, (reads.get(machineId) || 0) + 1)
       const read = params.has('finish') && reads.get(machineId) > 1 ? finished : (item) => ({ ...item })
       return {
-        sessions: (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map(read) })),
+        sessions: (sessions[machineId] || []).map((session) => withNotices(notices, reads.get(machineId), { ...session, tabs: session.tabs.map(read) })),
         engine: code ? { code, message: code } : null,
         outdated: isOutdated(host),
         windowsBuild: host.startsWith('windows') ? 26100 : null

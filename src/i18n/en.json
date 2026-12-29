@@ -14,7 +14,9 @@
     "remove": "Remove",
     "confirm": "Confirm",
     "save": "Save",
-    "done": "Done"
+    "done": "Done",
+    "yes": "Yes",
+    "no": "No"
   },
   "key": {
     "createIntro": "Drover creates an SSH key for this device. The private part never leaves it.",
@@ -168,7 +170,10 @@
     "fix": "Fix the connection",
     "offline": "offline",
     "offlineRetry": "{label} is offline: retry the connection",
-    "slow": "slow to answer"
+    "slow": "slow to answer",
+    "notify": "Notify",
+    "quiet": "Mute",
+    "quietHint": "The state marks stay in the sidebar. No notice for the sessions of this machine."
   },
   "hooks": {
     "open": "States of Copilot and Grok",
@@ -222,6 +227,30 @@
       "auth": "Waiting for you to sign in"
     }
   },
+  "notices": {
+    "one": {
+      "waiting": "{name} is waiting for you",
+      "failed": "{name} failed",
+      "done": "{name} finished"
+    },
+    "many": {
+      "waiting": "{count} sessions are waiting for you",
+      "failed": "{count} sessions failed",
+      "done": "{count} sessions finished"
+    },
+    "counted": {
+      "waiting": "{count} waiting",
+      "failed": "{count} failed",
+      "done": "{count} finished"
+    },
+    "kinds": {
+      "permission": "permission",
+      "question": "answer",
+      "auth": "sign-in"
+    },
+    "close": "Close the notice",
+    "quiet": "Muted: no notice from this machine"
+  },
   "kinds": {
     "claude": "Claude",
     "opencode": "OpenCode",
@@ -265,6 +294,7 @@
     "families": {
       "general": "General",
       "appearance": "Appearance",
+      "notifications": "Notifications",
       "keyboard": "Keyboard",
       "deviceKey": "Drover's key",
       "about": "About"
@@ -374,6 +404,19 @@
       "backspace": "Backspace",
       "esc": "Esc",
       "enter": "Enter"
+    },
+    "notices": {
+      "when": "Notify me when a session",
+      "states": {
+        "waiting": "Waits for you",
+        "failed": "Failed",
+        "done": "Finished"
+      },
+      "how": "How",
+      "inside": "Notice in Drover",
+      "insideHint": "When the session is not on screen.",
+      "system": "System notification",
+      "later": "Coming soon"
     }
   },
   "about": {

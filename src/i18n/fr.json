@@ -14,7 +14,9 @@
     "remove": "Retirer",
     "confirm": "Confirmer",
     "save": "Enregistrer",
-    "done": "Terminé"
+    "done": "Terminé",
+    "yes": "Oui",
+    "no": "Non"
   },
   "key": {
     "createIntro": "Drover crée une clé SSH propre à cet appareil. La partie privée n’en sort pas.",
@@ -168,7 +170,10 @@
     "fix": "Corriger la connexion",
     "offline": "hors ligne",
     "offlineRetry": "{label} est hors ligne : réessayer la connexion",
-    "slow": "lente à répondre"
+    "slow": "lente à répondre",
+    "notify": "Prévenir",
+    "quiet": "Silence",
+    "quietHint": "Les marques d'état restent dans la colonne. Aucun avis pour les sessions de cette machine."
   },
   "hooks": {
     "open": "États de Copilot et Grok",
@@ -222,6 +227,30 @@
       "auth": "Attend que vous vous connectiez"
     }
   },
+  "notices": {
+    "one": {
+      "waiting": "{name} vous attend",
+      "failed": "{name} a échoué",
+      "done": "{name} a terminé"
+    },
+    "many": {
+      "waiting": "{count} sessions vous attendent",
+      "failed": "{count} sessions ont échoué",
+      "done": "{count} sessions ont terminé"
+    },
+    "counted": {
+      "waiting": "{count} en attente",
+      "failed": "{count} échec | {count} échecs",
+      "done": "{count} terminée | {count} terminées"
+    },
+    "kinds": {
+      "permission": "autorisation",
+      "question": "réponse",
+      "auth": "connexion"
+    },
+    "close": "Fermer l'avis",
+    "quiet": "En silence : aucun avis de cette machine"
+  },
   "kinds": {
     "claude": "Claude",
     "opencode": "OpenCode",
@@ -265,6 +294,7 @@
     "families": {
       "general": "Général",
       "appearance": "Apparence",
+      "notifications": "Notifications",
       "keyboard": "Clavier",
       "deviceKey": "Clé de Drover",
       "about": "À propos"
@@ -374,6 +404,19 @@
       "backspace": "Retour arr.",
       "esc": "Échap",
       "enter": "Entrée"
+    },
+    "notices": {
+      "when": "Prévenir quand une session",
+      "states": {
+        "waiting": "Vous attend",
+        "failed": "A échoué",
+        "done": "A terminé"
+      },
+      "how": "Comment",
+      "inside": "Avis dans Drover",
+      "insideHint": "Quand la session n'est pas à l'écran.",
+      "system": "Notification du système",
+      "later": "Bientôt"
     }
   },
   "about": {

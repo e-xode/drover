@@ -6,6 +6,7 @@ import { resolveLocale } from '../i18n'
 import { PROJECT_LINKS, PUBLISHER_LINK, VERSION, addressOf } from '../shared/about'
 import { errorKey } from '../shared/errors'
 import { everyMachineHasItsKey, keyStanding } from '../shared/keys'
+import { NOTICE_STATES } from '../shared/notices'
 import { neighbour } from '../shared/roving'
 import { NAMED_KEYS, shortcutsFor } from '../shared/shortcuts'
 import { actions, fleet } from '../stores/fleet'
@@ -15,7 +16,7 @@ import LicencesDialog from './LicencesDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ThemeChooser from './ThemeChooser.vue'
 
-const FAMILIES = ['general', 'appearance', 'keyboard', 'deviceKey', 'about']
+const FAMILIES = ['general', 'appearance', 'notifications', 'keyboard', 'deviceKey', 'about']
 const LINK_GROUPS = [
   { name: 'project', links: PROJECT_LINKS },
   { name: 'publisher', links: [PUBLISHER_LINK] }
@@ -65,6 +66,7 @@ const systemLanguage = computed(() => t(`settings.languageInText.${resolveLocale
 const summaries = computed(() => ({
   general: t(`settings.languages.${fleet.settings.language}`),
   appearance: t(`settings.theme.names.${fleet.appearance.name}`),
+  notifications: '',
   keyboard: '',
   deviceKey: KEY_SUMMARIES[standing.value] ? t(KEY_SUMMARIES[standing.value]) : '',
   about: VERSION
@@ -156,6 +158,11 @@ async function openLink(name) {
   }
 }
 
+function toggleState(name) {
+  const { states } = fleet.noticeSettings
+  actions.setNotices({ states: NOTICE_STATES.filter((item) => states.includes(item) !== (item === name)) })
+}
+
 async function choose(language) {
   if (busy.value || language === fleet.settings.language) {
     return
@@ -215,11 +222,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <div id="settings-page" class="settings__page scroll-edge" role="tabpanel" :aria-labelledby="`settings-family-${family}`">
           <section v-if="family === 'general'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.language') }}</h3>
-            <div class="settings__choices" role="group" :aria-label="t('settings.language')">
+            <div class="choices" role="group" :aria-label="t('settings.language')">
               <button
                 v-for="language in LANGUAGES"
                 :key="language"
-                class="settings__choice"
+                class="choice"
                 type="button"
                 :aria-pressed="language === fleet.settings.language"
                 @click="choose(language)"
@@ -234,6 +241,32 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             <h3 class="settings__label">{{ t('settings.theme.label') }}</h3>
             <ThemeChooser @edit="emit('edit-colours')" />
           </section>
+          <template v-else-if="family === 'notifications'">
+            <section class="settings__field">
+              <h3 class="settings__label">{{ t('settings.notices.when') }}</h3>
+              <div class="choices" role="group" :aria-label="t('settings.notices.when')">
+                <button v-for="name in NOTICE_STATES" :key="name" class="choice" type="button" :disabled="!fleet.noticeSettings.shown" :aria-pressed="fleet.noticeSettings.states.includes(name)" @click="toggleState(name)">
+                  <span class="settings__state" :class="`settings__state--${name}`"><AppIcon :name="name" /></span>
+                  {{ t(`settings.notices.states.${name}`) }}
+                </button>
+              </div>
+            </section>
+            <section class="settings__field">
+              <h3 class="settings__label">{{ t('settings.notices.how') }}</h3>
+              <div class="settings__line settings__line--ruled">
+                <span class="settings__what">{{ t('settings.notices.inside') }}<span class="settings__about">{{ t('settings.notices.insideHint') }}</span></span>
+                <span class="choices" role="group" :aria-label="t('settings.notices.inside')">
+                  <button v-for="on in [true, false]" :key="on" class="choice" type="button" :aria-pressed="fleet.noticeSettings.shown === on" @click="actions.setNotices({ shown: on })">{{ t(on ? 'common.yes' : 'common.no') }}</button>
+                </span>
+              </div>
+              <div class="settings__line settings__line--ruled settings__line--later">
+                <span class="settings__what">{{ t('settings.notices.system') }}<span class="settings__about">{{ t('settings.notices.later') }}</span></span>
+                <span class="choices" role="group" :aria-label="`${t('settings.notices.system')}, ${t('settings.notices.later')}`">
+                  <button v-for="on in [true, false]" :key="on" class="choice" type="button" disabled :aria-pressed="!on">{{ t(on ? 'common.yes' : 'common.no') }}</button>
+                </span>
+              </div>
+            </section>
+          </template>
           <section v-else-if="family === 'keyboard'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.shortcuts') }}</h3>
             <ul class="settings__keys">

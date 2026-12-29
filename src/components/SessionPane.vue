@@ -11,6 +11,7 @@ import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
 import KeyBar from './KeyBar.vue'
+import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
 
 const props = defineProps({
@@ -169,6 +170,8 @@ async function stop(tab) {
         <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
       </div>
     </header>
+
+    <SessionNotice v-if="visible" line />
 
     <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
 
