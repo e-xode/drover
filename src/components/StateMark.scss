@@ -1,35 +1,138 @@
+@use 'sass:list';
 @use '../styles/variables' as *;
+
+$strokes: (
+  waiting: (
+    wait,
+    $color-warning,
+    (0 0.45, 0.45 0.35, 0.8 0.2)
+  ),
+  failed: (
+    fail,
+    $color-danger,
+    (0 0.75, 0.75 0.15, 0.9 0.1)
+  )
+);
+
+$arrival: (
+  1: 0 0.15,
+  2: 0.15 0.2,
+  3: 0.35 0.32,
+  4: 0.67 0.33
+);
+
+@function span($stroke) {
+  @return $state-draw * list.nth($stroke, 2) linear $state-draw * list.nth($stroke, 1);
+}
 
 .state-mark {
   display: inline-flex;
   flex: none;
   color: $color-text-muted;
 
-  &--working,
   &--done {
     color: $color-text;
   }
 
-  &--waiting {
-    color: $color-warning;
-  }
-
-  &--failed,
   &--failedSeen {
     color: $color-danger;
   }
+
+  &--arriving {
+    color: $color-text-muted;
+  }
+
+  &--arriving :deep(.app-icon__ink) {
+    color: $color-text;
+  }
+
+  @each $index, $stroke in $arrival {
+    &--arriving :deep(.app-icon__ink--#{$index}) {
+      animation: state-mark-arrival $state-arrival * list.nth($stroke, 2) linear $state-arrival * list.nth($stroke, 1) both;
+    }
+  }
+
+  &--working :deep(.app-icon__lit) {
+    color: $color-text;
+    transition: opacity $state-fade linear;
+  }
 }
 
-:root[data-step='1'] .state-mark--working :deep(.app-icon__part--2),
-:root[data-step='1'] .state-mark--working :deep(.app-icon__part--3),
-:root[data-step='2'] .state-mark--working :deep(.app-icon__part--3) {
-  opacity: 0;
+:root[data-step='1'] .state-mark--working :deep(.app-icon__lit--1),
+:root[data-step='2'] .state-mark--working :deep(.app-icon__lit--1),
+:root[data-step='2'] .state-mark--working :deep(.app-icon__lit--2),
+:root[data-step='3'] .state-mark--working :deep(.app-icon__lit),
+:root[data-step='4'] .state-mark--working :deep(.app-icon__lit--2),
+:root[data-step='4'] .state-mark--working :deep(.app-icon__lit--3),
+:root[data-step='5'] .state-mark--working :deep(.app-icon__lit--3) {
+  opacity: 1;
 }
 
-:root[data-wait='up'] .state-mark--waiting :deep(.app-icon__full) {
-  transform: translateY($state-lift);
+@each $name, $stroke in $strokes {
+  $attribute: list.nth($stroke, 1);
+  $spans: list.nth($stroke, 3);
+
+  .state-mark--#{$name} :deep(.app-icon__ink),
+  .state-mark--#{$name} :deep(.app-icon__spot) {
+    color: list.nth($stroke, 2);
+  }
+
+  @each $index in (1, 2) {
+    :root[data-#{$attribute}] .state-mark--#{$name} :deep(.app-icon__ink--#{$index}) {
+      transition: stroke-dashoffset span(list.nth($spans, $index));
+    }
+  }
+
+  :root[data-#{$attribute}] .state-mark--#{$name} :deep(.app-icon__spot) {
+    transition: opacity span(list.nth($spans, 3));
+  }
+
+  :root[data-#{$attribute}='draw'] .state-mark--#{$name} :deep(.app-icon__ink) {
+    stroke-dashoffset: $ink-drawn;
+  }
+
+  :root[data-#{$attribute}='erase'] .state-mark--#{$name} :deep(.app-icon__ink) {
+    stroke-dashoffset: $ink-erased;
+  }
+
+  :root[data-#{$attribute}='draw'] .state-mark--#{$name} :deep(.app-icon__spot) {
+    opacity: 1;
+  }
 }
 
-:root[data-fail='dim'] .state-mark--failed {
-  opacity: $opacity-dim;
+@keyframes state-mark-arrival {
+  from {
+    stroke-dashoffset: $ink-hidden;
+  }
+
+  to {
+    stroke-dashoffset: $ink-drawn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state-mark--arriving {
+    color: $color-text;
+  }
+
+  .state-mark--arriving :deep(.app-icon__ink) {
+    animation: none;
+  }
+
+  .state-mark--working :deep(.app-icon__lit) {
+    opacity: 1;
+    transition: none;
+  }
+
+  .state-mark--waiting :deep(.app-icon__ink),
+  .state-mark--failed :deep(.app-icon__ink) {
+    stroke-dashoffset: $ink-drawn;
+    transition: none;
+  }
+
+  .state-mark--waiting :deep(.app-icon__spot),
+  .state-mark--failed :deep(.app-icon__spot) {
+    opacity: 1;
+    transition: none;
+  }
 }

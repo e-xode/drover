@@ -1,3 +1,9 @@
+const STONES = ['M3.5 12.7a4.5 1.8 0 1 0 9 0a4.5 1.8 0 1 0-9 0', 'M5 8.8a3 1.5 0 1 0 6 0a3 1.5 0 1 0-6 0']
+const TOP_STONE = 'M6.1 3.5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0'
+const ALERT = ['M8.3 2.4c3.5 0 5.9 2.2 5.9 5.3c0 3.4-2.7 5.9-6.3 5.9c-3.6 0-6.1-2.1-6.1-5.2c0-3.6 2.9-6 6.5-6z', 'M8 5.4v3.2']
+const ALERT_DOT = 'M8 10.9h.01'
+const SPROUT = ['M4.5 14.2h7', 'M8 14.2V8', 'M8 9.6C8 7 6 5.4 2.8 5.4C2.8 8 4.8 9.6 8 9.6z', 'M8 8C8 4.6 10 2.4 13.4 2.4C13.4 5.8 11.4 8 8 8z']
+
 export const PATHS = {
   chevron: 'M4 6l4 4 4-4',
   plus: 'M8 3v10M3 8h10',
@@ -14,13 +20,24 @@ export const PATHS = {
   hide: 'M2 6.2c1.5 2.7 3.5 4 6 4s4.5-1.3 6-4M3.9 9l-1.4 1.9M8 10.2v2.3M12.1 9l1.4 1.9',
   show: 'M2.2 8c1.5-2.6 3.4-3.9 5.8-3.9s4.3 1.3 5.8 3.9c-1.5 2.6-3.4 3.9-5.8 3.9S3.7 10.6 2.2 8zM6.3 8a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0',
   collapse: 'M6 2.5V6H2.5M10 2.5V6h3.5M6 13.5V10H2.5M10 13.5V10h3.5',
-  waiting: 'M3.5 12.7a4.5 1.8 0 1 0 9 0a4.5 1.8 0 1 0-9 0M5 8.8a3 1.5 0 1 0 6 0a3 1.5 0 1 0-6 0',
-  done: 'M8 14.2V8M8 9.6C8 7 6 5.4 2.8 5.4C2.8 8 4.8 9.6 8 9.6zM8 8C8 4.6 10 2.4 13.4 2.4C13.4 5.8 11.4 8 8 8zM4.5 14.2h7',
-  failed: 'M8.3 2.4c3.5 0 5.9 2.2 5.9 5.3c0 3.4-2.7 5.9-6.3 5.9c-3.6 0-6.1-2.1-6.1-5.2c0-3.6 2.9-6 6.5-6zM8 5.4v3.2M8 10.9h.01'
+  waiting: STONES.join(''),
+  done: SPROUT.join(''),
+  failed: [...ALERT, ALERT_DOT].join('')
 }
 
 export const FILLED = {
-  waiting: 'M6.1 3.5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0'
+  waiting: TOP_STONE
+}
+
+export const INKS = {
+  waiting: STONES,
+  failed: ALERT,
+  done: SPROUT
+}
+
+export const SPOTS = {
+  waiting: TOP_STONE,
+  failed: ALERT_DOT
 }
 
 const PEBBLES = [
@@ -34,6 +51,10 @@ function line(top) {
 }
 
 const MARK = ['M3.5 3h.6a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-.6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', line(3), line(6.7), line(10.4)]
+
+export const LIT = {
+  working: PEBBLES
+}
 
 export const PARTS = {
   working: PEBBLES,
