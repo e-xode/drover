@@ -6,6 +6,10 @@
   display: flex;
   gap: $space-2;
 
+  &--frozen {
+    opacity: $opacity-dragged;
+  }
+
   &__button {
     display: inline-flex;
     flex: none;

@@ -17,7 +17,10 @@ All notable changes to Drover are documented here. The format follows
   that way on screen (hidden target, lines a program broke itself, a name in another alphabet), a
   dialog shows it in full, with its host, before it opens; for broken lines it also offers the
   address of the touched line alone, since the join can be wrong. Other schemes, user names in
-  an address and invisible characters are refused. Drover may therefore ask the system to open any
+  an address and invisible characters are refused. An address with concealed text, or text of the
+  colour of its background, is shown in that dialog first; so is every address of a tab where a
+  program changed the terminal's colours, and one longer than the rows Drover joins. The dialog's
+  buttons ignore a tap for half a second. Drover may therefore ask the system to open any
   `http` or `https` address, where it could only open the pages of its « About » page. Tried with
   preview data in a headless Chromium: not on Windows, in the Linux application, on a phone, nor with
   the system browser of any of them.
@@ -31,11 +34,14 @@ All notable changes to Drover are documented here. The format follows
   of the terminal. Tapping it opens no keyboard.
   - A dictated text is put into the terminal of the tab where you tapped the mic, without Enter. You
     no longer read it over in a field first: it reaches the machine at once, and the program acts on
-    it when you press ↵. If that tab waits for your answer or has lost its connection, the text is
-    kept and put in afterwards; a line says so. A prompt that ignores pasted text and that the agent
+    it when you press ↵. If that tab waits for your answer, has lost its connection or, for an
+    agent that reports states, if they cannot be read, the text is kept and put in afterwards; a
+    line says so. A prompt that ignores pasted text and that the agent
     has not reported still loses it.
   - While an agent works, a stop button sits beside the mic. While it waits for you, the mic is
-    hidden and a row under the terminal holds 1, 2, 3, ↑, ↓, ↵ and Esc.
+    hidden and a row under the terminal holds 1, 2, 3, ↑, ↓, ↵ and Esc. The mic first stays where
+    it was, inactive, until your finger is up and half a second more, so that a tap meant for it
+    does not reach the question.
   - The button of the other keys moved to the right of the tab bar.
   - Tried with preview data and screens captured from Claude Code 2.1.358 and OpenCode 2.6.7 in a
     headless Chromium with emulated touch: not on a phone, not with the Android speech service, not

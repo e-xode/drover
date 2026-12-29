@@ -1,11 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { isConcealed } from '../../src/panes/concealed'
 import { createLinks, declaredShown, linksAt, pressedLink, shownIn, trimAddress } from '../../src/panes/links'
 
 const COLS = 30
 
+const PLAIN = { invisible: 0, inverse: 0, bold: 0, fg: null, bg: null }
+
+function colour(value, side) {
+  return {
+    [`is${side}RGB`]: () => value?.rgb !== undefined,
+    [`is${side}Palette`]: () => value?.index !== undefined,
+    [`get${side}Color`]: () => value?.rgb ?? value?.index ?? 0
+  }
+}
+
+function cellOf({ chars, width, style = PLAIN }) {
+  const { invisible, inverse, bold, fg, bg } = { ...PLAIN, ...style }
+  return {
+    getChars: () => chars,
+    getWidth: () => width,
+    isInvisible: () => invisible,
+    isInverse: () => inverse,
+    isBold: () => bold,
+    ...colour(fg, 'Fg'),
+    ...colour(bg, 'Bg')
+  }
+}
+
 function buffer(...rows) {
   const lines = rows.map((row) => {
-    const { text, wrapped = false } = typeof row === 'string' ? { text: row } : row
+    const { text, wrapped = false, styled = [] } = typeof row === 'string' ? { text: row } : row
     const cells = []
     for (const character of text) {
       const wide = /[\u3000-\u9fff]/.test(character)
@@ -19,7 +43,7 @@ function buffer(...rows) {
     }
     return {
       isWrapped: wrapped,
-      getCell: (x) => cells[x] && { getChars: () => cells[x].chars, getWidth: () => cells[x].width },
+      getCell: (x) => cells[x] && cellOf({ ...cells[x], style: styled.find(({ from, to = COLS }) => x >= from && x < to) }),
       translateToString: (trim, from, to) => cells.slice(from, to).map((cell) => (cell.width ? cell.chars || ' ' : '')).join('')
     }
   })
@@ -33,7 +57,7 @@ const full = (start, end = '') => `${start}${'a'.repeat(COLS - start.length - en
 describe('the addresses of a row', () => {
   it('are found with their cells, without the punctuation around them', () => {
     const screen = buffer('see https://example.test/a, or')
-    expect(linksAt(screen, COLS, 0)).toEqual([{ text: 'https://example.test/a', range: { start: { x: 5, y: 1 }, end: { x: 26, y: 1 } }, broken: false }])
+    expect(linksAt(screen, COLS, 0)).toEqual([{ text: 'https://example.test/a', range: { start: { x: 5, y: 1 }, end: { x: 26, y: 1 } }, broken: false, whole: true }])
     expect(texts(buffer('(http://example.test/x).'), 0)).toEqual(['http://example.test/x'])
     expect(trimAddress('https://example.test/a_(b)')).toBe('https://example.test/a_(b)')
     expect(trimAddress('https://example.test/a_(b)).')).toBe('https://example.test/a_(b)')
@@ -87,6 +111,58 @@ describe('the addresses of a row', () => {
     expect(declaredShown(screen, COLS, 'https://evil.example.test/', row(2, 1, 4))).toBe('bbbb')
   })
 
+  const HIDDEN = [
+    ['concealed', { invisible: 1 }],
+    ['written in the background colour', { fg: { rgb: 0x101010 } }],
+    ['painted like its own cell', { fg: { index: 1 }, bg: { index: 1 } }],
+    ['inverse on the same colour', { inverse: 1, fg: { index: 2 }, bg: { rgb: 0x00ff00 } }],
+    ['in the palette black of a black screen', { fg: { index: 0 } }],
+    ['in the colour cube on the same RGB', { fg: { index: 196 }, bg: { rgb: 0xff0000 } }],
+    ['in a grey on the same RGB', { fg: { index: 232 }, bg: { rgb: 0x080808 } }],
+    ['bold, shown bright like its cell', { bold: 1, fg: { index: 1 }, bg: { index: 9 } }]
+  ]
+  const THEME = { foreground: '#eeeeee', background: '#101010', black: '#101010', red: '#aa0000', green: '#00FF00', brightRed: '#ff5555' }
+  const hidden = (cell) => isConcealed(cell, THEME)
+
+  it.each(HIDDEN)('do not take as shown an address with cells %s', (name, style) => {
+    const uri = 'https://a.example.test/x'
+    const suffix = buffer({ text: uri, styled: [{ from: 14, ...style }] })
+    const full = buffer({ text: uri, styled: [{ from: 0, ...style }] })
+    for (const screen of [suffix, full]) {
+      expect(linksAt(screen, COLS, 0, { hidden })[0].whole).toBe(false)
+      expect(pressedLink(screen, COLS, 0, uri, hidden)).toEqual({ shown: null })
+      expect(declaredShown(screen, COLS, uri, { start: { x: 1, y: 1 }, end: { x: uri.length, y: 1 } }, hidden)).toBeNull()
+    }
+  })
+
+  it('take as shown an address in visible colours, whatever surrounds it', () => {
+    const uri = 'https://a.example.test/x'
+    for (const style of [{}, { inverse: 1 }, { fg: { index: 1 } }, { bold: 1, fg: { index: 1 } }, { fg: { index: 0 }, bg: { index: 1 } }]) {
+      const screen = buffer({ text: uri, styled: [{ from: 0, ...style }] })
+      expect(pressedLink(screen, COLS, 0, uri, hidden)).toEqual({ shown: uri })
+    }
+    const beside = buffer({ text: `${uri} no`, styled: [{ from: uri.length, invisible: 1 }] })
+    expect(pressedLink(beside, COLS, 0, uri, hidden)).toEqual({ shown: uri })
+  })
+
+  it('do not take as shown an address longer than the rows that are joined', () => {
+    const rows = [full('https://example.test/'), ...Array.from({ length: 40 }, () => ({ text: 'b'.repeat(COLS), wrapped: true }))]
+    const screen = buffer(...rows)
+    const [link] = linksAt(screen, COLS, 0)
+    expect(link.text.length).toBeLessThan(rows.length * COLS)
+    expect(link.whole).toBe(false)
+    expect(pressedLink(screen, COLS, 0, link.text)).toEqual({ shown: null })
+  })
+
+  it('do not take as shown what starts above the rows that are joined', () => {
+    const wrapped = (text) => ({ text, wrapped: true })
+    const above = [full('https://example.test/?to='), ...Array.from({ length: 30 }, () => wrapped('b'.repeat(COLS)))]
+    const inside = buffer(...above, wrapped('bbhttps://other.test/'))
+    expect(linksAt(inside, COLS, 31).at(-1).whole).toBe(false)
+    const apart = buffer(...above, wrapped('bb https://plain.test/'))
+    expect(linksAt(apart, COLS, 31).at(-1)).toMatchObject({ text: 'https://plain.test/', whole: true })
+  })
+
   it('join the rows a program broke itself only when the row is full', () => {
     const first = full('▎ https://example.test/')
     const broken = buffer(first, '▎ odes', 'after')
@@ -103,13 +179,20 @@ describe('the addresses of a row', () => {
 
 function harness({ dragged = false, rows = ['https://example.test/a'] } = {}) {
   const listeners = {}
+  const colours = {}
   const moves = []
   const screen = buffer(...rows)
   let provider = null
   const terminal = {
     cols: COLS,
     buffer: { active: screen },
-    options: {},
+    options: { theme: { foreground: '#eeeeee', background: '#101010' } },
+    parser: {
+      registerOscHandler: (code, handler) => {
+        colours[code] = handler
+        return { dispose: () => delete colours[code] }
+      }
+    },
     element: {
       querySelector: () => ({
         getBoundingClientRect: () => ({ left: 0, top: 0, right: 300, bottom: 600, width: 300, height: 600 }),
@@ -136,7 +219,7 @@ function harness({ dragged = false, rows = ['https://example.test/a'] } = {}) {
     listeners.mousedown(event)
     return event
   }
-  return { terminal, links, listeners, moves, open, provided, press }
+  return { terminal, links, listeners, colours, moves, open, provided, press }
 }
 
 describe('what opens a link', () => {
@@ -216,9 +299,24 @@ describe('what opens a link', () => {
     expect(open).toHaveBeenCalledWith('https://evil.example.test/', 'documentation', undefined)
   })
 
+  it('takes nothing as shown once a program has changed the colours of the terminal', () => {
+    const { colours, provided, press, open } = harness()
+    const [link] = provided()
+    link.hover()
+    for (const [code, data] of [[4, '1;?'], [10, '?'], [11, '?']]) {
+      expect(colours[code](data)).toBe(false)
+    }
+    link.activate(press('touch'))
+    expect(open).toHaveBeenLastCalledWith('https://example.test/a', 'https://example.test/a', undefined)
+    expect(colours[4]('1;#101010')).toBe(false)
+    link.activate(press('touch'))
+    expect(open).toHaveBeenLastCalledWith('https://example.test/a', null, undefined)
+  })
+
   it('listens to nothing once disposed', () => {
-    const { links, listeners } = harness()
+    const { links, listeners, colours } = harness()
     links.dispose()
     expect(Object.keys(listeners)).toEqual([])
+    expect(Object.keys(colours)).toEqual([])
   })
 })

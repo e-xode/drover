@@ -1,16 +1,28 @@
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { errorKey } from './errors'
 import { draftOf, keepDraft, typedText, withSpoken } from './prompt'
 
-export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, report }) {
+export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, status, report }) {
   const listening = ref(false)
   const delivering = new Set()
+  const unread = reactive(new Set())
+
+  function takes(tab) {
+    const stale = Boolean(tab.state) && status()?.state !== 'ok'
+    return Boolean(panes()[tab.tmuxName]?.attached) && tab.state?.name !== 'waiting' && !stale
+  }
 
   const ready = computed(() =>
     tabs()
-      .filter((tab) => draftOf(idOf(tab.tmuxName)) && panes()[tab.tmuxName]?.attached && tab.state?.name !== 'waiting')
+      .filter((tab) => draftOf(idOf(tab.tmuxName)) && takes(tab))
       .map((tab) => tab.tmuxName)
   )
+
+  function keeps(tmuxName) {
+    const tab = tabs().find((item) => item.tmuxName === tmuxName)
+    const id = idOf(tmuxName)
+    return Boolean(tab && draftOf(id)) && (!takes(tab) || unread.has(id))
+  }
 
   async function deliver(tmuxName) {
     const id = idOf(tmuxName)
@@ -18,11 +30,15 @@ export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, repo
       return
     }
     delivering.add(id)
+    unread.delete(id)
     const pane = panes()[tmuxName]
+    const reported = Boolean(tabs().find((item) => item.tmuxName === tmuxName)?.state)
     const held = await readHold(tmuxName)
     delivering.delete(id)
     const text = typedText(draftOf(id))
-    if (held !== 'waiting' && text && pane?.insert?.(text)) {
+    if (held === 'unread' && reported) {
+      unread.add(id)
+    } else if (held !== 'waiting' && text && pane?.insert?.(text)) {
       keepDraft(id, '')
     }
   }
@@ -48,6 +64,8 @@ export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, repo
     { immediate: true }
   )
 
+  watch(status, () => ready.value.filter((name) => unread.has(idOf(name))).forEach(deliver))
+
   watch(
     () => ({ key: scope(), names: tabs().map((tab) => tab.tmuxName) }),
     (now, before) => {
@@ -57,5 +75,5 @@ export function useDictation({ dictate, readHold, panes, scope, tabs, idOf, repo
     }
   )
 
-  return { listening, listen }
+  return { listening, listen, keeps }
 }

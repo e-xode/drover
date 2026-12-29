@@ -10,7 +10,7 @@ import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
 import { tabLabel } from '../shared/names'
-import { draftId, draftOf, holdReason, keepDraft } from '../shared/prompt'
+import { draftId, holdReason, keepDraft } from '../shared/prompt'
 import { within } from '../shared/within'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
@@ -216,19 +216,22 @@ function report(key) {
 const controls = useAgentControls({
   tabId: () => tabId(props.activeTab),
   state: () => lineState(activeItem.value),
-  send: sendKey
+  send: sendKey,
+  spot: () => activePane.value?.spot
 })
-const { waiting: asks, answering, marked, stopping, stopRests } = controls
-const { listening, listen } = useDictation({
+const { waiting: asks, answering, marked, lingering, stopping, stopRests } = controls
+const { listening, listen, keeps } = useDictation({
   dictate: () => backend.dictate(fleet.settings.language),
   readHold,
   panes: () => panes.value,
   scope: () => `${props.machine.id}/${props.session.name}`,
   tabs: () => props.session.tabs,
   idOf: tabId,
+  status: () => fleet.status[props.machine.id],
   report
 })
-const kept = computed(() => Boolean(draftOf(tabId(props.activeTab))) && (asks.value || activePane.value?.attached === false))
+const spot = computed(() => lingering.value?.spot || activePane.value?.spot)
+const kept = computed(() => keeps(props.activeTab))
 
 async function stop(tab) {
   closing.value = true
@@ -319,11 +322,12 @@ async function stop(tab) {
         />
       </div>
       <PromptSpot
-        v-if="activePane?.spot"
-        :spot="activePane.spot"
-        :mic="dictates && !asks"
+        v-if="spot"
+        :spot="spot"
+        :mic="dictates && (!asks || Boolean(lingering))"
         :listening="listening"
-        :stop="stopping"
+        :frozen="Boolean(lingering)"
+        :stop="lingering ? lingering.stop : stopping"
         :stop-rests="stopRests"
         @dictate="listen(activeTab)"
         @stop="controls.stop"

@@ -38,7 +38,8 @@ you add.
   Removing a machine, or changing its address or its account, erases the names hidden for it.
 
 Terminal content is kept in memory only, while it is displayed; so is a dictated text that cannot
-be inserted yet (the tab waits for your answer, or its connection is down), until it is. On Android,
+be inserted yet (the tab waits for your answer, its connection is down, or the states of its agent
+cannot be read), until it is. On Android,
 Drover keeps all of this out of the system backup and out of a transfer to another device.
 
 ## What is sent, and to whom
@@ -73,8 +74,10 @@ A web link written in a terminal, by a program you run, opens in your browser on
 Ctrl+click it (on a touch screen, tap it). It may be any `http` or `https` address, as that program
 wrote it, parameters included: the site receives it as from any link you follow. Drover shows you the
 full address and its host first whenever it is not written that way on screen (a link whose target is
-hidden, an address the program broke over several lines, a name in another alphabet), and refuses other schemes, a user
-name in the address and invisible characters. Drover itself requests nothing from that address.
+hidden, an address the program broke over several lines or partly concealed, a name in another
+alphabet, and any link of a tab where a program changed the terminal's colours), and refuses other
+schemes, a user name in the address and invisible characters. Drover itself requests nothing from
+that address.
 
 On Android, the microphone shown on the agent's prompt opens the speech service of your phone, only
 when you tap it. That service records what you say and may send the audio to its publisher, under its

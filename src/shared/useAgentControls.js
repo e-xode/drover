@@ -2,10 +2,11 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { createTapGuard } from './tapGuard'
 import { useChoice } from './useChoice'
 import { useHeld } from './useHeld'
+import { useLingering } from './useLingering'
 
 const STOP_REST_MS = 1000
 
-export function useAgentControls({ tabId, state, send }) {
+export function useAgentControls({ tabId, state, send, spot }) {
   const { finger, keyboard } = useHeld()
   const guard = createTapGuard()
   const stopping = ref(false)
@@ -14,6 +15,12 @@ export function useAgentControls({ tabId, state, send }) {
   const waiting = computed(() => state() === 'waiting')
   const answering = useChoice({ draftId: tabId, wanted: waiting, finger, keyboard, swap: () => guard.swap() })
   const marked = computed(() => waiting.value && !answering.value)
+  const lingering = useLingering({
+    key: tabId,
+    state,
+    finger,
+    snapshot: (was) => (spot() ? { spot: spot(), stop: was === 'working' } : null)
+  })
 
   watch(
     [() => state() === 'working', finger],
@@ -35,7 +42,7 @@ export function useAgentControls({ tabId, state, send }) {
   }
 
   function stop() {
-    if (!guard.accepts()) {
+    if (waiting.value || !guard.accepts()) {
       return
     }
     send('\x1b')
@@ -45,5 +52,5 @@ export function useAgentControls({ tabId, state, send }) {
 
   onBeforeUnmount(() => clearTimeout(stopTimer))
 
-  return { waiting, answering, marked, stopping, stopRests, press, stop }
+  return { waiting, answering, marked, lingering, stopping, stopRests, press, stop }
 }

@@ -6,6 +6,7 @@ defineProps({
   spot: { type: Object, required: true },
   mic: { type: Boolean, default: false },
   listening: { type: Boolean, default: false },
+  frozen: { type: Boolean, default: false },
   stop: { type: Boolean, default: false },
   stopRests: { type: Boolean, default: false }
 })
@@ -14,8 +15,8 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="prompt-spot" :style="{ top: `${spot.top}px`, right: `${spot.right}px` }">
-    <button v-if="stop" class="prompt-spot__button prompt-spot__stop" type="button" :disabled="stopRests" :title="t('prompt.stop')" :aria-label="t('prompt.stop')" @mousedown.prevent @click="emit('stop')">
+  <div class="prompt-spot" :class="{ 'prompt-spot--frozen': frozen }" :style="{ top: `${spot.top}px`, right: `${spot.right}px` }">
+    <button v-if="stop" class="prompt-spot__button prompt-spot__stop" type="button" :disabled="frozen || stopRests" :title="t('prompt.stop')" :aria-label="t('prompt.stop')" @mousedown.prevent @click="emit('stop')">
       <AppIcon name="stop" />
     </button>
     <button
@@ -23,7 +24,7 @@ const { t } = useI18n()
       class="prompt-spot__button prompt-spot__mic"
       :class="{ 'prompt-spot__mic--listening': listening }"
       type="button"
-      :disabled="listening"
+      :disabled="frozen || listening"
       :title="t('prompt.dictate')"
       :aria-label="t('prompt.dictate')"
       @mousedown.prevent

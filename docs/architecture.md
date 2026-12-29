@@ -571,7 +571,11 @@ control, bidirectional and invisible characters and long addresses, and only the
 is opened. An address the terminal wrapped itself is the text of its cells and opens directly. When it is not
 (hidden target, rows joined across a line break, punycode),
 `LinkDialog.vue` shows it with its host before anything opens. Rows joined across a line break are
-a guess, so the dialog then also offers the address of the tapped line alone. The system browser is opened by the
+a guess, so the dialog then also offers the address of the tapped line alone. An address also goes
+through the dialog when a cell of it is concealed or has the colour of its background
+(`src/panes/concealed.js`, from the theme's colours), when a program has set a colour of the tab's
+terminal (the cells can then no longer be compared), or when it is longer than the rows that are
+joined; the dialog's buttons ignore a tap for half a second. The system browser is opened by the
 opener plugin, whose capability allows `http://*` and `https://*`: that check of the interface is
 what narrows it.
 

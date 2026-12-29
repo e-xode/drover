@@ -23,6 +23,7 @@ async function settle() {
 }
 
 function setup({ query = '', hushes = true, readHold } = {}) {
+  const listing = ref({ state: 'ok' })
   const page = fakePage()
   vi.stubGlobal('document', page)
   const backend = createMockBackend(query)
@@ -48,10 +49,11 @@ function setup({ query = '', hushes = true, readHold } = {}) {
       scope: () => session.name,
       tabs: () => session.tabs,
       idOf: (name) => draftId('m1', name),
+      status: () => listing.value,
       report: (key) => reports.push(key)
     })
   )
-  return { page, backend, pane, session, inserted, reports, dictation, panes, scope }
+  return { page, backend, pane, session, listing, inserted, reports, dictation, panes, scope }
 }
 
 afterEach(() => {
@@ -120,6 +122,49 @@ describe('a dictation from the mic on the prompt', () => {
     await dictation.listen('tab-1')
     await settle()
     expect(inserted).toEqual([SPOKEN])
+  })
+
+  it('is kept for a tab that has reported a state when the states cannot be read, then inserted', async () => {
+    const answers = ['unread', '']
+    const { session, listing, inserted, dictation } = setup({ readHold: async () => answers.shift() })
+    session.tabs[0].state = { name: 'working' }
+    await dictation.listen('tab-1')
+    await settle()
+    expect(inserted).toEqual([])
+    expect(draftOf(ID)).toBe(SPOKEN)
+    expect(dictation.keeps('tab-1')).toBe(true)
+    listing.value = { state: 'ok' }
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+    expect(dictation.keeps('tab-1')).toBe(false)
+  })
+
+  it('waits without asking while the listing of such a tab fails', async () => {
+    const readHold = vi.fn(async () => '')
+    const { session, listing, inserted, dictation } = setup({ readHold })
+    session.tabs[0].state = { name: 'working' }
+    listing.value = { state: 'error' }
+    await dictation.listen('tab-1')
+    await settle()
+    expect(readHold).not.toHaveBeenCalled()
+    expect(dictation.keeps('tab-1')).toBe(true)
+    listing.value = { state: 'ok' }
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+  })
+
+  it('asks again only when a new listing comes', async () => {
+    const readHold = vi.fn(async () => 'unread')
+    const { session, listing, inserted, dictation } = setup({ readHold })
+    session.tabs[0].state = { name: 'done' }
+    await dictation.listen('tab-1')
+    await settle()
+    await settle()
+    expect(readHold).toHaveBeenCalledTimes(1)
+    listing.value = { state: 'ok' }
+    await settle()
+    expect(readHold).toHaveBeenCalledTimes(2)
+    expect(inserted).toEqual([])
   })
 
   it('is forgotten with its tab', async () => {
