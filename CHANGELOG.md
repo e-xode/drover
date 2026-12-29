@@ -16,6 +16,10 @@ All notable changes to Drover are documented here. The format follows
   answer.
   If the choice was already forgotten, the screen shows one last time. Not tried on a phone.
 
+- **The mic is there on a Windows machine.** Claude Code draws its prompt as `>` there, which
+  Drover did not take for a prompt, so no mic was placed. Tried with a copy of that screen in a
+  unit test, not from a phone on a Windows machine.
+
 ### Removed
 
 - **The ten-minute pause after three refused connections.** It gave no countdown, did not count the
@@ -47,12 +51,6 @@ All notable changes to Drover are documented here. The format follows
   - Tried with preview data in a headless Chromium with emulated touch, the phone's side imitated.
     Not tried on a phone: neither the recording, the permission dialog, pauses and punctuation, nor
     the speech window it falls back to.
-
-### Fixed
-
-- **The mic is there on a Windows machine.** Claude Code draws its prompt as `>` there, which
-  Drover did not take for a prompt, so no mic was placed. Tried with a copy of that screen in a
-  unit test, not from a phone on a Windows machine.
 
 ## [0.18.1] - 2026-12-29
 
