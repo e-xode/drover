@@ -21,6 +21,10 @@ export function tabState(fleet, machineId, tab) {
   return seen ? ONCE_SEEN[name] : name
 }
 
+export function arrivesDone(name, before) {
+  return name === 'done' && Boolean(before) && before !== 'done'
+}
+
 export function stateShape(name) {
   return SHAPES[name] || name
 }

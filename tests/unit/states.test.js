@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { readSeen, seenKey } from '../../src/shared/seen'
-import { machineState, mostUrgent, movingStates, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
+import { arrivesDone, machineState, mostUrgent, movingStates, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
 import { createFleetActions } from '../../src/stores/fleet'
 
 function memory() {
@@ -299,5 +299,22 @@ describe('the language of the interface', () => {
     const { state, actions } = await setup('lang=fr')
     await expect(actions.setLanguage('de')).rejects.toMatchObject({ code: 'invalid_input' })
     expect(state.settings.language).toBe('fr')
+  })
+
+  it('draws the finished mark only when the state arrives on a mark already shown', () => {
+    expect(arrivesDone('done', 'working')).toBe(true)
+    expect(arrivesDone('done', 'waiting')).toBe(true)
+    expect(arrivesDone('done', 'seen')).toBe(true)
+    expect(arrivesDone('done', undefined)).toBe(false)
+    expect(arrivesDone('done', 'done')).toBe(false)
+    expect(arrivesDone('seen', 'done')).toBe(false)
+    expect(arrivesDone('working', 'done')).toBe(false)
+  })
+
+  it('previews a working tab that finishes at the second reading of its machine', async () => {
+    const api = createMockBackend('states&finish')
+    const names = async () => (await api.sessionsList('m8')).sessions.flatMap((session) => session.tabs.map((tab) => tab.state?.name))
+    expect(await names()).toEqual(['working', 'done'])
+    expect(await names()).toEqual(['done', 'done'])
   })
 })

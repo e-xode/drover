@@ -29,7 +29,7 @@ describe('the one timer of the window', () => {
     one()
     one()
     expect(pulse.isRunning()).toBe(true)
-    vi.advanceTimersByTime(5000)
+    vi.advanceTimersByTime(500)
     expect(root.dataset.step).toBe('2')
     other()
     expect(pulse.isRunning()).toBe(false)
@@ -37,24 +37,24 @@ describe('the one timer of the window', () => {
     expect(root.dataset).toEqual({})
   })
 
-  it('rests whole for five seconds, then goes down to one stone and back', () => {
+  it('lights the stones first in, first out, then rests grey', () => {
     const { pulse, root } = setup()
     pulse.claim('working')
     const seen = []
-    for (let elapsed = 0; elapsed < 10000; elapsed += 1250) {
-      seen.push(root.dataset.step ?? 'whole')
-      vi.advanceTimersByTime(1250)
+    for (let elapsed = 0; elapsed < 5000; elapsed += 500) {
+      seen.push(root.dataset.step ?? 'rest')
+      vi.advanceTimersByTime(500)
     }
-    expect(seen).toEqual(['whole', 'whole', 'whole', 'whole', '2', '1', '1', '2'])
-    expect(root.dataset.step).toBeUndefined()
+    expect(seen).toEqual(['1', '2', '3', '3', '3', '4', '5', 'rest', 'rest', 'rest'])
+    expect(root.dataset.step).toBe('1')
   })
 
-  it('wakes four times per cycle for any number of working marks', () => {
+  it('wakes six times per cycle for any number of working marks', () => {
     const { pulse, setTimer } = setup()
     Array.from({ length: 6 }, () => pulse.claim('working'))
     setTimer.mockClear()
-    vi.advanceTimersByTime(10000)
-    expect(setTimer).toHaveBeenCalledTimes(4)
+    vi.advanceTimersByTime(5000)
+    expect(setTimer).toHaveBeenCalledTimes(6)
   })
 
   it('keeps a single timer for every kind of mark', () => {
@@ -65,30 +65,37 @@ describe('the one timer of the window', () => {
     pulse.claim('loading')
     expect(vi.getTimerCount()).toBe(1)
     expect(pulse.tracks()).toEqual(['working', 'waiting', 'failed', 'loading'])
-    vi.advanceTimersByTime(2700)
+    vi.advanceTimersByTime(2900)
     expect(vi.getTimerCount()).toBe(1)
-    expect(root.dataset).toEqual({ wait: 'up', fail: 'dim', load: '3' })
+    expect(root.dataset).toEqual({ step: '4', wait: 'erase', fail: 'erase', load: '3' })
   })
 
-  it('lifts the stone of a waiting mark briefly every three seconds', () => {
-    const { pulse, root } = setup()
-    pulse.claim('waiting')
-    vi.advanceTimersByTime(2599)
-    expect(root.dataset.wait).toBeUndefined()
+  it.each([
+    ['waiting', 'wait'],
+    ['failed', 'fail']
+  ])('draws a %s mark, erases it from where it began, rests grey and starts again', (name, attribute) => {
+    const { pulse, root, setTimer } = setup()
+    pulse.claim(name)
+    expect(root.dataset[attribute]).toBe('draw')
+    vi.advanceTimersByTime(2799)
+    expect(root.dataset[attribute]).toBe('draw')
     vi.advanceTimersByTime(1)
-    expect(root.dataset.wait).toBe('up')
-    vi.advanceTimersByTime(400)
-    expect(root.dataset.wait).toBeUndefined()
-    vi.advanceTimersByTime(2600)
-    expect(root.dataset.wait).toBe('up')
+    expect(root.dataset[attribute]).toBe('erase')
+    vi.advanceTimersByTime(1200)
+    expect(root.dataset[attribute]).toBeUndefined()
+    vi.advanceTimersByTime(1000)
+    expect(root.dataset[attribute]).toBe('draw')
+    setTimer.mockClear()
+    vi.advanceTimersByTime(5000)
+    expect(setTimer).toHaveBeenCalledTimes(3)
   })
 
-  it('stops when the window is hidden or motion is reduced, and starts again from rest', () => {
+  it('stops when the window is hidden or motion is reduced, and starts again from its first step', () => {
     const { pulse, root } = setup()
     pulse.claim('working')
     pulse.claim('failed')
-    vi.advanceTimersByTime(6100)
-    expect(root.dataset).toEqual({ step: '2', fail: 'dim' })
+    vi.advanceTimersByTime(3100)
+    expect(root.dataset).toEqual({ step: '5', fail: 'erase' })
     pulse.allow(false)
     expect(pulse.isRunning()).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
@@ -102,7 +109,7 @@ describe('the one timer of the window', () => {
     pulse.allow(true)
     expect(pulse.isRunning()).toBe(true)
     expect(vi.getTimerCount()).toBe(1)
-    expect(root.dataset).toEqual({})
+    expect(root.dataset).toEqual({ step: '1', fail: 'draw' })
   })
 
   it('names one attribute per track', () => {

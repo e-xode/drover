@@ -77,6 +77,12 @@ function only(name, count) {
   })
 }
 
+const FINISHED_SINCE = 3000
+
+function finished(item) {
+  return item.state?.name === 'working' ? inState('done', '', FINISHED_SINCE, item) : { ...item }
+}
+
 const LANGUAGES = ['auto', 'en', 'fr']
 const LOST_AFTER_MS = 600
 const LOST_LISTINGS = 3
@@ -151,6 +157,7 @@ export function createMockBackend(search) {
   let nextMachine = 10
   const latency = Number(params.get('latency') || 0)
   const tested = new Map()
+  const reads = new Map()
 
   if (params.has('states') && machines.length) {
     everyState(machines, sessions)
@@ -530,8 +537,10 @@ export function createMockBackend(search) {
         return fail('host_key_changed', 'the host key of the machine has changed (now SHA256:OtherOtherOtherOther)')
       }
       const code = engineState(host)
+      reads.set(machineId, (reads.get(machineId) || 0) + 1)
+      const read = params.has('finish') && reads.get(machineId) > 1 ? finished : (item) => ({ ...item })
       return {
-        sessions: (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map((item) => ({ ...item })) })),
+        sessions: (sessions[machineId] || []).map((session) => ({ ...session, tabs: session.tabs.map(read) })),
         engine: code ? { code, message: code } : null,
         outdated: isOutdated(host),
         windowsBuild: host.startsWith('windows') ? 26100 : null

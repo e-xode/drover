@@ -20,6 +20,21 @@
     stroke: none;
   }
 
+  &__ink {
+    stroke: currentColor;
+    stroke-dasharray: $ink-dash;
+    stroke-dashoffset: $ink-hidden;
+  }
+
+  &__spot {
+    stroke: currentColor;
+    opacity: 0;
+  }
+
+  &__spot#{&}__full {
+    stroke: none;
+  }
+
   &--grip {
     stroke-width: $icon-stroke-bold;
   }
