@@ -3,7 +3,7 @@ import { reactive } from 'vue'
 import { createMockBackend } from '../../src/backend/mock'
 import { readHidden } from '../../src/shared/hidden'
 import { readSeen, seenKey } from '../../src/shared/seen'
-import { arrivesDone, asideMark, machineState, mostUrgent, movingStates, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
+import { arrivesDone, asideMark, machineFinished, machineState, mostUrgent, movingStates, sessionFinished, sessionState, stateLabelKey, stateShape, tabState, waitingCount } from '../../src/shared/states'
 import { createFleetActions } from '../../src/stores/fleet'
 
 function memory() {
@@ -356,14 +356,33 @@ describe('the language of the interface', () => {
     expect(state.settings.language).toBe('fr')
   })
 
-  it('draws the finished mark only when the state arrives on a mark already shown', () => {
-    expect(arrivesDone('done', 'working')).toBe(true)
-    expect(arrivesDone('done', 'waiting')).toBe(true)
-    expect(arrivesDone('done', 'seen')).toBe(true)
-    expect(arrivesDone('done', undefined)).toBe(false)
-    expect(arrivesDone('done', 'done')).toBe(false)
-    expect(arrivesDone('seen', 'done')).toBe(false)
-    expect(arrivesDone('working', 'done')).toBe(false)
+  it('draws the finished mark only for a tab that was not finished at the last look', () => {
+    expect(arrivesDone('done', ['a@2'], [])).toBe(true)
+    expect(arrivesDone('seen', ['a@2'], ['a@1'])).toBe(true)
+    expect(arrivesDone('done', ['a@2', 'b@1'], ['b@1'])).toBe(true)
+    expect(arrivesDone('done', ['a@2'], ['a@2'])).toBe(false)
+    expect(arrivesDone('done', ['a@2'], ['a@2', 'b@1'])).toBe(false)
+    expect(arrivesDone('working', ['a@2'], [])).toBe(false)
+    expect(arrivesDone('waiting', ['a@2'], [])).toBe(false)
+  })
+
+  it('names the finished tabs of a line and of a machine, seen or not, the same after a failed tab is closed', async () => {
+    const { state, actions } = await setup()
+    const docs = sessionOf(state, 'm1', 'docs')
+    expect(sessionFinished(state, 'm1', docs)).toEqual(['drv_docs_claude_1@1004'])
+    actions.markSeen('m1', docs.tabs[0])
+    expect(sessionFinished(state, 'm1', docs)).toEqual(['drv_docs_claude_1@1004'])
+    const before = machineFinished(state, 'm1')
+    expect(before).toContain('drv_docs_claude_1@1004')
+    expect(machineState(state, 'm1')).toBe('failed')
+    const billing = sessionOf(state, 'm1', 'billing')
+    billing.tabs = billing.tabs.filter((tab) => tab.state?.name !== 'failed')
+    expect(machineState(state, 'm1')).not.toBe('failed')
+    expect(machineFinished(state, 'm1')).toEqual(before)
+    actions.hide('m1', 'docs')
+    expect(machineFinished(state, 'm1')).not.toContain('drv_docs_claude_1@1004')
+    state.status.m1 = { state: 'error', error: { code: 'unreachable' } }
+    expect(machineFinished(state, 'm1')).toEqual([])
   })
 
   it('previews a working tab that finishes at the second reading of its machine', async () => {
