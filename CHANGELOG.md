@@ -12,6 +12,9 @@ All notable changes to Drover are documented here. The format follows
 
 - **The Android package is in the release.** 0.16.0 was published without it: the check of its
   signature could not read what the signing tool now writes, and refused a package.
+  Not tried: the signing job with the release key before this release (it only runs on a version
+  tag; its new lines were tried with build-tools 37.0.0 and throw-away keys), and the package on
+  a phone or an emulator.
 
 ## [0.16.0] - 2026-12-29
 
