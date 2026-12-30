@@ -32,8 +32,8 @@ All notable changes to Drover are documented here. The format follows
   name.
 - Where the rights cannot be lowered, the request is refused and Drover says so.
 
-Tried by the Windows tests of the repository, on Windows Server 2022 and 2025 runners with User
-Account Control turned on in the registry for the test: a tab opened as a program at the PC opens
+Tried by the Windows tests of the repository, on Windows Server 2022 and 2025 runners, where User
+Account Control is on: a tab opened as a program at the PC opens
 it was used over SSH and had no administrator rights, on both. Nothing was tried on a real PC: no
 Windows 10 or 11, so neither the real pair of rights of a desktop session and an SSH one, nor
 PowerShell, the console host or the sign-in of Claude Code in a lowered SSH session, nor a session
