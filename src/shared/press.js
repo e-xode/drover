@@ -3,12 +3,19 @@ function over(element, { clientX, clientY }) {
   return clientX >= left && clientX <= right && clientY >= top && clientY <= bottom
 }
 
-export function createPress({ act, held = () => {}, released = () => {} }) {
+export const HOLD_MS = 1000
+
+export function createPress({ act, held = () => {}, released = () => {}, hold = null, ripe = () => {} }) {
   let finger = null
+  let timer = null
+  let matured = false
 
   const lifted = (event) => Array.from(event.changedTouches).find((touch) => touch.identifier === finger)
 
   function end() {
+    clearTimeout(timer)
+    matured = false
+    ripe(false)
     finger = null
     released()
   }
@@ -19,6 +26,12 @@ export function createPress({ act, held = () => {}, released = () => {} }) {
       if (finger === null) {
         finger = event.changedTouches[0].identifier
         held()
+        if (hold) {
+          timer = setTimeout(() => {
+            matured = true
+            ripe(true)
+          }, HOLD_MS)
+        }
       }
     },
     touchend(event) {
@@ -29,7 +42,11 @@ export function createPress({ act, held = () => {}, released = () => {} }) {
       }
       const target = event.currentTarget
       if (!target.disabled && over(target, touch)) {
-        act()
+        if (matured) {
+          hold()
+        } else {
+          act()
+        }
       }
       end()
     },

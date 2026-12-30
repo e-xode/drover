@@ -6,7 +6,13 @@ const SHOP = 'drv_boutique_claude_1'
 const SHELL = 'drv_boutique_bash_2'
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; wv)'
 const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64)'
-const DICTATION = { dictate: ['dictation_start'], dictationStop: ['dictation_stop'], dictationCancel: ['dictation_cancel'] }
+const DICTATION = {
+  dictate: ['dictation_start'],
+  dictationStop: ['dictation_stop'],
+  dictationCancel: ['dictation_cancel'],
+  keywordWatch: ['keyword_start'],
+  keywordStop: ['keyword_stop']
+}
 
 const CALLS = {
   openLink: ['https://example.test/'],
@@ -42,6 +48,8 @@ const CALLS = {
   dictate: ['en'],
   dictationStop: [],
   dictationCancel: [],
+  keywordWatch: ['ok majordome'],
+  keywordStop: [true],
   windowFullscreen: [true],
   engineInstall: ['m1'],
   engineUpdate: ['m1'],
@@ -148,7 +156,8 @@ describe('the demonstration stays on the device', () => {
     expect(Object.keys(CALLS).sort()).toEqual(Object.keys(backend).sort())
     for (const [name, args] of Object.entries(CALLS)) {
       const before = reached.length
-      const result = await Promise.resolve(backend[name](...args)).catch((error) => error)
+      const pending = Promise.resolve(backend[name](...args)).catch((error) => error)
+      const result = name === 'keywordWatch' ? null : await pending
       if (name === 'terminalOpen') {
         await result.write(new TextEncoder().encode('https://example.test/\r'))
         await result.resize(40, 24)

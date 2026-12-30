@@ -15,22 +15,33 @@ const props = defineProps({
   frozen: { type: Boolean, default: false },
   answering: { type: Boolean, default: false },
   marked: { type: Boolean, default: false },
-  keysOpen: { type: Boolean, default: false }
+  keysOpen: { type: Boolean, default: false },
+  awake: { type: Boolean, default: false },
+  holds: { type: Boolean, default: false }
 })
-const emit = defineEmits(['dictate', 'stop', 'send', 'keys', 'key'])
+const emit = defineEmits(['dictate', 'stop', 'send', 'keys', 'key', 'hold', 'sleep'])
 const { t } = useI18n()
-const { shown, mic, arrow } = useBarPresses({
+const { shown, mic, arrow, ripe } = useBarPresses({
   live: () => ({
     place: props.dictates && !props.answering,
     recording: props.recording,
     paired: props.paired || props.sendable,
-    arrow: props.sendable && !props.listening
+    arrow: props.sendable && !props.listening,
+    awake: props.awake,
+    holds: props.holds
   }),
   dictate: () => emit('dictate'),
   stop: () => emit('stop'),
-  send: () => emit('send')
+  send: () => emit('send'),
+  sleep: () => emit('sleep'),
+  hold: () => emit('hold')
 })
-const label = computed(() => t(shown.value.recording ? 'prompt.stop' : 'prompt.dictate'))
+const label = computed(() => {
+  if (shown.value.recording) {
+    return t('prompt.stop')
+  }
+  return t(shown.value.awake ? 'handsFree.stop' : 'prompt.dictate')
+})
 </script>
 
 <template>
@@ -50,9 +61,14 @@ const label = computed(() => t(shown.value.recording ? 'prompt.stop' : 'prompt.d
     <div v-if="shown.place" class="control-bar__voice">
       <button
         class="control-bar__button control-bar__mic"
-        :class="{ 'control-bar__mic--recording': shown.recording, 'control-bar__mic--quiet': shown.arrow }"
+        :class="{
+          'control-bar__mic--recording': shown.recording,
+          'control-bar__mic--quiet': shown.arrow,
+          'control-bar__mic--awake': shown.awake && !shown.recording,
+          'control-bar__mic--ripe': ripe
+        }"
         type="button"
-        :disabled="!shown.recording && (frozen || listening)"
+        :disabled="!shown.recording && !shown.awake && (frozen || listening)"
         :title="label"
         :aria-label="label"
         @touchstart="mic.touchstart"

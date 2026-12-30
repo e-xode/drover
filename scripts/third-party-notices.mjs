@@ -40,6 +40,13 @@ const BUNDLED_WITH_INSTALLERS = [
   { name: 'Microsoft Windows console host, conpty.dll and OpenConsole.exe of the package Microsoft.Windows.Console.ConPTY 1.25.261218001, unmodified and signed by Microsoft (carried by every package, installed on Windows machines only)', licence: 'MIT', source: 'https://github.com/microsoft/terminal and https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261218001', files: ['conpty'] },
   { name: 'Microsoft WebView2 loader (Windows)', licence: 'BSD-3-Clause', source: 'https://www.nuget.org/packages/Microsoft.Web.WebView2', files: ['webview2-loader'] },
   { name: 'NSIS (Windows installer)', licence: 'Zlib AND bzip2-1.0.6 AND CPL-1.0', source: 'https://nsis.sourceforge.io', files: ['nsis'] },
+  { name: 'Vosk 0.3.75 speech recognition library and its French model vosk-model-small-fr-0.22 (Android, keyword detector)', licence: 'Apache-2.0', source: 'https://github.com/alphacep/vosk-api and https://alphacephei.com/vosk/models', files: ['Apache-2.0'] },
+  { name: 'Kaldi (linked into Vosk, Android)', licence: 'Apache-2.0', source: 'https://github.com/alphacep/kaldi', files: ['Apache-2.0'] },
+  { name: 'OpenFst 1.8.0 (linked into Vosk, Android)', licence: 'Apache-2.0', source: 'https://github.com/alphacep/openfst', files: ['Apache-2.0'] },
+  { name: 'OpenBLAS 0.3.20 (linked into Vosk, Android)', licence: 'BSD-3-Clause', source: 'https://github.com/OpenMathLib/OpenBLAS', files: ['openblas'] },
+  { name: 'CLAPACK 3.2.1 (linked into Vosk, Android)', licence: 'BSD-3-Clause', source: 'https://github.com/alphacep/clapack', files: ['clapack'] },
+  { name: 'libf2c (linked into Vosk, Android)', licence: 'HPND', source: 'https://www.netlib.org/f2c', files: ['libf2c'] },
+  { name: 'Java Native Access 5.18.1 (Android, used by Vosk), taken under the Apache licence', licence: 'Apache-2.0', source: 'https://github.com/java-native-access/jna', files: ['Apache-2.0'] },
   { name: 'AndroidX, Material Components and Kotlin libraries (Android)', licence: 'Apache-2.0', source: 'https://maven.google.com and https://github.com/JetBrains/kotlin', files: ['Apache-2.0'] }
 ]
 

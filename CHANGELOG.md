@@ -6,6 +6,19 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Hands-free on one tab, on Android**: hold the mic of a Claude Code or OpenCode tab for a second
+  and confirm. Drover then waits for a keyword (« ok majordome » by default, or « ok capitaine », chosen in Settings),
+  recognised on the phone with a French model carried by the application. After the keyword and a
+  sound, speak: after 3 seconds of silence the words are sent to the agent, without a touch. Ending
+  with « annule » drops them; nothing is sent while the agent waits for an answer. Sounds say what
+  was heard, sent, dropped or not sent. The mode pauses while another tab is on screen and stops
+  when you leave Drover or after 30 minutes without the keyword. Anyone near the phone can trigger
+  it. The application is larger by about 50 MB.
+
+Not tried on a phone: the recognition of the keyword, the microphone and the sounds.
+
 ## [0.28.0] - 2026-12-30
 
 ### Added

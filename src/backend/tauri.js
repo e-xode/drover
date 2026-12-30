@@ -4,6 +4,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { i18n } from '../i18n'
 import { base64ToBytes, bytesToBase64 } from '../shared/bytes'
 import { createDictation } from './dictation'
+import { createKeyword } from './keyword'
 
 function approval(title) {
   return { title: i18n.global.t(title), subtitle: i18n.global.t('key.approveHint') }
@@ -95,6 +96,7 @@ export function createTauriBackend() {
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),
     dictates: () => /\bAndroid\b/.test(globalThis.navigator?.userAgent || ''),
     ...createDictation(invoke, (onMessage) => new Channel(onMessage)),
+    ...createKeyword(invoke, (onMessage) => new Channel(onMessage)),
     windowFullscreen: (on) => invoke('window_fullscreen', { on }),
     engineInstall: (machineId) => invoke('engine_install', { machineId }),
     engineUpdate: (machineId) => invoke('engine_update', { machineId }),

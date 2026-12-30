@@ -280,7 +280,9 @@ package does not say so. It also replaces the generated activity so that the app
 above the on-screen keyboard. The same script makes the package target API level 36, and the build
 fails if it targets another.
 
-It also copies the two Kotlin files of dictation and adds what they need to the manifest: the
+It also copies the Kotlin files of dictation and of the hands-free keyword, the keyword detector
+(Vosk, JNA and the French model, fetched at build time and checked against pinned SHA-256 by
+`scripts/fetch-keyword.sh`, never committed), and adds what dictation needs to the manifest: the
 `RECORD_AUDIO` permission, the microphone declared optional, and the right to see the phone's speech
 service. The build fails if the finished package asks for any permission other than the expected
 ones, listed in `scripts/build-android.sh`.

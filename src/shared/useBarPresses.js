@@ -1,23 +1,24 @@
-import { computed, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { createPress } from './press'
 import { createTapGuard } from './tapGuard'
 
-export function useBarPresses({ live, dictate, stop, send }) {
+export function useBarPresses({ live, dictate, stop, send, sleep, hold }) {
   const held = shallowRef(null)
   const shown = computed(() => held.value ?? live())
   const guard = createTapGuard()
 
   watch(
-    () => `${Boolean(shown.value.place)} ${shown.value.paired} ${shown.value.arrow} ${shown.value.recording}`,
+    () => `${Boolean(shown.value.place)} ${shown.value.paired} ${shown.value.arrow} ${shown.value.recording} ${Boolean(shown.value.awake)}`,
     () => guard.swap(),
     { flush: 'sync', immediate: true }
   )
 
-  function pressOf(act) {
+  function pressOf(act, long = {}) {
     return createPress({
       act,
       held: () => (held.value = shown.value),
-      released: () => (held.value = null)
+      released: () => (held.value = null),
+      ...long
     })
   }
 
@@ -27,9 +28,26 @@ export function useBarPresses({ live, dictate, stop, send }) {
     }
   }
 
+  const ripe = ref(false)
+  const holdable = () => Boolean(shown.value.holds) && !shown.value.recording && !shown.value.awake
+
+  function tapMic() {
+    if (shown.value.recording) {
+      stop()
+    } else if (shown.value.awake) {
+      sleep()
+    } else {
+      guarded(dictate)
+    }
+  }
+
   return {
     shown,
-    mic: pressOf(() => (shown.value.recording ? stop() : guarded(dictate))),
+    ripe,
+    mic: pressOf(tapMic, {
+      hold: () => (holdable() ? guarded(hold) : tapMic()),
+      ripe: (now) => (ripe.value = now && holdable())
+    }),
     arrow: pressOf(() => guarded(send))
   }
 }

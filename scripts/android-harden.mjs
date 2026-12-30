@@ -35,6 +35,22 @@ export function allowDictation(xml) {
   return xml.slice(0, end) + missing + xml.slice(end)
 }
 
+const KOTLIN_SOURCES = ['DictationPlugin.kt', 'Recording.kt', 'KeywordJudge.kt', 'KeywordModel.kt', 'KeywordWatcher.kt']
+const DETECTOR_LIBRARIES = ['vosk-android.aar', 'jna.aar']
+const DETECTOR_MODEL = 'keyword-model.zip'
+
+export function withDetector(gradle) {
+  const line = `implementation(files(${DETECTOR_LIBRARIES.map((name) => `"libs/${name}"`).join(', ')}))`
+  if (gradle.includes(line)) {
+    return gradle
+  }
+  const block = /^dependencies \{[ \t]*\n/m
+  if (!block.test(gradle)) {
+    throw new Error('no dependencies block in the Android build file')
+  }
+  return gradle.replace(block, (opening) => `${opening}    ${line}\n`)
+}
+
 export function hardenManifest(xml) {
   const match = /<application\b[^>]*>/s.exec(xml)
   if (!match) {
@@ -98,7 +114,18 @@ function main() {
   const app = join(module, 'src', 'main')
   const gradle = join(module, 'build.gradle.kts')
   const targetSdk = process.argv[2]
-  writeFileSync(gradle, setTargetSdk(readFileSync(gradle, 'utf8'), targetSdk))
+  const detector = process.argv[3]
+  if (!detector) {
+    throw new Error('the folder of the keyword detector is not given')
+  }
+  writeFileSync(gradle, withDetector(setTargetSdk(readFileSync(gradle, 'utf8'), targetSdk)))
+  mkdirSync(join(module, 'libs'), { recursive: true })
+  for (const library of DETECTOR_LIBRARIES) {
+    copyFileSync(join(detector, library), join(module, 'libs', library))
+  }
+  mkdirSync(join(app, 'assets'), { recursive: true })
+  copyFileSync(join(detector, DETECTOR_MODEL), join(app, 'assets', DETECTOR_MODEL))
+  copyFileSync(join(root, 'src-tauri', 'android', 'keyword.pro'), join(module, 'keyword.pro'))
   const manifest = join(app, 'AndroidManifest.xml')
   const hardened = resizeForKeyboard(hardenManifest(readFileSync(manifest, 'utf8')))
   if (!isHardened(hardened)) {
@@ -110,10 +137,10 @@ function main() {
   const sources = join(app, 'java', 'net', 'e_xode', 'drover')
   const activity = join(sources, 'MainActivity.kt')
   writeFileSync(activity, activitySource(readFileSync(activity, 'utf8'), readFileSync(join(root, 'src-tauri', 'android', 'MainActivity.kt'), 'utf8')))
-  for (const source of ['DictationPlugin.kt', 'Recording.kt']) {
+  for (const source of KOTLIN_SOURCES) {
     copyFileSync(join(root, 'src-tauri', 'android', source), join(sources, source))
   }
-  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation added with the microphone permission\n`)
+  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation and the keyword detector added with the microphone permission\n`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

@@ -26,6 +26,7 @@ import java.util.Locale
 
 private const val MICROPHONE = "microphone"
 private const val SILENCE_MS = 6_000
+private const val HANDS_FREE_SILENCE_MS = 3_000
 
 private const val SILENT_ATTEMPTS = 2
 
@@ -36,6 +37,18 @@ private var silentInARow = 0
 class DictationAsked {
   var language: String? = null
   var live: Channel? = null
+  var handsFree: Boolean = false
+}
+
+@InvokeArg
+class KeywordAsked {
+  var keyword: String = ""
+  var live: Channel? = null
+}
+
+@InvokeArg
+class KeywordLeft {
+  var forget: Boolean = false
 }
 
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = MICROPHONE)])
@@ -44,6 +57,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private var outcome: ((Invoke) -> Unit)? = null
   private var waiting: Invoke? = null
   private var windowDetects = false
+  private var watcher: KeywordWatcher? = null
 
   @Command
   fun dictate(invoke: Invoke) {
@@ -153,18 +167,81 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
+  @Command
+  fun startKeyword(invoke: Invoke) {
+    when (getPermissionState(MICROPHONE)) {
+      PermissionState.GRANTED -> watchFor(invoke)
+      PermissionState.PROMPT, PermissionState.PROMPT_WITH_RATIONALE ->
+        requestPermissionForAlias(MICROPHONE, invoke, "allowedKeyword")
+      else -> refuseKeyword(invoke)
+    }
+  }
+
+  @PermissionCallback
+  private fun allowedKeyword(invoke: Invoke) {
+    if (getPermissionState(MICROPHONE) == PermissionState.GRANTED) watchFor(invoke)
+    else refuseKeyword(invoke)
+  }
+
+  @Command
+  fun stopKeyword(invoke: Invoke) {
+    watcher?.stop("stopped")
+    if (invoke.parseArgs(KeywordLeft::class.java).forget) KeywordModel.forget()
+    invoke.resolve()
+  }
+
   override fun onPause(activity: AppCompatActivity) {
     recording?.leave()
+    watcher?.stop("left")
   }
 
   override fun onDestroy(activity: AppCompatActivity) {
     recording?.cancel()
+    watcher?.stop("left")
+    KeywordModel.forget()
+  }
+
+  private fun refuseKeyword(invoke: Invoke) {
+    invoke.reject("the microphone was refused", "keyword_denied")
+  }
+
+  private fun watchFor(invoke: Invoke) {
+    val asked = invoke.parseArgs(KeywordAsked::class.java)
+    watcher?.stop("stopped")
+    var answered = false
+    var own: KeywordWatcher? = null
+    val next = KeywordWatcher(activity.applicationContext, asked.keyword, {
+      answered = true
+      invoke.resolve()
+    }, { ending ->
+      if (watcher === own) watcher = null
+      holdScreen()
+      if (!answered && ending.startsWith("keyword_")) {
+        invoke.reject("the keyword is not listened for", ending)
+      } else {
+        if (!answered) invoke.resolve()
+        asked.live?.send(JSObject().apply { put("event", ending) })
+      }
+    })
+    own = next
+    watcher = next
+    holdScreen()
+    next.start()
+  }
+
+  private fun holdScreen() {
+    val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+    if (recording != null || watcher != null) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
   }
 
   private fun record(invoke: Invoke) {
     var begun = false
-    val live = invoke.parseArgs(DictationAsked::class.java).live
-    val next = Recording(activity, listening(invoke), languagesFor(invoke), ::judge, {
+    val asked = invoke.parseArgs(DictationAsked::class.java)
+    val live = asked.live
+    val quiet = if (asked.handsFree) HANDS_FREE_SILENCE_MS else 0
+    val silence = if (asked.handsFree) HANDS_FREE_SILENCE_MS else SILENCE_MS
+    val judged: (Ending) -> Unit = { if (!asked.handsFree || it != Ending.NOTHING) judge(it) }
+    val next = Recording(activity, listening(invoke, silence), languagesFor(invoke), quiet.toLong(), judged, {
       begun = true
       activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       state(invoke, "recording")
@@ -172,7 +249,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
       live?.send(JSObject().apply { put("text", soFar) })
     }, { ending, text ->
       recording = null
-      activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      holdScreen()
       if (begun) deliver(ending, text)
       else state(invoke, if (ending == Ending.DROPPED) "cancelled" else "sheet")
     })
@@ -205,12 +282,12 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     return intent
   }
 
-  private fun listening(invoke: Invoke): Intent {
+  private fun listening(invoke: Invoke, silence: Int): Intent {
     val intent = freeForm(invoke).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       intent
         .putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
         .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS)
     }
     return intent

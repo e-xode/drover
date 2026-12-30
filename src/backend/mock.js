@@ -116,18 +116,22 @@ const LOST_LISTINGS = 3
 const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relance les tests puis montre-moi le diff' }
 const SHEET_CLOSED_MS = 1500
 const PARTIAL_EVERY_MS = 400
+const QUIET_MS = 3000
+const KEYWORD_AFTER_MS = 3000
 const PARTIALS = {
   en: ['run the text', 'run the tests again then', 'run the tests again, then show me'],
   fr: ['relance l’été', 'relance les tests puis', 'relance les tests puis montre-moi']
 }
 
-function speak(language, partial) {
+function speak(language, partial, quiet) {
   const coming = [...(PARTIALS[language] || PARTIALS.en)]
   let timer = null
   function next() {
     partial(coming.shift())
     if (coming.length) {
       timer = setTimeout(next, PARTIAL_EVERY_MS)
+    } else if (quiet) {
+      timer = setTimeout(quiet, QUIET_MS)
     }
   }
   timer = setTimeout(next, PARTIAL_EVERY_MS)
@@ -369,6 +373,7 @@ export function createMockBackend(search, world = {}) {
   }
 
   let endDictation = () => {}
+  let endKeyword = () => {}
   const away = params.get('away')
   const attached = new Set()
   let openingHangs = false
@@ -685,7 +690,7 @@ export function createMockBackend(search, world = {}) {
     },
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
     dictates: () => params.get('dictate') !== 'off',
-    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {} } = {}) {
+    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {} } = {}, { handsFree = false } = {}) {
       const outcome = params.get('dictate')
       const spoken = DICTATED[language] || DICTATED.en
       if (outcome === 'left') {
@@ -704,8 +709,10 @@ export function createMockBackend(search, world = {}) {
           }
         })
         recording()
-        hushed = speak(language, partial)
-        return ended
+        const said = params.get('say') === 'annule' ? `${spoken} annule` : spoken
+        const finish = endDictation
+        hushed = speak(language, partial, handsFree ? () => finish(true) : null)
+        return handsFree ? ended.then((heard) => heard && said) : ended
       }
       const held = globalThis.document?.activeElement
       await wait()
@@ -716,7 +723,7 @@ export function createMockBackend(search, world = {}) {
       if (outcome === 'unavailable') {
         return fail('dictation_unavailable')
       }
-      if (outcome === 'fail') {
+      if (outcome === 'fail' || (handsFree && outcome === 'sheet')) {
         return fail('dictation_failed')
       }
       if (outcome === 'nothing') {
@@ -729,6 +736,32 @@ export function createMockBackend(search, world = {}) {
     },
     dictationStop: async () => endDictation(true),
     dictationCancel: async () => endDictation(false),
+    async keywordWatch(keyword, { ready = () => {} } = {}) {
+      const outcome = params.get('keyword')
+      endKeyword(false)
+      let timer = null
+      let stopped = false
+      const heard = new Promise((resolve) => {
+        endKeyword = (value) => {
+          clearTimeout(timer)
+          stopped = true
+          resolve(value)
+        }
+      })
+      const finish = endKeyword
+      await wait()
+      if (['denied', 'model', 'microphone'].includes(outcome)) {
+        return fail(`keyword_${outcome}`)
+      }
+      if (!stopped) {
+        ready()
+        if (outcome !== 'never') {
+          timer = setTimeout(() => finish(true), KEYWORD_AFTER_MS)
+        }
+      }
+      return heard
+    },
+    keywordStop: async () => endKeyword(false),
     windowFullscreen: async () => {},
     async engineInstall(machineId) {
       await wait()

@@ -137,3 +137,18 @@ describe('what covers the session pane', () => {
     expect(paneCovered.value).toBe(true)
   })
 })
+
+describe('the mic while hands-free listens', () => {
+  it('turns it off, and stays usable on a tab that cannot take words', async () => {
+    const html = await bar({ awake: true, frozen: true })
+    expect(html).toContain('control-bar__mic--awake')
+    expect(html).toContain('aria-label="Stop hands-free"')
+    expect(html).not.toMatch(/control-bar__mic[^>]*disabled/)
+  })
+
+  it('still stops a dictation first', async () => {
+    const html = await bar({ awake: true, recording: true })
+    expect(html).not.toContain('control-bar__mic--awake')
+    expect(html).toContain('control-bar__mic--recording')
+  })
+})

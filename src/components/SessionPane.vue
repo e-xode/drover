@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from '../backend'
 import { paneFor } from '../panes'
+import { cues } from '../shared/cues'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey } from '../shared/errors'
 import { lineState } from '../shared/lineState'
@@ -21,12 +22,14 @@ import { useAgentControls } from '../shared/useAgentControls'
 import { useBackLayer } from '../shared/useBackLayer'
 import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
+import { useHandsFree } from '../shared/useHandsFree'
 import { useSend } from '../shared/useSend'
 import { useTabStrip } from '../shared/useTabStrip'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import ControlBar from './ControlBar.vue'
+import HandsFreeDialog from './HandsFreeDialog.vue'
 import InlineRename from './InlineRename.vue'
 import KeptNotice from './KeptNotice.vue'
 import KeyBar from './KeyBar.vue'
@@ -225,7 +228,7 @@ const {
   discard,
   delivers
 } = useDictation({
-  dictate: (events) => backend.dictate(spokenLanguage(fleet.dictationLanguage, fleet.settings.language), events),
+  dictate: (events, options) => backend.dictate(spokenLanguage(fleet.dictationLanguage, fleet.settings.language), events, options),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
   shown: shownTab,
@@ -251,6 +254,36 @@ const { sending, submit } = useSend({
   shown: () => (listening.value ? '' : shownTab()),
   report
 })
+const tabNamed = (tmuxName) => props.session.tabs.find((tab) => tab.tmuxName === tmuxName)
+const asking = ref('')
+const handsFree = useHandsFree({
+  watchKeyword: (keyword, events) => backend.keywordWatch(keyword, events),
+  stopKeyword: (forget) => backend.keywordStop(forget),
+  keyword: () => fleet.keyword,
+  play: cues.play,
+  listen,
+  cancel: cancelDictation,
+  submit,
+  panes: () => panes.value,
+  shown: shownTab,
+  idOf: tabId,
+  kindOf: (tmuxName) => tabNamed(tmuxName)?.kind,
+  waits: (tmuxName) => lineState(tabNamed(tmuxName)) === 'waiting',
+  keptFor,
+  report
+})
+const { awake, hearing } = handsFree
+const holds = computed(() => dictates && offersSend(activeKind.value))
+
+function startHandsFree() {
+  const tmuxName = asking.value
+  asking.value = ''
+  cues.wake()
+  handsFree.start(tmuxName)
+}
+
+watch(() => props.visible, () => (asking.value = ''))
+
 const sendable = computed(() => Boolean(activePane.value?.sendable))
 const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
 const frozen = computed(() => asks.value || paneCovered.value || !activePane.value?.ready)
@@ -372,6 +405,7 @@ async function stop(tab) {
               @dblclick="renaming = tab.tmuxName"
               @keydown="(event) => shift(event, tab)"
             >
+              <span v-if="awake === tab.tmuxName" class="tab__ear" :class="{ 'tab__ear--hearing': hearing }" role="img" :aria-label="t(hearing ? 'handsFree.on' : 'handsFree.paused')"><AppIcon name="mic" /></span>
               <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" :finished="finishedTabs(fleet, machine.id, [tab])" />
               <span class="tab__title">{{ label(tab) }}</span>
             </button>
@@ -430,12 +464,18 @@ async function stop(tab) {
         :answering="answering"
         :marked="marked"
         :keys-open="keysOpen"
+        :awake="awake !== '' && awake === activeTab"
+        :holds="holds"
+        @hold="asking = activeTab"
+        @sleep="handsFree.end()"
         @dictate="listen(activeTab)"
         @stop="stopDictation"
         @send="submit(activeTab)"
         @keys="toggleKeys"
         @key="controls.press"
       />
+
+      <HandsFreeDialog v-if="asking && visible" :keyword="fleet.keyword" @start="startHandsFree" @close="asking = ''" />
 
       <TabList
         v-if="listed"

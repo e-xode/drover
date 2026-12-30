@@ -95,6 +95,12 @@ pub enum CoreError {
     DictationNothing,
     #[error("the microphone was refused")]
     DictationDenied,
+    #[error("the keyword detector could not start")]
+    KeywordModel,
+    #[error("the microphone could not be opened")]
+    KeywordMicrophone,
+    #[error("the microphone was refused to the keyword detector")]
+    KeywordDenied,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -152,6 +158,9 @@ impl CoreError {
             CoreError::DictationFailed => "dictation_failed",
             CoreError::DictationNothing => "dictation_nothing",
             CoreError::DictationDenied => "dictation_denied",
+            CoreError::KeywordModel => "keyword_model",
+            CoreError::KeywordMicrophone => "keyword_microphone",
+            CoreError::KeywordDenied => "keyword_denied",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

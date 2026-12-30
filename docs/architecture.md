@@ -679,6 +679,18 @@ may use, or the recogniser fails before it is ready; after a recording that fail
 heard, the next tap opens it. Timers run only while a recording does, and no audio, text or error
 detail is logged.
 
+Hands-free (`src/shared/useHandsFree.js`), on Android, keeps one tab of Claude Code or OpenCode
+listening for a keyword. A hold of one second on the mic asks for a confirmation; one instance
+across the panes owns the mode. The interface runs the loop: `keyword_start` asks
+`KeywordWatcher.kt` to watch for the keyword once (`src/backend/keyword.js`), with Vosk and its
+French model restricted to a small grammar (`KeywordJudge.kt`); the watcher releases the microphone,
+the usual dictation runs with a silence of 3 s, and its text is pasted and submitted through the
+same guard as the arrow, never to a tab that waits for an answer or is not on screen. Words that
+end with « annule » are dropped (`spokenCancel.js`). The watch is stopped while another tab, a
+dialog or the menu is in front, and the mode ends when Drover is left, after 30 minutes without the
+keyword, or after two failures of the speech service. Each step has its sound (`cues.js`, WebAudio),
+and the tab bears a mic mark. Audio is read in memory only; nothing of it is kept or logged.
+
 The speech service is asked for the dictation language of the settings (`drover.dictation`,
 `src/shared/dictationLanguage.js`) or, when that one is automatic, for a language chosen in Drover.
 With both automatic, from Android 14, none is asked: the request, in the recording and in the speech
@@ -781,7 +793,8 @@ Claude Code and OpenCode, so that the send arrow appears as it does in a real se
 
 The microphone is the one exception to the invented backend: `src/backend/index.js` hands it the
 four dictation calls of the backend it would have used (`dictates`, `dictate`, `dictationStop`,
-`dictationCancel`). Android dictates for real, so that dictation can be tried without a machine;
+`dictationCancel`), and the two of the keyword (`keywordWatch`, `keywordStop`). Android dictates for
+real, so that dictation can be tried without a machine;
 a computer's application has no mic there either; the browser preview keeps its `?dictate=`
 outcomes. The dictated text goes to the canned terminal only. Leaving, by the banner or the back
 button, cancels a recording first, waits at most a second for it, then reloads: the reload alone

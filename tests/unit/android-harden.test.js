@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { activitySource, allowDictation, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk } from '../../scripts/android-harden.mjs'
+import { activitySource, allowDictation, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk, withDetector } from '../../scripts/android-harden.mjs'
 
 const GENERATED = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -191,9 +191,64 @@ describe('the dictation plugin', () => {
     const recording = read('src-tauri/android/Recording.kt')
     expect(recording).toContain('package net.e_xode.drover\n')
     expect(recording).toContain('recognizer.destroy()')
-    expect(read('scripts/android-harden.mjs')).toContain("['DictationPlugin.kt', 'Recording.kt']")
     for (const source of [recording, read('src-tauri/android/DictationPlugin.kt')]) {
       expect(source).not.toMatch(/\bLog\.|println/)
     }
+  })
+
+  it('ends a hands-free recording after a quiet moment only', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(recording).toContain('if (quietMs == 0L || over || stopping) return')
+    expect(recording).toContain('if (text != partial) awaitQuiet()')
+    expect(plugin).toContain('private const val HANDS_FREE_SILENCE_MS = 3_000')
+    expect(plugin).toContain('val quiet = if (asked.handsFree) HANDS_FREE_SILENCE_MS else 0')
+    expect(plugin).toContain('if (!asked.handsFree || it != Ending.NOTHING) judge(it)')
+  })
+})
+
+describe('the keyword detector', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const SOURCES = ['KeywordJudge.kt', 'KeywordModel.kt', 'KeywordWatcher.kt']
+  const GRADLE = 'android {}\n\ndependencies {\n    implementation("androidx.webkit:webkit:1.14.0")\n}\n'
+
+  it('adds its two libraries to the dependencies, once', () => {
+    const added = withDetector(GRADLE)
+    expect(added).toContain('dependencies {\n    implementation(files("libs/vosk-android.aar", "libs/jna.aar"))\n')
+    expect(added).toContain('implementation("androidx.webkit:webkit:1.14.0")')
+    expect(withDetector(added)).toBe(added)
+    expect(() => withDetector('android {}')).toThrow()
+  })
+
+  it('is copied into the project with every source, logs nothing and keeps its classes when shrunk', () => {
+    const harden = read('scripts/android-harden.mjs')
+    for (const source of SOURCES) {
+      expect(harden).toContain(`'${source}'`)
+      expect(read(`src-tauri/android/${source}`)).toContain('package net.e_xode.drover\n')
+      expect(read(`src-tauri/android/${source}`)).not.toMatch(/\bLog\.|println/)
+    }
+    const rules = read('src-tauri/android/keyword.pro')
+    expect(rules).toContain('-keep class com.sun.jna.** { *; }')
+    expect(rules).toContain('-keep class org.vosk.** { *; }')
+  })
+
+  it('frees the microphone before it says the keyword was heard, and never leaves the folder', () => {
+    const watcher = read('src-tauri/android/KeywordWatcher.kt')
+    expect(watcher).toMatch(/hear\(microphone, ears, judge\)\s*\} finally \{\s*close\(microphone\)/)
+    expect(watcher).toContain('microphone.release()')
+    expect(read('src-tauri/android/KeywordModel.kt')).toContain('if (!target.canonicalPath.startsWith(part.canonicalPath + File.separator)) throw')
+  })
+
+  it('gives the detector close-sounding words to fall on, and waits for a steady keyword', () => {
+    const judge = read('src-tauri/android/KeywordJudge.kt')
+    expect(judge).toContain('private const val STEADY_READS = 6')
+    expect(judge).toContain('"ok majordome" to "major ')
+    expect(judge).toContain('"ok capitaine" to "capitale ')
+    expect(judge).toContain('(listOf(phrase) + wanted + decoys() + "[unk]").distinct()')
+  })
+
+  it('downloads each of its files against a pinned digest', () => {
+    const fetch = read('scripts/fetch-keyword.sh')
+    expect(fetch.match(/^fetch \S+ [0-9a-f]{64}/gm)).toHaveLength(3)
   })
 })

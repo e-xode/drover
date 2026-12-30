@@ -317,6 +317,23 @@
       "agent": "Dictation kept: it was for an agent that is no longer in this tab."
     }
   },
+  "handsFree": {
+    "title": "Hands-free on this tab",
+    "how": "Say « {keyword} », wait for the sound, then speak. After 3 seconds of silence your words are sent to the agent.",
+    "cancel": "End with « annule » to drop them.",
+    "limits": "The screen stays on. It stops when you leave Drover, or after 30 minutes without the keyword. The sounds use the media volume.",
+    "start": "Start",
+    "stop": "Stop hands-free",
+    "on": "Hands-free: listening for the keyword",
+    "paused": "Hands-free: paused",
+    "idle": "Hands-free stopped: no keyword for 30 minutes.",
+    "left": "Hands-free stopped: you left Drover.",
+    "agent": "Hands-free stopped: this tab no longer runs Claude Code or OpenCode.",
+    "failed": "Hands-free stopped: the speech service did not answer.",
+    "unsent": "Not sent: the agent could not be reached.",
+    "unsentKept": "Not sent: your words stay on this tab.",
+    "unsentWaiting": "Not sent: the agent waits for your answer."
+  },
   "fullscreen": {
     "enter": "Full screen (F11)",
     "leave": "Leave full screen (F11)"
@@ -409,6 +426,7 @@
     "autoHint": "Automatic: the language of the system, here {language}.",
     "dictationLanguage": "Dictation language",
     "dictationAutoHint": "Automatic: Drover's language if you chose one, otherwise your phone's speech service decides. If the text comes out in the wrong language, choose yours here.",
+    "keyword": "Hands-free keyword",
     "demo": {
       "label": "Demonstration",
       "about": "Invented machines. Yours are not changed.",
@@ -498,9 +516,9 @@
     "sentTitle": "What is sent, and to whom",
     "sent": "Only to the machines you added, over an encrypted SSH connection: your user name, the public key and a signature, never the private key; what you type or paste into a terminal; the images you paste, copied to ~/.cache/drover/images on the machine; the commands that manage your sessions; and Drover's session engine, when you ask for it to be installed. On the machine, the engine keeps a list of your open tabs (name, order, title, folder, agent and the identifier of its conversation) to reopen them after a restart; the list stays there, readable by your account only, and holds no terminal content. For a machine given by name, the device asks its usual DNS service for the address. Before a machine is saved, Drover contacts the address you typed to read its host key, then logs in there with your user name and the key of the device, to check that the machine accepts it. The links of the « About » page of the settings open the system browser at a fixed address, on github.com or www.e-xode.net, only when you click: Drover itself sends nothing there, and the site then receives what any site receives from your browser. A web link written in a terminal opens in that browser too, only when you Ctrl+click it or tap it; when its address is not written that way on screen, Drover shows it to you first.",
     "sharingTitle": "Sharing",
-    "sharing": "E-XODE sells, rents and shares no data: it receives none. The programs you run on your machines, a coding agent for instance, follow the rules of their own publishers. The store that delivered the application and the system of the device may process data about its installation and operation under their own rules. On Android, when you tap the microphone, Drover asks the phone's speech service to listen, until you tap the red square, leave Drover or stay silent, and for five minutes at most. That service may send the audio to its publisher under its own rules. From Android 14, when Drover's language and the dictation language are both automatic, the speech service also receives the phone's preferred languages plus French and English, to tell which one is spoken. Drover receives the text only: it neither receives nor keeps the audio, and puts the text into the terminal of that tab without pressing Enter by itself: Enter is sent when you confirm, with the arrow under the terminal of Claude Code or OpenCode or with your keyboard. In the demonstration, the microphone and the speech service work the same way, but the text stays in Drover and reaches no machine.",
+    "sharing": "E-XODE sells, rents and shares no data: it receives none. The programs you run on your machines, a coding agent for instance, follow the rules of their own publishers. The store that delivered the application and the system of the device may process data about its installation and operation under their own rules. On Android, when you tap the microphone, Drover asks the phone's speech service to listen, until you tap the red square, leave Drover or stay silent, and for five minutes at most. That service may send the audio to its publisher under its own rules. From Android 14, when Drover's language and the dictation language are both automatic, the speech service also receives the phone's preferred languages plus French and English, to tell which one is spoken. When you dictate, Drover receives the text only: it neither receives nor keeps the audio, and puts the text into the terminal of that tab without pressing Enter by itself: Enter is sent when you confirm, with the arrow under the terminal of Claude Code or OpenCode or with your keyboard. Hands-free, which you turn on by holding the mic on a tab, is different: while it is on and that tab is on screen, Drover reads the microphone itself to recognise your keyword, on the phone. That sound stays in memory and is neither kept nor sent. After the keyword, the phone’s speech service listens, as for a dictation, and after a few seconds of silence Drover sends the words to the agent of that tab by itself, unless you end with « annule ». Anyone near the phone who says the keyword can send words to that agent. In the demonstration, the microphone and the speech service work the same way, but the text stays in Drover and reaches no machine.",
     "permissionsTitle": "Permissions",
-    "permissions": "On Android, Drover asks for Internet access, to reach your machines, and for the use of the fingerprint reader, to ask you to open its keys: it sees neither your fingerprint nor your code. It asks for no storage access: a key file you choose in the phone's file picker is read once, and nothing else is. It asks for the microphone the first time you tap the mic, for dictation only. You can refuse: dictation then uses the phone's own speech window.",
+    "permissions": "On Android, Drover asks for Internet access, to reach your machines, and for the use of the fingerprint reader, to ask you to open its keys: it sees neither your fingerprint nor your code. It asks for no storage access: a key file you choose in the phone's file picker is read once, and nothing else is. It asks for the microphone the first time you tap the mic, for dictation and hands-free only. You can refuse: dictation then uses the phone's own speech window, and hands-free does not start.",
     "deletionTitle": "Deletion",
     "deletion": "Removing a machine in Drover erases its record on this device; its sessions go on on the machine. On Android, clearing the application's data or uninstalling it deletes everything kept on the device, key included. On a computer, the machines and the settings are in the file ~/.drover/config.json, the keys in the system keychain and, when a passphrase protects the key, in the application data folder net.e-xode.drover (under ~/.local/share on Linux, %APPDATA% on Windows). What is on your machines is yours to delete: Drover's line in ~/.ssh/authorized_keys, the folder ~/.cache/drover and the engine, with its list of your tabs.",
     "page": "This policy is published, with its date, at:"
@@ -528,6 +546,9 @@
     "dictation_failed": "The speech service did not answer.",
     "dictation_nothing": "Nothing was heard.",
     "dictation_denied": "Drover may not use the microphone. Tap the mic again to dictate in your phone's own speech window.",
+    "keyword_model": "The keyword detector could not start.",
+    "keyword_microphone": "The microphone could not be opened.",
+    "keyword_denied": "Hands-free needs the microphone: allow it in the phone’s settings.",
     "terminal_not_found": "This terminal is closed.",
     "io": "The local storage could not be read or written.",
     "ssh": "The SSH connection failed.",

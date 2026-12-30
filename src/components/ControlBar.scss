@@ -65,6 +65,15 @@
     &--recording {
       color: $color-danger;
     }
+
+    &--awake {
+      background: $color-accent;
+      color: $color-accent-contrast;
+    }
+
+    &--ripe {
+      background: $color-surface-raised;
+    }
   }
 
   &__pip {

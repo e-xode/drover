@@ -6,6 +6,7 @@ import { resolveLocale } from '../i18n'
 import { demo } from '../shared/demo'
 import { PROJECT_LINKS, PUBLISHER_LINK, VERSION, addressOf } from '../shared/about'
 import { errorKey } from '../shared/errors'
+import { KEYWORDS } from '../shared/keyword'
 import { everyMachineHasItsKey, keyStanding } from '../shared/keys'
 import { NOTICE_STATES } from '../shared/notices'
 import { useCover } from '../shared/overlays'
@@ -260,6 +261,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 </button>
               </div>
               <p v-if="fleet.dictationLanguage === 'auto'" class="settings__hint">{{ t('settings.dictationAutoHint') }}</p>
+            </section>
+
+            <section v-if="dictates" class="settings__field">
+              <h3 class="settings__label">{{ t('settings.keyword') }}</h3>
+              <div class="choices" role="group" :aria-label="t('settings.keyword')">
+                <button v-for="keyword in KEYWORDS" :key="keyword" class="choice" type="button" :aria-pressed="keyword === fleet.keyword" @click="actions.setKeyword(keyword)">
+                  {{ keyword }}
+                </button>
+              </div>
             </section>
             <section v-if="!demo" class="settings__field">
               <h3 class="settings__label">{{ t('settings.demo.label') }}</h3>

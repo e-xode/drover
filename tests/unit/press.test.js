@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { createPress } from '../../src/shared/press'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HOLD_MS, createPress } from '../../src/shared/press'
 
 function button({ disabled = false, top = 100 } = {}) {
   const target = { disabled, top, getBoundingClientRect: () => ({ left: 300, right: 348, top: target.top, bottom: target.top + 48 }) }
@@ -63,5 +63,51 @@ describe('a finger on the mic', () => {
     const { act, press } = setup()
     press.click()
     expect(act).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a finger held on the mic', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  function holding() {
+    const target = button()
+    const act = vi.fn()
+    const hold = vi.fn()
+    const ripe = vi.fn()
+    const press = createPress({ act, hold, ripe })
+    const fire = (type, { x = 324 } = {}) => press[type]({ currentTarget: target, changedTouches: [{ identifier: 1, clientX: x, clientY: 124 }], preventDefault: () => {} })
+    return { act, hold, ripe, fire }
+  }
+
+  it('turns into a hold after a second, and acts when it lifts', () => {
+    const { act, hold, ripe, fire } = holding()
+    fire('touchstart')
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(ripe).toHaveBeenLastCalledWith(true)
+    expect(hold).not.toHaveBeenCalled()
+    fire('touchend')
+    expect(hold).toHaveBeenCalledOnce()
+    expect(act).not.toHaveBeenCalled()
+    expect(ripe).toHaveBeenLastCalledWith(false)
+  })
+
+  it('stays a tap when it lifts sooner', () => {
+    const { act, hold, fire } = holding()
+    fire('touchstart')
+    vi.advanceTimersByTime(HOLD_MS - 1)
+    fire('touchend')
+    expect(act).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(hold).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when it slides off, however long it was held', () => {
+    const { act, hold, fire } = holding()
+    fire('touchstart')
+    vi.advanceTimersByTime(HOLD_MS)
+    fire('touchend', { x: 200 })
+    expect(act).not.toHaveBeenCalled()
+    expect(hold).not.toHaveBeenCalled()
   })
 })

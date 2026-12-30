@@ -19,6 +19,7 @@ enum class Ending { HEARD, NOTHING, FAILED, DROPPED }
 private const val ANSWER_WAIT_MS = 5_000L
 private const val LONGEST_MS = 300_000L
 private const val ON_DEVICE_WAIT_MS = 1_000L
+private const val NO_SPEECH_MS = 8_000L
 
 internal fun Intent.detecting(languages: List<String>): Intent {
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || languages.isEmpty()) return this
@@ -43,6 +44,7 @@ class Recording(
   private val context: Context,
   private val plain: Intent,
   private var languages: List<String>,
+  private val quietMs: Long,
   private val judged: (Ending) -> Unit,
   private val started: () -> Unit,
   private val heardSoFar: (String) -> Unit,
@@ -51,6 +53,7 @@ class Recording(
   private var recognizer: SpeechRecognizer = heardBy(SpeechRecognizer.createSpeechRecognizer(context))
   private val clock = Handler(Looper.getMainLooper())
   private val said = mutableListOf<String>()
+  private val quiet = Runnable { stop() }
   private var partial = ""
   private var partials = false
   private var told = ""
@@ -173,7 +176,14 @@ class Recording(
     begun = true
     clock.removeCallbacksAndMessages(null)
     clock.postDelayed({ stop() }, LONGEST_MS)
+    awaitQuiet(NO_SPEECH_MS)
     started()
+  }
+
+  private fun awaitQuiet(wait: Long = quietMs) {
+    if (quietMs == 0L || over || stopping) return
+    clock.removeCallbacks(quiet)
+    clock.postDelayed(quiet, wait)
   }
 
   private fun keep(text: String) {
@@ -252,6 +262,7 @@ class Recording(
       val text = first(partialResults)
       if (text.isNotBlank()) {
         spoke = true
+        if (text != partial) awaitQuiet()
         partial = text
         partials = true
         tell()
@@ -262,7 +273,10 @@ class Recording(
       if (!current) return
       segmented = true
       val text = first(segmentResults).ifBlank { partial }
-      if (text.isNotBlank()) spoke = true
+      if (text.isNotBlank()) {
+        spoke = true
+        awaitQuiet()
+      }
       keep(text)
       tell()
     }
@@ -276,6 +290,7 @@ class Recording(
       val heard = first(results).ifBlank { partial }
       if (!segmented) keep(heard)
       tell()
+      if (heard.isNotBlank()) awaitQuiet()
       if (stopping || heard.isBlank()) settle(false) else listen()
     }
 

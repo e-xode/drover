@@ -2,6 +2,7 @@ import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { errorKey } from './errors'
 import { dictatedFor, draftOf, keepDraft, spokenText, strayed, typedText, withSpoken } from './prompt'
 import { offersSend } from './promptControl'
+import { endsWithCancel } from './spokenCancel'
 
 export const CLOSED_AT_ONCE_MS = 1000
 
@@ -117,9 +118,9 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     }
   }
 
-  async function listen(tmuxName) {
+  async function listen(tmuxName, { handsFree = false, began: onBegan = () => {} } = {}) {
     if (phase.value) {
-      return
+      return 'failed'
     }
     const id = idOf(tmuxName)
     const kind = tabNamed(tmuxName)?.kind
@@ -136,18 +137,31 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     const asked = now()
     let began = false
     let left = false
+    let outcome = 'nothing'
     try {
-      const heard = await dictate({
+      const events = {
         recording: () => {
           began = true
           phase.value = 'recording'
+          onBegan()
           follow()
         },
         dropped: () => (left = true),
         partial: hearing
-      })
+      }
+      const heard = await (handsFree ? dictate(events, { handsFree }) : dictate(events))
       if (heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS) {
         report('errors.dictation_failed')
+        outcome = 'failed'
+      } else if (discarded) {
+        outcome = 'cancelled'
+      } else if (spokenText(heard)) {
+        outcome = 'kept'
+      }
+      if (handsFree && endsWithCancel(heard)) {
+        preview(tmuxName, '')
+        phase.value = ''
+        return 'cancelled'
       }
       if (spokenText(heard) && strayed(id, kind)) {
         keepDraft(id, '')
@@ -163,9 +177,13 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     } catch (err) {
       console.error(err)
       preview(tmuxName, '')
-      report(errorKey(err))
+      outcome = err?.code === 'dictation_nothing' ? 'nothing' : 'failed'
+      if (!handsFree || outcome === 'failed') {
+        report(errorKey(err))
+      }
     }
     phase.value = ''
+    return outcome
   }
 
   watch(() => `${shown()} ${tabs().map((tab) => tab.tmuxName).join(' ')}`, follow)

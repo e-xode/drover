@@ -181,6 +181,16 @@
     padding: 0 $space-2 0 $space-4;
   }
 
+  &__ear {
+    display: inline-flex;
+    flex: none;
+    color: $color-text-muted;
+
+    &--hearing {
+      color: $color-accent;
+    }
+  }
+
   &__title {
     min-width: 0;
     overflow: hidden;
