@@ -10,6 +10,7 @@ import { GRACE_MS, mayPass, retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
 import { arrivals, currentNotice, isSameTab, readNoticeSettings, standing, tabStamps, writeNoticeSettings } from '../shared/notices'
 import { inOrder } from '../shared/order'
+import { draftId, keepDraft } from '../shared/prompt'
 import { readQuiet, writeQuiet } from '../shared/quiet'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { listsEngineTabs, withKnownEngineTabs } from '../shared/sessions'
@@ -926,6 +927,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function deleteSession(machineId, session) {
+    const tabs = (state.sessions[machineId] || []).find((item) => item.name === session)?.tabs || []
     try {
       await api.sessionDelete(machineId, session)
     } catch (error) {
@@ -934,6 +936,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     unhide(machineId, session)
     dropNotices(machineId, session)
+    tabs.forEach((tab) => keepDraft(draftId(machineId, tab.tmuxName), ''))
     state.sessions[machineId] = (state.sessions[machineId] || []).filter((item) => item.name !== session)
     delete state.activeTab[selectionKey(machineId, session)]
     if (state.selection?.machineId === machineId && state.selection.session === session) {

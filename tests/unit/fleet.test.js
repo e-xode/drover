@@ -5,6 +5,7 @@ import { errorKey, normalizeError } from '../../src/shared/errors'
 import { readHidden } from '../../src/shared/hidden'
 import { IMPORT_KEY } from '../../src/shared/keys'
 import { DEFAULT_NOTICES } from '../../src/shared/notices'
+import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
 import { actions as windowActions, createFleetActions, fleet, startPolling, stopPolling } from '../../src/stores/fleet'
 
 function memory() {
@@ -414,6 +415,17 @@ describe('fleet store', () => {
     expect(readHidden(storage)).toEqual([])
     expect(state.selection).toBeNull()
     expect(state.activeTab['m1/api']).toBeUndefined()
+  })
+
+  it('drops the text kept for the tabs of a deleted session, and no other', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const [deleted, other] = ['api', 'web-front'].map((name) => draftId('m1', state.sessions.m1.find((session) => session.name === name).tabs[0].tmuxName))
+    keepDraft(deleted, 'said to the deleted one')
+    keepDraft(other, 'said to the other one')
+    await actions.deleteSession('m1', 'api')
+    expect([draftOf(deleted), draftOf(other)]).toEqual(['', 'said to the other one'])
+    keepDraft(other, '')
   })
 
   it('keeps a session that could not be deleted, and says why', async () => {
