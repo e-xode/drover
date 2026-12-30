@@ -314,7 +314,8 @@
       "terminal": "Dictée gardée : le terminal n’est pas encore rattaché.",
       "prompt": "Dictée gardée : l’invite de l’agent n’est pas à l’écran.",
       "screen": "Dictée gardée : le terminal montre un programme en plein écran ou son historique.",
-      "agent": "Dictée gardée : elle était pour un agent qui n’est plus dans cet onglet."
+      "agent": "Dictée gardée : elle était pour un agent qui n’est plus dans cet onglet.",
+      "typed": "Dictée gardée : la zone de saisie de l’agent contient déjà du texte."
     }
   },
   "handsFree": {
@@ -331,8 +332,12 @@
     "agent": "Mains libres arrêté : cet onglet n’exécute plus Claude Code ni OpenCode.",
     "failed": "Mains libres arrêté : le service vocal n’a pas répondu.",
     "unsent": "Pas envoyé : l’agent n’a pas pu être joint.",
-    "unsentKept": "Pas envoyé : vos mots restent sur cet onglet.",
-    "unsentWaiting": "Pas envoyé : l’agent attend votre réponse."
+    "unsentKept": "Pas envoyé : vos mots restent sur cet onglet jusqu’au prochain mot-clé.",
+    "unsentWaiting": "Pas envoyé : l’agent attend votre réponse.",
+    "unsentPasted": "Pas envoyé : vos mots sont dans la zone de saisie de l’agent.",
+    "unsentDraft": "Pas d’écoute : cet onglet garde une dictée non envoyée.",
+    "unsentTyped": "Pas d’écoute : la zone de saisie de l’agent contient déjà du texte.",
+    "unsentHidden": "Pas d’écoute : l’invite de l’agent n’est pas à l’écran."
   },
   "fullscreen": {
     "enter": "Plein écran (F11)",

@@ -7,6 +7,8 @@ function fakeContext(resume = async () => {}) {
     context.resumed += 1
     return resume()
   }
+  context.suspended = 0
+  context.suspend = async () => (context.suspended += 1)
   context.createOscillator = () => {
     const tone = { frequency: { value: 0 }, connect: () => {}, start: (at) => (tone.from = at), stop: (at) => (tone.to = at) }
     context.tones.push(tone)
@@ -51,5 +53,28 @@ describe('the sounds of hands-free', () => {
     })
     cues.wake()
     await expect(cues.play('heard')).resolves.toBeUndefined()
+  })
+
+  it('suspends the output once the last sound is over', async () => {
+    const context = fakeContext()
+    const cues = createCues(() => context)
+    cues.play('ended')
+    const rested = cues.rest()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(context.suspended).toBe(0)
+    await vi.runAllTimersAsync()
+    await rested
+    expect(context.suspended).toBe(1)
+  })
+
+  it('does not suspend an output woken again meanwhile', async () => {
+    const context = fakeContext()
+    const cues = createCues(() => context)
+    cues.play('ended')
+    const rested = cues.rest()
+    cues.wake()
+    await vi.runAllTimersAsync()
+    await rested
+    expect(context.suspended).toBe(0)
   })
 })

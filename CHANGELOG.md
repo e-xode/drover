@@ -12,8 +12,10 @@ All notable changes to Drover are documented here. The format follows
   and confirm. Drover then waits for a keyword (« ok majordome » by default, or « ok capitaine », chosen in Settings),
   recognised on the phone with a French model carried by the application. After the keyword and a
   sound, speak: after 3 seconds of silence the words are sent to the agent, without a touch. Ending
-  with « annule » drops them; nothing is sent while the agent waits for an answer. Sounds say what
-  was heard, sent, dropped or not sent. The mode pauses while another tab is on screen and stops
+  with « annule » drops them; nothing is sent while the agent waits for an answer or when its state
+  cannot be read, and Drover does not listen while the agent's input already holds text. Words cut
+  by an error of the speech service or by leaving Drover are dropped. Sounds say what was heard,
+  sent, dropped or not sent. The mode pauses while another tab is on screen and stops
   when you leave Drover or after 30 minutes without the keyword. Anyone near the phone can trigger
   it. The application is larger by about 50 MB.
 

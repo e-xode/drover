@@ -30,8 +30,11 @@ function schedule(context, tones) {
 
 export function createCues(open = () => new AudioContext()) {
   let context = null
+  let playing = Promise.resolve()
+  let turn = 0
 
   function wake() {
+    turn += 1
     try {
       context = context || open()
       context.resume()?.catch((err) => console.error(err))
@@ -40,7 +43,13 @@ export function createCues(open = () => new AudioContext()) {
     }
   }
 
-  async function play(name) {
+  function play(name) {
+    turn += 1
+    playing = sound(name)
+    return playing
+  }
+
+  async function sound(name) {
     try {
       context = context || open()
       await within(context.resume(), RESUME_MS)
@@ -51,7 +60,21 @@ export function createCues(open = () => new AudioContext()) {
     }
   }
 
-  return { wake, play }
+  async function rest() {
+    turn += 1
+    const mine = turn
+    await playing
+    if (mine !== turn) {
+      return
+    }
+    try {
+      await context?.suspend()
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  return { wake, play, rest }
 }
 
 export const cues = createCues()

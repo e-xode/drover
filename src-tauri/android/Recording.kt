@@ -53,7 +53,6 @@ class Recording(
   private var recognizer: SpeechRecognizer = heardBy(SpeechRecognizer.createSpeechRecognizer(context))
   private val clock = Handler(Looper.getMainLooper())
   private val said = mutableListOf<String>()
-  private val quiet = Runnable { stop() }
   private var partial = ""
   private var partials = false
   private var told = ""
@@ -63,6 +62,8 @@ class Recording(
   private var spoke = false
   private var left = false
   private var over = false
+  private val quiet = Runnable { if (spoke || said.isNotEmpty()) stop() else settle(false) }
+  private val handsFree = quietMs > 0L
   var begun = false
     private set
 
@@ -92,7 +93,7 @@ class Recording(
 
   fun leave() {
     left = true
-    if (begun) stop() else cancel()
+    if (begun && !handsFree) stop() else cancel()
   }
 
   fun giveWay() {
@@ -168,14 +169,17 @@ class Recording(
   }
 
   private fun fail() {
+    if (handsFree && heardWords()) return settle(true)
     if (!fallBack()) settle(true)
   }
+
+  private fun heardWords(): Boolean = said.isNotEmpty() || partial.isNotBlank()
 
   private fun begin() {
     if (over || begun) return
     begun = true
     clock.removeCallbacksAndMessages(null)
-    clock.postDelayed({ stop() }, LONGEST_MS)
+    clock.postDelayed({ if (handsFree) settle(true) else stop() }, LONGEST_MS)
     awaitQuiet(NO_SPEECH_MS)
     started()
   }
@@ -201,6 +205,7 @@ class Recording(
 
   private fun settle(failed: Boolean) {
     if (over) return
+    if (failed && handsFree) return finish(Ending.FAILED, "")
     keep(partial)
     val text = said.joinToString(" ")
     val ending = when {
@@ -254,6 +259,7 @@ class Recording(
       if (current) {
         spoke = true
         begin()
+        clock.removeCallbacks(quiet)
       }
     }
 
@@ -298,12 +304,14 @@ class Recording(
       if (!current) return
       if (asking) return useOnDevice(emptyList())
       val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-      if (silence) settle(false) else fail()
+      if (silence) settle(handsFree && !stopping && partial.isNotBlank()) else fail()
     }
 
     override fun onRmsChanged(rmsdB: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() {}
+    override fun onEndOfSpeech() {
+      if (current) awaitQuiet(if (partials) quietMs else NO_SPEECH_MS)
+    }
     override fun onEvent(eventType: Int, params: Bundle?) {}
   }
 }

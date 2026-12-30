@@ -16,6 +16,9 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
   let disposed = false
   const delivering = reactive(new Map())
   const unread = reactive(new Set())
+  const occupied = reactive(new Set())
+  const typed = reactive(new Set())
+  const turns = new Set()
 
   function takes(tab) {
     const stale = Boolean(tab.state) && status()?.state !== 'ok'
@@ -39,6 +42,9 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
       return 'waiting'
     }
     if (takes(tab)) {
+      if (occupied.has(id)) {
+        return 'typed'
+      }
       return unread.has(id) ? 'unread' : ''
     }
     const pane = panes()[tab.tmuxName]
@@ -51,15 +57,26 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     return tab && draftOf(id) ? reasonOf(tab, id) : ''
   }
 
+  function forget(id) {
+    unread.delete(id)
+    occupied.delete(id)
+    typed.delete(id)
+    turns.delete(id)
+  }
+
   function discard(tmuxName) {
     const id = idOf(tmuxName)
     keepDraft(id, '')
-    unread.delete(id)
+    forget(id)
     panes()[tmuxName]?.releasePaste?.()
   }
 
   function delivers(tmuxName) {
     return delivering.get(idOf(tmuxName)) === true
+  }
+
+  function hasTyped(tmuxName) {
+    return typed.has(idOf(tmuxName))
   }
 
   function preview(tmuxName, text) {
@@ -77,13 +94,26 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     const held = await readHold(tmuxName)
     delivering.delete(id)
     unread.delete(id)
+    occupied.delete(id)
     const text = typedText(draftOf(id))
-    if (held === 'unread' && reported) {
+    const turn = turns.has(id)
+    if (held === 'unread' && (reported || turn)) {
       unread.add(id)
-    } else if (held !== 'waiting' && text && !strayed(id, tabNamed(tmuxName)?.kind) && pane?.insert?.(text)) {
-      keepDraft(id, '')
+    } else if (held !== 'waiting' && text && !strayed(id, tabNamed(tmuxName)?.kind)) {
+      paste(id, pane, text, turn)
     }
     preview(tmuxName, '')
+  }
+
+  function paste(id, pane, text, turn) {
+    if (turn && pane?.input?.() === 'text') {
+      occupied.add(id)
+    } else if ((!turn || pane?.input?.() === 'empty') && pane?.insert?.(text)) {
+      if (turns.delete(id)) {
+        typed.add(id)
+      }
+      keepDraft(id, '')
+    }
   }
 
   function end(ask) {
@@ -99,11 +129,14 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
   }
 
   function cancel() {
-    if (recording.value) {
+    if (phase.value === 'starting') {
+      discarded = true
+      drop().catch((err) => console.error(err))
+    } else if (recording.value) {
       discarded = true
       preview(target.tmuxName, '')
+      end(drop)
     }
-    end(drop)
   }
 
   function follow() {
@@ -132,6 +165,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
       preview(tmuxName, fits ? spokenText(text) : '')
     }
     panes()[tmuxName]?.hush?.()
+    typed.delete(id)
     phase.value = 'starting'
     report('')
     const asked = now()
@@ -143,6 +177,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
         recording: () => {
           began = true
           phase.value = 'recording'
+          if (discarded) {
+            end(drop)
+            return
+          }
           onBegan()
           follow()
         },
@@ -153,12 +191,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
       if (heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS) {
         report('errors.dictation_failed')
         outcome = 'failed'
-      } else if (discarded) {
-        outcome = 'cancelled'
       } else if (spokenText(heard)) {
         outcome = 'kept'
       }
-      if (handsFree && endsWithCancel(heard)) {
+      if (discarded || (handsFree && endsWithCancel(heard))) {
         preview(tmuxName, '')
         phase.value = ''
         return 'cancelled'
@@ -167,6 +203,11 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
         keepDraft(id, '')
       }
       const queued = ready.value.includes(tmuxName)
+      if (handsFree && spokenText(heard)) {
+        turns.add(id)
+      } else {
+        turns.delete(id)
+      }
       keepDraft(id, withSpoken(draftOf(id), heard))
       if (offersSend(kind)) {
         dictatedFor(id, kind)
@@ -177,6 +218,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     } catch (err) {
       console.error(err)
       preview(tmuxName, '')
+      if (discarded) {
+        phase.value = ''
+        return 'cancelled'
+      }
       outcome = err?.code === 'dictation_nothing' ? 'nothing' : 'failed'
       if (!handsFree || outcome === 'failed') {
         report(errorKey(err))
@@ -204,16 +249,19 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     { immediate: true }
   )
 
-  watch(status, () => ready.value.filter((name) => unread.has(idOf(name))).forEach(deliver))
+  watch(status, () => ready.value.filter((name) => unread.has(idOf(name)) || occupied.has(idOf(name))).forEach(deliver))
 
   watch(
     () => ({ key: scope(), names: tabs().map((tab) => tab.tmuxName) }),
     (now, before) => {
       if (now.key === before.key) {
-        before.names.filter((name) => !now.names.includes(name)).forEach((name) => keepDraft(idOf(name), ''))
+        before.names.filter((name) => !now.names.includes(name)).forEach((name) => {
+          keepDraft(idOf(name), '')
+          forget(idOf(name))
+        })
       }
     }
   )
 
-  return { listening, recording, ending, listen, stop, cancel, keptFor, discard, delivers }
+  return { listening, recording, ending, listen, stop, cancel, keptFor, discard, delivers, hasTyped }
 }

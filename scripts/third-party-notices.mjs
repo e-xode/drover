@@ -47,6 +47,7 @@ const BUNDLED_WITH_INSTALLERS = [
   { name: 'CLAPACK 3.2.1 (linked into Vosk, Android)', licence: 'BSD-3-Clause', source: 'https://github.com/alphacep/clapack', files: ['clapack'] },
   { name: 'libf2c (linked into Vosk, Android)', licence: 'HPND', source: 'https://www.netlib.org/f2c', files: ['libf2c'] },
   { name: 'Java Native Access 5.18.1 (Android, used by Vosk), taken under the Apache licence', licence: 'Apache-2.0', source: 'https://github.com/java-native-access/jna', files: ['Apache-2.0'] },
+  { name: 'libffi (linked into Java Native Access, Android)', licence: 'MIT', source: 'https://github.com/libffi/libffi', files: ['libffi'] },
   { name: 'AndroidX, Material Components and Kotlin libraries (Android)', licence: 'Apache-2.0', source: 'https://maven.google.com and https://github.com/JetBrains/kotlin', files: ['Apache-2.0'] }
 ]
 

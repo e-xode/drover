@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { claudeBox, createPasteGate, createPromptWatcher, inputCursor, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
+import { claudeBox, createPasteGate, createPromptWatcher, inputCursor, inputState, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
 
 const COLS = 46
 const RULE = '─'.repeat(COLS)
@@ -102,6 +102,29 @@ describe('whether the prompt of Claude Code holds words', () => {
   it('is asked only while an arrow is offered, of Claude Code', () => {
     expect(told('❯ words', { offering: false })).toEqual([])
     expect(told('❯ words', { kind: 'bash' })).toEqual([])
+  })
+})
+
+describe('what the input of an agent holds', () => {
+  const state = (screen, { kind = 'claude', styles = {}, drawn = true } = {}) =>
+    inputState(fakeTerminal(screen, (row, column) => (row === 3 ? styles[column] : undefined)).terminal, { kind, engine: true, drawn })
+
+  it('tells typed text from an empty prompt of Claude Code and its dim placeholder', () => {
+    expect(state(claude(`❯${NBSP}`))).toBe('empty')
+    expect(state(claude('❯ Try "fix lint"'), { styles: Object.fromEntries(Array.from({ length: 14 }, (_, index) => [index + 2, 'dim'])) })).toBe('empty')
+    expect(state(claude('❯ run the tests'))).toBe('text')
+  })
+
+  it('tells typed text from an empty box of OpenCode and its placeholder', () => {
+    expect(state(OPENCODE_HOME, { kind: 'opencode' })).toBe('empty')
+    expect(state(OPENCODE_SESSION, { kind: 'opencode' })).toBe('empty')
+    expect(state(OPENCODE_SESSION.map((row, index) => (index === 7 ? '  ┃  run the tests' : row)), { kind: 'opencode' })).toBe('text')
+  })
+
+  it('says nothing of a prompt that is not on screen', () => {
+    expect(state(CLAUDE_MENU)).toBe('hidden')
+    expect(state(claude('❯ '), { drawn: false })).toBe('hidden')
+    expect(state(claude('❯ '), { kind: 'bash' })).toBe('hidden')
   })
 })
 

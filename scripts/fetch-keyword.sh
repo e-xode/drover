@@ -10,7 +10,7 @@ fetch() {
     return 0
   fi
   rm -f -- "$file" "$file.part"
-  curl --fail --silent --show-error --location --proto '=https' --output "$file.part" "$address"
+  curl --fail --silent --show-error --location --proto '=https' --retry 5 --retry-all-errors --connect-timeout 30 --max-time 600 --output "$file.part" "$address"
   [ "$(sha256sum -- "$file.part" | cut -d' ' -f1)" = "$expected" ] || fail "$name does not have its pinned SHA-256."
   mv -- "$file.part" "$file"
 }

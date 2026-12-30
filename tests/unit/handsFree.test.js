@@ -30,6 +30,10 @@ function fakePane(events) {
     attached: true,
     pasteBlocked: '',
     sendable: false,
+    typedAlready: '',
+    input() {
+      return pane.typedAlready || 'empty'
+    },
     insert(text) {
       events.push(['insert', text])
       pane.sendable = true
@@ -44,7 +48,7 @@ function fakePane(events) {
   return pane
 }
 
-function setup() {
+function setup({ lateReady = false, lateRecording = false } = {}) {
   const events = []
   const page = fakePage()
   vi.stubGlobal('document', page)
@@ -55,23 +59,36 @@ function setup() {
   const watchers = []
   const spoken = []
   const reports = []
+  const starting = []
+  let live = false
   const tabNamed = (name) => session.tabs.find((tab) => tab.tmuxName === name)
   const readHold = async (name) => (tabNamed(name)?.state?.name === 'waiting' ? 'waiting' : '')
   const report = (key) => reports.push(key)
+  const holds = { deliver: readHold, send: readHold }
 
   function make() {
     const scope = effectScope()
     scopes.push(scope)
     return scope.run(() => {
       const dictation = useDictation({
-        dictate: (live) => {
-          live.recording()
-          return new Promise((resolve) => spoken.push(resolve))
+        dictate: (events) => {
+          const heard = new Promise((resolve) => spoken.push(resolve))
+          live = false
+          const begin = () => {
+            live = true
+            events.recording()
+          }
+          if (lateRecording) {
+            starting.push(begin)
+          } else {
+            begin()
+          }
+          return heard
         },
         halt: async () => {},
-        drop: async () => spoken.at(-1)(null),
+        drop: async () => live && spoken.at(-1)(null),
         shown: () => onScreen.value,
-        readHold,
+        readHold: (name) => holds.deliver(name),
         reports: () => false,
         panes: () => panes.value,
         scope: () => session.name,
@@ -80,12 +97,15 @@ function setup() {
         status: () => listing.value,
         report
       })
-      const { submit } = useSend({ readHold, reports: () => false, panes: () => panes.value, shown: () => (dictation.listening.value ? '' : onScreen.value), report })
+      const { submit } = useSend({ readHold: (name) => holds.send(name), reports: () => false, panes: () => panes.value, shown: () => (dictation.listening.value ? '' : onScreen.value), report })
       const handsFree = useHandsFree({
         watchKeyword: (keyword, { ready }) => {
           const watcher = { keyword }
           watchers.push(watcher)
-          ready()
+          watcher.ready = ready
+          if (!lateReady) {
+            ready()
+          }
           return new Promise((resolve, reject) => Object.assign(watcher, { resolve, reject }))
         },
         stopKeyword: async (forget) => {
@@ -94,6 +114,9 @@ function setup() {
         },
         keyword: () => 'ok majordome',
         play: async (name) => events.push(['play', name]),
+        rest: async () => events.push(['rest']),
+        discard: dictation.discard,
+        typed: dictation.hasTyped,
         listen: dictation.listen,
         cancel: dictation.cancel,
         submit,
@@ -120,7 +143,10 @@ function setup() {
   }
   const played = () => events.filter(([name]) => name === 'play').map(([, sound]) => sound)
   const enters = () => events.filter(([name]) => name === 'enter').length
-  return { events, page, onScreen, listing, session, panes, watchers, spoken, reports, handsFree, dictation, make, hear, say, played, enters }
+  const stops = () => events.filter(([name]) => name === 'stop').length
+  const rests = () => events.filter(([name]) => name === 'rest').length
+  const inserts = () => events.filter(([name]) => name === 'insert').map(([, text]) => text)
+  return { events, page, onScreen, listing, session, panes, watchers, spoken, reports, starting, holds, handsFree, dictation, make, hear, say, played, enters, stops, rests, inserts }
 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -321,5 +347,200 @@ describe('hands-free on a tab', () => {
     run.handsFree.end()
     await flush()
     expect([run.enters(), draftOf(ID), run.dictation.listening.value]).toEqual([0, '', false])
+  })
+})
+
+function held() {
+  let release = null
+  const read = new Promise((resolve) => (release = resolve))
+  return { read: () => read, release: (value = '') => release(value) }
+}
+
+async function dictating(options) {
+  const run = setup(options)
+  run.handsFree.start('tab-1')
+  await flush()
+  await run.hear()
+  return run
+}
+
+describe('turning hands-free off while it sends', () => {
+  it('presses no Enter when it is turned off before the words are pasted', async () => {
+    const run = await dictating()
+    const state = held()
+    run.holds.deliver = state.read
+    await run.say('run the tests')
+    run.handsFree.end()
+    state.release()
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect(run.enters()).toBe(0)
+  })
+
+  it('presses no Enter when Drover is left while the paste is not yet seen', async () => {
+    const run = await dictating()
+    const pane = run.panes.value['tab-1']
+    pane.insert = (text) => run.events.push(['insert', text]) > 0
+    await run.say('run the tests')
+    run.page.hide()
+    pane.sendable = true
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect(run.enters()).toBe(0)
+  })
+
+  it('presses no Enter when it is turned off while the state of the agent is read', async () => {
+    const run = await dictating()
+    const state = held()
+    run.holds.send = state.read
+    await run.say('run the tests')
+    run.handsFree.end()
+    state.release()
+    await flush()
+    expect(run.enters()).toBe(0)
+  })
+
+  it('drops the words when it is turned off before the recording has begun', async () => {
+    const run = await dictating({ lateRecording: true })
+    run.handsFree.end()
+    run.starting.at(-1)()
+    await flush()
+    await run.say('run the tests')
+    expect([run.inserts(), run.enters(), draftOf(ID), run.dictation.listening.value, run.played()]).toEqual([[], 0, '', false, []])
+  })
+
+  it('keeps nothing of a cancelled dictation whose words come all the same', async () => {
+    const run = setup({ lateRecording: true })
+    const heard = run.dictation.listen('tab-1')
+    run.dictation.cancel()
+    await run.say('run the tests')
+    expect([await heard, run.inserts(), draftOf(ID)]).toEqual(['cancelled', [], ''])
+  })
+})
+
+describe('what an Enter of hands-free may send', () => {
+  it('drops its own unsent words before it listens again', async () => {
+    const run = await dictating()
+    const pane = run.panes.value['tab-1']
+    const insert = pane.insert
+    pane.insert = () => false
+    await run.say('run the tests')
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    pane.insert = insert
+    await run.hear()
+    await run.say('and the lint')
+    expect([run.inserts(), run.enters(), draftOf(ID)]).toEqual([['and the lint'], 1, ''])
+  })
+
+  it('does not listen over a dictation it did not make', async () => {
+    const run = setup()
+    run.panes.value['tab-1'].insert = () => false
+    keepDraft(ID, 'older words')
+    run.handsFree.start('tab-1')
+    await flush()
+    await run.hear()
+    expect([run.spoken.length, run.played(), run.reports.at(-1), draftOf(ID)]).toEqual([0, ['unsent'], 'handsFree.unsentDraft', 'older words'])
+  })
+
+  it.each([
+    ['text', 'handsFree.unsentTyped'],
+    ['hidden', 'handsFree.unsentHidden']
+  ])('does not listen when the agent input is %s', async (input, reason) => {
+    const run = setup()
+    run.panes.value['tab-1'].typedAlready = input
+    run.handsFree.start('tab-1')
+    await flush()
+    await run.hear()
+    expect([run.spoken.length, run.played(), run.reports.at(-1)]).toEqual([0, ['unsent'], reason])
+  })
+
+  it('pastes nothing after text typed while the words were said', async () => {
+    const run = await dictating()
+    run.panes.value['tab-1'].typedAlready = 'text'
+    await run.say('run the tests')
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect([run.inserts(), run.enters(), run.dictation.keptFor('tab-1'), run.reports.at(-1)]).toEqual([[], 0, 'typed', 'handsFree.unsentKept'])
+  })
+
+  it('sends nothing older when the words are discarded while they wait', async () => {
+    const run = await dictating()
+    const pane = run.panes.value['tab-1']
+    pane.sendable = true
+    pane.insert = () => false
+    await run.say('run the tests')
+    run.dictation.discard('tab-1')
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect([run.enters(), run.played()]).toEqual([0, ['heard', 'cancelled']])
+  })
+
+  it('neither pastes nor sends when the state of the agent cannot be read', async () => {
+    const run = await dictating()
+    run.holds.deliver = async () => 'unread'
+    await run.say('run the tests')
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect([run.inserts(), run.enters(), draftOf(ID), run.reports.at(-1)]).toEqual([[], 0, 'run the tests', 'handsFree.unsentKept'])
+  })
+
+  it('presses no Enter when the state cannot be read just before it', async () => {
+    const run = await dictating()
+    run.holds.send = async () => 'unread'
+    await run.say('run the tests')
+    expect([run.inserts(), run.enters(), run.reports.at(-1)]).toEqual([['run the tests'], 0, 'handsFree.unsentPasted'])
+  })
+})
+
+describe('a keyword watch that starts late', () => {
+  it('is stopped when the mode was turned off meanwhile', async () => {
+    const run = setup({ lateReady: true })
+    run.handsFree.start('tab-1')
+    await flush()
+    run.handsFree.end()
+    const before = run.stops()
+    run.watchers[0].ready()
+    await flush()
+    expect([run.stops() - before, run.events.filter(([name]) => name === 'stop').at(-1)]).toEqual([1, ['stop', true]])
+  })
+
+  it('leaves a newer watch alone', async () => {
+    const run = setup({ lateReady: true })
+    run.handsFree.start('tab-1')
+    await flush()
+    run.handsFree.start('tab-1')
+    await flush()
+    const before = run.stops()
+    run.watchers[0].ready()
+    await flush()
+    expect([run.watchers.length, run.stops() - before]).toEqual([2, 0])
+  })
+
+  it('stops when Drover is no longer on screen', async () => {
+    const run = setup({ lateReady: true })
+    run.handsFree.start('tab-1')
+    await flush()
+    run.page.hide()
+    run.watchers[0].ready()
+    await flush()
+    expect([run.handsFree.awake.value, run.reports.at(-1)]).toEqual(['', 'handsFree.left'])
+  })
+})
+
+describe('the sound output of hands-free', () => {
+  it('is put to rest when the mode ends, not when it starts anew', async () => {
+    const run = setup()
+    run.handsFree.start('tab-1')
+    await flush()
+    run.handsFree.start('tab-1')
+    await flush()
+    expect(run.rests()).toBe(0)
+    run.handsFree.end()
+    expect(run.rests()).toBe(1)
+  })
+
+  it('stays awake when another tab takes the mode over', async () => {
+    const run = setup()
+    const other = run.make()
+    run.handsFree.start('tab-1')
+    await flush()
+    other.handsFree.start('tab-2')
+    await flush()
+    expect(run.rests()).toBe(0)
   })
 })

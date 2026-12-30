@@ -87,6 +87,52 @@ export function inputCursor(terminal, { kind, engine }) {
   return { row: buffer.cursorY, column: Math.min(buffer.cursorX, terminal.cols - 1) }
 }
 
+const PLACEHOLDERS = /^(Ask anything|Run a command)/
+
+function typedIn(terminal, row) {
+  const buffer = terminal.buffer.active
+  const line = buffer.getLine(buffer.viewportY + row)
+  for (let column = CLAUDE_TEXT_COLUMN; column < terminal.cols; column += 1) {
+    const cell = line?.getCell(column)
+    if (cell && !cell.isDim() && !cell.isInverse() && cell.getChars().trim()) {
+      return true
+    }
+  }
+  return false
+}
+
+function holdsText(terminal, { first, last }) {
+  for (let row = first; row <= last; row += 1) {
+    if (typedIn(terminal, row)) {
+      return true
+    }
+  }
+  return false
+}
+
+function boxedText(rows, { first, last }) {
+  const inside = rows
+    .slice(first, last + 1)
+    .map((row) => row.slice(row.indexOf('┃') + 1).trim())
+    .filter(Boolean)
+    .join(' ')
+  return inside !== '' && !PLACEHOLDERS.test(inside)
+}
+
+const HOLDS = {
+  claude: (terminal, rows, box) => holdsText(terminal, box),
+  opencode: (terminal, rows, box) => boxedText(rows, box)
+}
+
+export function inputState(terminal, screen) {
+  const holds = HOLDS[screen.kind]
+  if (!holds || pasteBlock(terminal, screen)) {
+    return 'hidden'
+  }
+  const rows = screenRows(terminal)
+  return holds(terminal, rows, BOXES[screen.kind](rows, terminal.cols)) ? 'text' : 'empty'
+}
+
 export function createPasteGate(terminal, { screen, blocked }) {
   let watching = []
 
@@ -135,27 +181,6 @@ export function createPromptWatcher(terminal, { kind, active, wanted, found, fil
     return buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? ''
   }
 
-  function typedIn(row) {
-    const buffer = terminal.buffer.active
-    const line = buffer.getLine(buffer.viewportY + row)
-    for (let column = CLAUDE_TEXT_COLUMN; column < terminal.cols; column += 1) {
-      const cell = line?.getCell(column)
-      if (cell && !cell.isDim() && !cell.isInverse() && cell.getChars().trim()) {
-        return true
-      }
-    }
-    return false
-  }
-
-  function holdsText({ first, last }) {
-    for (let row = first; row <= last; row += 1) {
-      if (typedIn(row)) {
-        return true
-      }
-    }
-    return false
-  }
-
   function read(range) {
     const buffer = terminal.buffer.active
     const key = `${buffer.type} ${buffer.viewportY} ${terminal.cols} ${terminal.rows}`
@@ -186,7 +211,7 @@ export function createPromptWatcher(terminal, { kind, active, wanted, found, fil
     }
     const box = find(range)
     if (box && kind() === 'claude') {
-      filled(holdsText(box))
+      filled(holdsText(terminal, box))
     }
     found(Boolean(box))
   }

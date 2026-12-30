@@ -12,7 +12,7 @@ export function useSend({ readHold, reports, panes, shown, report }) {
     }
   }
 
-  async function submit(tmuxName) {
+  async function submit(tmuxName, { still = () => true, known = false } = {}) {
     const asked = shown()
     if (sending.value || !asked) {
       return false
@@ -22,10 +22,10 @@ export function useSend({ readHold, reports, panes, shown, report }) {
     const reported = reports(tmuxName)
     const held = await read(tmuxName)
     sending.value = false
-    if (held === 'waiting' || shown() !== asked) {
+    if (held === 'waiting' || shown() !== asked || !still()) {
       return false
     }
-    if (held === 'unread' && reported) {
+    if (held === 'unread' && (reported || known)) {
       report('prompt.unsent')
       return false
     }

@@ -314,7 +314,8 @@
       "terminal": "Dictation kept: the terminal is not attached yet.",
       "prompt": "Dictation kept: the agent’s prompt is not on screen.",
       "screen": "Dictation kept: the terminal shows a full-screen program or its history.",
-      "agent": "Dictation kept: it was for an agent that is no longer in this tab."
+      "agent": "Dictation kept: it was for an agent that is no longer in this tab.",
+      "typed": "Dictation kept: the agent’s input already holds text."
     }
   },
   "handsFree": {
@@ -331,8 +332,12 @@
     "agent": "Hands-free stopped: this tab no longer runs Claude Code or OpenCode.",
     "failed": "Hands-free stopped: the speech service did not answer.",
     "unsent": "Not sent: the agent could not be reached.",
-    "unsentKept": "Not sent: your words stay on this tab.",
-    "unsentWaiting": "Not sent: the agent waits for your answer."
+    "unsentKept": "Not sent: your words stay on this tab until the next keyword.",
+    "unsentWaiting": "Not sent: the agent waits for your answer.",
+    "unsentPasted": "Not sent: your words are in the agent’s input.",
+    "unsentDraft": "Not listening: this tab holds a dictation that was not sent.",
+    "unsentTyped": "Not listening: the agent’s input already holds text.",
+    "unsentHidden": "Not listening: the agent’s prompt is not on screen."
   },
   "fullscreen": {
     "enter": "Full screen (F11)",

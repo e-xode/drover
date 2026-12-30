@@ -27,7 +27,7 @@ import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
 import { createLinks } from './links'
 import { createPaneGrid } from './paneGrid'
-import { createPasteGate, createPromptWatcher } from './promptWatcher'
+import { createPasteGate, createPromptWatcher, inputState } from './promptWatcher'
 import { terminalOptions, themeOptions } from './terminalOptions'
 import { createTouchScroll, rowsPerReport } from './touchScroll'
 
@@ -533,6 +533,13 @@ function textBeforeCursor() {
   return buffer.getLine(buffer.baseY + buffer.cursorY)?.getCell(buffer.cursorX - 1)?.getChars() || ''
 }
 
+function input() {
+  if (disposed || !isAttached()) {
+    return 'hidden'
+  }
+  return inputState(terminal, { kind: props.tab.kind, engine: props.tab.engine, drawn: received.value })
+}
+
 function insert(text) {
   if (disposed || !isAttached() || !pasteGate.lets()) {
     return false
@@ -742,6 +749,7 @@ defineExpose({
   disarmCtrl() {
     ctrlArmed.value = false
   },
+  input,
   insert,
   pasteBlocked,
   releasePaste: () => pasteGate?.release(),

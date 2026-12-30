@@ -685,8 +685,13 @@ across the panes owns the mode. The interface runs the loop: `keyword_start` ask
 `KeywordWatcher.kt` to watch for the keyword once (`src/backend/keyword.js`), with Vosk and its
 French model restricted to a small grammar (`KeywordJudge.kt`); the watcher releases the microphone,
 the usual dictation runs with a silence of 3 s, and its text is pasted and submitted through the
-same guard as the arrow, never to a tab that waits for an answer or is not on screen. Words that
-end with « annule » are dropped (`spokenCancel.js`). The watch is stopped while another tab, a
+same guard as the arrow, never to a tab that waits for an answer or is not on screen, nor when its
+state cannot be read. The Enter only ever follows the words of the keyword just heard: the mode
+listens only when the agent's input is read as empty on screen (`inputState` of
+`promptWatcher.js`), drops its own earlier draft, refuses a draft it did not make, sends only after
+its own paste succeeded, and stops a send in progress when it is turned off. In hands-free an error,
+a timeout or a pause of the application drops the recording (`Recording.kt`). Words that end with
+« annule » are dropped (`spokenCancel.js`). The watch is stopped while another tab, a
 dialog or the menu is in front, and the mode ends when Drover is left, after 30 minutes without the
 keyword, or after two failures of the speech service. Each step has its sound (`cues.js`, WebAudio),
 and the tab bears a mic mark. Audio is read in memory only; nothing of it is kept or logged.

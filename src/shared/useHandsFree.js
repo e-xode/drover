@@ -7,15 +7,17 @@ import { until } from './until'
 export const IDLE_MS = 30 * 60 * 1000
 export const SEND_WAIT_MS = 8000
 export const MOST_FAILURES = 2
-const BLOCKING = ['waiting', 'agent', 'terminal', 'prompt', 'screen']
+const BLOCKING = ['waiting', 'agent', 'terminal', 'prompt', 'screen', 'unread', 'typed']
 const HEARING = ['waiting', 'dictating', 'sending']
 const owner = shallowRef(null)
+let watching = null
 
-export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, listen, cancel, submit, panes, shown, idOf, kindOf, waits, keptFor, report }) {
+export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, listen, cancel, submit, discard, typed, panes, shown, idOf, kindOf, waits, keptFor, report }) {
   const self = Symbol('hands-free')
   const target = shallowRef(null)
   const phase = ref('off')
-  let round = 0
+  const round = ref(0)
+  const own = new Map()
   let idle = null
   let failures = 0
   let halted = Promise.resolve()
@@ -32,14 +34,14 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, listen,
     idle = setTimeout(() => end('handsFree.idle'), IDLE_MS)
   }
 
-  function end(reason = '') {
+  function end(reason = '', { resting = true } = {}) {
     if (!target.value) {
       return
     }
     const dictating = phase.value === 'dictating'
     target.value = null
     phase.value = 'off'
-    round += 1
+    round.value += 1
     clearTimeout(idle)
     halt(true)
     if (dictating) {
@@ -49,10 +51,13 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, listen,
       report(reason)
       play('ended')
     }
+    if (resting && owner.value === self) {
+      rest()
+    }
   }
 
   function start(tmuxName) {
-    end()
+    end('', { resting: false })
     owner.value = self
     target.value = { tmuxName, id: idOf(tmuxName) }
     failures = 0
@@ -70,23 +75,37 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, listen,
     if (here && phase.value === 'paused') {
       hearKeyword()
     } else if (!here && ['starting', 'waiting'].includes(phase.value)) {
-      round += 1
+      round.value += 1
       phase.value = 'paused'
       halt(false)
     }
   }
 
+  function opened(asked, current) {
+    if (!current()) {
+      if (watching === asked) {
+        halt(!target.value)
+      }
+    } else if (globalThis.document?.visibilityState === 'hidden') {
+      end('handsFree.left')
+    } else {
+      phase.value = 'waiting'
+    }
+  }
+
   async function hearKeyword() {
-    round += 1
-    const mine = round
-    const current = () => mine === round
+    round.value += 1
+    const mine = round.value
+    const current = () => mine === round.value
     phase.value = 'starting'
     await halted
     if (!current()) {
       return
     }
+    const asked = Symbol('watch')
+    watching = asked
     try {
-      const heard = await watchKeyword(keyword(), { ready: () => current() && (phase.value = 'waiting') })
+      const heard = await watchKeyword(keyword(), { ready: () => opened(asked, current) })
       if (!current()) {
         return
       }
@@ -113,18 +132,41 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, listen,
     await play('unsent')
   }
 
-  async function converse(tmuxName, current) {
-    rearm()
+  function refusal(tmuxName) {
     if (waits(tmuxName)) {
-      await refuse('handsFree.unsentWaiting')
-      return
+      return 'handsFree.unsentWaiting'
     }
     if (!panes()[tmuxName]?.ready) {
-      await refuse('handsFree.unsent')
+      return 'handsFree.unsent'
+    }
+    const id = idOf(tmuxName)
+    const draft = draftOf(id)
+    if (draft && draft !== own.get(id)) {
+      return 'handsFree.unsentDraft'
+    }
+    if (draft) {
+      discard(tmuxName)
+    }
+    const input = panes()[tmuxName].input()
+    if (input === 'empty') {
+      return ''
+    }
+    return input === 'text' ? 'handsFree.unsentTyped' : 'handsFree.unsentHidden'
+  }
+
+  async function converse(tmuxName, current) {
+    rearm()
+    const refused = refusal(tmuxName)
+    if (refused) {
+      await refuse(refused)
       return
     }
     phase.value = 'dictating'
+    const id = idOf(tmuxName)
     const outcome = await listen(tmuxName, { handsFree: true, began: () => play('heard') })
+    if (outcome === 'kept') {
+      own.set(id, draftOf(id))
+    }
     if (!current()) {
       return
     }
@@ -143,27 +185,39 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, listen,
       return
     }
     phase.value = 'sending'
-    const sent = await send(tmuxName)
+    const sent = await send(tmuxName, current)
     if (!current()) {
       return
     }
     if (sent) {
       await play('sent')
+    } else if (!typed(tmuxName) && !draftOf(id)) {
+      await play('cancelled')
     } else {
-      await refuse(waits(tmuxName) ? 'handsFree.unsentWaiting' : 'handsFree.unsentKept')
+      await refuse(unsent(tmuxName))
     }
   }
 
-  async function send(tmuxName) {
+  function unsent(tmuxName) {
+    if (waits(tmuxName)) {
+      return 'handsFree.unsentWaiting'
+    }
+    return typed(tmuxName) ? 'handsFree.unsentPasted' : 'handsFree.unsentKept'
+  }
+
+  async function send(tmuxName, current) {
     const id = idOf(tmuxName)
-    const left = () => shown() !== id
+    const left = () => !current() || shown() !== id
     const blocked = () => left() || BLOCKING.includes(keptFor(tmuxName))
-    await until(() => !draftOf(id) || blocked(), SEND_WAIT_MS)
-    if (draftOf(id) || left()) {
+    await until(() => typed(tmuxName) || !draftOf(id) || blocked(), SEND_WAIT_MS)
+    if (!typed(tmuxName) || left()) {
       return false
     }
     await until(() => left() || Boolean(panes()[tmuxName]?.sendable), SEND_WAIT_MS)
-    return !left() && panes()[tmuxName]?.sendable ? submit(tmuxName) : false
+    if (left() || !panes()[tmuxName]?.sendable) {
+      return false
+    }
+    return submit(tmuxName, { still: () => !left(), known: true })
   }
 
   function onVisibility() {

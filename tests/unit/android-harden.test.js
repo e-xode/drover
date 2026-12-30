@@ -146,7 +146,7 @@ describe('the dictation plugin', () => {
     expect(recording).toContain('if (!fallBack()) settle(true)')
     expect(recording).toContain('clock.postDelayed({ fail() }, ANSWER_WAIT_MS)')
     expect(recording).toMatch(/catch \(e: SecurityException\) \{\s*fail\(\)\s*\}/)
-    expect(recording).toContain('if (silence) settle(false) else fail()')
+    expect(recording).toContain('if (silence) settle(handsFree && !stopping && partial.isNotBlank()) else fail()')
     expect(recording).toMatch(/private fun fallBack\(\): Boolean \{\s*if \(languages\.isEmpty\(\) \|\| stopping \|\| over\) return false\s*languages = emptyList\(\)[^}]*renew\(\)\s*listenAnew\(\)/)
   })
 
@@ -194,6 +194,22 @@ describe('the dictation plugin', () => {
     for (const source of [recording, read('src-tauri/android/DictationPlugin.kt')]) {
       expect(source).not.toMatch(/\bLog\.|println/)
     }
+  })
+
+  it('drops the words of a hands-free recording cut by an error, a timeout or a pause', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(recording).toContain('private val handsFree = quietMs > 0L')
+    expect(recording).toContain('if (begun && !handsFree) stop() else cancel()')
+    expect(recording).toContain('if (handsFree && heardWords()) return settle(true)')
+    expect(recording).toContain('clock.postDelayed({ if (handsFree) settle(true) else stop() }, LONGEST_MS)')
+    expect(recording).toContain('if (failed && handsFree) return finish(Ending.FAILED, "")')
+  })
+
+  it('does not count down on a speaker whose speech service gives no partial results', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(recording).toMatch(/spoke = true\s*begin\(\)\s*clock\.removeCallbacks\(quiet\)/)
+    expect(recording).toContain('Runnable { if (spoke || said.isNotEmpty()) stop() else settle(false) }')
+    expect(recording).toContain('if (current) awaitQuiet(if (partials) quietMs else NO_SPEECH_MS)')
   })
 
   it('ends a hands-free recording after a quiet moment only', () => {
