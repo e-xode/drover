@@ -22,8 +22,9 @@ All notable changes to Drover are documented here. The format follows
   or alter what you do from the phone, as it already can with the sessions of the PC.
 - Windows engines below this version are listed as to update. **Update, then restart the PC
   once**: until then, sessions already open over SSH stay apart, with their rights, and over SSH
-  you keep seeing only those. After the restart the two lists become one.
-- Where the rights cannot be lowered, the request is refused.
+  you keep seeing only those, and the hooks of Copilot and Grok cannot be read or changed. After
+  the restart the two lists become one.
+- Where the rights cannot be lowered, the request is refused and Drover says so.
 
 This is to be tried by the Windows tests of the repository, run by hand, on Windows Server with
 User Account Control turned on in the registry only. Not tried: any Windows 10 or 11 PC, so

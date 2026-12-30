@@ -194,6 +194,7 @@
       "hook_taken": "The agent's settings hold something Drover did not write or cannot read. Nothing was changed.",
       "no_agent": "This agent was not found on this machine. Nothing was changed.",
       "hook_unsupported": "A hook cannot be written for this agent on this machine. Nothing was changed.",
+      "not_lowered": "The Drover engine on this machine could not give up its administrator rights, so it touched no hook. Restart that machine, then try again.",
       "failed": "The machine could not change the hook. Nothing else was touched."
     }
   },
@@ -547,6 +548,7 @@
     "engine_outdated_local": "The Drover engine on this computer is older than this version of Drover needs. Update it to open sessions here.",
     "engine_unusable_local": "The Drover engine file on this computer cannot run, so no session can be opened. Drover never replaces that file: remove it as docs/session-engine.md says, then install the engine.",
     "engine_confined": "The Drover engine cannot stay running here: the program that starts it would close its sessions when it ends. No session was opened.",
+    "engine_not_lowered": "The Drover engine on this machine could not give up its administrator rights, so nothing was done. Restart that machine, then try again.",
     "engine_lost": "The Drover engine still runs on this machine, but its file is gone. Install it again to get its sessions back.",
     "windows_machine": "This build of Drover does not carry the Windows engine, so it opens no session on a Windows machine. To use this PC from this device, install Linux in it (WSL) with an SSH server, then add that Linux with its own port.",
     "keys_erased": "Drover’s keys were erased with this phone’s screen lock.",

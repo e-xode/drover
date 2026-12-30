@@ -41,6 +41,7 @@ export const KNOWN = new Set([
   'engine_required',
   'engine_lost',
   'engine_confined',
+  'engine_not_lowered',
   'engine_list_unsaved',
   'dictation_unavailable',
   'dictation_failed',

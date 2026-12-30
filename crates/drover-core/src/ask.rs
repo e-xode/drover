@@ -7,6 +7,7 @@ use crate::tmux::{self, Listing};
 pub const WORD: &str = "ask";
 pub const DIRECTORY_MISSING: &str = "no_directory";
 pub const UNKNOWN_TAB: &str = "unknown_tab";
+pub const NOT_LOWERED: &str = "not_lowered";
 const END: &str = "//end";
 const ACCEPTED: &str = "ok";
 const REFUSED: &str = "no ";
@@ -173,8 +174,21 @@ pub fn replies(output: &str) -> Vec<Reply> {
     read
 }
 
+pub fn not_lowered(reply: &Reply) -> bool {
+    reply.as_ref().is_err_and(|code| code == NOT_LOWERED)
+}
+
+pub fn nothing_performed(requests: &[String], replies: &[Reply]) -> bool {
+    let asked = version();
+    requests
+        .iter()
+        .zip(replies)
+        .all(|(request, reply)| *request == asked || not_lowered(reply))
+}
+
 pub fn refusal(code: &str) -> CoreError {
     match code {
+        NOT_LOWERED => CoreError::EngineNotLowered,
         "name_taken" => CoreError::SessionExists,
         "unsafe_runtime" => CoreError::EngineUnsafe,
         "unreachable" => CoreError::EngineUnreachable,
@@ -336,6 +350,17 @@ mod tests {
         assert!(replies("ok\nhalf a reply\n").is_empty());
         assert!(replies("no $(id)\n//end\n").is_empty());
         assert!(is_end("//end\r\n") && is_end("//end") && !is_end("//end|\n"));
+    }
+
+    #[test]
+    fn an_engine_left_elevated_is_asked_again_only_when_nothing_was_done() {
+        assert_eq!(refusal("not_lowered").code(), "engine_not_lowered");
+        let asked = [version(), list()];
+        let refused: Reply = Err("not_lowered".to_string());
+        let said: Reply = Ok(String::new());
+        assert!(nothing_performed(&asked, &[said.clone(), refused.clone()]));
+        let killed = [kill("drv_a_bash_1").unwrap(), list()];
+        assert!(!nothing_performed(&killed, &[said, refused]));
     }
 
     #[test]

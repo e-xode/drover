@@ -236,7 +236,7 @@ for it.
   it.
 - **After you update the engine, restart the PC once.** Until then, sessions already open over SSH
   stay in the earlier engine, apart and with all the rights, and over SSH you see and create tabs
-  in that engine only. At the first connection after the restart, the two kept lists become one:
+  in that engine only, and no hook can be read or changed. At the first connection after the restart, the two kept lists become one:
   a tab whose number is taken gets the next free one.
 - This applies where Windows separates the two levels: User Account Control on. A standard account
   always had one list. The account named Administrator that Windows creates is left as it was.

@@ -2,7 +2,7 @@
 use crate::client::attach_frames;
 use crate::client::{attach, converse, ensure_running, Daemons, SERVE_COMMAND};
 use crate::daemon::serve;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 use crate::failure::report;
 use crate::failure::Failure;
 use crate::history::LINES_MAX;
@@ -18,6 +18,8 @@ use crate::CONTRACT;
 #[cfg(windows)]
 use drover_winsys::{run_lowered, Identity};
 use std::env;
+#[cfg(any(windows, test))]
+use std::io;
 use std::process::ExitCode;
 
 pub const NOW_MARKER: &str = "__drover_now";
@@ -177,13 +179,46 @@ fn without_daemon(request: &Request) -> Result<String, Failure> {
     }
 }
 
-fn send(request: &Request) -> Result<String, Failure> {
-    match Daemons::locate()?.ask(request) {
+#[cfg(windows)]
+fn steps_down() -> Result<bool, Failure> {
+    Ok(Identity::current()?.steps_down()?)
+}
+
+#[cfg(not(windows))]
+fn steps_down() -> Result<bool, Failure> {
+    Ok(false)
+}
+
+#[cfg(windows)]
+fn left_elevated(daemons: &Daemons) -> Result<bool, Failure> {
+    Ok(steps_down()? && !daemons.running()?)
+}
+
+#[cfg(not(windows))]
+fn left_elevated(_daemons: &Daemons) -> Result<bool, Failure> {
+    Ok(false)
+}
+
+fn answered_by(
+    request: &Request,
+    left_elevated: impl Fn() -> Result<bool, Failure>,
+    ask_the_daemons: impl FnOnce() -> Result<String, Failure>,
+) -> Result<String, Failure> {
+    if left_elevated()? {
+        return Err(Failure::NotLowered);
+    }
+    match ask_the_daemons() {
+        Err(Failure::NotRunning) if left_elevated()? => Err(Failure::NotLowered),
         Err(Failure::NotRunning) if !matches!(request, Request::New { .. }) => {
             without_daemon(request)
         }
         reply => reply,
     }
+}
+
+fn send(request: &Request) -> Result<String, Failure> {
+    let daemons = Daemons::locate()?;
+    answered_by(request, || left_elevated(&daemons), || daemons.ask(request))
 }
 
 #[cfg(target_os = "linux")]
@@ -203,12 +238,24 @@ fn version() -> String {
     )
 }
 
-fn ask(request: Request) -> Result<String, Failure> {
+fn asked(
+    request: Request,
+    steps_down: impl FnOnce() -> Result<bool, Failure>,
+) -> Result<String, Failure> {
     match request {
         Request::List => send(&Request::List).map(|rows| format!("{rows}{NOW_MARKER}|{}\n", now())),
-        Request::Hooks { action, agent } => hooks::perform(action, agent),
+        Request::Hooks { action, agent } => {
+            if steps_down()? {
+                return Err(Failure::NotLowered);
+            }
+            hooks::perform(action, agent)
+        }
         request => send(&request),
     }
+}
+
+fn ask(request: Request) -> Result<String, Failure> {
+    asked(request, steps_down)
 }
 
 fn perform(command: Command) -> Result<String, Failure> {
@@ -244,20 +291,46 @@ fn started_by_a_client() -> bool {
         .is_some_and(|program| program == OWN_EXECUTABLE)
 }
 
-#[cfg(windows)]
-pub fn lowerable(command: &Command) -> bool {
+#[cfg(any(windows, test))]
+#[derive(Debug, PartialEq, Eq)]
+enum Route {
+    Here,
+    Lowered(u32),
+    Refused(Failure),
+}
+
+#[cfg(any(windows, test))]
+fn lowerable(command: &Command) -> bool {
     !matches!(command, Command::Version | Command::Daemon)
 }
 
-#[cfg(windows)]
-fn must_lower(command: &Command) -> Result<bool, Failure> {
-    if !lowerable(command) || !Identity::current()?.steps_down()? {
-        return Ok(false);
+#[cfg(any(windows, test))]
+fn route(
+    command: &Command,
+    steps_down: impl FnOnce() -> Result<bool, Failure>,
+    elevated_daemon_runs: impl FnOnce() -> Result<bool, Failure>,
+    run_lowered: impl FnOnce() -> io::Result<u32>,
+) -> Route {
+    let must_lower = || -> Result<bool, Failure> {
+        if !lowerable(command) || !steps_down()? {
+            return Ok(false);
+        }
+        if matches!(command, Command::Ask(Request::Hooks { .. })) {
+            return Ok(true);
+        }
+        Ok(!elevated_daemon_runs()?)
+    };
+    match must_lower() {
+        Ok(false) => Route::Here,
+        Ok(true) => match run_lowered() {
+            Ok(status) => Route::Lowered(status),
+            Err(error) => {
+                report(error);
+                Route::Refused(Failure::NotLowered)
+            }
+        },
+        Err(failure) => Route::Refused(failure),
     }
-    if matches!(command, Command::Ask(Request::Hooks { .. })) {
-        return Ok(true);
-    }
-    Ok(!Daemons::locate()?.running()?)
 }
 
 #[cfg(windows)]
@@ -273,16 +346,13 @@ fn not_done(command: &Command, failure: Failure) -> ExitCode {
 
 #[cfg(windows)]
 fn from_a_lower_level(command: &Command) -> Option<ExitCode> {
-    match must_lower(command) {
-        Ok(false) => None,
-        Ok(true) => Some(match run_lowered() {
-            Ok(status) => u8::try_from(status).map_or(ExitCode::FAILURE, ExitCode::from),
-            Err(error) => {
-                report(error);
-                not_done(command, Failure::NotLowered)
-            }
-        }),
-        Err(failure) => Some(not_done(command, failure)),
+    let daemon_runs = || Daemons::locate()?.running();
+    match route(command, steps_down, daemon_runs, run_lowered) {
+        Route::Here => None,
+        Route::Lowered(status) => {
+            Some(u8::try_from(status).map_or(ExitCode::FAILURE, ExitCode::from))
+        }
+        Route::Refused(failure) => Some(not_done(command, failure)),
     }
 }
 
@@ -517,7 +587,95 @@ mod tests {
         assert_eq!(Failure::UnsafeRuntime.exit_status(), 1);
     }
 
-    #[cfg(windows)]
+    fn elevated(command: &[&str], daemon_runs: bool, lowering: io::Result<u32>) -> (Route, bool) {
+        let mut tried = false;
+        let taken = route(
+            &parse(command).unwrap(),
+            || Ok(true),
+            || Ok(daemon_runs),
+            || {
+                tried = true;
+                lowering
+            },
+        );
+        (taken, tried)
+    }
+
+    #[test]
+    fn a_request_that_cannot_be_lowered_is_refused_and_not_performed_here() {
+        for command in [&["ask"][..], &["new", "drv_a_bash_1"], &["hooks", "status"]] {
+            let denied = Err(io::ErrorKind::PermissionDenied.into());
+            let refused = (Route::Refused(Failure::NotLowered), true);
+            assert_eq!(elevated(command, false, denied), refused, "{command:?}");
+        }
+        let unknown = route(
+            &parse(&["ask"]).unwrap(),
+            || Err(Failure::Protocol),
+            || Ok(true),
+            || Ok(0),
+        );
+        assert_eq!(unknown, Route::Refused(Failure::Protocol));
+        assert_eq!(elevated(&["list"], false, Ok(7)), (Route::Lowered(7), true));
+    }
+
+    #[test]
+    fn an_elevated_client_keeps_using_an_elevated_engine_that_runs_except_for_hooks() {
+        for command in [&["ask"][..], &["list"], &["stop"], &["new", "drv_a_bash_1"]] {
+            assert_eq!(elevated(command, true, Ok(0)), (Route::Here, false));
+        }
+        assert_eq!(
+            elevated(&["hooks", "status"], true, Ok(0)),
+            (Route::Lowered(0), true)
+        );
+    }
+
+    #[test]
+    fn hooks_asked_in_a_conversation_are_refused_to_an_elevated_engine() {
+        let mut said = Vec::new();
+        crate::conversation::converse(
+            io::Cursor::new(&b"hooks\tstatus\t\nhooks\tremove\tcopilot\n"[..]),
+            &mut said,
+            |request| asked(request, || Ok(true)),
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(said).unwrap(),
+            "no not_lowered\n//end\nno not_lowered\n//end\n"
+        );
+    }
+
+    #[test]
+    fn an_elevated_process_whose_engine_is_gone_lists_nothing_as_empty_and_opens_no_tab() {
+        let not_running = || Err(Failure::NotRunning);
+        let new = parse(&["new", "drv_a_bash_1"]).unwrap();
+        let Command::Ask(new) = new else {
+            panic!("not a request");
+        };
+        for request in [&Request::List, &new, &Request::Stop] {
+            let gone = answered_by(request, || Ok(true), || panic!("nothing is asked"));
+            assert_eq!(gone, Err(Failure::NotLowered), "{request:?}");
+            let asked = std::cell::Cell::new(false);
+            let leaving = answered_by(
+                request,
+                || Ok(asked.get()),
+                || {
+                    asked.set(true);
+                    not_running()
+                },
+            );
+            assert_eq!(leaving, Err(Failure::NotLowered), "{request:?}");
+        }
+        assert_eq!(
+            answered_by(&Request::List, || Ok(false), not_running),
+            Ok(String::new())
+        );
+        assert_eq!(
+            answered_by(&new, || Ok(false), not_running),
+            Err(Failure::NotRunning)
+        );
+    }
+
     #[test]
     fn every_command_of_a_client_is_lowered_and_the_rest_is_not() {
         let kept = [&["version"][..], &["serve", "2"]];

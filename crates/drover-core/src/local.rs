@@ -420,16 +420,44 @@ impl LocalEngine {
 
     pub fn ask(&self, requests: &[String]) -> Result<Vec<Reply>, CoreError> {
         let mut slot = locked(&self.helper);
-        let helper = match slot.as_mut() {
+        let replies = self.ask_the_helper(&mut slot, requests)?;
+        if !self.released_if_elevated(&mut slot, &replies)
+            || !ask::nothing_performed(requests, &replies)
+        {
+            return Ok(replies);
+        }
+        let again = self.ask_the_helper(&mut slot, requests)?;
+        self.released_if_elevated(&mut slot, &again);
+        Ok(again)
+    }
+
+    fn ask_the_helper(
+        &self,
+        slot: &mut Option<Helper>,
+        requests: &[String],
+    ) -> Result<Vec<Reply>, CoreError> {
+        let helper = match slot {
             Some(helper) => helper,
             None => slot.insert(self.start()?),
         };
         let outcome = helper.exchange(requests);
         if outcome.is_err() {
-            *slot = None;
-            self.stop();
+            self.release(slot);
         }
         outcome
+    }
+
+    fn released_if_elevated(&self, slot: &mut Option<Helper>, replies: &[Reply]) -> bool {
+        let elevated = replies.iter().any(ask::not_lowered);
+        if elevated {
+            self.release(slot);
+        }
+        elevated
+    }
+
+    fn release(&self, slot: &mut Option<Helper>) {
+        *slot = None;
+        self.stop();
     }
 
     pub fn open_terminal(
@@ -937,6 +965,43 @@ mod tests {
             }
             assert_eq!(fs::read(&computer.engine.file).unwrap(), LATEST);
             assert_eq!(sorted(computer.folder()), whole);
+        }
+
+        const LEFT_ELEVATED: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || exit 0\necho started >> \"$0.starts\"\nif [ -e \"$0.lowered\" ]; then said=ok; else said='no not_lowered'; [ -e \"$0.stuck\" ] || : > \"$0.lowered\"; fi\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.26.0 contract 1\\n//end\\n';; list) printf '%s\\n//end\\n' \"$said\"; [ \"$said\" = ok ] || exit 0;; *) printf 'ok\\n//end\\n';; esac; done\n";
+
+        fn starts(computer: &Computer) -> usize {
+            let written = computer.engine.file.with_file_name("drover-engine.starts");
+            fs::read_to_string(written).unwrap().lines().count()
+        }
+
+        #[test]
+        fn a_helper_left_elevated_is_replaced_and_asked_again_only_if_nothing_was_done() {
+            let computer = Computer::holding(LEFT_ELEVATED);
+            let listed = computer.engine.ask(&[ask::version(), ask::list()]).unwrap();
+            assert_eq!(listed[1], Ok(String::new()));
+            assert_eq!(starts(&computer), 2);
+            computer.engine.ask(&[ask::list()]).unwrap();
+            assert_eq!(starts(&computer), 2);
+
+            let half = Computer::holding(LEFT_ELEVATED);
+            let asked = [ask::kill("drv_a_bash_1").unwrap(), ask::list()];
+            let replies = half.engine.ask(&asked).unwrap();
+            assert_eq!(replies[1], Err("not_lowered".to_string()));
+            assert_eq!(starts(&half), 1);
+            assert_eq!(
+                half.engine.ask(&[ask::list()]).unwrap()[0],
+                Ok(String::new())
+            );
+            assert_eq!(starts(&half), 2);
+
+            let stuck = Computer::holding(LEFT_ELEVATED);
+            let marker = stuck.engine.file.with_file_name("drover-engine.stuck");
+            fs::write(marker, "").unwrap();
+            for _ in 0..2 {
+                let refused = stuck.engine.ask(&[ask::list()]).unwrap();
+                assert_eq!(refused[0], Err("not_lowered".to_string()));
+            }
+            assert_eq!(starts(&stuck), 4);
         }
 
         #[test]

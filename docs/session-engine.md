@@ -247,7 +247,11 @@ The trust rules between a client, the pipe and the daemon are unchanged. The chi
 logon of the elevated process, so this is not the separation Windows makes between two logons.
 
 While an engine started elevated by an earlier version still runs, elevated clients keep using it,
-so that its sessions do not vanish; it ends with its last tab or with the PC. A daemon at the
+so that its sessions do not vanish; it ends with its last tab or with the PC. Hooks are the
+exception: a direct `hooks` command is lowered all the same, and `hooks` asked in an elevated
+`ask` conversation is refused (`not_lowered`). Once that engine has ended, an elevated
+conversation that was using it answers `not_lowered` rather than an empty list and ends after a
+listing; the desktop application then starts another one, which steps down. A daemon at the
 medium level that starts while no such engine holds the elevated pipe takes the elevated list
 into its own (`kept::absorb`): entries go through the same validators, one already there is
 skipped, one whose name is taken gets the next free number, the medium list is written before the

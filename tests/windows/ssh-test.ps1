@@ -34,6 +34,8 @@ $UacBefore = $null
 $UacChanged = $false
 $Code = 1
 
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'this script creates local accounts and changes a system setting: it runs on a GitHub Actions runner only' }
+
 function Say($Text) {
   Write-Host ''
   Write-Host "== $Text"
@@ -339,8 +341,31 @@ function Get-EnginePipes($Level) {
   @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_.EndsWith("drover-engine-$Sid-$Level-2") })
 }
 
-function Wait-NoEngine {
-  for ($Try = 0; $Try -lt 60 -and (Get-EnginePipes 'medium').Count -gt 0; $Try++) { Start-Sleep -Milliseconds 500 }
+function Wait-NoEngine($Level) {
+  for ($Try = 0; $Try -lt 60 -and (Get-EnginePipes $Level).Count -gt 0; $Try++) { Start-Sleep -Milliseconds 500 }
+}
+
+function Open-Conversation {
+  $Start = New-Object Diagnostics.ProcessStartInfo
+  $Start.FileName = $script:Ssh
+  $Start.Arguments = "-p $script:PhonePort -i `"$script:PhoneKey`" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR $Admin@127.0.0.1 `"$script:Run ask`""
+  $Start.UseShellExecute = $false
+  $Start.RedirectStandardInput = $true
+  $Start.RedirectStandardOutput = $true
+  [Diagnostics.Process]::Start($Start)
+}
+
+function Send-ToEngine($Conversation, $Line) {
+  $Bytes = [Text.Encoding]::UTF8.GetBytes("$Line`n")
+  $Conversation.StandardInput.BaseStream.Write($Bytes, 0, $Bytes.Length)
+  $Conversation.StandardInput.BaseStream.Flush()
+  $Reply = @()
+  do {
+    $Reading = $Conversation.StandardOutput.ReadLineAsync()
+    if (-not $Reading.Wait(30000) -or $null -eq $Reading.Result) { break }
+    $Reply += $Reading.Result
+  } while ($Reading.Result -ne '//end')
+  $Reply -join "`n"
 }
 
 function Test-OneList {
@@ -364,7 +389,7 @@ function Test-OneList {
   Invoke-Tool icacls.exe $PhoneKey /inheritance:r /grant:r "${env:USERNAME}:F"
   Copy-Item -LiteralPath "$PhoneKey.pub" -Destination (Join-Path $Root "keys\$Admin") -Force
 
-  $Run = 'AppData\Local\drover-engine\drover-engine.exe'
+  $script:Run = 'AppData\Local\drover-engine\drover-engine.exe'
   $Level = Invoke-Phone 'whoami /groups'
   Expect 'the SSH session is elevated' ($Level -like '*S-1-16-12288*') $Level
 
@@ -381,25 +406,25 @@ Run 'listed' @('list')
   Expect 'its engine runs at the medium level' ((Get-EnginePipes 'medium').Count -eq 1) "$(Get-EnginePipes 'medium')"
   Expect 'no engine runs at the high level' ((Get-EnginePipes 'high').Count -eq 0) "$(Get-EnginePipes 'high')"
 
-  $Listed = Invoke-Phone "$Run list"
+  $Listed = Invoke-Phone "$script:Run list"
   Expect 'the tab of the PC is listed over SSH' ($Listed -like '*//|drv_desk_bash_1|*') $Listed
   Expect 'the tab of the elevated list was taken in' ($Listed -like '*//|drv_above_bash_1|*') $Listed
   Expect 'the elevated list is gone' (-not (Test-Path -LiteralPath $Above)) 'still there'
 
   $Typed = '"level-" + [int]("$(whoami /groups)" -match ''S-1-16-8192'') + [int]("$(whoami /groups)" -match ''S-1-16-12288'')'
-  $Screen = Read-ThroughPhone "$Run attach drv_desk_bash_1 --frames --cols 120 --rows 30" $Typed 'level-10'
+  $Screen = Read-ThroughPhone "$script:Run attach drv_desk_bash_1 --frames --cols 120 --rows 30" $Typed 'level-10'
   Expect 'the tab of the PC is used over SSH and has no administrator level' ($Screen -like '*level-10*') $Screen
 
-  $Made = Invoke-Phone "$Run new drv_phone_bash_1"
+  $Made = Invoke-Phone "$script:Run new drv_phone_bash_1"
   Expect 'a tab is created over SSH' ($Made -match '^0') $Made
   Set-Content -LiteralPath (Join-Path $Notes 'go') -Value 'go'
   $Seen = Wait-Note 'listed'
   Expect 'the tab of the phone is listed at the PC' ($Seen -like '*//|drv_phone_bash_1|*') $Seen
 
-  $Stopped = Invoke-Phone "$Run stop"
+  $Stopped = Invoke-Phone "$script:Run stop"
   Expect 'the engine started at the PC is stopped over SSH' ($Stopped -match '^0') $Stopped
-  Wait-NoEngine
-  $Made = Invoke-Phone "$Run new drv_phone_bash_2"
+  Wait-NoEngine 'medium'
+  $Made = Invoke-Phone "$script:Run new drv_phone_bash_2"
   Expect 'an engine is started over SSH' ($Made -match '^0') $Made
   Expect 'it runs at the medium level' ((Get-EnginePipes 'medium').Count -eq 1) "$(Get-EnginePipes 'medium')"
 
@@ -411,10 +436,48 @@ Run 'added' @('new', 'drv_desk_bash_2')
   Expect 'the tab of an engine started over SSH is listed at the PC' ($Seen -like '*//|drv_phone_bash_2|*') $Seen
   $Added = Wait-Note 'added'
   Expect 'the PC creates a tab in that engine' ($Added -match '^0') $Added
-  $Listed = Invoke-Phone "$Run list"
+  $Listed = Invoke-Phone "$script:Run list"
   Expect 'both tabs are listed over SSH' ($Listed -like '*//|drv_phone_bash_2|*' -and $Listed -like '*//|drv_desk_bash_2|*') $Listed
-  $Stopped = Invoke-Phone "$Run stop"
+  $Stopped = Invoke-Phone "$script:Run stop"
   Expect 'the engine is stopped' ($Stopped -match '^0') $Stopped
+}
+
+function Test-ElevatedEngine {
+  Say 'What an elevated engine still does, and refuses, on an account with two levels'
+  Wait-NoEngine 'medium'
+  $Served = Invoke-Phone "$script:Run serve 2"
+  Expect 'an elevated engine is refused as a daemon' ($Served -match '^1' -and $Served -like '*not_lowered*') $Served
+  Expect 'it opened no pipe' ((Get-EnginePipes 'high').Count -eq 0) "$(Get-EnginePipes 'high')"
+
+  $Filed = Invoke-Phone "$script:Run new drv_file_bash_1 > drover-refused.txt"
+  Expect 'an answer meant for a file is refused' ($Filed -match '^1' -and $Filed -like '*not_lowered*') $Filed
+  $Listed = Invoke-Phone "$script:Run list"
+  Expect 'and nothing was done for it' ($Listed -match '^0' -and $Listed -notlike '*drv_file_bash_1*') $Listed
+  $Stopped = Invoke-Phone "$script:Run stop"
+  Expect 'the engine is stopped before the elevated one' ($Stopped -match '^0') $Stopped
+  Wait-NoEngine 'medium'
+
+  Set-ItemProperty -Path $UacKey -Name EnableLUA -Value 0 -Type DWord
+  $Made = Invoke-Phone "$script:Run new drv_old_bash_1"
+  Set-ItemProperty -Path $UacKey -Name EnableLUA -Value 1 -Type DWord
+  Expect 'an engine runs elevated, as an earlier version left it' ($Made -match '^0' -and (Get-EnginePipes 'high').Count -eq 1) "$Made $(Get-EnginePipes 'high')"
+
+  $Conversation = Open-Conversation
+  $Said = Send-ToEngine $Conversation 'list'
+  Expect 'the elevated engine that runs is still listed' ($Said -like '*//|drv_old_bash_1|*') $Said
+  Expect 'no second engine is started beside it' ((Get-EnginePipes 'medium').Count -eq 0) "$(Get-EnginePipes 'medium')"
+  $Said = Send-ToEngine $Conversation "hooks`tstatus`t"
+  Expect 'no hook is read or written by an elevated conversation' ($Said -like 'no not_lowered*') $Said
+  $Stopped = Invoke-Phone "$script:Run stop"
+  Expect 'the elevated engine is stopped' ($Stopped -match '^0') $Stopped
+  Wait-NoEngine 'high'
+  $Said = Send-ToEngine $Conversation 'list'
+  Expect 'a conversation left elevated does not list nothing' ($Said -like 'no not_lowered*') $Said
+  $Ended = $Conversation.WaitForExit(30000)
+  if (-not $Ended) { $Conversation.Kill() }
+  Expect 'and it ends' $Ended 'still running'
+  $Listed = Invoke-Phone "$script:Run list"
+  Expect 'the next one is lowered and answers' ($Listed -match '^0') $Listed
 }
 
 try {
@@ -552,6 +615,7 @@ try {
     $script:Ssh = Join-Path (Split-Path $PinnedDaemon) 'ssh.exe'
     $script:PhonePort = $Servers[-1].Port
     Test-OneList
+    Test-ElevatedEngine
   }
   if ($Failures -eq 0) { $Code = 0 }
 } finally {

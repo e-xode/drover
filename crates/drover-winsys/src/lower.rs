@@ -228,7 +228,10 @@ fn nothing() -> io::Result<OwnedHandle> {
 }
 
 fn passed(which: STD_HANDLE, carries_the_answer: bool) -> io::Result<OwnedHandle> {
-    let handle = unsafe { GetStdHandle(which) };
+    passed_on(unsafe { GetStdHandle(which) }, carries_the_answer)
+}
+
+fn passed_on(handle: HANDLE, carries_the_answer: bool) -> io::Result<OwnedHandle> {
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
         return nothing();
     }
@@ -351,9 +354,15 @@ pub fn run_lowered() -> io::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs::File;
+    use std::fs::{self, File};
     use std::io::{Read, Write};
+    use std::os::windows::io::AsRawHandle;
     use std::process;
+    use windows_sys::Win32::Foundation::LUID;
+    use windows_sys::Win32::Security::{
+        LookupPrivilegeValueW, TokenPrivileges, SE_CHANGE_NOTIFY_NAME, TOKEN_PRIVILEGES,
+    };
+    use windows_sys::Win32::System::Console::AllocConsole;
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
 
@@ -376,6 +385,49 @@ mod tests {
         (owned(read).unwrap(), owned(write).unwrap())
     }
 
+    fn privileges_of(token: &OwnedHandle) -> Vec<(u32, i32)> {
+        let storage = information(raw(token), TokenPrivileges).unwrap();
+        let held = unsafe { &*storage.as_ptr().cast::<TOKEN_PRIVILEGES>() };
+        let listed = unsafe {
+            slice::from_raw_parts(held.Privileges.as_ptr(), held.PrivilegeCount as usize)
+        };
+        listed
+            .iter()
+            .map(|privilege| (privilege.Luid.LowPart, privilege.Luid.HighPart))
+            .collect()
+    }
+
+    fn change_notify() -> (u32, i32) {
+        let mut luid: LUID = unsafe { zeroed() };
+        done(unsafe { LookupPrivilegeValueW(null(), SE_CHANGE_NOTIFY_NAME, &mut luid) }).unwrap();
+        (luid.LowPart, luid.HighPart)
+    }
+
+    #[test]
+    fn an_answer_goes_to_a_pipe_and_never_to_a_console_or_a_file() {
+        let given = |handle: &dyn AsRawHandle, answer| {
+            passed_on(handle.as_raw_handle() as HANDLE, answer).map(drop)
+        };
+        let (_read, write) = pipe();
+        assert!(given(&write, true).is_ok());
+        assert!(given(&nothing().unwrap(), true).is_ok());
+        assert!(passed_on(null_mut(), true).is_ok());
+        let path = env::temp_dir().join(format!("drover-lowered-{}.txt", process::id()));
+        let file = File::create(&path).unwrap();
+        unsafe { AllocConsole() };
+        let console = File::options()
+            .read(true)
+            .write(true)
+            .open("CONOUT$")
+            .unwrap();
+        for refused in [&file, &console] {
+            assert!(given(refused, true).is_err());
+            assert!(given(refused, false).is_ok());
+        }
+        drop(file);
+        fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn probe_as_a_lowered_child() {
         let Ok(value) = env::var(PROBE) else {
@@ -385,8 +437,13 @@ mod tests {
         let own = Identity::current().unwrap();
         let token = token_of(unsafe { GetCurrentProcess() }, TOKEN_QUERY).unwrap();
         let administrator = holds_administrator_rights(&token).unwrap();
+        let privileges = if privileges_of(&token) == [change_notify()] {
+            "change-notify-only"
+        } else {
+            "others"
+        };
         println!(
-            "PROBE level={} administrator={administrator} end",
+            "PROBE level={} administrator={administrator} privileges={privileges} end",
             own.level.word()
         );
         io::stdout().flush().unwrap();
@@ -416,7 +473,9 @@ mod tests {
         File::from(read).read_to_string(&mut said).unwrap();
         assert_eq!(child.wait().unwrap(), PROBE_STATUS as u32, "{said}");
         assert!(
-            said.contains("PROBE level=medium administrator=false end"),
+            said.contains(
+                "PROBE level=medium administrator=false privileges=change-notify-only end"
+            ),
             "{said}"
         );
         assert_ne!(
