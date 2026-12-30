@@ -6,8 +6,8 @@ Drover is for people who run many agents on many machines. It
 keeps them all in one list: every machine, every session, one click from the terminal where the
 agent is working.
 
-**[Download the latest release](https://github.com/e-xode/drover/releases/latest)** for Windows
-and Linux.
+**[Download the latest release](https://github.com/e-xode/drover/releases/latest)** for Windows,
+Linux and Android, or [install from the Linux repositories](#try-it).
 
 ![Demo with preview data: machines and their sessions on the left; a session starts waiting and a notice says so, one click opens it, and the question is answered](docs/images/demo.png)
 
@@ -66,10 +66,30 @@ doing, live. What each agent shows, and how it was tried: [docs/agents.md](docs/
 
 ## Try it
 
-Take the Windows installer or a Linux package (`.deb`, `.rpm`) from the
-[releases page](https://github.com/e-xode/drover/releases), add a machine, press **+**. Other
-ways to install, and Android: [docs/install.md](docs/install.md). There is no macOS application
-yet.
+**Windows and Android**: take the installer (`.exe`) or the Android package (`.apk`, arm64) from the
+[releases page](https://github.com/e-xode/drover/releases/latest).
+
+**Linux** (x86_64): add Drover's repository once, and updates come with your system's.
+
+Debian, Ubuntu, Mint and their relatives:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://e-xode.github.io/drover/drover.gpg | sudo tee /etc/apt/keyrings/drover.gpg > /dev/null
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/drover.gpg] https://e-xode.github.io/drover/apt stable main" | sudo tee /etc/apt/sources.list.d/drover.list
+sudo apt update
+sudo apt install drover
+```
+
+Fedora and its relatives:
+
+```bash
+sudo curl -fsSLo /etc/yum.repos.d/drover.repo https://e-xode.github.io/drover/drover.repo
+sudo dnf install drover
+```
+
+Then add a machine and press **+**. Arch Linux, plain packages, checksums and how to remove the
+repository: [docs/install.md](docs/install.md). There is no macOS application yet.
 
 To look around first, without any machine: while none is added, the application offers
 **Try without a machine**, a demonstration with invented machines and prepared answers.
