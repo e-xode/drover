@@ -488,6 +488,9 @@ function offlineLabel(machine) {
               @keydown="row.aside || shiftSession($event, machine.id, row)"
             >
               <div v-if="isRenaming(machine.id, row.session.name)" class="session session--renaming">
+                <span class="session__state">
+                  <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" :finished="sessionFinished(fleet, machine.id, row.session)" />
+                </span>
                 <InlineRename
                   :value="row.session.label"
                   :label="t('sessions.rename')"
@@ -506,8 +509,10 @@ function offlineLabel(machine) {
                   @pointerdown="row.aside || drag.start($event)"
                   @dblclick="startRename(machine.id, row.session.name)"
                 >
+                  <span class="session__state">
+                    <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" :finished="sessionFinished(fleet, machine.id, row.session)" />
+                  </span>
                   <span class="session__name">{{ row.session.label }}</span>
-                  <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" :finished="sessionFinished(fleet, machine.id, row.session)" />
                   <span class="session__count" role="img" :aria-label="tabCount(row.session)" :title="tabCount(row.session)">{{ row.session.tabs.length }}</span>
                 </button>
                 <button class="button button--ghost button--icon session__aside session__delete" type="button" :title="deleteLabel(row)" :aria-label="deleteLabel(row)" @click="askToDelete(machine.id, row.session)">

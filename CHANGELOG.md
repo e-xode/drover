@@ -26,6 +26,12 @@ Not tried on a phone: neither the words the speech service of a real phone sends
 nor their place over a real terminal. The place of the cursor was checked in the input of Claude
 Code 2.1.358 on Linux; OpenCode and the other agents were not tried.
 
+### Changed
+
+- **A session's state has its own column, before its name**, as on a machine's line. The bin and
+  the eye take the place of the tab count, in room kept for them: nothing moves or changes width
+  any more under the pointer or the keyboard. The bin turns red under the pointer.
+
 ## [0.26.0] - 2026-12-30
 
 ### Fixed

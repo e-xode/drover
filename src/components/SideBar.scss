@@ -1,6 +1,8 @@
 @use '../styles/drag';
 @use '../styles/variables' as *;
 
+$name-start: calc($space-4 + $icon-size + $space-2);
+
 %count {
   flex: none;
   min-width: $badge-size;
@@ -9,6 +11,15 @@
   font-size: $font-size-badge;
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+%slot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $icon-size;
+  height: $icon-size;
 }
 
 %mark {
@@ -188,12 +199,7 @@
   }
 
   &__slot {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: $icon-size;
-    height: $icon-size;
+    @extend %slot;
   }
 
   &__dot {
@@ -340,7 +346,6 @@
     &:hover .session__count,
     &:focus-within .session__count {
       visibility: hidden;
-      min-width: calc($space-6 * 2 - $space-3);
     }
 
     &[data-drag-lifted] {
@@ -368,10 +373,13 @@
     color: $color-text-muted;
   }
 
+  .machine__session .session__count {
+    margin-left: 0;
+  }
+
   .machine__session:hover .session__count,
   .machine__session:focus-within .session__count {
     visibility: visible;
-    min-width: $badge-size;
   }
 
   .machine__session .shelf {
@@ -386,7 +394,7 @@
   width: 100%;
   min-width: 0;
   min-height: $touch-target;
-  padding: 0 $space-2 0 $space-5;
+  padding: 0 $space-2 0 $space-4;
   border: 0;
   border-radius: $radius-small;
   background: transparent;
@@ -417,8 +425,13 @@
     }
   }
 
+  &__state {
+    @extend %slot;
+  }
+
   &__name {
     flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -427,6 +440,7 @@
   &__count {
     @extend %count;
 
+    margin-left: $space-6;
     border-radius: $radius-small;
     background: $color-surface-raised;
     line-height: $badge-size;
@@ -459,6 +473,12 @@
   }
 }
 
+@media (hover: hover) {
+  .machine__session .session__aside.session__delete:hover {
+    color: $color-danger;
+  }
+}
+
 .shelf {
   position: relative;
   display: flex;
@@ -466,7 +486,7 @@
   gap: $space-2;
   width: 100%;
   min-height: $space-6;
-  padding: 0 $space-1 0 $space-5;
+  padding: 0 $space-1 0 $name-start;
   border: 0;
   border-radius: $radius-small;
   background: transparent;
