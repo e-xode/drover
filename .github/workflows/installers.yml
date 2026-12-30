@@ -671,6 +671,7 @@ jobs:
       - name: Sign the app bundle this run built with the same key, for Google Play, and check who signed it
         id: bundle
         continue-on-error: true
+        timeout-minutes: 3
         shell: bash
         run: |
           refuse() { echo "::error::No app bundle for Google Play: $1"; exit 1; }
@@ -719,6 +720,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.bundle.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 2
         with:
           name: drover-play-${{ needs.version.outputs.number }}
           path: bundle/*.aab

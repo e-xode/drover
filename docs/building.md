@@ -48,7 +48,8 @@ change is the first run of the job that publishes.
   test key, for testing only. On a tag, the same job then signs the app bundle for Google Play
   with the release key, under the same checks, and keeps it as the artifact
   `drover-play-<version>` of the run, never in the release: [google-play.md](google-play.md). If
-  that step fails, the release is not affected and the artifact is missing.
+  that step fails, the release is not affected and the artifact is missing. Not tried yet: the first
+  tag is the first signing of an app bundle with the release key.
 - **After the release is public**, the job `linux repository and AUR` asks two other workflows to
   run on `main`: `linux-repository` rebuilds the apt, dnf and pacman repositories of
   [install.md](install.md) from the last three releases and publishes them on GitHub Pages; `aur`

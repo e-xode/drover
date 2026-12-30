@@ -111,8 +111,12 @@ replace if it is lost: not done here.
 gh run download <run number> -R e-xode/drover -n drover-play-<version>
 ```
 
-The bundle and the package of a version have the same version code. A phone that has the GitHub
-package moves to Google Play when Google Play offers a later version.
+Before uploading, compare `sha256sum Drover_<version>_arm64.aab` with the value the job
+`android signed` wrote in the summary of the run.
+
+The bundle and the package of a version have the same version code, and with our key given to
+Google they are signed alike: a phone that has the GitHub package should take a later version from
+Google Play. Not tried.
 
 ### 4. A Google Cloud identity without a key file
 
