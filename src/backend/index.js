@@ -5,16 +5,23 @@ export const isNative = Boolean(globalThis.__TAURI_INTERNALS__)
 
 export const backend = {}
 
-async function chosenBackend() {
-  if (demo) {
-    const { createDemoBackend } = await import('./demo')
-    return createDemoBackend(demo)
-  }
+async function usualBackend() {
   if (isNative) {
     return createTauriBackend()
   }
   const { createMockBackend } = await import('./mock')
   return createMockBackend(globalThis.location?.search || '')
+}
+
+async function demoBackend(usual) {
+  const { createDemoBackend } = await import('./demo')
+  const { dictates, dictate, dictationStop, dictationCancel } = usual
+  return createDemoBackend(demo, { dictates, dictate, dictationStop, dictationCancel })
+}
+
+async function chosenBackend() {
+  const usual = await usualBackend()
+  return demo ? demoBackend(usual) : usual
 }
 
 export async function openBackend() {

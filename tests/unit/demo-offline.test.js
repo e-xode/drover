@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const SOURCES = new URL('../../src/', import.meta.url)
 const SHOP = 'drv_boutique_claude_1'
 const SHELL = 'drv_boutique_bash_2'
+const ANDROID = 'Mozilla/5.0 (Linux; Android 14; wv)'
+const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64)'
+const DICTATION = { dictate: ['dictation_start'], dictationStop: ['dictation_stop'], dictationCancel: ['dictation_cancel'] }
 
 const CALLS = {
   openLink: ['https://example.test/'],
@@ -63,7 +66,7 @@ function storageOf(entries) {
   return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) }
 }
 
-function recordNetwork(reached) {
+function recordNetwork(reached, { userAgent, invoked }) {
   const record =
     (name, answer) =>
     (...args) => {
@@ -82,14 +85,20 @@ function recordNetwork(reached) {
   vi.stubGlobal('WebSocket', recorded('WebSocket'))
   vi.stubGlobal('EventSource', recorded('EventSource'))
   vi.stubGlobal('open', record('open'))
-  vi.stubGlobal('navigator', { language: 'fr-FR', userAgent: 'Mozilla/5.0 (Linux; Android 14; wv)', sendBeacon: record('sendBeacon', true) })
-  vi.stubGlobal('__TAURI_INTERNALS__', { invoke: record('invoke', Promise.resolve()), transformCallback: record('transformCallback', 1) })
+  vi.stubGlobal('navigator', { language: 'fr-FR', userAgent, sendBeacon: record('sendBeacon', true) })
+  vi.stubGlobal('__TAURI_INTERNALS__', {
+    invoke: (command, args) => {
+      reached.push(['invoke', command, args])
+      return Promise.resolve(invoked[command])
+    },
+    transformCallback: record('transformCallback', 1)
+  })
 }
 
-async function opened(flag) {
+async function opened(flag, { userAgent = ANDROID, invoked = {} } = {}) {
   const reached = []
   vi.resetModules()
-  recordNetwork(reached)
+  recordNetwork(reached, { userAgent, invoked })
   vi.stubGlobal('sessionStorage', storageOf(flag ? { 'drover.demo': '{"language":"fr"}' } : {}))
   const { backend, openBackend } = await import('../../src/backend')
   await openBackend()
@@ -132,11 +141,12 @@ describe('the demonstration stays on the device', () => {
     vi.unstubAllGlobals()
   })
 
-  it('reaches neither the network nor the core, whatever is called', async () => {
+  it('reaches neither the network nor the core, whatever is called, but for dictation on Android', async () => {
     vi.useFakeTimers()
     const { backend, reached } = await opened(true)
     expect(Object.keys(CALLS).sort()).toEqual(Object.keys(backend).sort())
     for (const [name, args] of Object.entries(CALLS)) {
+      const before = reached.length
       const result = await Promise.resolve(backend[name](...args)).catch((error) => error)
       if (name === 'terminalOpen') {
         await result.write(new TextEncoder().encode('https://example.test/\r'))
@@ -144,7 +154,26 @@ describe('the demonstration stays on the device', () => {
         await vi.runAllTimersAsync()
         await result.close()
       }
+      const commands = reached.slice(before).map(([, command]) => command)
+      expect([name, commands]).toEqual([name, DICTATION[name] ?? []])
     }
+    expect(backend.dictates()).toBe(true)
+  })
+
+  it.each([
+    ['recording', ['dictation_start', 'dictation_heard']],
+    ['sheet', ['dictation_start', 'dictate']]
+  ])('hands the core nothing but the language when the phone answers %s', async (answer, commands) => {
+    const { backend, reached } = await opened(true, { invoked: { dictation_start: answer } })
+    await backend.dictate('fr')
+    expect(reached.map(([name, command]) => [name, command])).toEqual(commands.map((command) => ['invoke', command]))
+    expect(reached[0][2]).toEqual({ language: 'fr' })
+    expect(Object.keys(reached[1][2] ?? {}).filter((key) => key !== 'language')).toEqual([])
+  })
+
+  it('has no microphone on a computer', async () => {
+    const { backend, reached } = await opened(true, { userAgent: DESKTOP })
+    expect(backend.dictates()).toBe(false)
     expect(reached).toEqual([])
   })
 

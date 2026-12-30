@@ -6,6 +6,27 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-30
+
+### Added
+
+- **The microphone can be tried in the demonstration.** On Android, the demonstration now has the
+  mic: tap it, speak, and the words go into the invented prompt line; the send arrow sends them and
+  a prepared answer comes back. The dictation is the phone's own, so its speech service may process
+  the audio, but no machine is contacted and the text stays in Drover. Leaving the demonstration
+  while it records stops the recording. A computer has no mic there, as elsewhere.
+
+### Changed
+
+- The demonstration's banner reads « Demonstration: invented machines »: the microphone is real.
+- In the demonstration, a long input wraps over several lines instead of showing only its end, and
+  an OpenCode tab draws OpenCode's prompt box instead of Claude Code's.
+
+This was tried in a headless Chromium with emulated touch, against a stand-in for the phone's
+dictation. It was not tried on a phone: neither the permission sheets, nor real speech reaching the
+line, nor the microphone indicator after leaving, nor the box being recognised at the phone's own
+width and font size or after rotation, nor a phone without a speech service or offline.
+
 ## [0.24.0] - 2026-12-30
 
 ### Added

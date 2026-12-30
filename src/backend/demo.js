@@ -13,11 +13,13 @@ const ERASE = ['\x7f', '\b']
 const INTERRUPT = '\x03'
 const STATE_REPORT = '\x1b]7501;demo\x07'
 const RESET = '\x1bc'
-const TO_RULE_ABOVE = '\x1b[1A\r\x1b[J'
-const TO_PROMPT_ROW = '\x1b[2A'
-const CLEAR_DOWN = '\r\x1b[J'
 const PROMPT = '❯ '
 const SHELL_PROMPT = '$ '
+const PROMPT_INDENT = '  '
+const BOX_EDGE = '  ┃'
+const BOX_PREFIX = `${BOX_EDGE}  `
+const BOX_MARGIN = 5
+const ROWS_AROUND_INPUT = 6
 const DOT = '\x1b[32m●\x1b[0m '
 const DOT_COLUMNS = 2
 const BREAKABLE_SPACE = / (?![?:!;])/
@@ -46,6 +48,27 @@ function wrapped(line, cols) {
     }
   }
   return mark + rows.join(mark ? '\r\n  ' : '\r\n')
+}
+
+function inputRows(input, width) {
+  const rows = []
+  let left = [...input]
+  while (left.length > width) {
+    const space = left.lastIndexOf(' ', width - 1)
+    const cut = space > 0 ? space + 1 : width
+    rows.push(left.slice(0, cut).join(''))
+    left = left.slice(cut)
+  }
+  return [...rows, left.join('')]
+}
+
+function promptRows(view, input, prefix) {
+  const rows = inputRows(input, Math.max(1, view.cols - prefix.length - 1))
+  return rows.slice(-Math.max(1, view.rows - ROWS_AROUND_INPUT))
+}
+
+function cursorTo(up, column = 0) {
+  return `${up ? `\x1b[${up}A` : ''}\r${column ? `\x1b[${column}C` : ''}`
 }
 
 function say(key, named = {}, options = {}) {
@@ -92,7 +115,7 @@ function createTerminals(sessions) {
     item.scene ??= `tab-${(opened += 1)}`
     if (!scenes.has(item.scene)) {
       const lines = OPENINGS[item.scene]?.(say) ?? []
-      scenes.set(item.scene, { id: item.scene, shell: item.kind === 'bash', lines, input: '', replies: 0, timer: null, view: null })
+      scenes.set(item.scene, { id: item.scene, kind: item.kind, shell: item.kind === 'bash', lines, input: '', replies: 0, timer: null, view: null })
     }
     return scenes.get(item.scene)
   }
@@ -101,32 +124,64 @@ function createTerminals(sessions) {
     scene.view?.handlers.onData(textToBytes(text))
   }
 
-  function inputLine(scene) {
-    const prompt = scene.shell ? SHELL_PROMPT : PROMPT
-    const room = Math.max(1, scene.view.cols - prompt.length - 1)
-    return `\r${prompt}${[...scene.input].slice(-room).join('')}\x1b[K`
+  function footerOf(scene, prefix) {
+    const session = everySession().find((item) => item.tabs.some((other) => other.scene === scene.id))
+    return session ? `${prefix}${say('footer', { name: session.label })}`.slice(0, scene.view.cols - 1) : ''
   }
 
-  function footerOf(scene) {
-    const session = everySession().find((item) => item.tabs.some((other) => other.scene === scene.id))
-    return session ? `  ${say('footer', { name: session.label })}`.slice(0, scene.view.cols - 1) : ''
+  function typedRows(scene, prompt) {
+    const rows = promptRows(scene.view, scene.input, prompt)
+    return {
+      lines: rows.map((row, index) => `${index ? PROMPT_INDENT : prompt}${row}`),
+      column: prompt.length + [...rows.at(-1)].length
+    }
+  }
+
+  function shellArea(scene) {
+    const { lines, column } = typedRows(scene, SHELL_PROMPT)
+    return { text: lines.join('\r\n') + cursorTo(0, column), up: lines.length - 1 }
+  }
+
+  function claudeArea(scene) {
+    const rule = dimmed('─'.repeat(scene.view.cols))
+    const { lines, column } = typedRows(scene, PROMPT)
+    const drawn = [rule, ...lines, rule, dimmed(footerOf(scene, PROMPT_INDENT))]
+    return { text: drawn.join('\r\n') + cursorTo(2, column), up: lines.length }
+  }
+
+  function opencodeArea(scene) {
+    const rows = promptRows(scene.view, scene.input, BOX_PREFIX)
+    const drawn = [
+      BOX_EDGE,
+      ...rows.map((row) => `${BOX_PREFIX}${row}`),
+      BOX_EDGE,
+      dimmed(footerOf(scene, BOX_PREFIX)),
+      `  ╹${'▀'.repeat(Math.max(3, scene.view.cols - BOX_MARGIN))}`
+    ]
+    return { text: drawn.join('\r\n') + cursorTo(3, BOX_PREFIX.length + [...rows.at(-1)].length), up: rows.length }
   }
 
   function promptArea(scene) {
     if (scene.shell) {
-      return inputLine(scene)
+      return shellArea(scene)
     }
-    const rule = dimmed('─'.repeat(scene.view.cols))
-    return `${rule}\r\n\r\n${rule}\r\n${dimmed(footerOf(scene))}${TO_PROMPT_ROW}${inputLine(scene)}`
+    return scene.kind === 'opencode' ? opencodeArea(scene) : claudeArea(scene)
   }
 
   function below(scene, lines) {
-    return lines.map((line) => `${wrapped(line, scene.view.cols)}\r\n`).join('') + promptArea(scene)
+    const drawn = promptArea(scene)
+    scene.view.up = drawn.up
+    scene.stale = false
+    return lines.map((line) => `${wrapped(line, scene.view.cols)}\r\n`).join('') + drawn.text
+  }
+
+  function replaceArea(scene, lines) {
+    write(scene, `${cursorTo(scene.view.up)}\x1b[J${below(scene, lines)}`)
   }
 
   function redraw(scene) {
-    if (scene.view) {
-      write(scene, inputLine(scene))
+    if (scene.view && scene.stale) {
+      replaceArea(scene, [])
     }
   }
 
@@ -137,7 +192,7 @@ function createTerminals(sessions) {
   function print(scene, ...lines) {
     scene.lines.push(...lines)
     if (scene.view) {
-      write(scene, (scene.shell ? CLEAR_DOWN : TO_RULE_ABOVE) + below(scene, lines))
+      replaceArea(scene, lines)
     }
   }
 
@@ -188,7 +243,7 @@ function createTerminals(sessions) {
       answer(scene, REPLIES[scene.replies % REPLIES.length])
       scene.replies += 1
     } else {
-      redraw(scene)
+      scene.stale = true
     }
   }
 
@@ -213,7 +268,7 @@ function createTerminals(sessions) {
       return
     }
     scene.input = ''
-    redraw(scene)
+    scene.stale = true
   }
 
   function type(scene, key) {
@@ -222,7 +277,7 @@ function createTerminals(sessions) {
       return
     }
     scene.input += key
-    redraw(scene)
+    scene.stale = true
   }
 
   function press(scene, key) {
@@ -234,7 +289,7 @@ function createTerminals(sessions) {
       cancel(scene)
     } else if (ERASE.includes(key)) {
       scene.input = [...scene.input].slice(0, -1).join('')
-      redraw(scene)
+      scene.stale = true
     } else if (key >= ' ') {
       type(scene, key)
     }
@@ -246,17 +301,19 @@ function createTerminals(sessions) {
       throw { code: 'invalid_name', message: 'invalid_name' }
     }
     const scene = sceneOf(item)
-    const view = { handlers, cols }
+    const view = { handlers, cols, rows, up: 0 }
     const decoder = new TextDecoder()
     scene.view = view
     paint(scene)
     return {
       async write(bytes) {
         keysOf(decoder.decode(bytes, { stream: true })).forEach((key) => press(scene, key))
+        redraw(scene)
       },
-      async resize(nextCols) {
-        if (nextCols !== view.cols) {
+      async resize(nextCols, nextRows) {
+        if (nextCols !== view.cols || nextRows !== view.rows) {
           view.cols = nextCols
+          view.rows = nextRows
           if (scene.view === view) {
             paint(scene)
           }
@@ -271,16 +328,13 @@ function createTerminals(sessions) {
   }
 }
 
-export function createDemoBackend(settings) {
+export function createDemoBackend(settings, voice) {
   const world = demoWorld(settings)
   const mock = createMockBackend('', world)
   return {
     ...mock,
     keyStatus: async () => ({ ...(await mock.keyStatus()), publicKey: null, installCommand: null }),
-    dictates: () => false,
-    dictate: async () => null,
-    dictationStop: async () => {},
-    dictationCancel: async () => {},
+    ...voice,
     openLink: () => Promise.reject({ code: 'demo', message: 'demo' }),
     terminalOpen: createTerminals(world.sessions)
   }
