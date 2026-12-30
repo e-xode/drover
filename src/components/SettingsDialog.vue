@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { backend } from '../backend'
 import { resolveLocale } from '../i18n'
 import { demo } from '../shared/demo'
-import { PROJECT_LINKS, PUBLISHER_LINK, VERSION, addressOf } from '../shared/about'
+import { PROJECT_LINKS, PUBLISHER_LINK, SHOWN_VERSION, addressOf } from '../shared/about'
 import { errorKey } from '../shared/errors'
 import { KEYWORDS } from '../shared/keyword'
 import { everyMachineHasItsKey, keyStanding } from '../shared/keys'
@@ -77,7 +77,7 @@ const summaries = computed(() => ({
   notifications: '',
   keyboard: '',
   deviceKey: KEY_SUMMARIES[standing.value] ? t(KEY_SUMMARIES[standing.value]) : '',
-  about: VERSION
+  about: SHOWN_VERSION
 }))
 
 function keyLabel(key) {
@@ -340,7 +340,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               <p class="settings__product">{{ t('app.name') }}</p>
               <p class="settings__purpose">{{ t('about.purpose') }}</p>
               <i18n-t class="settings__release" keypath="about.release" tag="p" scope="global">
-                <template #version><span class="settings__version">{{ VERSION }}</span></template>
+                <template #version><span class="settings__version">{{ SHOWN_VERSION }}</span></template>
               </i18n-t>
             </div>
             <section v-for="group in LINK_GROUPS" :key="group.name" class="settings__field">

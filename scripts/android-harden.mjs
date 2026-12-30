@@ -51,6 +51,31 @@ export function withDetector(gradle) {
   return gradle.replace(block, (opening) => `${opening}    ${line}\n`)
 }
 
+const TRIAL_APPLICATION_ID = 'net.e_xode.drover.test'
+const TRIAL_LABEL = 'Drover Essai'
+const LABELS = ['app_name', 'main_activity_title']
+
+function rewrite(text, pattern, replacement, missing) {
+  if (!pattern.test(text)) {
+    throw new Error(missing)
+  }
+  return text.replace(pattern, replacement)
+}
+
+export function trialIdentity(gradle, strings, number) {
+  if (!Number.isInteger(number) || number < 1 || number > 99) {
+    throw new Error('the trial number is not a whole number from 1 to 99')
+  }
+  let build = rewrite(gradle, /\bapplicationId\s*=\s*"[^"]*"/, `applicationId = "${TRIAL_APPLICATION_ID}"`, 'no applicationId in the Android build file')
+  build = rewrite(build, /^([ \t]*versionCode\s*=\s*)(.+?)(?: \* 100 \+ \d+)?$/m, `$1$2 * 100 + ${number}`, 'no versionCode in the Android build file')
+  build = rewrite(build, /^([ \t]*versionName\s*=\s*)(.+?)(?: \+ "-trial\.\d+")?$/m, `$1$2 + "-trial.${number}"`, 'no versionName in the Android build file')
+  const labelled = LABELS.reduce(
+    (xml, name) => rewrite(xml, new RegExp(`(<string name="${name}">)[^<]*(</string>)`), `$1"${TRIAL_LABEL}"$2`, `no ${name} in the Android strings`),
+    strings
+  )
+  return { gradle: build, strings: labelled }
+}
+
 export function hardenManifest(xml) {
   const match = /<application\b[^>]*>/s.exec(xml)
   if (!match) {
@@ -118,7 +143,11 @@ function main() {
   if (!detector) {
     throw new Error('the folder of the keyword detector is not given')
   }
-  writeFileSync(gradle, withDetector(setTargetSdk(readFileSync(gradle, 'utf8'), targetSdk)))
+  const strings = join(app, 'res', 'values', 'strings.xml')
+  const { number } = JSON.parse(readFileSync(join(root, 'src', 'shared', 'trial.json'), 'utf8'))
+  const trial = trialIdentity(withDetector(setTargetSdk(readFileSync(gradle, 'utf8'), targetSdk)), readFileSync(strings, 'utf8'), number)
+  writeFileSync(gradle, trial.gradle)
+  writeFileSync(strings, trial.strings)
   mkdirSync(join(module, 'libs'), { recursive: true })
   for (const library of DETECTOR_LIBRARIES) {
     copyFileSync(join(detector, library), join(module, 'libs', library))
@@ -140,7 +169,7 @@ function main() {
   for (const source of KOTLIN_SOURCES) {
     copyFileSync(join(root, 'src-tauri', 'android', source), join(sources, source))
   }
-  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation and the keyword detector added with the microphone permission\n`)
+  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation and the keyword detector added with the microphone permission, installed as the trial application ${number}\n`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { activitySource, allowDictation, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk, withDetector } from '../../scripts/android-harden.mjs'
+import { activitySource, allowDictation, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk, trialIdentity, withDetector } from '../../scripts/android-harden.mjs'
 
 const GENERATED = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -53,6 +53,52 @@ describe('Android target API level', () => {
     expect(() => setTargetSdk('android {}', 36)).toThrow()
     expect(() => setTargetSdk(GRADLE, undefined)).toThrow()
     expect(() => setTargetSdk(GRADLE, '36; evil')).toThrow()
+  })
+})
+
+describe('the identity of the trial application', () => {
+  const GRADLE = `android {
+    namespace = "net.e_xode.drover"
+    defaultConfig {
+        applicationId = "net.e_xode.drover"
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+}
+`
+  const STRINGS = `<resources>
+    <string name="app_name">"Drover"</string>
+    <string name="main_activity_title">"Drover"</string>
+</resources>`
+
+  it('installs beside the official one, under its own name and a numbered version', () => {
+    const { gradle, strings } = trialIdentity(GRADLE, STRINGS, 1)
+    expect(gradle).toContain('applicationId = "net.e_xode.drover.test"\n')
+    expect(gradle).toContain('namespace = "net.e_xode.drover"\n')
+    expect(gradle).toContain('versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt() * 100 + 1\n')
+    expect(gradle).toContain('versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0") + "-trial.1"\n')
+    expect(strings).toContain('<string name="app_name">"Drover Essai"</string>')
+    expect(strings).toContain('<string name="main_activity_title">"Drover Essai"</string>')
+  })
+
+  it('takes a new number on a project already prepared, without stacking', () => {
+    const first = trialIdentity(GRADLE, STRINGS, 1)
+    expect(trialIdentity(first.gradle, first.strings, 1)).toEqual(first)
+    expect(trialIdentity(first.gradle, first.strings, 12)).toEqual(trialIdentity(GRADLE, STRINGS, 12))
+  })
+
+  it('refuses a number that could collide with another version, and files it does not know', () => {
+    for (const number of [0, 100, 1.5, '1', undefined]) {
+      expect(() => trialIdentity(GRADLE, STRINGS, number)).toThrow()
+    }
+    expect(() => trialIdentity('android {}', STRINGS, 1)).toThrow()
+    expect(() => trialIdentity(GRADLE, '<resources></resources>', 1)).toThrow()
+  })
+
+  it('is the package the build script expects', () => {
+    const build = readFileSync(new URL('../../scripts/build-android.sh', import.meta.url), 'utf8')
+    const installed = /applicationId = "([^"]+)"/.exec(trialIdentity(GRADLE, STRINGS, 1).gradle)[1]
+    expect(build).toContain(`\nPACKAGE=${installed}\n`)
   })
 })
 

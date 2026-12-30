@@ -1,4 +1,5 @@
 import { version } from '../../package.json'
+import { number } from './trial.json'
 
 const REPOSITORY = 'https://github.com/e-xode/drover'
 const PUBLISHER_PAGES = {
@@ -7,6 +8,7 @@ const PUBLISHER_PAGES = {
 }
 
 export const VERSION = version
+export const SHOWN_VERSION = `${version} trial ${number}`
 
 export const PROJECT_LINKS = [
   { name: 'source', where: 'github.com/e-xode/drover', narrow: 'GitHub' },

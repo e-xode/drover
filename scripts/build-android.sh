@@ -7,7 +7,7 @@ KEYSTORE="${DROVER_ANDROID_KEYSTORE:-$HOME/.config/drover/android-release.jks}"
 KEYSTORE_PASSWORD_FILE="${DROVER_ANDROID_KEYSTORE_PASSWORD_FILE:-$HOME/.config/drover/android-release.password}"
 KEY_ALIAS="${DROVER_ANDROID_KEY_ALIAS:-drover}"
 TARGET_SDK=36
-PACKAGE=net.e_xode.drover
+PACKAGE=net.e_xode.drover.test
 
 need node "Node 24 is required (see .nvmrc)."
 need cargo "Install Rust with rustup (user level)."
