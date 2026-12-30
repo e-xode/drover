@@ -84,6 +84,14 @@ describe('app bundle', () => {
     expect(() => readBundle('/nowhere/drover-1.2.3-aarch64-testkey.aab')).toThrow(/test key/)
     expect(() => readBundle('/nowhere/drover-1.2.3-aarch64.apk')).toThrow(/not an app bundle/)
   })
+
+  it('takes the bundle a version tag signs with the release key', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'drover-bundle-'))
+    scratch.push(directory)
+    const path = join(directory, 'Drover_1.2.3_arm64.aab')
+    writeFileSync(path, 'bundle')
+    expect(readBundle(path).toString()).toBe('bundle')
+  })
 })
 
 describe('internal track', () => {

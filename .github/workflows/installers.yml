@@ -540,6 +540,7 @@ jobs:
       SIGN: ${{ github.event_name == 'push' || inputs.sign }}
     outputs:
       sha256: ${{ steps.package.outputs.sha256 }}
+      bundle_sha256: ${{ steps.package.outputs.bundle_sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -594,6 +595,10 @@ jobs:
           [ -f "$package" ] && [ ! -L "$package" ] && [ -s "$package" ] || { echo "expected $package"; exit 1; }
           sha256sum -- "$package"
           echo "sha256=$(sha256sum -- "$package" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          bundle="artifacts/android/drover-$VERSION-aarch64-testkey.aab"
+          [ -f "$bundle" ] && [ ! -L "$bundle" ] && [ -s "$bundle" ] || { echo "expected $bundle"; exit 1; }
+          sha256sum -- "$bundle"
+          echo "bundle_sha256=$(sha256sum -- "$bundle" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
         env:
           VERSION: ${{ needs.version.outputs.number }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -662,6 +667,65 @@ jobs:
           path: signed/*.apk
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
+      - name: Sign the app bundle this run built with the same key, for Google Play, and check who signed it
+        id: bundle
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          refuse() { echo "::error::No app bundle for Google Play: $1"; exit 1; }
+          field() { printf '%s\\x1a\\x%02x%s' "$1" "${#2}" "${2//./\\.}"; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "version $VERSION is not of the form X.Y.Z"
+          [[ "$CERTIFICATE" =~ ^[0-9a-f]{64}$ ]] || refuse "the variable ANDROID_RELEASE_CERTIFICATE_SHA256 is not a SHA-256 in lower case"
+          built="built/drover-$VERSION-aarch64-testkey.aab"
+          package="signed/Drover_${VERSION}_arm64.apk"
+          [ -f "$built" ] && [ ! -L "$built" ] && [ -s "$built" ] || refuse "the Android artifact holds no $built"
+          [[ "$BUILT_SHA256" =~ ^[0-9a-f]{64}$ ]] && [ "$(sha256sum -- "$built" | cut -d' ' -f1)" = "$BUILT_SHA256" ] || refuse "not the app bundle built by this run"
+          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] || refuse "the secrets of the Android release key are empty"
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          jdk="$JAVA_HOME_17_X64/bin"
+          [ -x "$tools/aapt2" ] && [ -x "$jdk/jarsigner" ] && [ -x "$jdk/keytool" ] || refuse "no Android build-tools or JDK on this runner"
+          keys="$RUNNER_TEMP/android-bundle-key"
+          install -d -m 700 "$keys"
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077; printf '%s' "$KEYSTORE" | base64 -d > "$keys/release.jks"; printf '%s' "$PASSWORD" > "$keys/password")
+          mkdir bundle
+          signed="bundle/Drover_${VERSION}_arm64.aab"
+          signing="$("$jdk/jarsigner" -keystore "$keys/release.jks" -storepass:file "$keys/password" -keypass:file "$keys/password" \
+            -sigalg SHA256withRSA -digestalg SHA-256 -signedjar "$signed" "$built" drover 2>&1)" || { echo "$signing"; refuse "jarsigner could not sign it"; }
+          rm -rf "$keys"
+          verified="$("$jdk/jarsigner" -J-Duser.language=en -verify "$signed")" || refuse "the signed bundle does not verify"
+          [[ "$verified" == *"jar verified."* ]] || refuse "the signed bundle does not verify"
+          certificates="$("$jdk/keytool" -J-Duser.language=en -printcert -jarfile "$signed")" || refuse "the signer cannot be read"
+          signers="$(sed -n 's/^[[:space:]]*SHA256: //p' <<< "$certificates" | tr -d ':' | tr 'A-F' 'a-f')"
+          [ "$signers" = "$CERTIFICATE" ] || refuse "it is not signed by the release key alone, but by: ${signers:-no signer read}"
+          badge="$("$tools/aapt2" dump badging "$package" | sed -n 1p)"
+          [[ "$badge" =~ \ versionCode=\'([1-9][0-9]*)\'\  ]] || refuse "the version code of the package cannot be read"
+          code="${BASH_REMATCH[1]}"
+          manifest="$RUNNER_TEMP/bundle-manifest"
+          unzip -p "$signed" base/manifest/AndroidManifest.xml > "$manifest" || refuse "it holds no manifest"
+          for wanted in "$(field package net.e_xode.drover)" "$(field versionCode "$code")" "$(field versionName "$VERSION")"; do
+            LC_ALL=C grep -aqP -- "$wanted" "$manifest" || refuse "it is not net.e_xode.drover $VERSION with the version code $code of the package"
+          done
+          [ "$(ls -A bundle)" = "Drover_${VERSION}_arm64.aab" ] || refuse "more than the signed bundle was written"
+          sha256sum -- "$signed"
+          echo "App bundle for Google Play, version code $code, signed by the certificate $CERTIFICATE: artifact drover-play-$VERSION of this run, SHA-256 $(sha256sum -- "$signed" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          VERSION: ${{ needs.version.outputs.number }}
+          BUILT_SHA256: ${{ needs.android.outputs.bundle_sha256 }}
+          CERTIFICATE: ${{ vars.ANDROID_RELEASE_CERTIFICATE_SHA256 }}
+          KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.bundle.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          name: drover-play-${{ needs.version.outputs.number }}
+          path: bundle/*.aab
+          if-no-files-found: error
+          retention-days: 90
           overwrite: true
 
   publish:

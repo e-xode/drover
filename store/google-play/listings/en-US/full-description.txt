@@ -3,7 +3,7 @@ Drover is an SSH client for people who run agents on their own servers. It keeps
 You need an SSH server of your own, and the agents you want to run on it. Drover provides no server, no agent and no subscription.
 
 Your sessions go on without you
-Sessions live on the machine. Close Drover, lose the network, change device: the work goes on, and you find the same sessions when you come back. With Drover's session engine, they are reopened after the machine restarts, and Claude Code and OpenCode take up their conversations again.
+Sessions live on the machine. Close Drover, lose the network, change device: the work goes on, and you find the same sessions when you come back. With Drover's session engine, they are reopened after the machine restarts.
 
 You know who is waiting for you
 When the agent reports it, each tab shows its state: working, waiting for you, finished or failed. A mark on the menu button tells you that a session is waiting. States need Drover's session engine and an agent that reports them; Drover sends no notification.
@@ -12,7 +12,7 @@ Real terminals
 Each tab is a full terminal. A bar adds Ctrl, Esc, Tab and the arrows to the phone's keyboard. Run what you want in it: Claude Code, OpenCode or a plain shell.
 
 Your key stays on the device
-Drover creates an SSH key for this phone, or uses the ones you choose among your files. They are encrypted by the phone and open with your fingerprint or its code; without a screen lock, with a passphrase you choose. The private part is never sent. The identity of each server is checked at every connection; if it changes, nothing is sent until you decide.
+Drover creates an SSH key for this phone, or uses the ones you choose among your files. They are encrypted by the phone and open with your fingerprint or its code; without a screen lock, or before Android 11, with a passphrase you choose. The private part is never sent. The identity of each server is checked at every connection; if it changes, nothing is sent until you decide.
 
 No account, no ads, no tracking
 Drover connects directly to your machines. No server in between, no analytics.
@@ -23,7 +23,7 @@ What your machines need
 - Windows x86_64 PC with its OpenSSH server: the same engine, three files in your user folder, only when you ask for it, without administrator rights.
 
 Good to know
-On Android, Drover uses a single key, created in the app; it does not import an existing key. Each device keeps its own list of machines.
+Without a screen lock, or before Android 11, Drover uses a single key, created in the app. A demonstration, with invented machines, lets you try it without a server. Each device keeps its own list of machines.
 
 Drover is open source, under the MIT licence. Interface in English and French.
 

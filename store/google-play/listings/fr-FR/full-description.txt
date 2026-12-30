@@ -3,7 +3,7 @@ Drover est un client SSH pour les personnes qui font travailler des agents sur l
 Il vous faut un serveur SSH à vous, et les agents que vous voulez y lancer. Drover ne fournit ni serveur, ni agent, ni abonnement.
 
 Vos sessions continuent sans vous
-Les sessions vivent sur la machine. Fermez Drover, perdez le réseau, changez d'appareil : le travail continue, et vous retrouvez les mêmes sessions en revenant. Avec le moteur de sessions de Drover, elles sont rouvertes après un redémarrage de la machine, et Claude Code et OpenCode reprennent leurs conversations.
+Les sessions vivent sur la machine. Fermez Drover, perdez le réseau, changez d'appareil : le travail continue, et vous retrouvez les mêmes sessions en revenant. Avec le moteur de sessions de Drover, elles sont rouvertes après un redémarrage de la machine.
 
 Vous savez qui vous attend
 Quand l'agent le signale, chaque onglet montre son état : au travail, en attente de vous, terminé ou en échec. Un repère sur le bouton du menu indique qu'une session vous attend. Les états demandent le moteur de sessions de Drover et un agent qui les annonce ; Drover n'envoie pas de notification.
@@ -12,7 +12,7 @@ De vrais terminaux
 Chaque onglet est un terminal complet. Une barre ajoute Ctrl, Échap, Tab et les flèches au clavier du téléphone. Vous lancez ce que vous voulez : Claude Code, OpenCode ou un simple shell.
 
 Votre clé reste sur l'appareil
-Drover crée une clé SSH propre à ce téléphone, ou utilise celles que vous choisissez dans vos fichiers. Elles sont chiffrées par le téléphone et s'ouvrent avec votre empreinte ou son code ; sans verrouillage d'écran, par une phrase de passe que vous choisissez. La partie privée n'est jamais envoyée. L'identité de chaque serveur est vérifiée à chaque connexion ; si elle change, rien n'est envoyé avant votre décision.
+Drover crée une clé SSH propre à ce téléphone, ou utilise celles que vous choisissez dans vos fichiers. Elles sont chiffrées par le téléphone et s'ouvrent avec votre empreinte ou son code ; sans verrouillage d'écran, ou avant Android 11, par une phrase de passe que vous choisissez. La partie privée n'est jamais envoyée. L'identité de chaque serveur est vérifiée à chaque connexion ; si elle change, rien n'est envoyé avant votre décision.
 
 Pas de compte, pas de publicité, pas de suivi
 Drover se connecte directement à vos machines. Aucun serveur intermédiaire, aucune mesure d'audience.
@@ -23,7 +23,7 @@ Ce qu'il faut sur vos machines
 - PC Windows x86_64 avec son serveur OpenSSH : le même moteur, trois fichiers dans votre dossier d'utilisateur, uniquement quand vous le demandez, sans droits d'administrateur.
 
 Bon à savoir
-Sur Android, Drover utilise une seule clé, créée dans l'application ; il n'importe pas de clé existante. Chaque appareil garde sa propre liste de machines.
+Sans verrouillage d'écran, ou avant Android 11, Drover utilise une seule clé, créée dans l'application. Une démonstration, avec des machines inventées, permet de l'essayer sans serveur. Chaque appareil garde sa propre liste de machines.
 
 Drover est un logiciel libre, sous licence MIT. Interface en français et en anglais.
 
