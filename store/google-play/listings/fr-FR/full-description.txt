@@ -3,7 +3,7 @@ Drover est un client SSH pour les personnes qui font travailler des agents sur l
 Il vous faut un serveur SSH à vous, et les agents que vous voulez y lancer. Drover ne fournit ni serveur, ni agent, ni abonnement.
 
 Vos sessions continuent sans vous
-Les sessions vivent sur la machine. Fermez Drover, perdez le réseau, changez d'appareil : le travail continue, et vous retrouvez les mêmes sessions en revenant. Avec le moteur de sessions de Drover, elles sont rouvertes après un redémarrage de la machine, et Claude Code et OpenCode reprennent leurs conversations.
+Les sessions vivent sur la machine. Fermez Drover, perdez le réseau, changez d'appareil : le travail continue, et vous retrouvez les mêmes sessions en revenant. Avec le moteur de sessions de Drover, elles sont rouvertes après un redémarrage de la machine, avec leurs agents.
 
 Vous savez qui vous attend
 Quand l'agent le signale, chaque onglet montre son état : au travail, en attente de vous, terminé ou en échec. Un repère sur le bouton du menu indique qu'une session vous attend. Les états demandent le moteur de sessions de Drover et un agent qui les annonce ; Drover n'envoie pas de notification.
@@ -23,7 +23,7 @@ Ce qu'il faut sur vos machines
 - PC Windows x86_64 avec son serveur OpenSSH : le même moteur, trois fichiers dans votre dossier d'utilisateur, uniquement quand vous le demandez, sans droits d'administrateur.
 
 Bon à savoir
-Sur Android, Drover utilise une seule clé, créée dans l'application ; il n'importe pas de clé existante. Chaque appareil garde sa propre liste de machines.
+Sans verrouillage d'écran, ou avant Android 11, Drover utilise une seule clé, créée dans l'application. Une démonstration, avec des machines inventées, permet de l'essayer sans serveur. Chaque appareil garde sa propre liste de machines.
 
 Drover est un logiciel libre, sous licence MIT. Interface en français et en anglais.
 
