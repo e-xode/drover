@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-30
+
 ### Added
 
 - **The demonstration can be opened from the settings**, with your machines added: General, « Open
