@@ -580,9 +580,14 @@ its tab is not attached, redraws after a cut, or is covered by the list of tabs 
 `src/panes/promptWatcher.js` tells whether the prompt of an agent is on screen, for the arrow. It
 knows the input box of two agents, from their screens: Claude Code, the lowest `❯` (`>` on Windows,
 or `!`) row between two rules, whichever its renderer, and OpenCode, the block of `┃` rows closed by
-`╹▀`. It reads rows only while an arrow is offered, in the pane on screen, after a drawing of the
-terminal; no timer runs. A menu, a permission question or a history scrolled back has no prompt, and
-so no arrow.
+`╹▀`. For the arrow it reads rows only while one is offered, in the pane on screen, after a drawing
+of the terminal; no timer runs. A menu, a permission question, a full-screen program or a history
+scrolled back has no prompt, and so no arrow.
+
+Nothing dictated is pasted there either: before a paste into a tab of Claude Code or OpenCode, the
+screen is read once (`createPasteGate`), and without the prompt the text is kept like one for a tab
+that waits. Only while a text is kept that way is the screen read again, after each batch of output
+or drawing, until the prompt is back. A shell tab or another agent takes the text on any screen.
 
 `src/shared/press.js` makes the mic and the arrow act when the finger lifts over them, and cancels
 the touch events, so that the browser makes no click, long press or keyboard out of them; a click
@@ -619,8 +624,8 @@ tabs, a dialog, the settings: `src/shared/overlays.js`) stop the recording; the 
 tab cancel it. The
 text is pasted once, when the recording is over, into the terminal of the tab where the mic was
 tapped, never followed by Enter: only the arrow or the keyboard sends it. While that tab waits for
-an answer (its states are read again just before) or its terminal is not attached, the text is kept
-in memory and pasted afterwards. A speech service that heard nothing is an error of its own; one
+an answer (its states are read again just before), its terminal is not attached or the prompt of its
+agent is not on screen, the text is kept in memory and pasted afterwards. A speech service that heard nothing is an error of its own; one
 that closes within a second without a result is reported as not answering, since nobody closes it
 that fast.
 

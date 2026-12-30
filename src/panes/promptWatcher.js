@@ -49,6 +49,55 @@ export function opencodeBox(rows) {
 
 const BOXES = { claude: claudeBox, opencode: opencodeBox }
 
+function scrolledBack(buffer) {
+  return buffer.viewportY !== buffer.baseY
+}
+
+export function promptOnScreen(terminal, kind) {
+  const matcher = BOXES[kind]
+  if (!matcher) {
+    return true
+  }
+  const buffer = terminal.buffer.active
+  if (scrolledBack(buffer)) {
+    return false
+  }
+  const rows = Array.from({ length: terminal.rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? '')
+  return Boolean(matcher(rows, terminal.cols))
+}
+
+export function createPasteGate(terminal, { kind, awaits }) {
+  let watching = []
+
+  function open() {
+    watching.forEach((listener) => listener.dispose())
+    watching = []
+    awaits(false)
+  }
+
+  function look() {
+    if (watching.length && promptOnScreen(terminal, kind())) {
+      open()
+    }
+  }
+
+  return {
+    look,
+    lets() {
+      if (promptOnScreen(terminal, kind())) {
+        open()
+        return true
+      }
+      if (!watching.length) {
+        watching = [terminal.onRender(look), terminal.onWriteParsed(look)]
+        awaits(true)
+      }
+      return false
+    },
+    dispose: open
+  }
+}
+
 export function createPromptWatcher(terminal, { kind, active, wanted, found, filled }) {
   const texts = []
   let view = ''
@@ -94,7 +143,7 @@ export function createPromptWatcher(terminal, { kind, active, wanted, found, fil
   function find(range) {
     const matcher = wanted() ? BOXES[kind()] : null
     const buffer = terminal.buffer.active
-    if (!matcher || buffer.viewportY !== buffer.baseY) {
+    if (!matcher || scrolledBack(buffer)) {
       view = ''
       return null
     }

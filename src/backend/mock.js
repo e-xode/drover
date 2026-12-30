@@ -185,8 +185,13 @@ function typeInto(prompt, text) {
   }
 }
 
-function createProgram(tmuxName, cols) {
-  const draw = AGENT_SCREENS[tmuxName.split('_')[2]]
+const MENU = ['\u2500'.repeat(30), ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' esc to cancel']
+const LEAVES_MENU = [ESC, '1', '2', '\r']
+
+function createProgram(tmuxName, cols, menu) {
+  const kind = tmuxName.split('_')[2]
+  let asking = menu && kind === 'claude'
+  const draw = AGENT_SCREENS[kind] && ((prompt) => (asking ? MENU.join('\r\n') : AGENT_SCREENS[kind](prompt)))
   const prompt = { cols, sent: [], input: '' }
   const decoder = new TextDecoder()
   return {
@@ -195,7 +200,12 @@ function createProgram(tmuxName, cols) {
       if (!draw) {
         return Array.from(bytes, (byte) => (byte === 13 ? '\r\n> ' : byte === 127 ? '\b \b' : String.fromCharCode(byte))).join('')
       }
-      typeInto(prompt, decoder.decode(bytes, { stream: true }))
+      const text = decoder.decode(bytes, { stream: true })
+      if (asking) {
+        asking = !LEAVES_MENU.includes(text)
+      } else {
+        typeInto(prompt, text)
+      }
       return CLEAR_SCREEN + draw(prompt)
     },
     resize: (next) => (prompt.cols = next)
@@ -842,7 +852,7 @@ export function createMockBackend(search, world = {}) {
         await wait()
         return fail('timeout')
       }
-      const program = createProgram(tmuxName, cols)
+      const program = createProgram(tmuxName, cols, params.has('menu'))
       setTimeout(() => handlers.onData(textToBytes(program.banner())), Number(params.get('attach') || 30))
       if (drops) {
         dropped.add(tmuxName)

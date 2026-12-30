@@ -112,6 +112,30 @@ describe('a dictation from the mic on the prompt', () => {
     expect(inserted).toEqual([SPOKEN])
   })
 
+  it('is kept while the prompt of the agent is not on screen, then inserted once', async () => {
+    const { pane, inserted, dictation } = setup()
+    let onScreen = false
+    pane.insert = (text) => {
+      if (!onScreen) {
+        pane.awaitsPrompt = true
+        return false
+      }
+      inserted.push(text)
+      return true
+    }
+    await dictation.listen('tab-1')
+    await settle()
+    expect(inserted).toEqual([])
+    expect(draftOf(ID)).toBe(SPOKEN)
+    expect(dictation.keeps('tab-1')).toBe(true)
+    onScreen = true
+    pane.awaitsPrompt = false
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+    expect(draftOf(ID)).toBe('')
+    expect(dictation.keeps('tab-1')).toBe(false)
+  })
+
   it('is on its way from the square to the terminal while the states are read', async () => {
     let answer = null
     const { dictation } = setup({ readHold: () => new Promise((resolve) => (answer = resolve)) })

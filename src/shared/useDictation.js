@@ -16,7 +16,8 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
 
   function takes(tab) {
     const stale = Boolean(tab.state) && status()?.state !== 'ok'
-    return Boolean(panes()[tab.tmuxName]?.attached) && tab.state?.name !== 'waiting' && !stale
+    const pane = panes()[tab.tmuxName]
+    return Boolean(pane?.attached) && !pane.awaitsPrompt && tab.state?.name !== 'waiting' && !stale
   }
 
   const ready = computed(() =>

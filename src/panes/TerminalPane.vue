@@ -25,7 +25,7 @@ import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
 import { createLinks } from './links'
 import { createPaneGrid } from './paneGrid'
-import { createPromptWatcher } from './promptWatcher'
+import { createPasteGate, createPromptWatcher } from './promptWatcher'
 import { terminalOptions, themeOptions } from './terminalOptions'
 import { createTouchScroll, rowsPerReport } from './touchScroll'
 
@@ -65,6 +65,7 @@ const statusError = ref('')
 const offered = ref(null)
 const received = ref(false)
 const prompted = ref(false)
+const awaitsPrompt = ref(false)
 const sendControl = createSendControl({
   kind: () => props.tab.kind,
   attached: () => state.value === 'attached',
@@ -94,6 +95,7 @@ let composition = null
 let selection = null
 let touchScroll = null
 let promptWatcher = null
+let pasteGate = null
 let links = null
 let wroteAt = 0
 let heardAt = 0
@@ -529,7 +531,7 @@ function textBeforeCursor() {
 }
 
 function insert(text) {
-  if (disposed || !isAttached()) {
+  if (disposed || !isAttached() || !pasteGate.lets()) {
     return false
   }
   composition?.finish()
@@ -564,6 +566,7 @@ onMounted(() => {
   touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
   links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
   composition = createComposition(terminal, { coarse, intercept: takeControl })
+  pasteGate = createPasteGate(terminal, { kind: () => props.tab.kind, awaits: (value) => (awaitsPrompt.value = value) })
   if (coarse && dictates) {
     promptWatcher = watchPrompt()
   }
@@ -616,7 +619,10 @@ watch(
 
 watch(
   () => props.tab.kind,
-  () => promptWatcher?.refresh()
+  () => {
+    promptWatcher?.refresh()
+    pasteGate?.look()
+  }
 )
 
 watch(asked, boundAsked)
@@ -689,6 +695,7 @@ onBeforeUnmount(() => {
   gpu?.release()
   composition?.dispose()
   promptWatcher?.dispose()
+  pasteGate?.dispose()
   links?.dispose()
   touchScroll?.dispose()
   terminal?.dispose()
@@ -715,6 +722,7 @@ defineExpose({
     ctrlArmed.value = false
   },
   insert,
+  awaitsPrompt,
   submit: sendControl.submit,
   sendable: computed(() => sendControl.sendable.value && prompted.value),
   offering: sendControl.pending,
