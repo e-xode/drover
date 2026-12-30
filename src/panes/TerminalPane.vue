@@ -5,6 +5,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { backend } from '../backend'
 import { clipboardRequestHandler, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../shared/clipboard'
+import { columnDragging } from '../shared/columnWidth'
 import { usePulseWhile } from '../shared/usePulse'
 import { demo } from '../shared/demo'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
@@ -588,7 +589,7 @@ onMounted(() => {
   terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
   unlisten = sendControl.listen(host.value)
-  grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize })
+  grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize, held: () => columnDragging.value })
   gpu = createGpuRenderer(terminal, fleet.settings.terminal.renderer, { onLost: resize })
   observer = new ResizeObserver(resizeAfterPause)
   observer.observe(host.value)
@@ -626,6 +627,12 @@ watch(
     }
   }
 )
+
+watch(columnDragging, (dragging) => {
+  if (!dragging) {
+    resize()
+  }
+})
 
 watch([() => props.tab.kind, () => props.tab.engine], () => {
   promptWatcher?.refresh()

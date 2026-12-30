@@ -100,11 +100,13 @@ $name-start: calc($space-4 + $icon-size + $space-2);
     gap: $space-2;
     padding: $space-3;
     border-top: 1px solid $color-border;
+    container-type: inline-size;
   }
 
   &__add {
     flex: 1;
     min-width: 0;
+    padding: $space-1 $space-2;
   }
 
   &__add-mark {
@@ -116,6 +118,12 @@ $name-start: calc($space-4 + $icon-size + $space-2);
     width: $touch-target;
     height: $touch-target;
     min-height: $touch-target;
+  }
+}
+
+@container (max-width: #{$add-mark-room}) {
+  .sidebar__add-mark {
+    display: none;
   }
 }
 
@@ -363,7 +371,7 @@ $name-start: calc($space-4 + $icon-size + $space-2);
 @media (any-pointer: coarse) {
   .machine__session .session__aside {
     position: static;
-    width: $touch-target;
+    width: $row-icon-width-touch;
     height: $touch-target;
     color: $color-border-strong;
     opacity: 1;
@@ -440,7 +448,7 @@ $name-start: calc($space-4 + $icon-size + $space-2);
   &__count {
     @extend %count;
 
-    margin-left: $space-6;
+    margin-left: calc($space-4 + $space-1);
     border-radius: $radius-small;
     background: $color-surface-raised;
     line-height: $badge-size;
@@ -463,13 +471,14 @@ $name-start: calc($space-4 + $icon-size + $space-2);
   &__aside {
     position: absolute;
     top: calc(($touch-target - $space-6) / 2);
-    right: calc($space-2 + ($badge-size - $space-6) / 2);
+    right: calc($space-2 + ($badge-size - $row-icon-width) / 2);
+    width: $row-icon-width;
     opacity: 0;
     transition: opacity $transition-fast;
   }
 
   &__delete {
-    right: calc($space-2 + ($badge-size - $space-6) / 2 + $space-6);
+    right: calc($space-2 + ($badge-size - $row-icon-width) / 2 + $row-icon-width);
   }
 }
 
@@ -548,6 +557,12 @@ $name-start: calc($space-4 + $icon-size + $space-2);
       margin-right: 0;
       padding-right: 0;
     }
+  }
+}
+
+@media (max-width: $breakpoint-narrow) and (any-pointer: coarse) {
+  .machine__session .session__aside {
+    width: $touch-target;
   }
 }
 

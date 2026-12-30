@@ -11,6 +11,8 @@
 
   &__sidebar {
     flex: none;
+    min-width: $sidebar-min;
+    max-width: min($sidebar-max, 100% - $terminal-min);
   }
 
   &__main {
@@ -52,6 +54,8 @@
   .app {
     &__sidebar {
       display: none;
+      min-width: 0;
+      max-width: none;
     }
 
     &--menu-open &__sidebar {

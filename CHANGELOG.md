@@ -6,6 +6,25 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-30
+
+### Added
+
+- **The column of machines and sessions can be made wider or narrower**, on a computer: drag its
+  edge, from 240 to 480 pixels, the terminal always keeping at least 480. Double-click, or Enter
+  with the edge focused, goes back to 280; the arrow keys move it by 8, Home and End go to the
+  limits, Escape gives up a drag. The width is remembered on this device. The terminal is laid out
+  again once, when you let go. At its narrowest, « Add a machine » drops its plus sign. A phone
+  does not change.
+
+### Changed
+
+- **More of a session's name shows**: the bin and the eye take less width, also on a computer with
+  a touch screen. The pointer left on a name shows it whole, and on a machine's name its full name
+  with its address.
+
+Not tried on Windows, nor with a terminal drawn by the graphics card (WebGL).
+
 ## [0.27.0] - 2026-12-30
 
 ### Added

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from './backend'
 import BaseDialog from './components/BaseDialog.vue'
+import ColumnEdge from './components/ColumnEdge.vue'
 import DeleteSessionDialog from './components/DeleteSessionDialog.vue'
 import DemoBanner from './components/DemoBanner.vue'
 import DeviceKeyDialog from './components/DeviceKeyDialog.vue'
@@ -39,6 +40,7 @@ const dialog = ref(null)
 const editingColours = ref(false)
 const menuOpen = ref(true)
 const sidebar = ref(null)
+const columnElement = () => sidebar.value?.$el
 const recent = ref([])
 const kept = computed(() =>
   keptSessions({
@@ -179,6 +181,7 @@ onBeforeUnmount(() => {
       @delete-session="(session) => (dialog = { name: 'delete-session', session })"
       @navigate="menuOpen = false"
     />
+    <ColumnEdge :column="columnElement" />
     <main class="app__main">
       <SessionPane
         v-for="pane in panes"

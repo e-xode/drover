@@ -31,8 +31,9 @@ Close Drover, edit, start it again.
   « Custom » is chosen. A colour is `#rrggbb`, and `#rrggbbaa` for `overlay` only. One that is
   missing or badly written takes the value of `base`, and the colours panel lists it; such a
   value, or an unknown theme word, is dropped at the next change Drover writes to the file. A
-  version before this one refuses a file that has `theme` or `customTheme`: choose Night and
-  remove `customTheme` before going back.
+  version before 0.14.0 refuses a file that has `theme` or `customTheme`: choose Night and
+  remove `customTheme` before going back. A version from 0.14.0 to 0.26.0 does not know `ember`,
+  `sage` and `paper`, and shows Night.
 - Two optional keys under `terminal`, absent until you add them: `"cursorBlink": true` makes the
   cursor blink (it keeps the processor awake while nothing happens), and `"renderer": "dom"` stops
   the graphics card from drawing the visible terminal, if it shows wrong on your machine. A version

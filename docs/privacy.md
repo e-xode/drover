@@ -32,7 +32,7 @@ you add.
   last theme is also kept in the local storage of the application, to show it from start-up, and so
   is the dictation language (`drover.dictation`).
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
-  the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`) and the names of the sessions you hid from the
+  the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`), the width you gave the column (`drover.columnWidth`) and the names of the sessions you hid from the
   column, in the local storage of the application (`drover.hidden`). The states you want a notice
   for (`drover.notices`) and the machines you muted (`drover.quiet`) are kept there too; the notices
   themselves are made on the device, from the state of your sessions, and are not kept.
@@ -191,7 +191,7 @@ aux machines que vous ajoutez.
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
   démarrage, de même que la langue de dictée (`drover.dictation`).
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
-  sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`) et le nom des sessions que vous avez masquées de la colonne,
+  sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
   dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
   avis (`drover.notices`) et les machines mises en silence (`drover.quiet`) y sont aussi gardés ;
   les avis eux-mêmes sont faits sur l'appareil, d'après l'état de vos sessions, et ne sont pas
