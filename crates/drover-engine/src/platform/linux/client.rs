@@ -1,7 +1,11 @@
+use crate::claude;
 use crate::conversation;
 use crate::daemon::READY;
 use crate::failure::{past_a_leaving_daemon, report, report_unless_closed, Failure};
+use crate::keeper::{self, Listed};
+use crate::kept::{self, KEPT_ROW};
 use crate::outbox::locked;
+use crate::procfs::{agent_of, processes, program_of, terminal_of};
 use crate::protocol::{
     read_reply, resize_payload, write_frame, Request, Size, INPUT_FRAME, RESIZE_FRAME,
 };
@@ -14,6 +18,7 @@ use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -52,6 +57,50 @@ fn reach(runtime: &Runtime) -> Result<UnixStream, Failure> {
         thread::sleep(REACH_PAUSE);
     }
     Err(Failure::Unreachable)
+}
+
+fn reach_kept(runtime: &Runtime) -> Result<UnixStream, Failure> {
+    match reach(runtime) {
+        Err(Failure::NotRunning) => match runtime.kept().and_then(kept::revival) {
+            Some(true) => {
+                runtime.create()?;
+                reach_starting(runtime)
+            }
+            Some(false) => Err(Failure::Unreachable),
+            None => Err(Failure::NotRunning),
+        },
+        reached => reached,
+    }
+}
+
+fn claude_on(listed: &[Listed]) -> Option<(PathBuf, Vec<String>)> {
+    processes()
+        .filter(|process| {
+            terminal_of(*process)
+                .is_some_and(|terminal| listed.iter().any(|tab| tab.terminal == terminal))
+        })
+        .filter(|process| agent_of(*process) == Some("claude"))
+        .find_map(program_of)
+}
+
+fn conversations_on(listed: &[Listed]) -> Vec<(String, String)> {
+    let Some((program, leading)) = claude_on(listed) else {
+        return Vec::new();
+    };
+    claude::ask(&program, &leading)
+        .into_iter()
+        .filter_map(|conversation| {
+            let terminal = terminal_of(i32::try_from(conversation.process).ok()?)?;
+            let tab = listed.iter().find(|tab| tab.terminal == terminal)?;
+            Some((tab.name.clone(), conversation.id))
+        })
+        .collect()
+}
+
+fn without_the_marker(body: &str) -> String {
+    body.split_inclusive('\n')
+        .filter(|line| line.trim_end() != KEPT_ROW)
+        .collect()
 }
 
 fn ask_through(
@@ -153,7 +202,23 @@ impl Daemons {
     }
 
     fn ask_current(&self, request: &Request) -> Result<String, Failure> {
-        ask_through(|| reach(&self.current), request)
+        match request {
+            Request::Stop | Request::Report { .. } => ask_through(|| reach(&self.current), request),
+            _ => ask_through(|| reach_kept(&self.current), request),
+        }
+    }
+
+    fn taken_over(&self, request: &Request, body: String) -> String {
+        if *request != Request::List {
+            return body;
+        }
+        if body.lines().any(|line| line == KEPT_ROW) {
+            return without_the_marker(&body);
+        }
+        if let Some(path) = self.current.kept() {
+            keeper::adopt(path, &body, conversations_on);
+        }
+        body
     }
 
     fn ask_earlier(&self, request: &Request) -> Result<String, Failure> {
@@ -168,8 +233,12 @@ impl Daemons {
     }
 
     fn ask_both(&self, request: &Request) -> Result<String, Failure> {
-        let current = unless_absent(stopped(request, self.ask_current(request)))?;
+        let current = unless_absent(stopped(request, self.ask_current(request)))?
+            .map(|body| self.taken_over(request, body));
         let earlier = unless_absent(stopped(request, self.ask_earlier(request)))?;
+        if *request == Request::Stop {
+            self.current.kept().into_iter().for_each(kept::delete);
+        }
         match (current, earlier) {
             (None, None) => Err(Failure::NotRunning),
             (current, earlier) => Ok(current.into_iter().chain(earlier).collect()),
@@ -213,7 +282,14 @@ impl Daemons {
             Request::List | Request::Order { .. } | Request::Stop => self.ask_both(request),
             Request::Rename(pairs) => self.rename(pairs),
             Request::New { name, .. } => self.create(name, request),
-            Request::Has(_) | Request::Kill(_) | Request::Title { .. } | Request::Report { .. } => {
+            Request::Kill(name) => {
+                let killed = self.ask_the_owner(request)?;
+                if let Some(path) = self.current.kept() {
+                    keeper::forget_killed(path, name);
+                }
+                Ok(killed)
+            }
+            Request::Has(_) | Request::Title { .. } | Request::Report { .. } => {
                 self.ask_the_owner(request)
             }
             Request::Attach { .. } | Request::Hooks { .. } => Err(Failure::Protocol),
@@ -221,7 +297,7 @@ impl Daemons {
     }
 
     fn join(&self, request: &Request) -> Result<Joined, Failure> {
-        match past_a_leaving_daemon(|| join(reach(&self.current), request)) {
+        match past_a_leaving_daemon(|| join(reach_kept(&self.current), request)) {
             Err(Failure::UnknownTab | Failure::NotRunning) => {
                 match past_a_leaving_daemon(|| join(self.reach_earlier(), request)) {
                     Err(Failure::NotRunning) => Err(Failure::UnknownTab),

@@ -9,4 +9,7 @@ mod process;
 pub use console::{open, Console, Host, Shell, Terminal};
 pub use identity::{Identity, Level};
 pub use pipe::{Feed, Listener, Pipe};
-pub use process::{build_number, confinement, processes, start_detached, Confinement, Process};
+pub use process::{
+    build_number, confinement, image_of, processes, shutting_down, start_detached, Confinement,
+    Process,
+};

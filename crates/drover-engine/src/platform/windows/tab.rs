@@ -1,4 +1,6 @@
 use crate::failure::{report, report_unless_closed, Failure};
+use crate::keeper::{Ending, Facts as KeptFacts, Stir};
+use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
@@ -10,7 +12,7 @@ use drover_winsys::{processes, Console, Feed, Process, Shell};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -22,6 +24,7 @@ const READ_SIZE: usize = 64 * 1024;
 const KILL_GRACE: Duration = Duration::from_secs(10);
 const MEMBERS_PAUSE: Duration = Duration::from_millis(250);
 const NOBODY: u32 = 0;
+const INTERPRETERS: [&str; 2] = ["node.exe", "bun.exe"];
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -65,6 +68,8 @@ pub struct Tab {
     answered: AtomicU32,
     activity: AtomicU64,
     attached: AtomicUsize,
+    wrote: AtomicBool,
+    stirred: Arc<Stir>,
 }
 
 struct Front {
@@ -73,7 +78,12 @@ struct Front {
 }
 
 impl Tab {
-    pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
+    pub fn start(
+        directory: &Path,
+        size: Size,
+        order: Option<u32>,
+        stirred: &Arc<Stir>,
+    ) -> Result<Arc<Self>, Failure> {
         let token = new_token();
         let terminal = start_shell(directory, size, &token)?;
         Ok(Arc::new(Self {
@@ -96,6 +106,8 @@ impl Tab {
             answered: AtomicU32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
+            wrote: AtomicBool::new(false),
+            stirred: stirred.clone(),
         }))
     }
 
@@ -135,6 +147,42 @@ impl Tab {
             rest = &rest[used..];
         }
         self.activity.store(now(), Ordering::Relaxed);
+        self.wrote.store(true, Ordering::Relaxed);
+        self.stirred.stir();
+    }
+
+    pub fn wrote(&self) -> bool {
+        self.wrote.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn holds(&self, process: u32) -> bool {
+        self.shell
+            .members()
+            .is_ok_and(|members| members.contains(&process))
+    }
+
+    fn hidden_by_an_interpreter(&self, running: &[Process]) -> Option<bool> {
+        let members = self.shell.members().ok()?;
+        Some(running.iter().any(|process| {
+            members.contains(&process.id)
+                && INTERPRETERS
+                    .iter()
+                    .any(|interpreter| process.program.eq_ignore_ascii_case(interpreter))
+        }))
+    }
+
+    pub fn kept_facts(&self, running: &[Process]) -> Option<KeptFacts> {
+        locked(&self.console).as_ref()?;
+        let front = self.front(running);
+        if front.agent.is_none() && self.hidden_by_an_interpreter(running)? {
+            return None;
+        }
+        Some(KeptFacts {
+            directory: self.directory.clone(),
+            agent: front.agent.and_then(Word::parse),
+            process: front.process,
+            activity: self.activity.load(Ordering::Relaxed),
+        })
     }
 
     fn take_note(&self, news: News) {
@@ -260,13 +308,20 @@ impl Tab {
         self.shell.members().is_ok_and(|members| members.is_empty())
     }
 
-    pub fn end_shell(&self) {
+    fn ending(&self, in_time: bool) -> Ending {
+        let code = self.shell.exit_code().map_err(report).ok();
+        Ending::of_exit_code(code, in_time)
+    }
+
+    pub fn end_shell(&self) -> Ending {
         let deadline = Instant::now() + KILL_GRACE;
-        self.shell.wait(Some(KILL_GRACE));
+        let ended = self.shell.wait(Some(KILL_GRACE));
+        let ending = self.ending(ended);
         while Instant::now() < deadline && !self.emptied() {
             thread::sleep(MEMBERS_PAUSE);
         }
         self.finish_off();
+        ending
     }
 
     pub fn set_title(&self, title: String) {

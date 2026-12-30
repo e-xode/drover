@@ -1,4 +1,6 @@
 use crate::failure::{report, report_unless_closed, Failure};
+use crate::keeper::{Ending, Facts as KeptFacts, Stir};
+use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
@@ -19,13 +21,14 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const ROW_MARKER: &str = "//";
 const NOBODY: i32 = 0;
+const REMOVED_FOLDER: &str = " (deleted)";
 const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
 const LAST_WORDS_MAX: usize = 1 << 20;
@@ -78,6 +81,8 @@ pub struct Tab {
     answered: AtomicI32,
     activity: AtomicU64,
     attached: AtomicUsize,
+    wrote: AtomicBool,
+    stirred: Arc<Stir>,
 }
 
 fn expected(result: rustix::io::Result<()>) {
@@ -105,7 +110,12 @@ pub fn ready(sources: &mut [PollFd<'_>]) -> io::Result<()> {
 }
 
 impl Tab {
-    pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
+    pub fn start(
+        directory: &Path,
+        size: Size,
+        order: Option<u32>,
+        stirred: &Arc<Stir>,
+    ) -> Result<Arc<Self>, Failure> {
         let (closing, close) = UnixStream::pair()?;
         let token = new_token();
         let terminal = start_shell(directory, size, &token)?;
@@ -130,6 +140,8 @@ impl Tab {
             answered: AtomicI32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
+            wrote: AtomicBool::new(false),
+            stirred: stirred.clone(),
         };
         let tab = Arc::new(tab);
         if let Err(error) = tab
@@ -151,9 +163,9 @@ impl Tab {
         *locked(&self.shell)
     }
 
-    pub fn await_shell(&self) {
+    pub fn await_shell(&self) -> Ending {
         let Some(shell) = self.shell() else {
-            return;
+            return Ending::ByItself;
         };
         loop {
             match waitid(
@@ -162,12 +174,21 @@ impl Tab {
             ) {
                 Ok(_) | Err(Errno::CHILD) => break,
                 Err(Errno::INTR) => {}
-                Err(error) => return report(error),
+                Err(error) => {
+                    report(error);
+                    return Ending::ByItself;
+                }
             }
         }
-        if let Some(ended) = locked(&self.shell).take() {
-            if let Err(error) = waitpid(Some(ended), WaitOptions::NOHANG) {
+        let Some(ended) = locked(&self.shell).take() else {
+            return Ending::ByItself;
+        };
+        match waitpid(Some(ended), WaitOptions::NOHANG) {
+            Ok(Some((_, status))) if status.signaled() => Ending::Killed,
+            Ok(_) => Ending::ByItself,
+            Err(error) => {
                 report(error);
+                Ending::ByItself
             }
         }
     }
@@ -241,6 +262,27 @@ impl Tab {
             rest = &rest[used..];
         }
         self.activity.store(now(), Ordering::Relaxed);
+        self.wrote.store(true, Ordering::Relaxed);
+        self.stirred.stir();
+    }
+
+    pub fn wrote(&self) -> bool {
+        self.wrote.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn kept_facts(&self) -> Option<KeptFacts> {
+        let front = tcgetpgrp(&*self.master()?).ok()?.as_raw_nonzero().get();
+        let directory = self.current_directory(Some(front));
+        let directory = directory
+            .strip_suffix(REMOVED_FOLDER)
+            .unwrap_or(&directory)
+            .to_string();
+        Some(KeptFacts {
+            directory,
+            agent: agent_of(front).and_then(Word::parse),
+            process: front.unsigned_abs(),
+            activity: self.activity.load(Ordering::Relaxed),
+        })
     }
 
     fn take_note(&self, news: News) {

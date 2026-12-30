@@ -427,6 +427,37 @@ fn a_flood_arrives_whole_and_a_program_reports_its_state() {
 }
 
 #[test]
+fn tabs_come_back_after_their_daemon_is_gone() {
+    let engine = Engine::new();
+    engine.ok(&["new", TAB, "--directory", &engine.folder()]);
+    engine.ok(&["title", TAB, "it's & $(id)"]);
+    engine.ok(&["order", "7", TAB]);
+    let kept = |rows: Vec<Vec<String>>| -> Vec<[String; 4]> {
+        rows.into_iter()
+            .map(|row| [0, 6, 7, 8].map(|index| row[index].clone()))
+            .collect()
+    };
+    let before = kept(engine.rows());
+    for daemon in engine.daemons() {
+        let ended = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!("Stop-Process -Force -Id {daemon}"))
+            .status()
+            .unwrap();
+        assert!(ended.success());
+    }
+    wait_for("the daemon to be gone", || {
+        engine.daemons().is_empty().then_some(())
+    });
+    assert_eq!(kept(engine.rows()), before);
+    engine.ok(&["kill", TAB]);
+    wait_for("the daemon to leave", || {
+        engine.daemons().is_empty().then_some(())
+    });
+    assert!(engine.rows().is_empty());
+}
+
+#[test]
 fn a_conversation_answers_each_line_and_refuses_shell_text() {
     let engine = Engine::new();
     let mut process = engine

@@ -1,7 +1,9 @@
 use crate::handle::{last, owned, raw, wide};
+use std::ffi::OsString;
 use std::io;
 use std::mem::{size_of, zeroed};
-use std::path::Path;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -14,9 +16,14 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP,
-    CREATE_UNICODE_ENVIRONMENT, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
+    CreateProcessW, GetCurrentProcess, OpenProcess, QueryFullProcessImageNameW,
+    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT,
+    DETACHED_PROCESS, PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    STARTUPINFOW,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+
+const IMAGE_MAX: usize = 32 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Confinement {
@@ -126,6 +133,29 @@ pub fn processes() -> io::Result<Vec<Process>> {
     Ok(listed)
 }
 
+pub fn image_of(process: u32) -> io::Result<PathBuf> {
+    let handle = owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process) })?;
+    let mut name = vec![0u16; IMAGE_MAX];
+    let mut length = IMAGE_MAX as u32;
+    let read = unsafe {
+        QueryFullProcessImageNameW(
+            raw(&handle),
+            PROCESS_NAME_WIN32,
+            name.as_mut_ptr(),
+            &mut length,
+        )
+    };
+    if read == 0 {
+        return Err(last());
+    }
+    name.truncate(length as usize);
+    Ok(PathBuf::from(OsString::from_wide(&name)))
+}
+
+pub fn shutting_down() -> bool {
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
 pub fn build_number() -> u32 {
     let mut version: OSVERSIONINFOW = unsafe { zeroed() };
     version.dwOSVersionInfoSize = size_of::<OSVERSIONINFOW>() as u32;
@@ -157,6 +187,9 @@ mod tests {
         let listed = processes().unwrap();
         let found = listed.iter().find(|process| process.id == own).unwrap();
         assert!(found.program.to_lowercase().ends_with(".exe"));
+        let image = image_of(own).unwrap();
+        assert_eq!(image, std::env::current_exe().unwrap());
+        assert!(!shutting_down());
         assert!(build_number() >= 14393, "{}", build_number());
     }
 }

@@ -1,6 +1,12 @@
+use crate::claude::{self, Conversation};
 use crate::failure::{report, report_unless_closed, Failure};
+use crate::keeper::{
+    keep_up_to_date, Asking, Ending, Keeper, Planned, Stir, SURVIVAL, TYPING_PAUSE,
+};
+use crate::kept::{Entry, Word, KEPT_ROW};
 use crate::names::tab_kind;
 use crate::outbox::{locked, Batch, Outbox, Pace};
+use crate::procfs::{group_of, program_of};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
 use crate::runtime::{same_user, Identity, Runtime};
 use crate::status::Reported;
@@ -18,8 +24,9 @@ use std::mem;
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -34,6 +41,9 @@ const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 const STARTUP_GRACE: Duration = Duration::from_secs(10);
 const REQUEST_PATIENCE: Duration = Duration::from_secs(5);
 const WRITE_SIZE: usize = 64 * 1024;
+const RESTORED_SIZE: Size = Size { cols: 80, rows: 24 };
+const ENDING_GRACE: Duration = Duration::from_secs(2);
+const STATUS_PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 struct State {
@@ -53,6 +63,8 @@ pub struct Engine {
     state: Mutex<State>,
     listening: Mutex<Listening>,
     watcher: Option<OwnedFd>,
+    keeper: Mutex<Keeper>,
+    stirred: Arc<Stir>,
 }
 
 struct Connection<'a>(&'a Engine);
@@ -92,6 +104,70 @@ fn home() -> PathBuf {
         .map(PathBuf::from)
         .filter(|home| home.is_absolute())
         .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+fn never_frozen() -> bool {
+    false
+}
+
+fn present(directory: &str) -> bool {
+    Path::new(directory).is_dir()
+}
+
+fn home_text() -> String {
+    home().to_string_lossy().into_owned()
+}
+
+fn type_word(tab: &Tab, word: &str) -> io::Result<()> {
+    tab.write(format!("{word}\r").as_bytes())
+}
+
+fn type_in_turn(typing: Vec<(Arc<Tab>, String)>) -> io::Result<()> {
+    thread::Builder::new()
+        .spawn(move || {
+            for (index, (tab, word)) in typing.into_iter().enumerate() {
+                if index > 0 {
+                    thread::sleep(TYPING_PAUSE);
+                }
+                if let Err(error) = type_word(&tab, &word) {
+                    report_unless_closed(&error);
+                }
+            }
+        })
+        .map(drop)
+}
+
+struct Seen {
+    tab: Arc<Tab>,
+    facts: crate::keeper::Facts,
+    wrote: bool,
+}
+
+fn conversations_of(seen: &[Seen]) -> Vec<(String, u32, Conversation)> {
+    let claude = || {
+        seen.iter()
+            .filter(|seen| seen.facts.agent == Some(Word::Claude))
+    };
+    let Some((program, leading)) =
+        claude().find_map(|seen| program_of(i32::try_from(seen.facts.process).ok()?))
+    else {
+        return Vec::new();
+    };
+    claude::ask(&program, &leading)
+        .into_iter()
+        .filter_map(|conversation| {
+            let process = i32::try_from(conversation.process).ok()?;
+            let group = group_of(process).map(i32::unsigned_abs);
+            let seen = claude().find(|seen| {
+                seen.facts.process == conversation.process || Some(seen.facts.process) == group
+            })?;
+            Some((
+                seen.tab.token().to_string(),
+                seen.facts.process,
+                conversation,
+            ))
+        })
+        .collect()
 }
 
 fn deliver(tab: &Tab, outbox: &Outbox, mut stream: &UnixStream) {
@@ -134,6 +210,7 @@ impl Engine {
         let state = locked(&self.state);
         if state.tabs.is_empty() && state.connections == 0 && state.watches == 0 {
             let listening = locked(&self.listening);
+            let _written = locked(&self.keeper);
             self.runtime.remove_socket(listening.identity);
             process::exit(0)
         }
@@ -165,7 +242,8 @@ impl Engine {
 
     fn list(&self) -> String {
         let tabs = locked(&self.state).tabs.clone();
-        tabs.iter().map(|(name, tab)| tab.row(name)).collect()
+        let rows: String = tabs.iter().map(|(name, tab)| tab.row(name)).collect();
+        format!("{rows}{KEPT_ROW}\n")
     }
 
     fn admit(&self, name: &str) -> Result<MutexGuard<'_, State>, Failure> {
@@ -183,11 +261,14 @@ impl Engine {
         let watch = Watch::new(self, tab);
         let (exited, exit) = UnixStream::pair()?;
         if let Some(word) = word {
-            tab.write(format!("{word}\r").as_bytes())?;
+            type_word(tab, word)?;
         }
         let awaited = tab.clone();
+        let (ended, ending) = channel();
         thread::Builder::new().spawn(move || {
-            awaited.await_shell();
+            if ended.send(awaited.await_shell()).is_err() {
+                report("nothing waited for the end of a shell");
+            }
             drop(exit);
         })?;
         thread::Builder::new().spawn(move || {
@@ -195,8 +276,134 @@ impl Engine {
             watch.tab.relay(&exited);
             watch.engine.forget(&watch.tab);
             watch.tab.end_shell(&exited);
+            watch.engine.let_go(&watch.tab, &ending);
         })?;
         Ok(())
+    }
+
+    fn let_go(self: &Arc<Self>, tab: &Tab, ending: &Receiver<Ending>) {
+        if !locked(&self.keeper).holds(tab.token()) {
+            return;
+        }
+        let ending = ending
+            .recv_timeout(STATUS_PATIENCE)
+            .unwrap_or(Ending::Killed);
+        {
+            let mut keeper = locked(&self.keeper);
+            if ending == Ending::ByItself && keeper.brief(tab.token()) {
+                return keeper.unbind(tab.token());
+            }
+        }
+        thread::sleep(ENDING_GRACE);
+        match ending {
+            Ending::ByItself => locked(&self.keeper).ended(tab.token()),
+            Ending::Killed => self.reopen(tab.token()),
+        }
+    }
+
+    fn reopen(self: &Arc<Self>, token: &str) {
+        let planned = {
+            let mut keeper = locked(&self.keeper);
+            keeper
+                .reopening(token)
+                .and_then(|name| keeper.again(&name, &home_text(), present, claude::has_transcript))
+        };
+        let Some(planned) = planned else {
+            return;
+        };
+        let opened = self.bring_back(&planned).and_then(|tab| {
+            let word = planned.word.as_deref();
+            Ok(word.map_or(Ok(()), |word| type_word(&tab, word))?)
+        });
+        if let Err(failure) = opened {
+            report(failure);
+        }
+    }
+
+    fn bring_back(self: &Arc<Self>, planned: &Planned) -> Result<Arc<Tab>, Failure> {
+        drop(self.admit(&planned.name)?);
+        let directory = Path::new(&planned.open_at);
+        let tab = Tab::start(directory, RESTORED_SIZE, planned.order, &self.stirred)?;
+        tab.set_title(planned.title.clone());
+        let admitted = self
+            .admit(&planned.name)
+            .map(|mut state| drop(state.tabs.insert(planned.name.clone(), tab.clone())));
+        let launched = admitted.and_then(|()| {
+            locked(&self.keeper).bind(&planned.name, tab.token(), planned.hold.clone());
+            self.launch(&tab, None)
+        });
+        if let Err(failure) = launched {
+            locked(&self.keeper).unbind(tab.token());
+            tab.abandon();
+            tab.await_shell();
+            return Err(failure);
+        }
+        Ok(tab)
+    }
+
+    fn restore(self: &Arc<Self>) -> io::Result<()> {
+        let planned = locked(&self.keeper).restoring(&home_text(), present, claude::has_transcript);
+        if planned.is_empty() {
+            return Ok(());
+        }
+        let mut typing = Vec::new();
+        for planned in planned {
+            match self.bring_back(&planned) {
+                Ok(tab) => typing.extend(planned.word.map(|word| (tab, word))),
+                Err(failure) => report(failure),
+            }
+        }
+        type_in_turn(typing)?;
+        let engine = self.clone();
+        thread::Builder::new()
+            .spawn(move || {
+                thread::sleep(SURVIVAL);
+                locked(&engine.keeper).survived();
+            })
+            .map(drop)
+    }
+
+    fn refresh(&self, asking: &mut Asking) {
+        let tabs: Vec<Arc<Tab>> = locked(&self.state).tabs.values().cloned().collect();
+        let seen: Vec<Seen> = tabs
+            .into_iter()
+            .filter_map(|tab| {
+                let wrote = tab.wrote();
+                let facts = tab.kept_facts()?;
+                Some(Seen { tab, facts, wrote })
+            })
+            .collect();
+        let claude = |seen: &&Seen| seen.facts.agent == Some(Word::Claude);
+        let wrote = seen.iter().filter(claude).any(|seen| seen.wrote);
+        let told = if asking.now(wrote, seen.iter().any(|seen| claude(&seen))) {
+            conversations_of(&seen)
+        } else {
+            Vec::new()
+        };
+        let now = Instant::now();
+        let mut keeper = locked(&self.keeper);
+        for seen in &seen {
+            keeper.observe(seen.tab.token(), &seen.facts, now);
+        }
+        for (token, front, conversation) in told {
+            keeper.told(&token, front, &conversation.id, None);
+        }
+        keeper.settle(now);
+        keeper.arrange();
+        keeper.save();
+    }
+
+    fn keep_the_list(self: &Arc<Self>) -> io::Result<()> {
+        let engine = self.clone();
+        thread::Builder::new()
+            .spawn(move || {
+                keep_up_to_date(
+                    &engine.stirred,
+                    || locked(&engine.keeper).deadline(),
+                    |asking| engine.refresh(asking),
+                )
+            })
+            .map(drop)
     }
 
     fn create(
@@ -212,12 +419,25 @@ impl Engine {
             return Err(Failure::NoDirectory);
         }
         drop(self.admit(&name)?);
-        let tab = Tab::start(&directory, size, order)?;
+        let tab = Tab::start(&directory, size, order, &self.stirred)?;
+        let entry = Entry {
+            name: name.clone(),
+            order,
+            title: String::new(),
+            directory: directory.to_string_lossy().into_owned(),
+            agent: Word::of(kind),
+            conversation: None,
+        };
         let admitted = self
             .admit(&name)
             .map(|mut state| drop(state.tabs.insert(name, tab.clone())));
-        let launched = admitted.and_then(|()| self.launch(&tab, kind.launch_word()));
+        let launched = admitted.and_then(|()| {
+            locked(&self.keeper).opened(tab.token(), entry);
+            self.stirred.stir();
+            self.launch(&tab, kind.launch_word())
+        });
         if launched.is_err() {
+            locked(&self.keeper).ended(tab.token());
             tab.abandon();
             tab.await_shell();
         }
@@ -225,19 +445,30 @@ impl Engine {
     }
 
     fn kill(&self, name: &str) -> Result<(), Failure> {
-        let tab = locked(&self.state)
-            .tabs
-            .remove(name)
-            .ok_or(Failure::UnknownTab)?;
-        tab.close();
+        let tab = locked(&self.state).tabs.remove(name);
+        let kept = locked(&self.keeper).killed(name);
+        match tab {
+            Some(tab) => tab.close(),
+            None if kept => {}
+            None => return Err(Failure::UnknownTab),
+        }
+        Ok(())
+    }
+
+    fn title(&self, name: &str, title: String) -> Result<(), Failure> {
+        self.find(name)?.set_title(title.clone());
+        locked(&self.keeper).titled(name, &title);
         Ok(())
     }
 
     fn order(&self, position: u32, names: &[String]) {
-        let state = locked(&self.state);
-        for tab in names.iter().filter_map(|name| state.tabs.get(name)) {
-            tab.set_order(position);
+        {
+            let state = locked(&self.state);
+            for tab in names.iter().filter_map(|name| state.tabs.get(name)) {
+                tab.set_order(position);
+            }
         }
+        locked(&self.keeper).ordered(position, names);
     }
 
     fn rename(&self, pairs: &[(String, String)]) -> Result<(), Failure> {
@@ -255,10 +486,13 @@ impl Engine {
                 state.tabs.insert(new.clone(), tab);
             }
         }
+        drop(state);
+        locked(&self.keeper).renamed(pairs);
         Ok(())
     }
 
     fn stop(&self) {
+        locked(&self.keeper).stopped();
         let tabs = mem::take(&mut locked(&self.state).tabs);
         for tab in tabs.values() {
             tab.close();
@@ -276,7 +510,7 @@ impl Engine {
                 size,
             } => self.create(name, directory, order, size)?,
             Request::Kill(name) => self.kill(&name)?,
-            Request::Title { name, title } => self.find(&name)?.set_title(title),
+            Request::Title { name, title } => self.title(&name, title)?,
             Request::Order { position, names } => self.order(position, &names),
             Request::Rename(pairs) => self.rename(&pairs)?,
             Request::Stop => self.stop(),
@@ -500,6 +734,7 @@ pub fn serve() -> Result<(), Failure> {
     };
     let (listener, identity) = runtime.listen()?;
     let listener = Arc::new(listener);
+    let kept = runtime.kept().map(Path::to_path_buf);
     let engine = Arc::new(Engine {
         runtime,
         state: Mutex::new(State::default()),
@@ -511,10 +746,16 @@ pub fn serve() -> Result<(), Failure> {
         watcher: inotify::init(inotify::CreateFlags::CLOEXEC)
             .map_err(report)
             .ok(),
+        keeper: Mutex::new(Keeper::open(kept, never_frozen)),
+        stirred: Arc::default(),
     });
+    locked(&engine.state).connections += 1;
     let started = engine
-        .start_accepting(listener)
+        .restore()
+        .and_then(|()| engine.keep_the_list())
+        .and_then(|()| engine.start_accepting(listener))
         .and_then(|()| leave_if_unused(engine.clone()));
+    locked(&engine.state).connections -= 1;
     if let Err(error) = started {
         engine.runtime.remove_socket(identity);
         return Err(error.into());

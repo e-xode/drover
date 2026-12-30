@@ -1,9 +1,12 @@
 use crate::names::agent_named;
 use std::fs;
+use std::path::PathBuf;
 
 const INTERPRETERS: [&str; 6] = ["node", "bun", "sh", "bash", "python", "python3"];
 const VERSIONED_INTERPRETER: &str = "python3.";
 const SCRIPT_WORDS: usize = 3;
+const REPLACED: &str = " (deleted)";
+const OTHER_SHELLS: [&str; 2] = ["dash", "zsh"];
 
 fn interpreter(name: &str) -> bool {
     let versioned = name
@@ -31,10 +34,43 @@ pub fn agent(words: &[&str]) -> Option<&'static str> {
     agent_named(name)
 }
 
-pub fn agent_of(process: i32) -> Option<&'static str> {
+fn words(process: i32) -> Option<Vec<String>> {
     let line = fs::read(format!("/proc/{process}/cmdline")).ok()?;
     let line = String::from_utf8_lossy(&line);
-    let words: Vec<&str> = line.split('\0').collect();
+    Some(line.split('\0').map(str::to_string).collect())
+}
+
+pub fn program_of(process: i32) -> Option<(PathBuf, Vec<String>)> {
+    let executable = PathBuf::from(format!("/proc/{process}/exe"));
+    let name = fs::read_link(&executable).ok()?;
+    let name = name.file_name()?.to_str()?;
+    let name = name.strip_suffix(REPLACED).unwrap_or(name);
+    if !interpreter(name) && !OTHER_SHELLS.contains(&name) {
+        return Some((executable, Vec::new()));
+    }
+    let script = words(process)?
+        .into_iter()
+        .skip(1)
+        .take(SCRIPT_WORDS)
+        .find(|word| !word.is_empty() && !word.starts_with('-'))?;
+    script.starts_with('/').then(|| (executable, vec![script]))
+}
+
+pub fn terminal_of(process: i32) -> Option<String> {
+    let terminal = fs::read_link(format!("/proc/{process}/fd/0")).ok()?;
+    terminal.into_os_string().into_string().ok()
+}
+
+pub fn processes() -> impl Iterator<Item = i32> {
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+}
+
+pub fn agent_of(process: i32) -> Option<&'static str> {
+    let words = words(process)?;
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
     agent(&words)
 }
 
@@ -49,13 +85,12 @@ fn group_and_session(process: i32) -> Option<(i32, i32)> {
     Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
 }
 
+pub fn group_of(process: i32) -> Option<i32> {
+    group_and_session(process).map(|(group, _)| group)
+}
+
 pub fn group_lives_in(session: i32, group: i32) -> bool {
-    let Ok(entries) = fs::read_dir("/proc") else {
-        return false;
-    };
-    entries
-        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
-        .any(|process: i32| group_and_session(process) == Some((group, session)))
+    processes().any(|process| group_and_session(process) == Some((group, session)))
 }
 
 pub fn printable(text: &str) -> &str {

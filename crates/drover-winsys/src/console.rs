@@ -24,11 +24,11 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList, ResumeThread,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED,
-    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
-    LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute,
+    WaitForSingleObject, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
+    EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
+    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
 const MEMBERS_MAX: usize = 1024;
@@ -116,6 +116,14 @@ impl Shell {
             u32::try_from(limit.as_millis()).unwrap_or(INFINITE - 1)
         });
         unsafe { WaitForSingleObject(raw(&self.process), limit) == WAIT_OBJECT_0 }
+    }
+
+    pub fn exit_code(&self) -> io::Result<u32> {
+        let mut code = 0;
+        if unsafe { GetExitCodeProcess(raw(&self.process), &mut code) } == 0 {
+            return Err(last());
+        }
+        Ok(code)
     }
 
     pub fn members(&self) -> io::Result<Vec<u32>> {
@@ -453,6 +461,7 @@ mod tests {
         assert!(!terminal.shell.wait(Some(Duration::from_millis(50))));
         terminal.shell.end().unwrap();
         assert!(terminal.shell.wait(Some(Duration::from_secs(20))));
+        assert_eq!(terminal.shell.exit_code().unwrap(), ENDED);
         let Terminal {
             console,
             mut output,
