@@ -10,6 +10,11 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 
+  &--bar {
+    width: $icon-size-touch;
+    height: $icon-size-touch;
+  }
+
   &--large {
     width: $icon-size-large;
     height: $icon-size-large;

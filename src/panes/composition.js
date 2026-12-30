@@ -5,7 +5,7 @@ export function placeComposition({ left, top, screenHeight }, heightWith) {
   return { indent: 0, top: Math.max(0, Math.min(top, screenHeight - heightWith(0))) }
 }
 
-export function createComposition(terminal, { coarse, intercept = () => false, changed = () => {} }) {
+export function createComposition(terminal, { coarse, intercept = () => false }) {
   const textarea = terminal.textarea
   const screen = terminal.element.querySelector('.xterm-screen')
   const helpers = terminal.element.querySelector('.xterm-helpers')
@@ -66,7 +66,6 @@ export function createComposition(terminal, { coarse, intercept = () => false, c
     const finished = round
     composing = false
     unwrap()
-    changed()
     setTimeout(() => {
       if (finished === round) {
         start = null
@@ -101,7 +100,6 @@ export function createComposition(terminal, { coarse, intercept = () => false, c
       start = null
       setTimeout(restartKeyboard, 0)
     }
-    changed()
   }
 
   function blurred() {
@@ -118,7 +116,6 @@ export function createComposition(terminal, { coarse, intercept = () => false, c
   const rendered = terminal.onRender(layout)
 
   return {
-    composed: () => (composing && start !== null ? textarea.value.length - start : 0),
     finish() {
       if (start !== null) {
         flush()

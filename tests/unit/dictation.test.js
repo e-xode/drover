@@ -1,9 +1,11 @@
-import { effectScope, nextTick, reactive, ref } from 'vue'
+import { createSSRApp, effectScope, nextTick, reactive, ref } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockBackend } from '../../src/backend/mock'
 import { paneCovered, useCover } from '../../src/shared/overlays'
 import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
-import { controlPlace, keepsControl } from '../../src/shared/promptControl'
+import ControlBar from '../../src/components/ControlBar.vue'
+import { i18n } from '../../src/i18n'
 import { CLOSED_AT_ONCE_MS, useDictation } from '../../src/shared/useDictation'
 
 const ID = draftId('m1', 'tab-1')
@@ -363,19 +365,23 @@ describe('a dictation recorded inside Drover', () => {
 
   it('has a stop control for as long as it records, whatever the agent asks meanwhile', async () => {
     const harness = setup({ query: '' })
-    const asks = ref(false)
-    const held = () => keepsControl({ listening: harness.dictation.listening.value, asks: asks.value, lingering: null })
+    const drawn = () =>
+      renderToString(
+        createSSRApp(ControlBar, {
+          dictates: true,
+          listening: harness.dictation.listening.value,
+          recording: harness.dictation.recording.value,
+          frozen: true
+        }).use(i18n)
+      )
     const done = harness.dictation.listen('tab-1')
-    asks.value = true
-    expect(harness.dictation.recording.value).toBe(false)
-    expect(held()).toBe(true)
     await settle()
-    expect(harness.dictation.recording.value).toBe(true)
-    expect(held()).toBe(true)
-    expect(controlPlace({ spot: null, last: null, recording: true })).not.toBeNull()
+    const bar = await drawn()
+    expect(bar).toContain('control-bar__mic--recording')
+    expect(bar).not.toContain('disabled')
     harness.dictation.stop()
     await done
-    expect(held()).toBe(false)
+    expect(await drawn()).not.toContain('control-bar__mic--recording')
   })
 
   it('says nothing when Drover is left before it records', async () => {

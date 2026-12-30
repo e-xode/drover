@@ -1,3 +1,4 @@
+@use 'sass:math';
 @use '../styles/drag';
 @use '../styles/variables' as *;
 
@@ -78,16 +79,21 @@
     padding: 0 $space-2;
   }
 
-  &__keys {
-    position: relative;
-    display: none;
-    align-self: center;
-    margin: 0 $space-1 0 auto;
+  &__strip {
+    display: contents;
+  }
 
-    &--open {
-      background: $color-surface-raised;
-      color: $color-accent;
-    }
+  &__fade,
+  &__count {
+    display: none;
+  }
+
+  &__rest {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
   }
 
   &__notice {
@@ -228,7 +234,117 @@
 }
 
 @media (pointer: coarse) {
-  .session-pane__keys {
-    display: inline-flex;
+  .session-pane {
+    &__menu {
+      width: $touch-min;
+      height: $touch-min;
+      margin: 0;
+    }
+
+    &__strip {
+      position: relative;
+      display: flex;
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+
+    &__tabs {
+      height: $touch-min + $scroll-grab-flat;
+      scroll-padding-inline: $fade-steps * $fade-step;
+    }
+
+    &__fade {
+      position: absolute;
+      z-index: 2;
+      top: 0;
+      bottom: 0;
+      display: flex;
+      pointer-events: none;
+
+      &--left {
+        left: 0;
+        flex-direction: row-reverse;
+      }
+
+      &--right {
+        right: 0;
+      }
+    }
+
+    &__fade-step {
+      width: $fade-step;
+      background: $color-surface;
+
+      @for $step from 1 through $fade-steps {
+        &:nth-child(#{$step}) {
+          opacity: math.div($step, $fade-steps + 1);
+        }
+      }
+    }
+
+    &__add {
+      padding: 0;
+
+      .button {
+        width: $touch-min;
+        height: $touch-min;
+      }
+    }
+
+    &__count {
+      position: relative;
+      display: inline-flex;
+      flex: none;
+      gap: $mark-thickness;
+      width: $action-target;
+      min-height: $touch-min;
+      margin-left: auto;
+      padding: 0;
+
+      &--open {
+        background: $color-surface-raised;
+        color: $color-text;
+      }
+    }
+
+    &__total {
+      min-width: $badge-size;
+      padding: 0 $space-1;
+      border-radius: $radius-small;
+      background: $color-surface-raised;
+      color: $color-text;
+      font-size: $font-size-badge;
+      font-variant-numeric: tabular-nums;
+      line-height: $badge-size;
+      text-align: center;
+    }
+
+    &__count--open &__total {
+      background: $color-border;
+    }
+  }
+
+  .tab {
+    &__select {
+      min-height: $touch-min;
+    }
+
+    &__close {
+      width: $touch-min;
+      min-height: $touch-min;
+      margin-right: 0;
+    }
+
+    &:not(.tab--active) &__close {
+      display: none;
+    }
+
+    &:not(.tab--active) &__select {
+      padding-right: $space-4;
+    }
+
+    &--active &__select {
+      padding-right: 0;
+    }
   }
 }

@@ -9,7 +9,7 @@ import { createSendControl } from '../../src/shared/sendControl'
 import { SWAP_GUARD_MS } from '../../src/shared/tapGuard'
 import { useDictation } from '../../src/shared/useDictation'
 import { useSend } from '../../src/shared/useSend'
-import { useSpotPresses } from '../../src/shared/useSpotPresses'
+import { useBarPresses } from '../../src/shared/useBarPresses'
 import { createFleetActions } from '../../src/stores/fleet'
 
 const scopes = []
@@ -251,14 +251,14 @@ describe('when the arrow is offered', () => {
   it('is wired to the terminal pane', () => {
     const source = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     for (const wiring of [
-      /kind: \(\) => props\.tab\.kind,\s*attached: \(\) => state\.value === 'attached',\s*veiled: \(\) => Boolean\(veil\.value\),\s*connected: isAttached,\s*placed: \(\) => Boolean\(spot\.value\),\s*write: send,/,
+      /kind: \(\) => props\.tab\.kind,\s*attached: \(\) => state\.value === 'attached',\s*veiled: \(\) => Boolean\(veil\.value\),\s*connected: isAttached,\s*placed: \(\) => prompted\.value,\s*write: send,/,
       /unlisten = sendControl\.listen\(host\.value\)/,
       /unlisten\?\.\(\)/,
-      /sendControl\.inserted\(\)/,
+      /sendControl\.inserted\(\)\s*promptWatcher\?\.refresh\(\)/,
       /sendControl\.pressed\(sequence\)/,
       /!sendControl\.acceptsTap\(\)/,
-      /offering: \(\) => sendControl\.pending\.value,\s*filled: sendControl\.filled/,
-      /submit: sendControl\.submit,\s*sendable: sendControl\.sendable,/
+      /wanted: \(\) => sendControl\.pending\.value,\s*found: \(value\) => \(prompted\.value = value\),\s*filled: sendControl\.filled/,
+      /submit: sendControl\.submit,\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/
     ]) {
       expect(source).toMatch(wiring)
     }
@@ -371,7 +371,7 @@ describe('the fingers on the two controls', () => {
     const live = ref({ place: {}, recording: false, paired: false, arrow: false, ...start })
     const done = []
     const presses = scoped(() =>
-      useSpotPresses({
+      useBarPresses({
         live: () => live.value,
         dictate: () => done.push('dictate'),
         stop: () => done.push('stop'),

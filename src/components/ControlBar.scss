@@ -1,0 +1,86 @@
+@use '../styles/variables' as *;
+
+.control-bar {
+  display: none;
+  box-sizing: content-box;
+  flex: none;
+  height: $action-target;
+  border-top: 1px solid $color-border;
+  background: $color-surface;
+  user-select: none;
+
+  &__voice {
+    display: flex;
+    margin-left: auto;
+    padding-right: $space-1;
+  }
+
+  &__button,
+  &__empty {
+    flex: none;
+    width: $action-target;
+    height: $action-target;
+  }
+
+  &__button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: $radius-small;
+    background: transparent;
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+      outline-offset: -2px;
+    }
+
+    &:disabled {
+      opacity: $opacity-dragged;
+      cursor: default;
+    }
+  }
+
+  &__keys {
+    color: $color-text-muted;
+
+    &--open {
+      background: $color-surface-raised;
+      color: $color-accent;
+    }
+  }
+
+  &__mic,
+  &__send {
+    color: $color-accent;
+  }
+
+  &__mic {
+    &--quiet {
+      color: $color-text-muted;
+    }
+
+    &--recording {
+      color: $color-danger;
+    }
+  }
+
+  &__pip {
+    position: absolute;
+    top: $space-2;
+    right: $space-2;
+    width: $pip-size;
+    height: $pip-size;
+    border: 2px solid $color-surface;
+    border-radius: 50%;
+    background: $color-warning;
+  }
+}
+
+@media (pointer: coarse) {
+  .control-bar {
+    display: flex;
+  }
+}
