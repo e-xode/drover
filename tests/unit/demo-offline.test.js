@@ -47,6 +47,7 @@ const CALLS = {
   sessionsList: ['m1'],
   machineRename: ['m1', 'Renamed'],
   sessionRename: ['m2', 'recherche', 'search-two'],
+  sessionDelete: ['m2', 'search-two'],
   machinesOrder: [['m2', 'm1']],
   sessionsOrder: ['m1', ['api-clients', 'boutique']],
   tabsOrder: ['m1', 'boutique', [SHELL, SHOP]],
