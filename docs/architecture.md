@@ -745,9 +745,20 @@ application as in a browser. `src/shared/demo.js` writes a flag, with a copy of 
 `sessionStorage` and reloads the page; `src/backend/index.js` then loads `src/backend/demo.js`
 instead of the core, so no state of the real application is carried over and the demonstration
 ends with the window. It is the preview backend with invented machines in `*.example.test`, no
-public key, no dictation, no link opened and a canned terminal: what is typed gets a prepared
-answer, and no command is run. What the interface keeps on the device (`src/shared/storage.js`)
-stays in memory there. Adding and editing a machine, and the device key, are not shown.
+public key, no link opened and a canned terminal: what is typed gets a prepared answer, and no
+command is run. Its prompts are drawn as the boxes of Claude Code and OpenCode, so that the send
+arrow appears as it does in a real session.
+
+The microphone is the one exception to the invented backend: `src/backend/index.js` hands it the
+four dictation calls of the backend it would have used (`dictates`, `dictate`, `dictationStop`,
+`dictationCancel`). Android dictates for real, so that dictation can be tried without a machine;
+a computer's application has no mic there either; the browser preview keeps its `?dictate=`
+outcomes. The dictated text goes to the canned terminal only. Leaving, by the banner or the back
+button, cancels a recording first, waits at most a second for it, then reloads: the reload alone
+would not stop Android's recording.
+
+What the interface keeps on the device (`src/shared/storage.js`) stays in memory there. Adding and
+editing a machine, and the device key, are not shown.
 
 ## Tests
 

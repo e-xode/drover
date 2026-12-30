@@ -1,4 +1,7 @@
+import { within } from './within'
+
 const KEY = 'drover.demo'
+const LEAVE_BOUND_MS = 1000
 
 function readDemo() {
   try {
@@ -36,4 +39,15 @@ export function leaveDemo() {
     return
   }
   globalThis.location.reload()
+}
+
+export async function quitDemo(backend) {
+  if (backend.dictates()) {
+    try {
+      await within(backend.dictationCancel(), LEAVE_BOUND_MS)
+    } catch (err) {
+      console.error(err)
+    }
+  }
+  leaveDemo()
 }

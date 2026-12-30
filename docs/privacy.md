@@ -96,6 +96,9 @@ no Enter by itself: the program there acts on it when you confirm, with the arro
 under the terminal of Claude Code or OpenCode, or with your keyboard. A program that does not take
 pasted text as one block (a pager, a yes or no question in one key) acts on it as on typing.
 
+In the demonstration, the microphone and the speech service work the same way, but the text stays in
+Drover and reaches no machine.
+
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
 publishers.
 
@@ -255,6 +258,9 @@ cette machine dès qu'il est inséré. Drover n'appuie pas sur Entrée de lui-m�
 quand vous validez, avec la flèche affichée sous le terminal de Claude Code ou d'OpenCode, ou avec votre
 clavier. Un programme qui ne reçoit pas un texte collé d'un seul bloc (un pageur, une question à une
 touche) agit dessus comme sur une frappe.
+
+Dans la démonstration, le micro et le service vocal fonctionnent de même, mais le texte reste dans
+Drover et n'atteint aucune machine.
 
 Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
 de leurs propres éditeurs.

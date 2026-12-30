@@ -15,7 +15,7 @@ import SettingsDialog from './components/SettingsDialog.vue'
 import SideBar from './components/SideBar.vue'
 import ThemeEditor from './components/ThemeEditor.vue'
 import { resolveLocale } from './i18n'
-import { demo, enterDemo, leaveDemo } from './shared/demo'
+import { demo, enterDemo, quitDemo } from './shared/demo'
 import { errorKey } from './shared/errors'
 import { isHidden } from './shared/hidden'
 import { keptSessions } from './shared/kept'
@@ -60,7 +60,7 @@ const {
 
 const narrow = useNarrow()
 useCover(() => narrow.value && (menuOpen.value || !current.value))
-useBackLayer(() => Boolean(demo), leaveDemo, SCREEN_LAYER)
+useBackLayer(() => Boolean(demo), () => quitDemo(backend), SCREEN_LAYER)
 useBackLayer(
   () => narrow.value && Boolean(current.value) && !menuOpen.value && !editingColours.value,
   () => (menuOpen.value = true),
@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <DemoBanner v-if="demo" />
+  <DemoBanner v-if="demo" @leave="quitDemo(backend)" />
   <p v-if="!fleet.ready" class="app__loading muted">{{ t('app.loading') }}</p>
   <GateCard v-else-if="fleet.startupError && !keychainSilent" :title="fleet.keyError ? t('key.dialogTitle') : ''">
     <div class="app__failure" role="alert">
