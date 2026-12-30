@@ -15,8 +15,8 @@ const OLDER_VERSION: &str = "0.10.3";
 const LEVEL_ASKED: &str = "\"level-\" + [int](\"$(whoami /groups)\" -match 'S-1-16-8192') + [int](\"$(whoami /groups)\" -match 'S-1-16-12288')\r";
 const MEDIUM_AND_NOT_HIGH: &str = "level-10";
 const WIDER: (u32, u32) = (132, 40);
-const LISTING_TRIES: u32 = 5;
-const LISTING_PAUSE: Duration = Duration::from_secs(5);
+const BUSY_RETRIES: u32 = 2;
+const BUSY_PAUSE: Duration = Duration::from_secs(5);
 
 struct Target {
     host: String,
@@ -83,11 +83,13 @@ fn reached(step: &str) {
 }
 
 async fn first_listing(drover: &Drover, machine: &str) -> Listing {
-    for attempt in 1..LISTING_TRIES {
+    let first_logon = std::env::var("DROVER_TEST_WINDOWS_FIRST_LOGON").is_ok();
+    let retries = if first_logon { BUSY_RETRIES } else { 0 };
+    for retry in 1..=retries {
         match drover.sessions_list(machine).await {
-            Err(err) if ["machine_busy", "timeout"].contains(&err.code()) => {
-                reached(&format!("listing {attempt} ended in {}", err.code()));
-                tokio::time::sleep(LISTING_PAUSE).await;
+            Err(err) if err.code() == "machine_busy" => {
+                reached(&format!("the machine is busy, retry {retry}"));
+                tokio::time::sleep(BUSY_PAUSE).await;
             }
             listed => return listed.unwrap(),
         }

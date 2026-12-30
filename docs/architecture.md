@@ -802,7 +802,7 @@ editing a machine, and the device key, are not shown.
   refused without the engine, an older engine replaced at the request and never by an older one,
   the three files and their SHA-256, a session, typed text and its output, a resize, states
   reported by a program, and a session found again with its history by a new process. The script
-  then turns User Account Control on in the registry of the runner, runs the administrator cases
-  again with an engine that steps down, and has a session created by an elevated task listed and
+  then sets `EnableLUA` to 1, the value the runners used already have, so that Windows is told to
+  separate the two levels, runs the administrator cases again with an engine that steps down, and has a session created by an elevated task listed and
   used over SSH, and the reverse. `drover-winsys` checks that a lowered child is at the medium
   level, without administrator rights, and is given its three standard streams only.

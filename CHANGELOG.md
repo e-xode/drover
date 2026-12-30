@@ -32,14 +32,14 @@ All notable changes to Drover are documented here. The format follows
   name.
 - Where the rights cannot be lowered, the request is refused and Drover says so.
 
-Tried by the Windows tests of the repository, on Windows Server 2022 and 2025 runners, where User
-Account Control is on: a tab opened as a program at the PC opens
-it was used over SSH and had no administrator rights, on both. Nothing was tried on a real PC: no
-Windows 10 or 11, so neither the real pair of rights of a desktop session and an SSH one, nor
-PowerShell, the console host or the sign-in of Claude Code in a lowered SSH session, nor a session
-surviving the end of the connection that started it, nor the merge of the lists after a real
-restart, nor Windows 11's Administrator protection, nor a PC with User Account Control turned off.
-Claude Code and OpenCode were not tried in a lowered session.
+The Windows tests of the repository ran on Windows Server 2022 and 2025 runners, where User
+Account Control is on. On both, a tab was opened the way a program at the PC opens one, then used
+over SSH: it had no administrator rights. Nothing was tried on a real PC: no Windows 10 or 11, so
+neither the real pair of rights of a desktop session and an SSH one, nor PowerShell, the console
+host or the sign-in of Claude Code in a lowered SSH session, nor a session surviving the end of the
+connection that started it, nor the merge of the lists after a real restart, nor Windows 11's
+Administrator protection, nor a PC with User Account Control turned off. Claude Code and OpenCode
+were not tried in a lowered session.
 
 ## [0.25.0] - 2026-12-30
 

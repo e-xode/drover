@@ -166,7 +166,7 @@
     "engineIntroLocal": "Drover a maintenant besoin de son moteur de sessions sur cet ordinateur : il garde vos sessions en marche quand vous fermez Drover. C’est un seul fichier dans votre dossier personnel, sans droits d’administrateur, qui ne tourne que tant que des sessions sont ouvertes.",
     "engineUpdate": "Mettre à jour pour garder les sessions",
     "engineUpdating": "Mise à jour…",
-    "engineUpdateWindows": "Après la mise à jour, redémarrez ce PC : les sessions ouvertes à distance n’y auront plus les droits administrateur.",
+    "engineUpdateWindows": "Si votre compte est administrateur de ce PC, redémarrez-le après la mise à jour : les sessions ouvertes à distance n’y auront plus les droits administrateur.",
     "edit": "Modifier {label}",
     "fix": "Corriger la connexion",
     "offline": "hors ligne",

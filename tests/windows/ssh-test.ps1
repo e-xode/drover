@@ -29,6 +29,7 @@ $Imported = $false
 $Watch = $null
 $Secrets = @{}
 $TaskNames = @()
+$SignedIn = @()
 $UacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $UacBefore = $null
 $UacChanged = $false
@@ -230,6 +231,10 @@ function Invoke-Test($Port, $User, $PcTab = '') {
   }
   if ($OlderEngine -ne '') { $Variables['DROVER_TEST_WINDOWS_OLDER_ENGINE'] = $script:OlderPlaced }
   if ($PcTab -ne '') { $Variables['DROVER_TEST_WINDOWS_PC_TAB'] = $PcTab }
+  if ($script:SignedIn -notcontains $User) {
+    $Variables['DROVER_TEST_WINDOWS_FIRST_LOGON'] = '1'
+    $script:SignedIn += $User
+  }
   $Only = @(if ($PcTab -ne '') { 'a_tab_opened_at_the_pc_is_used_over_ssh'; '--exact' })
   if ($FromLinux) {
     $Pairs = @()
@@ -244,7 +249,7 @@ function Invoke-Test($Port, $User, $PcTab = '') {
     foreach ($Name in $Variables.Keys) { Set-Item -Path "Env:$Name" -Value $Variables[$Name] }
     & $script:TestPlaced @Only --nocapture --test-threads=1 | Tee-Object -Variable Said | Out-Host
     $Exit = $LASTEXITCODE
-    Remove-Item -Path Env:DROVER_TEST_WINDOWS_PC_TAB -ErrorAction SilentlyContinue
+    Remove-Item -Path Env:DROVER_TEST_WINDOWS_PC_TAB, Env:DROVER_TEST_WINDOWS_FIRST_LOGON -ErrorAction SilentlyContinue
   }
   if ($PcTab -ne '' -and $Exit -eq 0 -and "$Said" -notlike '*a tab opened at the PC was used over SSH*') {
     Write-Host 'the test of the tab of the PC ended well without having used it'
