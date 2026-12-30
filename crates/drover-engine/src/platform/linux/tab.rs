@@ -1,10 +1,10 @@
 use crate::failure::{report, report_unless_closed, Failure};
-use crate::keeper::{Ending, Facts as KeptFacts, Stir};
+use crate::keeper::{typed_by_a_person, Ending, Facts as KeptFacts, Stir, Typing};
 use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
-use crate::procfs::{agent_of, directory_of, group_lives_in, printable};
+use crate::procfs::{agent_of, directory_of, group_lives_in, ours, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
@@ -78,6 +78,7 @@ pub struct Tab {
     settled: Condvar,
     facts: Mutex<Facts>,
     status: Mutex<Records>,
+    typing: Mutex<bool>,
     answered: AtomicI32,
     activity: AtomicU64,
     attached: AtomicUsize,
@@ -137,6 +138,7 @@ impl Tab {
                 order,
             }),
             status: Mutex::new(Records::default()),
+            typing: Mutex::new(false),
             answered: AtomicI32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
@@ -279,7 +281,10 @@ impl Tab {
             .to_string();
         Some(KeptFacts {
             directory,
-            agent: agent_of(front).and_then(Word::parse),
+            agent: Some(front)
+                .filter(|front| ours(*front))
+                .and_then(agent_of)
+                .and_then(Word::parse),
             process: front.unsigned_abs(),
             activity: self.activity.load(Ordering::Relaxed),
         })
@@ -337,6 +342,26 @@ impl Tab {
         } else {
             Err(ErrorKind::BrokenPipe.into())
         }
+    }
+
+    pub fn input(&self, bytes: &[u8]) -> io::Result<()> {
+        let mut touched = locked(&self.typing);
+        *touched |= typed_by_a_person(bytes);
+        self.write(bytes)
+    }
+
+    pub fn type_unless_touched(&self, word: &str) -> io::Result<Typing> {
+        let touched = locked(&self.typing);
+        if *touched {
+            return Ok(Typing::Touched);
+        }
+        let master = self.master().ok_or(ErrorKind::BrokenPipe)?;
+        let front = tcgetpgrp(&*master).map(|group| group.as_raw_nonzero().get());
+        if front != Ok(self.session) {
+            return Ok(Typing::Busy);
+        }
+        self.write(format!("{word}\r").as_bytes())?;
+        Ok(Typing::Done)
     }
 
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {

@@ -1,18 +1,19 @@
 use crate::claude::{self, Conversation};
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::keeper::{
-    keep_up_to_date, Asking, Ending, Facts, Keeper, Planned, Stir, SURVIVAL, TYPING_PAUSE,
+    folders_there, keep_up_to_date, type_in_turn, Asking, Ending, Facts, Keeper, Planned, Stir,
+    PRESENCE_PATIENCE, SURVIVAL,
 };
-use crate::kept::{spelled, Entry, Word, KEPT_ROW};
+use crate::kept::{spelled, Entry, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::names::{tab_kind, TabKind};
 use crate::outbox::{locked, Batch, Outbox, Pace};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
 use crate::runtime::Runtime;
 use crate::shell::launch_word;
 use crate::status::Reported;
-use crate::tab::{running, Tab};
+use crate::tab::{own_process, running, Tab};
 use drover_winsys::{image_of, shutting_down, Listener, Pipe};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::io::{self, BufReader, Read, Write};
 use std::mem;
@@ -104,8 +105,10 @@ fn home() -> Result<PathBuf, Failure> {
         .ok_or(Failure::NoDirectory)
 }
 
-fn present(directory: &str) -> bool {
-    Path::new(directory).is_dir()
+fn there(folders: impl IntoIterator<Item = String>) -> BTreeSet<String> {
+    folders_there(folders, PRESENCE_PATIENCE, |folder| {
+        Path::new(folder).is_dir()
+    })
 }
 
 fn home_text() -> Result<String, Failure> {
@@ -123,21 +126,6 @@ fn type_word(tab: &Tab, word: &str) -> io::Result<()> {
     tab.write(format!("{word}\r").as_bytes())
 }
 
-fn type_in_turn(typing: Vec<(Arc<Tab>, String)>) -> io::Result<()> {
-    thread::Builder::new()
-        .spawn(move || {
-            for (index, (tab, word)) in typing.into_iter().enumerate() {
-                if index > 0 {
-                    thread::sleep(TYPING_PAUSE);
-                }
-                if let Err(error) = type_word(&tab, &word) {
-                    report_unless_closed(&error);
-                }
-            }
-        })
-        .map(drop)
-}
-
 struct Seen {
     tab: Arc<Tab>,
     facts: Facts,
@@ -145,6 +133,9 @@ struct Seen {
 }
 
 fn program_of(process: u32) -> Option<PathBuf> {
+    if !own_process(process) {
+        return None;
+    }
     let program = image_of(process).map_err(report).ok()?;
     let name = program.file_name()?.to_str()?;
     let interpreted = INTERPRETERS
@@ -203,7 +194,7 @@ fn deliver(tab: &Tab, outbox: &Outbox, pipe: &Arc<Pipe>) {
 fn receive(tab: &Tab, reader: &mut BufReader<Stream>) -> Result<(), Failure> {
     while let Some(frame) = read_frame(reader)? {
         match frame {
-            Frame::Input(bytes) => tab.write(&bytes)?,
+            Frame::Input(bytes) => tab.input(&bytes)?,
             Frame::Resize(size) => tab.resize(size)?,
         }
     }
@@ -264,7 +255,20 @@ impl Engine {
             .iter()
             .map(|(name, tab)| tab.row(name, &running))
             .collect();
-        format!("{rows}{KEPT_ROW}\n")
+        let unsaved = if locked(&self.keeper).unsaved() {
+            format!("{UNSAVED_ROW}\n")
+        } else {
+            String::new()
+        };
+        format!("{rows}{unsaved}{KEPT_ROW}\n")
+    }
+
+    fn type_words(&self, typing: Vec<(Arc<Tab>, String)>) {
+        type_in_turn(
+            typing,
+            |tab, word| tab.type_unless_touched(word),
+            |tab| locked(&self.keeper).skipped(tab.token()),
+        );
     }
 
     fn admit(&self, name: &str) -> Result<MutexGuard<'_, State>, Failure> {
@@ -320,21 +324,32 @@ impl Engine {
             Ok(home) => home,
             Err(failure) => return report(failure),
         };
-        let planned = {
+        let Some((folder, name)) = ({
             let mut keeper = locked(&self.keeper);
             keeper
                 .reopening(token)
-                .and_then(|name| keeper.again(&name, &home, present, claude::has_transcript))
+                .map(|name| (keeper.folder_of(&name), name))
+        }) else {
+            return;
         };
+        let there = there(folder);
+        let planned = locked(&self.keeper).again(
+            &name,
+            &home,
+            |directory| there.contains(directory),
+            claude::has_transcript,
+        );
         let Some(planned) = planned else {
             return;
         };
-        let opened = self.bring_back(&planned).and_then(|tab| {
-            let word = typed(&planned);
-            Ok(word.map_or(Ok(()), |word| type_word(&tab, &word))?)
-        });
-        if let Err(failure) = opened {
-            report(failure);
+        match self.bring_back(&planned) {
+            Ok(tab) => self.type_words(
+                typed(&planned)
+                    .map(|word| (tab, word))
+                    .into_iter()
+                    .collect(),
+            ),
+            Err(failure) => report(failure),
         }
     }
 
@@ -343,13 +358,15 @@ impl Engine {
         let directory = Path::new(&planned.open_at);
         let tab = Tab::start(directory, RESTORED_SIZE, planned.order, &self.stirred)?;
         tab.set_title(planned.title.clone());
-        let admitted = self
-            .admit(&planned.name)
-            .map(|mut state| drop(state.tabs.insert(planned.name.clone(), tab.clone())));
-        let launched = admitted.and_then(|()| {
-            locked(&self.keeper).bind(&planned.name, tab.token(), planned.hold.clone());
-            self.launch(&tab, None)
+        let admitted = self.admit(&planned.name).and_then(|mut state| {
+            let bound = locked(&self.keeper).bind(&planned.name, tab.token(), planned.hold.clone());
+            if !bound {
+                return Err(Failure::UnknownTab);
+            }
+            state.tabs.insert(planned.name.clone(), tab.clone());
+            Ok(())
         });
+        let launched = admitted.and_then(|()| self.launch(&tab, None));
         if let Err(failure) = launched {
             locked(&self.keeper).unbind(tab.token());
             tab.abandon();
@@ -360,7 +377,13 @@ impl Engine {
 
     fn restore(self: &Arc<Self>) -> Result<(), Failure> {
         let home = home_text()?;
-        let planned = locked(&self.keeper).restoring(&home, present, claude::has_transcript);
+        let folders = locked(&self.keeper).folders();
+        let there = there(folders);
+        let planned = locked(&self.keeper).restoring(
+            &home,
+            |directory| there.contains(directory),
+            claude::has_transcript,
+        );
         if planned.is_empty() {
             return Ok(());
         }
@@ -371,7 +394,8 @@ impl Engine {
                 Err(failure) => report(failure),
             }
         }
-        type_in_turn(typing)?;
+        let engine = self.clone();
+        thread::Builder::new().spawn(move || engine.type_words(typing))?;
         let engine = self.clone();
         thread::Builder::new().spawn(move || {
             thread::sleep(SURVIVAL);
@@ -463,12 +487,20 @@ impl Engine {
     }
 
     fn kill(&self, name: &str) -> Result<(), Failure> {
-        let tab = locked(&self.state).tabs.remove(name);
-        let kept = locked(&self.keeper).killed(name);
+        let (tab, kept, unsaved) = {
+            let mut state = locked(&self.state);
+            let tab = state.tabs.remove(name);
+            let mut keeper = locked(&self.keeper);
+            let kept = keeper.killed(name);
+            (tab, kept, keeper.unsaved())
+        };
         match tab {
             Some(tab) => tab.close(),
             None if kept => {}
             None => return Err(Failure::UnknownTab),
+        }
+        if kept && unsaved {
+            return Err(Failure::ListNotSaved);
         }
         Ok(())
     }

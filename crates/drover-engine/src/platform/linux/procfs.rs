@@ -1,5 +1,7 @@
 use crate::names::agent_named;
+use crate::runtime::own_uid;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
 const INTERPRETERS: [&str; 6] = ["node", "bun", "sh", "bash", "python", "python3"];
@@ -7,6 +9,7 @@ const VERSIONED_INTERPRETER: &str = "python3.";
 const SCRIPT_WORDS: usize = 3;
 const REPLACED: &str = " (deleted)";
 const OTHER_SHELLS: [&str; 2] = ["dash", "zsh"];
+const NAMESPACES: [&str; 3] = ["mnt", "pid", "user"];
 
 fn interpreter(name: &str) -> bool {
     let versioned = name
@@ -40,7 +43,40 @@ fn words(process: i32) -> Option<Vec<String>> {
     Some(line.split('\0').map(str::to_string).collect())
 }
 
+fn namespace(process: &str, kind: &str) -> Option<PathBuf> {
+    fs::read_link(format!("/proc/{process}/ns/{kind}")).ok()
+}
+
+#[derive(PartialEq, Eq)]
+struct Standing {
+    account: u32,
+    namespaces: [PathBuf; 3],
+}
+
+fn standing(process: &str) -> Option<Standing> {
+    let [mount, processes, users] = NAMESPACES.map(|kind| namespace(process, kind));
+    Some(Standing {
+        account: fs::metadata(format!("/proc/{process}")).ok()?.uid(),
+        namespaces: [mount?, processes?, users?],
+    })
+}
+
+fn stands_with(theirs: Option<Standing>, own: Option<Standing>) -> bool {
+    theirs.is_some() && theirs == own
+}
+
+pub fn ours(process: i32) -> bool {
+    let own = standing("self").map(|standing| Standing {
+        account: own_uid(),
+        ..standing
+    });
+    stands_with(standing(&process.to_string()), own)
+}
+
 pub fn program_of(process: i32) -> Option<(PathBuf, Vec<String>)> {
+    if !ours(process) {
+        return None;
+    }
     let executable = PathBuf::from(format!("/proc/{process}/exe"));
     let name = fs::read_link(&executable).ok()?;
     let name = name.file_name()?.to_str()?;
@@ -56,9 +92,8 @@ pub fn program_of(process: i32) -> Option<(PathBuf, Vec<String>)> {
     script.starts_with('/').then(|| (executable, vec![script]))
 }
 
-pub fn terminal_of(process: i32) -> Option<String> {
-    let terminal = fs::read_link(format!("/proc/{process}/fd/0")).ok()?;
-    terminal.into_os_string().into_string().ok()
+pub fn device_of(terminal: &str) -> Option<u64> {
+    fs::metadata(terminal).ok().map(|metadata| metadata.rdev())
 }
 
 pub fn processes() -> impl Iterator<Item = i32> {
@@ -79,18 +114,36 @@ pub fn directory_of(process: i32) -> Option<String> {
     directory.into_os_string().into_string().ok()
 }
 
-fn group_and_session(process: i32) -> Option<(i32, i32)> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub group: i32,
+    pub session: i32,
+    pub terminal: u64,
+    pub front: i32,
+}
+
+pub fn place_of(process: i32) -> Option<Place> {
     let stat = fs::read_to_string(format!("/proc/{process}/stat")).ok()?;
     let mut fields = stat.rsplit(')').next()?.split_whitespace().skip(2);
-    Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
+    let group = fields.next()?.parse().ok()?;
+    let session = fields.next()?.parse().ok()?;
+    let terminal = fields.next()?.parse::<i32>().ok()?;
+    Some(Place {
+        group,
+        session,
+        terminal: u64::from(terminal.cast_unsigned()),
+        front: fields.next()?.parse().ok()?,
+    })
 }
 
 pub fn group_of(process: i32) -> Option<i32> {
-    group_and_session(process).map(|(group, _)| group)
+    place_of(process).map(|place| place.group)
 }
 
 pub fn group_lives_in(session: i32, group: i32) -> bool {
-    processes().any(|process| group_and_session(process) == Some((group, session)))
+    processes().any(|process| {
+        place_of(process).is_some_and(|place| (place.group, place.session) == (group, session))
+    })
 }
 
 pub fn printable(text: &str) -> &str {
@@ -165,10 +218,54 @@ mod tests {
 
     #[test]
     fn this_process_is_found_in_its_group_and_session_only() {
-        let (group, session) = group_and_session(std::process::id() as i32).unwrap();
+        let Place { group, session, .. } = place_of(std::process::id() as i32).unwrap();
         assert!(group_lives_in(session, group));
         assert!(!group_lives_in(session + 1, group));
         assert!(!group_lives_in(session, 0));
+    }
+
+    #[test]
+    fn a_program_of_another_account_is_never_run() {
+        use std::os::unix::process::CommandExt;
+        const NOBODY: u32 = 65534;
+        let mut own = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        assert!(ours(own.id() as i32));
+        assert!(program_of(own.id() as i32).is_some());
+        own.kill().unwrap();
+        own.wait().unwrap();
+        if own_uid() != 0 {
+            eprintln!("skipped: another account is only borrowed by root");
+            return;
+        }
+        let mut other = std::process::Command::new("sleep")
+            .arg("30")
+            .uid(NOBODY)
+            .gid(NOBODY)
+            .spawn()
+            .unwrap();
+        let process = other.id() as i32;
+        assert!(!ours(process));
+        assert_eq!(program_of(process), None);
+        other.kill().unwrap();
+        other.wait().unwrap();
+    }
+
+    #[test]
+    fn only_the_same_account_in_the_same_namespaces_stands_with_the_engine() {
+        let own = || standing("self");
+        assert!(stands_with(own(), own()));
+        let mut stranger = own().unwrap();
+        stranger.account += 1;
+        assert!(!stands_with(Some(stranger), own()));
+        for namespace in 0..NAMESPACES.len() {
+            let mut contained = own().unwrap();
+            contained.namespaces[namespace] = PathBuf::from("elsewhere:[1]");
+            assert!(!stands_with(Some(contained), own()), "{namespace}");
+        }
+        assert!(!stands_with(None, None));
     }
 
     #[test]

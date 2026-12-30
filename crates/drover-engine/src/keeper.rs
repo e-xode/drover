@@ -1,12 +1,15 @@
-use crate::failure::report;
+use crate::failure::{report, report_unless_closed};
 use crate::kept::{self, resume_words, types_agents, Entry, Kept, Word};
 use crate::outbox::locked;
 use crate::protocol::{directory, position, tab_name, title};
+use std::collections::BTreeSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub const TYPING_PAUSE: Duration = Duration::from_secs(1);
 pub const SURVIVAL: Duration = Duration::from_secs(60);
@@ -18,8 +21,124 @@ const REFRESH_PAUSE: Duration = Duration::from_secs(5);
 const REFRESH_DELAY: Duration = Duration::from_secs(1);
 const ADOPTION_PAUSE: Duration = Duration::from_secs(30);
 const LEAD_MARGIN_SECONDS: u64 = 60;
+const FRONT_PATIENCE: Duration = Duration::from_secs(5);
+const FRONT_PAUSE: Duration = Duration::from_millis(100);
+pub const PRESENCE_PATIENCE: Duration = Duration::from_secs(2);
 const NOT_THE_USER: u32 = 0x4000_0000;
 const ROW_START: &str = "//|";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typing {
+    Done,
+    Busy,
+    Touched,
+}
+
+pub fn type_in_turn<T>(
+    typing: Vec<(T, String)>,
+    attempt: impl Fn(&T, &str) -> io::Result<Typing>,
+    skipped: impl Fn(&T),
+) {
+    for (tab, word) in typing {
+        thread::sleep(TYPING_PAUSE);
+        let deadline = Instant::now() + FRONT_PATIENCE;
+        loop {
+            match attempt(&tab, &word) {
+                Ok(Typing::Done) => break,
+                Ok(Typing::Busy) if Instant::now() < deadline => thread::sleep(FRONT_PAUSE),
+                Ok(_) => {
+                    skipped(&tab);
+                    break;
+                }
+                Err(error) => {
+                    report_unless_closed(&error);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn parameters(sequence: &[u8]) -> bool {
+    sequence
+        .iter()
+        .all(|byte| byte.is_ascii_digit() || *byte == b';' || *byte == b'?' || *byte == b'>')
+}
+
+fn answered_by_a_terminal(sequence: &[u8], last: u8) -> bool {
+    match last {
+        b'c' => parameters(sequence) && matches!(sequence.first(), Some(b'?' | b'>')),
+        b'R' => parameters(sequence) && sequence.contains(&b';'),
+        b'n' | b't' => parameters(sequence) && !sequence.is_empty(),
+        b'y' => sequence.strip_suffix(b"$").is_some_and(parameters),
+        b'I' | b'O' => sequence.is_empty(),
+        _ => false,
+    }
+}
+
+fn after_a_report(bytes: &[u8]) -> Option<&[u8]> {
+    let [0x1b, kind, rest @ ..] = bytes else {
+        return None;
+    };
+    match kind {
+        b'[' => {
+            let end = rest.iter().position(|byte| (0x40..=0x7e).contains(byte))?;
+            answered_by_a_terminal(&rest[..end], rest[end]).then(|| &rest[end + 1..])
+        }
+        b']' | b'P' => rest.iter().enumerate().find_map(|(at, byte)| match byte {
+            0x07 => Some(&rest[at + 1..]),
+            0x1b if rest.get(at + 1) == Some(&b'\\') => Some(&rest[at + 2..]),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
+pub fn typed_by_a_person(bytes: &[u8]) -> bool {
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        match after_a_report(rest) {
+            Some(left) => rest = left,
+            None => return true,
+        }
+    }
+    false
+}
+
+pub fn folders_there(
+    folders: impl IntoIterator<Item = String>,
+    patience: Duration,
+    probe: impl Fn(&str) -> bool + Send + Sync + 'static,
+) -> BTreeSet<String> {
+    let probe = Arc::new(probe);
+    let (found, heard) = channel();
+    let mut asked = 0;
+    for folder in folders.into_iter().collect::<BTreeSet<_>>() {
+        let (probe, found) = (probe.clone(), found.clone());
+        let asking = thread::Builder::new().spawn(move || {
+            let there = probe(&folder);
+            if found.send((folder, there)).is_err() {
+                report("a folder answered too late");
+            }
+        });
+        match asking {
+            Ok(_) => asked += 1,
+            Err(error) => report(error),
+        }
+    }
+    let deadline = Instant::now() + patience;
+    let mut there = BTreeSet::new();
+    for _ in 0..asked {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok((folder, answer)) = heard.recv_timeout(left) else {
+            break;
+        };
+        if answer {
+            there.insert(folder);
+        }
+    }
+    there
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ending {
@@ -243,16 +362,20 @@ pub struct Keeper {
     held: Vec<Held>,
     written: String,
     frozen: fn() -> bool,
+    typing: bool,
+    unsaved: bool,
 }
 
 impl Keeper {
     pub fn open(path: Option<PathBuf>, frozen: fn() -> bool) -> Self {
+        let mut unsaved = false;
         let (path, kept) = match path {
             None => (None, Kept::default()),
             Some(path) => match kept::read(&path) {
                 Ok(kept) => (Some(path), kept.unwrap_or_default()),
                 Err(failure) => {
                     report(failure);
+                    unsaved = true;
                     (None, Kept::default())
                 }
             },
@@ -267,7 +390,27 @@ impl Keeper {
                 .map(|entry| Held::new("", entry, Hold::Free))
                 .collect(),
             frozen,
+            typing: true,
+            unsaved,
         }
+    }
+
+    pub fn unsaved(&self) -> bool {
+        self.unsaved
+    }
+
+    pub fn folder_of(&self, name: &str) -> Option<String> {
+        self.held
+            .iter()
+            .find(|held| held.entry.name == name)
+            .map(|held| held.entry.directory.clone())
+    }
+
+    pub fn folders(&self) -> Vec<String> {
+        self.held
+            .iter()
+            .map(|held| held.entry.directory.clone())
+            .collect()
     }
 
     pub fn entries(&self) -> Vec<Entry> {
@@ -287,11 +430,18 @@ impl Keeper {
         }
         .encode();
         if text == self.written {
+            self.unsaved = false;
             return;
         }
         match kept::write(path, &text) {
-            Ok(()) => self.written = text,
-            Err(error) => report(error),
+            Ok(()) => {
+                self.written = text;
+                self.unsaved = false;
+            }
+            Err(error) => {
+                report(error);
+                self.unsaved = true;
+            }
         }
     }
 
@@ -324,6 +474,7 @@ impl Keeper {
         has_transcript: impl Fn(&str) -> bool,
     ) -> Vec<Planned> {
         let types = types_agents(self.starts);
+        self.typing = types;
         self.starts = match self.held.is_empty() {
             true => 0,
             false => self.starts.saturating_add(1),
@@ -360,22 +511,32 @@ impl Keeper {
             .iter()
             .zip(words)
             .find(|(entry, _)| entry.name == name)?;
+        let word = word.filter(|_| self.typing);
         let there = present(&entry.directory);
         Some(planned(entry, word, home, there, Instant::now() + SETTLE))
     }
 
-    pub fn bind(&mut self, name: &str, token: &str, hold: Hold) {
-        if let Some(held) = self.held.iter_mut().find(|held| held.entry.name == name) {
-            held.token = token.to_string();
-            held.hold = hold;
-            held.owner = None;
-            held.told = None;
-            held.restored = Some(Instant::now());
+    pub fn bind(&mut self, name: &str, token: &str, hold: Hold) -> bool {
+        let Some(held) = self.held.iter_mut().find(|held| held.entry.name == name) else {
+            return false;
+        };
+        held.token = token.to_string();
+        held.hold = hold;
+        held.owner = None;
+        held.told = None;
+        held.restored = Some(Instant::now());
+        true
+    }
+
+    pub fn skipped(&mut self, token: &str) {
+        if let Some(held) = self.found(token) {
+            held.hold = Hold::Staying(None);
         }
     }
 
     pub fn survived(&mut self) {
         self.starts = 0;
+        self.typing = true;
         self.save();
     }
 
@@ -527,9 +688,15 @@ pub struct Listed {
     pub terminal: String,
 }
 
-fn listed(row: &str) -> Option<(Entry, String)> {
+struct Row {
+    entry: Entry,
+    terminal: String,
+    activity: u64,
+}
+
+fn listed(row: &str) -> Option<Row> {
     let fields: Vec<&str> = row.strip_prefix(ROW_START)?.splitn(9, '|').collect();
-    let [name, _, _, _, terminal, agent, order, text, folder] = fields[..] else {
+    let [name, _, activity, _, terminal, agent, order, text, folder] = fields[..] else {
         return None;
     };
     let entry = Entry {
@@ -540,34 +707,66 @@ fn listed(row: &str) -> Option<(Entry, String)> {
         agent: Word::parse(agent),
         conversation: None,
     };
-    Some((entry, terminal.to_string()))
+    Some(Row {
+        entry,
+        terminal: terminal.to_string(),
+        activity: activity.parse().unwrap_or_default(),
+    })
 }
 
-pub fn adopt(path: &Path, rows: &str, ask: impl FnOnce(&[Listed]) -> Vec<(String, String)>) {
+fn written_at(path: &Path) -> u64 {
+    std::fs::symlink_metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|written| written.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_secs())
+}
+
+pub fn adopt(
+    path: &Path,
+    rows: &str,
+    runs: impl Fn(&Listed, Word) -> bool,
+    ask: impl FnOnce(&[Listed]) -> Vec<(String, String)>,
+) -> bool {
     let before = match kept::read(path) {
         Ok(before) => before,
-        Err(failure) => return report(failure),
+        Err(failure) => {
+            report(failure);
+            return false;
+        }
     };
     let previous = before.clone().unwrap_or_default();
-    let (mut entries, mut conversing) = (Vec::new(), Vec::new());
-    for (mut entry, terminal) in rows.lines().filter_map(listed) {
+    let since = written_at(path);
+    let mut entries = previous.entries.clone();
+    let mut conversing = Vec::new();
+    let (mut unknown, mut wrote) = (false, false);
+    for row in rows.lines().filter_map(listed) {
+        let mut entry = row.entry;
+        let tab = Listed {
+            name: entry.name.clone(),
+            terminal: row.terminal,
+        };
+        entry.agent = entry.agent.filter(|word| runs(&tab, *word));
+        let known = entries.iter().position(|known| known.name == entry.name);
         if entry.agent == Some(Word::Claude) {
-            entry.conversation = previous
-                .entries
-                .iter()
-                .find(|known| known.name == entry.name && known.agent == entry.agent)
-                .and_then(|known| known.conversation.clone());
-            conversing.push(Listed {
-                name: entry.name.clone(),
-                terminal,
-            });
+            let claude = known
+                .map(|index| &entries[index])
+                .filter(|known| known.agent == entry.agent);
+            entry.conversation = claude.and_then(|known| known.conversation.clone());
+            unknown |= claude.is_none();
+            wrote |= row.activity >= since;
+            conversing.push(tab);
         }
-        entries.push(entry);
+        match known {
+            Some(index) => entries[index] = entry,
+            None => entries.push(entry),
+        }
     }
     if before.is_none() && entries.is_empty() {
-        return;
+        return true;
     }
-    let due = !conversing.is_empty() && (before.is_none() || kept::age(path) > ADOPTION_PAUSE);
+    let rested = kept::age(path) > ADOPTION_PAUSE;
+    let due = !conversing.is_empty() && (unknown || (wrote && rested));
     if due {
         for (name, conversation) in ask(&conversing) {
             if let Some(entry) = entries.iter_mut().find(|entry| entry.name == name) {
@@ -579,24 +778,37 @@ pub fn adopt(path: &Path, rows: &str, ask: impl FnOnce(&[Listed]) -> Vec<(String
         starts: previous.starts,
         entries,
     };
-    if due || before.as_ref() != Some(&next) {
-        if let Err(error) = kept::write(path, &next.encode()) {
-            report(error);
-        }
+    if !due && before.as_ref() == Some(&next) {
+        return true;
     }
+    saved(path, &next)
 }
 
-pub fn forget_killed(path: &Path, name: &str) {
-    let Ok(Some(mut kept)) = kept::read(path) else {
-        return;
+fn saved(path: &Path, kept: &Kept) -> bool {
+    kept::write(path, &kept.encode()).map_err(report).is_ok()
+}
+
+fn changed(path: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> bool {
+    let Ok(Some(before)) = kept::read(path) else {
+        return true;
     };
-    let before = kept.entries.len();
-    kept.entries.retain(|entry| entry.name != name);
-    if kept.entries.len() != before {
-        if let Err(error) = kept::write(path, &kept.encode()) {
-            report(error);
+    let mut next = before.clone();
+    change(&mut next.entries);
+    next == before || saved(path, &next)
+}
+
+pub fn forget_killed(path: &Path, name: &str) -> bool {
+    changed(path, |entries| entries.retain(|entry| entry.name != name))
+}
+
+pub fn follow_renamed(path: &Path, pairs: &[(String, String)]) -> bool {
+    changed(path, |entries| {
+        for entry in entries {
+            if let Some((_, new)) = pairs.iter().find(|(old, _)| *old == entry.name) {
+                entry.name = new.clone();
+            }
         }
-    }
+    })
 }
 
 #[cfg(test)]
@@ -831,7 +1043,7 @@ mod tests {
         let mut keeper = Keeper::open(Some(path.clone()), never);
         keeper.opened("t1", entry("drv_a_bash_1", None));
         keeper.stopped();
-        adopt(&path, "", |_| Vec::new());
+        assert!(!adopt(&path, "", |_, _| true, |_| Vec::new()));
         forget_killed(&path, "drv_a_bash_1");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "not ours\n");
     }
@@ -860,11 +1072,16 @@ mod tests {
              //|drv_a_bash_2;id|0|5|1|pts/3||||{WORK}\n\
              //|drv_a_bash_3|0|5|1|pts/3||||relative\n"
         );
-        adopt(&path, &rows, |asked| {
-            assert_eq!(asked.len(), 1);
-            assert_eq!(asked[0].terminal, "pts/1");
-            vec![(asked[0].name.clone(), ID.to_string())]
-        });
+        adopt(
+            &path,
+            &rows,
+            |_, _| true,
+            |asked| {
+                assert_eq!(asked.len(), 1);
+                assert_eq!(asked[0].terminal, "pts/1");
+                vec![(asked[0].name.clone(), ID.to_string())]
+            },
+        );
         let expected = [
             Entry {
                 order: Some(7),
@@ -877,12 +1094,176 @@ mod tests {
             },
         ];
         assert_eq!(written(place.path()).entries, expected);
-        adopt(&path, &rows, |_| panic!("asked again too soon"));
+        adopt(
+            &path,
+            &rows,
+            |_, _| true,
+            |_| panic!("asked again too soon"),
+        );
         assert_eq!(written(place.path()).entries, expected);
-        forget_killed(&path, "drv_a_claude_1");
+        assert!(forget_killed(&path, "drv_a_claude_1"));
         assert_eq!(written(place.path()).entries, expected[1..]);
-        adopt(&path, "", |_| Vec::new());
-        assert!(written(place.path()).entries.is_empty());
+    }
+
+    fn row(name: &str, activity: u64, agent: &str) -> String {
+        format!("//|{name}|0|{activity}|1|pts/1|{agent}|||{WORK}\n")
+    }
+
+    #[test]
+    fn a_listing_that_shrinks_takes_nothing_from_the_list() {
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("sessions").join("machine.tabs");
+        let both = row("drv_a_bash_1", 1, "") + &row("drv_b_bash_1", 1, "");
+        for rows in [both, row("drv_a_bash_1", 1, ""), String::new()] {
+            assert!(adopt(&path, &rows, |_, _| true, |_| Vec::new()));
+        }
+        assert_eq!(
+            written(place.path()).entries,
+            [entry("drv_a_bash_1", None), entry("drv_b_bash_1", None)]
+        );
+        assert!(follow_renamed(
+            &path,
+            &[("drv_b_bash_1".into(), "drv_c_bash_1".into())]
+        ));
+        assert_eq!(written(place.path()).entries[1].name, "drv_c_bash_1");
+    }
+
+    #[test]
+    fn an_agent_the_engine_may_not_run_is_taken_over_as_a_shell() {
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("sessions").join("machine.tabs");
+        adopt(
+            &path,
+            &row("drv_a_claude_1", 1, "claude"),
+            |_, _| false,
+            |_| panic!("asked about a program of another"),
+        );
+        assert_eq!(
+            written(place.path()).entries,
+            [entry("drv_a_claude_1", None)]
+        );
+    }
+
+    #[test]
+    fn claude_is_asked_again_for_an_older_engine_only_once_it_wrote() {
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("sessions").join("machine.tabs");
+        let asked = std::cell::Cell::new(0);
+        let adopted = |activity| {
+            adopt(
+                &path,
+                &row("drv_a_claude_1", activity, "claude"),
+                |_, _| true,
+                |_| {
+                    asked.set(asked.get() + 1);
+                    Vec::new()
+                },
+            )
+        };
+        let aged = || {
+            let earlier = std::time::SystemTime::now() - 2 * ADOPTION_PAUSE;
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(earlier).unwrap();
+        };
+        adopted(1);
+        assert_eq!(asked.get(), 1);
+        aged();
+        adopted(1);
+        assert_eq!(asked.get(), 1);
+        adopted(written_at(&path) + 1);
+        assert_eq!(asked.get(), 2);
+    }
+
+    #[test]
+    fn an_entry_that_is_gone_is_not_bound() {
+        let place = tempfile::tempdir().unwrap();
+        let mut keeper = keeper(place.path(), &[entry("drv_a_bash_1", None)], 0);
+        assert!(keeper.bind("drv_a_bash_1", "t1", Hold::Free));
+        assert!(keeper.killed("drv_a_bash_1"));
+        assert!(!keeper.bind("drv_a_bash_1", "t2", Hold::Free));
+        assert!(!keeper.holds("t2"));
+    }
+
+    #[test]
+    fn a_shell_opened_again_after_three_short_lives_types_no_agent() {
+        let place = tempfile::tempdir().unwrap();
+        let mut keeper = keeper(place.path(), &[conversing(ID)], 3);
+        keeper.restoring(HOME, |_| true, |_| true);
+        let again = keeper.again("drv_a_claude_1", HOME, |_| true, |_| true);
+        assert_eq!(again.unwrap().word, None);
+        keeper.survived();
+        let again = keeper.again("drv_a_claude_1", HOME, |_| true, |_| true);
+        assert_eq!(again.unwrap().word, Some(format!("claude --resume {ID}")));
+    }
+
+    #[test]
+    fn a_tab_the_user_typed_in_keeps_what_is_written_of_its_agent() {
+        let place = tempfile::tempdir().unwrap();
+        let mut keeper = keeper(place.path(), &[conversing(ID)], 0);
+        let planned = keeper.restoring(HOME, |_| true, |_| true);
+        keeper.bind("drv_a_claude_1", "t1", planned[0].hold.clone());
+        keeper.skipped("t1");
+        let later = Instant::now() + 2 * SETTLE;
+        keeper.observe("t1", &facts(WORK, None, 10), later);
+        keeper.settle(later);
+        assert_eq!(keeper.entries(), [conversing(ID)]);
+    }
+
+    #[test]
+    fn only_what_a_person_types_marks_a_tab() {
+        for report in [
+            "\x1b[?1;2c",
+            "\x1b[>0;276;0c",
+            "\x1b[24;80R",
+            "\x1b[1;1R\x1b[?1;2c",
+            "\x1b[0n",
+            "\x1b[?2026;2$y",
+            "\x1b[8;24;80t",
+            "\x1b[I\x1b[O",
+            "\x1b]11;rgb:1111/1111/1111\x07",
+            "\x1b]10;rgb:ffff/ffff/ffff\x1b\\",
+            "\x1bP1$r0m\x1b\\",
+            "",
+        ] {
+            assert!(!typed_by_a_person(report.as_bytes()), "{report:?}");
+        }
+        for keys in [
+            "a",
+            "\r",
+            "\x03",
+            "\x1b",
+            "\x1b[A",
+            "\x1b[3~",
+            "\x1bOP",
+            "\x1b[200~pasted\x1b[201~",
+            "\x1b[<0;3;4M",
+            "\x1b[?1;2cls",
+            "\x1b]11;unfinished",
+        ] {
+            assert!(typed_by_a_person(keys.as_bytes()), "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_that_does_not_answer_is_left_out_and_holds_nothing_up() {
+        let started = Instant::now();
+        let folders = ["/srv/there", "/mnt/dead", "/srv/gone"].map(str::to_string);
+        let there = folders_there(folders, Duration::from_millis(300), |folder| {
+            if folder == "/mnt/dead" {
+                thread::sleep(Duration::from_secs(30));
+            }
+            folder != "/srv/gone"
+        });
+        assert_eq!(there, BTreeSet::from(["/srv/there".to_string()]));
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_written_is_said() {
+        let place = tempfile::tempdir().unwrap();
+        let mut keeper = Keeper::open(Some(place.path().join("x".repeat(254))), never);
+        keeper.opened("t1", entry("drv_a_bash_1", None));
+        assert!(keeper.unsaved());
     }
 
     #[test]
@@ -897,6 +1278,7 @@ mod tests {
             Ending::of_exit_code(Some(0x4001_0004), true),
             Ending::Killed
         );
+        assert_eq!(Ending::of_exit_code(Some(u32::MAX), true), Ending::Killed);
         assert_eq!(Ending::of_exit_code(Some(1), false), Ending::Killed);
         assert_eq!(Ending::of_exit_code(None, true), Ending::Killed);
     }

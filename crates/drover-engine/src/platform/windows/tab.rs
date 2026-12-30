@@ -1,5 +1,5 @@
 use crate::failure::{report, report_unless_closed, Failure};
-use crate::keeper::{Ending, Facts as KeptFacts, Stir};
+use crate::keeper::{typed_by_a_person, Ending, Facts as KeptFacts, Stir, Typing};
 use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
@@ -8,7 +8,7 @@ use crate::protocol::Size;
 use crate::shell::start_shell;
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use crate::windows_text::agent_program;
-use drover_winsys::{processes, Console, Feed, Process, Shell};
+use drover_winsys::{processes, Console, Feed, Identity, Process, Shell};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
@@ -45,6 +45,15 @@ pub fn running() -> Vec<Process> {
     })
 }
 
+pub fn own_process(process: u32) -> bool {
+    Identity::current()
+        .and_then(|own| Identity::of_process(process).map(|its| own.trusts(&its)))
+        .unwrap_or_else(|error| {
+            report(error);
+            false
+        })
+}
+
 #[derive(Default)]
 struct Facts {
     title: String,
@@ -55,7 +64,7 @@ pub struct Tab {
     console: Mutex<Option<Console>>,
     packaged: bool,
     input: Mutex<Option<Arc<Feed>>>,
-    typing: Mutex<()>,
+    typing: Mutex<bool>,
     output: Mutex<Option<File>>,
     shell: Shell,
     token: String,
@@ -91,7 +100,7 @@ impl Tab {
             packaged: terminal.console.packaged(),
             console: Mutex::new(Some(terminal.console)),
             input: Mutex::new(Some(Arc::new(terminal.input))),
-            typing: Mutex::new(()),
+            typing: Mutex::new(false),
             output: Mutex::new(Some(terminal.output)),
             shell: terminal.shell,
             created: now(),
@@ -179,7 +188,10 @@ impl Tab {
         }
         Some(KeptFacts {
             directory: self.directory.clone(),
-            agent: front.agent.and_then(Word::parse),
+            agent: front
+                .agent
+                .filter(|_| own_process(front.process))
+                .and_then(Word::parse),
             process: front.process,
             activity: self.activity.load(Ordering::Relaxed),
         })
@@ -229,11 +241,33 @@ impl Tab {
         }
     }
 
-    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+    fn feed(&self) -> io::Result<Arc<Feed>> {
         let input = locked(&self.input).clone().ok_or(ErrorKind::BrokenPipe)?;
         self.answered.store(NOBODY, Ordering::Relaxed);
+        Ok(input)
+    }
+
+    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        let input = self.feed()?;
         let _turn = locked(&self.typing);
         (&*input).write_all(bytes)
+    }
+
+    pub fn input(&self, bytes: &[u8]) -> io::Result<()> {
+        let input = self.feed()?;
+        let mut touched = locked(&self.typing);
+        *touched |= typed_by_a_person(bytes);
+        (&*input).write_all(bytes)
+    }
+
+    pub fn type_unless_touched(&self, word: &str) -> io::Result<Typing> {
+        let input = self.feed()?;
+        let touched = locked(&self.typing);
+        if *touched {
+            return Ok(Typing::Touched);
+        }
+        (&*input).write_all(format!("{word}\r").as_bytes())?;
+        Ok(Typing::Done)
     }
 
     pub fn resize(&self, size: Size) -> Result<(), Failure> {
@@ -371,5 +405,18 @@ impl Tab {
             facts.title,
             self.directory.split(char::is_control).next().unwrap_or(""),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SYSTEM_PROCESS: u32 = 4;
+
+    #[test]
+    fn only_a_process_of_this_account_is_run() {
+        assert!(own_process(std::process::id()));
+        assert!(!own_process(SYSTEM_PROCESS));
     }
 }

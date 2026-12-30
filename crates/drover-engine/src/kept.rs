@@ -1,5 +1,6 @@
 use crate::failure::{report, Failure};
 use crate::names::TabKind;
+use crate::protocol::Request;
 use crate::protocol::{directory, number, position, tab_name, title, NAMES_MAX};
 use std::collections::BTreeSet;
 use std::fs::{self, File, Metadata, OpenOptions};
@@ -9,6 +10,7 @@ use std::process;
 use std::time::Duration;
 
 pub const KEPT_ROW: &str = "//kept|1";
+pub const UNSAVED_ROW: &str = "//unsaved|1";
 pub const SIZE_MAX: u64 = 1 << 20;
 const HEADER: &str = "drover-tabs 1";
 const SEPARATOR: char = '\t';
@@ -116,17 +118,40 @@ pub struct Kept {
 }
 
 impl Kept {
-    pub fn parse(text: &str) -> Option<Self> {
-        let mut lines = text.split('\n');
-        let starts = lines.next()?.strip_prefix(HEADER)?.strip_prefix(' ')?;
+    pub fn parse(content: &[u8]) -> Option<Self> {
+        let mut lines = content
+            .split(|byte| *byte == b'\n')
+            .map(|line| std::str::from_utf8(line).ok());
+        let starts = lines.next()??.strip_prefix(HEADER)?.strip_prefix(' ')?;
         let starts = number(starts).ok()?;
         let mut names = BTreeSet::new();
         let entries = lines
-            .filter_map(Entry::parse)
+            .filter_map(|line| Entry::parse(line?))
             .filter(|entry| names.insert(entry.name.clone()))
             .take(NAMES_MAX)
             .collect();
         Some(Self { starts, entries })
+    }
+
+    pub fn rows(&self) -> String {
+        let rows: String = self
+            .entries
+            .iter()
+            .map(|entry| {
+                format!(
+                    "//|{}|0|0|0|-|{}|{}|{}|{}\n",
+                    entry.name,
+                    entry.agent.map_or("", Word::as_str),
+                    entry
+                        .order
+                        .map(|position| position.to_string())
+                        .unwrap_or_default(),
+                    entry.title,
+                    entry.directory
+                )
+            })
+            .collect();
+        format!("{rows}{KEPT_ROW}\n")
     }
 
     pub fn encode(&self) -> String {
@@ -162,9 +187,11 @@ pub fn read(path: &Path) -> Result<Option<Kept>, Failure> {
     if !metadata.is_file() || !owned(&metadata) || metadata.len() > SIZE_MAX {
         return Err(Failure::UnsafeRuntime);
     }
-    let mut text = String::new();
-    File::open(path)?.take(SIZE_MAX).read_to_string(&mut text)?;
-    Kept::parse(&text).map(Some).ok_or(Failure::UnsafeRuntime)
+    let mut content = Vec::new();
+    File::open(path)?.take(SIZE_MAX).read_to_end(&mut content)?;
+    Kept::parse(&content)
+        .map(Some)
+        .ok_or(Failure::UnsafeRuntime)
 }
 
 #[cfg(target_os = "linux")]
@@ -269,9 +296,23 @@ pub fn may_start(starts: u32, age: Duration) -> bool {
     types_agents(starts) || age >= RESTORE_PAUSE
 }
 
-pub fn revival(path: &Path) -> Option<bool> {
-    let kept = read(path).ok()??;
-    (!kept.entries.is_empty()).then(|| may_start(kept.starts, age(path)))
+pub fn waiting(path: &Path) -> Option<Kept> {
+    read(path).ok()?.filter(|kept| !kept.entries.is_empty())
+}
+
+fn at_rest(path: &Path) -> Option<Kept> {
+    waiting(path).filter(|kept| !may_start(kept.starts, age(path)))
+}
+
+pub fn answer_at_rest(path: &Path, request: &Request) -> Option<Result<String, Failure>> {
+    match request {
+        Request::List => at_rest(path).map(|kept| Ok(kept.rows())),
+        Request::Has(name) => at_rest(path).map(|kept| {
+            let held = kept.entries.iter().any(|entry| entry.name == *name);
+            held.then(String::new).ok_or(Failure::UnknownTab)
+        }),
+        _ => None,
+    }
 }
 
 fn shares_folder(entry: &Entry, others: &[Entry]) -> bool {
@@ -360,7 +401,7 @@ mod tests {
                 entry("drv_api_opencode_1", ELSEWHERE, Some(Word::Opencode), None),
             ],
         };
-        assert_eq!(Kept::parse(&kept.encode()), Some(kept));
+        assert_eq!(Kept::parse(kept.encode().as_bytes()), Some(kept));
     }
 
     #[test]
@@ -378,7 +419,7 @@ mod tests {
                     entry("drv_d_bash_1", ELSEWHERE, None, None),
                 ],
             };
-            let read = Kept::parse(&kept.encode()).unwrap();
+            let read = Kept::parse(kept.encode().as_bytes()).unwrap();
             assert_eq!(read.entries.len(), 1, "{broken:?}");
             assert_eq!(read.entries[0].name, "drv_d_bash_1");
         }
@@ -400,11 +441,27 @@ mod tests {
             &good,
         ]
         .join("\n");
-        let read = Kept::parse(&text).unwrap();
+        let read = Kept::parse(text.as_bytes()).unwrap();
         assert_eq!(read.entries, [entry("drv_a_bash_1", ELSEWHERE, None, None)]);
         for header in ["", "drover-tabs 2 0", "drover-tabs 1", "drover-tabs 1 x"] {
-            assert_eq!(Kept::parse(header), None, "{header:?}");
+            assert_eq!(Kept::parse(header.as_bytes()), None, "{header:?}");
         }
+    }
+
+    #[test]
+    fn bytes_that_are_not_text_lose_their_line_only() {
+        let good = entry("drv_a_bash_1", ELSEWHERE, None, None);
+        let mut content = b"drover-tabs 1 0\ndrv_b_bash_1\t\t\xff\t/srv\t\t\n".to_vec();
+        content.extend_from_slice(good.line().as_bytes());
+        content.extend_from_slice(b"\n\xc3\n");
+        assert_eq!(
+            Kept::parse(&content).unwrap().entries,
+            std::slice::from_ref(&good)
+        );
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("machine.tabs");
+        fs::write(&path, content).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap().entries, [good]);
     }
 
     #[test]
@@ -476,10 +533,10 @@ mod tests {
             entries: vec![entry("drv_a_bash_1", ELSEWHERE, None, None)],
         };
         assert_eq!(read(&path), Ok(None));
-        assert_eq!(revival(&path), None);
+        assert_eq!(waiting(&path), None);
         write(&path, &kept.encode()).unwrap();
         assert_eq!(read(&path), Ok(Some(kept.clone())));
-        assert_eq!(revival(&path), Some(true));
+        assert_eq!(waiting(&path), Some(kept.clone()));
         let mode = |path: &Path| fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(path.parent().unwrap()), 0o700);
