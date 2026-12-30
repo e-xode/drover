@@ -1675,7 +1675,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_windows_engine_over_ssh_is_to_update_below_the_one_that_brings_its_console() {
+    async fn a_windows_engine_over_ssh_is_to_update_below_the_one_that_keeps_the_tabs() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
         let stub = StubMachine::start().await;
@@ -1691,21 +1691,21 @@ mod tests {
                 .listed(Ok(format!("{}\n", said(version))), Ok(rows.to_string()))
                 .unwrap()
         };
-        assert!(listed("0.10.2").outdated && listed("0.10.3").outdated);
-        assert!(!listed("0.10.4").outdated);
-        for (installed, version) in [("0.10.2", (0, 10, 2)), ("0.10.3", (0, 10, 3))] {
+        assert!(listed("0.10.4").outdated && listed("0.23.0").outdated);
+        assert!(!listed("0.24.0").outdated);
+        for (installed, version) in [("0.10.4", (0, 10, 4)), ("0.23.0", (0, 23, 0))] {
             assert_eq!(
                 asker
-                    .judged(Some(&said(installed)), "0.10.4", NO_FLOOR)
+                    .judged(Some(&said(installed)), "0.24.0", NO_FLOOR)
                     .unwrap(),
                 Survey::Replaceable(version)
             );
         }
         for (installed, offered) in [
+            ("0.24.0", "0.24.0"),
+            ("0.24.0", "0.23.0"),
+            ("0.23.0", "0.23.0"),
             ("0.10.4", "0.10.4"),
-            ("0.10.4", "0.10.3"),
-            ("0.10.3", "0.10.3"),
-            ("0.10.2", "0.10.2"),
         ] {
             assert_eq!(
                 asker
@@ -1716,7 +1716,7 @@ mod tests {
             );
         }
         assert_eq!(
-            asker.judged(None, "0.10.4", NO_FLOOR).unwrap(),
+            asker.judged(None, "0.24.0", NO_FLOOR).unwrap(),
             Survey::Absent
         );
     }

@@ -1130,7 +1130,7 @@ mod tests {
 
     #[test]
     fn a_state_is_read_for_a_tab_the_engine_listed_and_for_no_other() {
-        let output = "__drover_engine|drover-engine 0.9.0 contract 1\n\
+        let output = "__drover_engine|drover-engine 0.24.0 contract 1\n\
             //|drv_api_claude_1|1|990|100|/dev/pts/3|claude|2||/srv/a|b\n\
             //state|drv_api_claude_1|waiting|permission|1767000000123\n\
             //|drv_api_bash_2|0|1000|998|/dev/pts/4||2||/srv/api\n\
@@ -1209,7 +1209,7 @@ mod tests {
         assert_eq!(listed["outdated"], true);
         assert!(listed["engine"].is_null());
         let needed = parse_list(&format!(
-            "__drover_engine|drover-engine 0.9.0 contract 1\n{rows}"
+            "__drover_engine|drover-engine 0.24.0 contract 1\n{rows}"
         ))
         .unwrap();
         assert!(!needed.outdated);

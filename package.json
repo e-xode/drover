@@ -1,6 +1,6 @@
 {
   "name": "drover",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "private": true,
   "license": "MIT",
   "description": "Desktop and mobile client for agents running on remote machines",
