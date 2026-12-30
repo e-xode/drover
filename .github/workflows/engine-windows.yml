@@ -44,7 +44,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          & npm.cmd install --global --no-fund --no-audit --loglevel=error '@anthropic-ai/claude-code' '@opencode/cli'
+          & npm.cmd install --global --no-fund --no-audit --loglevel=error '@anthropic-ai/claude-code@2.1.358' '@opencode/cli@2.7.0'
           if ($LASTEXITCODE -ne 0) { throw "the agents were not installed: $LASTEXITCODE" }
           $Prefix = "$(& npm.cmd prefix --global)".Trim().TrimEnd('\')
           $Machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
