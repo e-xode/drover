@@ -30,8 +30,8 @@ it.
   Drover says so and your click replaces the file, for that machine; everything keeps working
   until then. Tabs already open stay open, kept by the engine that started them, in a second
   `drover-engine` process that ends with the last of them. The new engine writes them into its
-  list at the first listing, so that they come back too; if the last of them then ends by `exit`,
-  it comes back once. With a home folder shared by several
+  list at the first listing, so that they come back too; one of them that you then end by `exit`
+  comes back once. With a home folder shared by several
   machines this holds only for the machine you update from: close the tabs of the others first,
   because replacing the file may stop their engine.
 - **What a tab says about its program**: Claude Code, and OpenCode 2.1.0 or later, report whether
@@ -85,8 +85,10 @@ and folder of each tab, the agent in front of it and the identifier of its conve
 terminal content and no command line.
 
 After a restart of the machine, a logout or a crash of the engine, the first connection from any of
-your devices opens the tabs again, each in its folder. Nothing runs until then. A tab leaves the
-list when you close it, delete its session, or end its shell yourself (`exit`, Ctrl+D).
+your devices opens the tabs again, each in its folder. Nothing runs until then. Claude Code and
+OpenCode are then started by the engine itself, without a click of yours: the connection that lists
+your sessions is enough. A tab leaves the list when you close it, delete its session, or end its
+shell yourself (`exit`, Ctrl+D).
 
 | What was in front of the tab | What the engine types when it comes back |
 | --- | --- |
@@ -106,11 +108,21 @@ What does not come back:
   ask whether to resume the conversation;
 - on Windows, the folder a shell or OpenCode had moved to: the tab opens in the folder it was opened
   in. Where Claude Code is run by `node.exe` (an `npm` install), its conversation is not known;
-- a tab whose folder is gone opens in your home folder, without its agent;
+- a tab whose folder is gone, or does not answer within 2 seconds (a network folder), opens in your
+  home folder, without its agent;
+- the agent of a tab you already typed in before its turn came;
+- on Linux, the agent of a tab whose shell is not in front, because something your profile started
+  holds the terminal for more than 5 seconds;
+- an agent run by another account (`sudo`, `su`) or inside a container: the engine only runs, and
+  only brings back, programs of your account that see the same files and processes as itself;
 - tabs kept by `tmux`.
 
-If the engine ends within a minute of opening the tabs three times in a row, it opens the shells
-without their agents and waits ten minutes before a listing may start it again.
+If the engine ends within a minute of opening the tabs three times in a row, a listing shows the
+kept tabs without starting it for ten minutes. Opening, creating or deleting one of them starts it
+at once; the shells come back without their agents.
+
+Where the list cannot be saved (a full disk, a file that is not the engine's), the sessions go on
+and Drover says so under the machine.
 
 ## Removing the engine
 
@@ -210,8 +222,10 @@ request waits half a second at most for the window's answer.
 `crates/drover-engine/src/kept.rs` is the file: a header `drover-tabs 1 <starts>` and one
 tab-separated line per tab. Every field is read through the validators of the protocol, a bad line
 is skipped, and a file that is not a regular file of the account, is over 1 MiB or has another
-header is refused and never overwritten. It is written beside under another name, synced, then
-renamed. A test runtime (`DROVER_ENGINE_RUNTIME_DIR` or `DROVER_ENGINE_NAMESPACE`) has its own.
+header is refused and never overwritten. A line that is not text is a bad line like another. It is
+written beside under another name, synced, then renamed. While a write fails, or the file is
+refused, the listing carries `//unsaved|1` and `kill` answers `list_not_saved` once the tab is
+closed. A test runtime (`DROVER_ENGINE_RUNTIME_DIR` or `DROVER_ENGINE_NAMESPACE`) has its own.
 
 `keeper.rs` decides what is in it, and only the daemon writes it:
 
@@ -223,14 +237,24 @@ renamed. A test runtime (`DROVER_ENGINE_RUNTIME_DIR` or `DROVER_ENGINE_NAMESPACE
   nothing is removed or written while the session is shutting down;
 - `claude agents --json` (`claude.rs`) is run, with the program already in the tab, at most every 30
   seconds and only after a Claude Code tab wrote something. It gives each conversation its process.
+  It runs in its own process group (a job on Windows), ended with its answer or after 3 seconds;
+- a program in front of a tab counts as an agent, and may be run, only when it is of the engine's
+  account, in the engine's mount, process and user namespaces (on Windows, of the same account and
+  integrity level or higher).
 
 A daemon that starts opens every tab of the list before it accepts a connection, then types the
-words one second apart. `starts` counts the restores that did not last a minute (`kept::may_start`).
-Without a daemon, any request but `stop` and `report` starts one when the list is not empty.
+words one second apart, under the same lock as a client's input: a tab a client typed in gets none
+(a terminal's own replies do not count), and on Linux the word waits for the shell to be in front,
+5 seconds at most. `starts` counts the restores that did not last a minute (`kept::may_start`).
+Without a daemon, any request but `stop` and `report` starts one when the list is not empty; after
+three short lives, `list` and `has` are answered from the file for ten minutes, and no word is typed
+until a restore lasts a minute.
 
 The listing ends with `//kept|1`. A listing without that line comes from a daemon that keeps no
 list, left running by an update: the new client then writes its rows into the list
-(`keeper::adopt`).
+(`keeper::adopt`). It adds and changes entries and never removes one for being absent, so that a
+daemon listed while it ends does not shorten the list; `kill` and `rename` sent through the client
+are what remove and rename.
 
 ### The console host of Microsoft
 
