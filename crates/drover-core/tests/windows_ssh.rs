@@ -2,7 +2,7 @@ use drover_core::config::ConfigStore;
 use drover_core::engine_bundle::{bundled_engine_for, BundledEngine, WINDOWS};
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore};
 use drover_core::machines::NewMachine;
-use drover_core::tmux::{Session, StateKind, StateName, TabState};
+use drover_core::tmux::{Listing, Session, StateKind, StateName, TabState};
 use drover_core::{Drover, TerminalEvent, TerminalSink};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ const OLDER_VERSION: &str = "0.10.3";
 const LEVEL_ASKED: &str = "\"level-\" + [int](\"$(whoami /groups)\" -match 'S-1-16-8192') + [int](\"$(whoami /groups)\" -match 'S-1-16-12288')\r";
 const MEDIUM_AND_NOT_HIGH: &str = "level-10";
 const WIDER: (u32, u32) = (132, 40);
+const LISTING_TRIES: u32 = 5;
+const LISTING_PAUSE: Duration = Duration::from_secs(5);
 
 struct Target {
     host: String,
@@ -78,6 +80,19 @@ fn started() -> Instant {
 
 fn reached(step: &str) {
     eprintln!("[{:>6.1} s] {step}", started().elapsed().as_secs_f32());
+}
+
+async fn first_listing(drover: &Drover, machine: &str) -> Listing {
+    for attempt in 1..LISTING_TRIES {
+        match drover.sessions_list(machine).await {
+            Err(err) if ["machine_busy", "timeout"].contains(&err.code()) => {
+                reached(&format!("listing {attempt} ended in {}", err.code()));
+                tokio::time::sleep(LISTING_PAUSE).await;
+            }
+            listed => return listed.unwrap(),
+        }
+    }
+    drover.sessions_list(machine).await.unwrap()
 }
 
 type Captured = Arc<Mutex<Vec<u8>>>;
@@ -321,7 +336,7 @@ async fn a_windows_machine_keeps_sessions_over_ssh() {
     let machine = machine.id.as_str();
 
     reached("the machine is added");
-    let listed = drover.sessions_list(machine).await.unwrap();
+    let listed = first_listing(&drover, machine).await;
     let state = listed.engine.as_ref().map(|state| state.code());
     assert_eq!(state, Some("engine_required"));
     assert!(listed.sessions.is_empty() && !listed.outdated);
