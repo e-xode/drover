@@ -4,6 +4,7 @@ use drover_core::keys::{DeviceKeyVault, PassphraseFileStore};
 use drover_core::machines::NewMachine;
 use drover_core::tmux::{Session, StateKind, StateName, TabState};
 use drover_core::{Drover, TerminalEvent, TerminalSink};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -11,6 +12,8 @@ use std::time::{Duration, Instant};
 const PASSPHRASE: &str = "windows passphrase";
 const ENGINE_FILE: &str = "drover-engine.exe";
 const OLDER_VERSION: &str = "0.10.3";
+const LEVEL_ASKED: &str = "\"level-\" + [int](\"$(whoami /groups)\" -match 'S-1-16-8192') + [int](\"$(whoami /groups)\" -match 'S-1-16-12288')\r";
+const MEDIUM_AND_NOT_HIGH: &str = "level-10";
 const WIDER: (u32, u32) = (132, 40);
 
 struct Target {
@@ -393,4 +396,62 @@ async fn a_windows_machine_keeps_sessions_over_ssh() {
         "a session was opened, left and found again as {}",
         target.user
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tab_opened_at_the_pc_is_used_over_ssh() {
+    let given = target().zip(std::env::var("DROVER_TEST_WINDOWS_PC_TAB").ok());
+    let Some((target, tab)) = given else {
+        eprintln!("skipped: no tab of the PC was given");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let drover = drover_in(dir.path());
+    let public_key = drover
+        .key_create(Some(PASSPHRASE), false)
+        .unwrap()
+        .public_key
+        .unwrap();
+    let mut keys = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&target.authorized_keys)
+        .unwrap();
+    write!(keys, "\n{public_key}\n").unwrap();
+    drop(keys);
+    let probe = drover
+        .machine_probe(&target.host, target.port)
+        .await
+        .unwrap();
+    let machine = drover
+        .machine_add(NewMachine {
+            label: "windows".to_string(),
+            host: target.host.clone(),
+            port: target.port,
+            user: target.user.clone(),
+            host_key: probe.host_key.public_key,
+            key: String::new(),
+        })
+        .unwrap();
+    let machine = machine.id.as_str();
+    let sessions = sessions_of(&drover, machine).await;
+    let listed = sessions
+        .iter()
+        .flat_map(|session| &session.tabs)
+        .any(|listed| listed.tmux_name == tab);
+    assert!(listed, "{sessions:?}");
+    let (sink, bytes) = collector();
+    let terminal = drover
+        .terminal_open(machine, &tab, 120, 30, sink)
+        .await
+        .unwrap();
+    assert!(wait_for(&bytes, "PS ").await, "{:?}", shown(&bytes));
+    reached("the tab of the PC is open");
+    type_in(&drover, terminal, LEVEL_ASKED).await;
+    assert!(
+        wait_for(&bytes, MEDIUM_AND_NOT_HIGH).await,
+        "{:?}",
+        shown(&bytes)
+    );
+    drover.terminal_close(terminal).await.unwrap();
+    drover.reset_connections().await;
 }

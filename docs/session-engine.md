@@ -251,7 +251,11 @@ so that its sessions do not vanish; it ends with its last tab or with the PC. Ho
 exception: a direct `hooks` command is lowered all the same, and `hooks` asked in an elevated
 `ask` conversation is refused (`not_lowered`). Once that engine has ended, an elevated
 conversation that was using it answers `not_lowered` rather than an empty list and ends after a
-listing; the desktop application then starts another one, which steps down. A daemon at the
+listing; the desktop application then starts another one, which steps down, and sends again only
+what reads (`version`, `list`, `hooks status`): the two engines have their own tabs, and a change
+meant for one must not reach a tab of the same name in the other. Over SSH every request starts
+its own conversation, so nothing tells a change made from a list of the ended engine apart: until
+the PC is restarted, it reaches the tab of that name in the medium one. A daemon at the
 medium level that starts while no such engine holds the elevated pipe takes the elevated list
 into its own (`kept::absorb`): entries go through the same validators, one already there is
 skipped, one whose name is taken gets the next free number, the medium list is written before the

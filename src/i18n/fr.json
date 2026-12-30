@@ -548,7 +548,7 @@
     "engine_outdated_local": "Le moteur Drover de cet ordinateur est plus ancien que ce dont cette version de Drover a besoin. Mettez-le à jour pour ouvrir des sessions ici.",
     "engine_unusable_local": "Le fichier du moteur Drover sur cet ordinateur ne peut pas s’exécuter : aucune session ne peut être ouverte. Drover ne remplace jamais ce fichier : supprimez-le comme l’indique docs/session-engine.md, puis installez le moteur.",
     "engine_confined": "Le moteur Drover ne peut pas rester en marche ici : le programme qui le lance fermerait ses sessions en se terminant. Aucune session n’a été ouverte.",
-    "engine_not_lowered": "Le moteur Drover de cette machine n’a pas pu abandonner ses droits d’administrateur : rien n’a été fait. Redémarrez cette machine, puis réessayez.",
+    "engine_not_lowered": "Le moteur Drover de cette machine n’a pas pu abandonner ses droits d’administrateur. Cette demande n’a pas été exécutée. Redémarrez cette machine, puis réessayez.",
     "engine_lost": "Le moteur Drover tourne encore sur cette machine, mais son fichier a disparu. Réinstallez-le pour retrouver ses sessions.",
     "windows_machine": "Cette construction de Drover n’embarque pas le moteur pour Windows : elle n’ouvre aucune session sur une machine Windows. Pour utiliser ce PC depuis cet appareil, installez-y Linux (WSL) avec un serveur SSH, puis ajoutez ce Linux avec son propre port.",
     "keys_erased": "Les clés de Drover ont été effacées avec le verrouillage de ce téléphone.",

@@ -178,12 +178,9 @@ pub fn not_lowered(reply: &Reply) -> bool {
     reply.as_ref().is_err_and(|code| code == NOT_LOWERED)
 }
 
-pub fn nothing_performed(requests: &[String], replies: &[Reply]) -> bool {
-    let asked = version();
-    requests
-        .iter()
-        .zip(replies)
-        .all(|(request, reply)| *request == asked || not_lowered(reply))
+pub fn only_reads(requests: &[String]) -> bool {
+    let reading: Vec<String> = [version(), list()].into_iter().chain(hooks(None)).collect();
+    requests.iter().all(|request| reading.contains(request))
 }
 
 pub fn refusal(code: &str) -> CoreError {
@@ -353,14 +350,23 @@ mod tests {
     }
 
     #[test]
-    fn an_engine_left_elevated_is_asked_again_only_when_nothing_was_done() {
+    fn an_engine_left_elevated_is_asked_again_for_what_only_reads() {
         assert_eq!(refusal("not_lowered").code(), "engine_not_lowered");
-        let asked = [version(), list()];
-        let refused: Reply = Err("not_lowered".to_string());
-        let said: Reply = Ok(String::new());
-        assert!(nothing_performed(&asked, &[said.clone(), refused.clone()]));
-        let killed = [kill("drv_a_bash_1").unwrap(), list()];
-        assert!(!nothing_performed(&killed, &[said, refused]));
+        assert!(only_reads(&[version(), list()]));
+        assert!(only_reads(&hooks(None)));
+        let pair = ("drv_a_bash_1".to_string(), "drv_b_bash_1".to_string());
+        let changes = [
+            kill("drv_a_bash_1").unwrap(),
+            title("drv_a_bash_1", "Deploy").unwrap(),
+            rename(&[pair]).unwrap(),
+            order(1, &["drv_a_bash_1"]).unwrap(),
+            new_tab("drv_a_bash_1", None, None, 80, 24).unwrap(),
+            hooks(Some((HookAction::Install, HookAgent::Grok))).remove(0),
+        ];
+        for change in changes {
+            assert!(!only_reads(std::slice::from_ref(&change)), "{change:?}");
+            assert!(!only_reads(&[version(), change, list()]));
+        }
     }
 
     #[test]

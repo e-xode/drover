@@ -219,7 +219,7 @@ function Convert-ToLinuxPath($Path) {
   '/mnt/' + $Path.Substring(0, 1).ToLower() + ($Path.Substring(2) -replace '\\', '/')
 }
 
-function Invoke-Test($Port, $User) {
+function Invoke-Test($Port, $User, $PcTab = '') {
   $Variables = [ordered]@{
     DROVER_TEST_REQUIRED = '1'
     DROVER_TEST_WINDOWS_SSH_HOST = '127.0.0.1'
@@ -229,6 +229,8 @@ function Invoke-Test($Port, $User) {
     DROVER_TEST_WINDOWS_ENGINE_FOLDER = "C:\Users\$User\AppData\Local\drover-engine"
   }
   if ($OlderEngine -ne '') { $Variables['DROVER_TEST_WINDOWS_OLDER_ENGINE'] = $script:OlderPlaced }
+  if ($PcTab -ne '') { $Variables['DROVER_TEST_WINDOWS_PC_TAB'] = $PcTab }
+  $Only = @(if ($PcTab -ne '') { 'a_tab_opened_at_the_pc_is_used_over_ssh'; '--exact' })
   if ($FromLinux) {
     $Pairs = @()
     foreach ($Name in $Variables.Keys) {
@@ -236,12 +238,14 @@ function Invoke-Test($Port, $User) {
       if ($Value -match '^[A-Za-z]:\\') { $Value = Convert-ToLinuxPath $Value }
       $Pairs += "$Name=$Value"
     }
-    & wsl.exe -d $Distribution -- env @Pairs /root/windows-ssh-test --nocapture --test-threads=1 | Out-Host
+    & wsl.exe -d $Distribution -- env @Pairs /root/windows-ssh-test @Only --nocapture --test-threads=1 | Out-Host
     return $LASTEXITCODE
   }
   foreach ($Name in $Variables.Keys) { Set-Item -Path "Env:$Name" -Value $Variables[$Name] }
-  & $script:TestPlaced --nocapture --test-threads=1 | Out-Host
-  $LASTEXITCODE
+  & $script:TestPlaced @Only --nocapture --test-threads=1 | Out-Host
+  $Exit = $LASTEXITCODE
+  Remove-Item -Path Env:DROVER_TEST_WINDOWS_PC_TAB -ErrorAction SilentlyContinue
+  $Exit
 }
 
 function Invoke-Case($Round, $Server, $Shell, $User, $Kind) {
@@ -276,36 +280,6 @@ function Invoke-Phone($Command) {
   $Lines = & $script:Ssh -n -p $script:PhonePort -i $script:PhoneKey -o BatchMode=yes -o StrictHostKeyChecking=no `
     -o UserKnownHostsFile=NUL -o LogLevel=ERROR "$Admin@127.0.0.1" $Command 2>&1
   "$LASTEXITCODE`n$($Lines -join "`n")"
-}
-
-function Read-ThroughPhone($Command, $Typed, $Wanted) {
-  $Start = New-Object Diagnostics.ProcessStartInfo
-  $Start.FileName = $script:Ssh
-  $Start.Arguments = "-p $script:PhonePort -i `"$script:PhoneKey`" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR $Admin@127.0.0.1 `"$Command`""
-  $Start.UseShellExecute = $false
-  $Start.RedirectStandardInput = $true
-  $Start.RedirectStandardOutput = $true
-  $Process = [Diagnostics.Process]::Start($Start)
-  $Text = New-Object Text.StringBuilder
-  $Buffer = New-Object byte[] 4096
-  $Sent = $false
-  $Deadline = (Get-Date).AddSeconds(60)
-  $Reading = $Process.StandardOutput.BaseStream.ReadAsync($Buffer, 0, $Buffer.Length)
-  while ((Get-Date) -lt $Deadline -and "$Text" -notlike "*$Wanted*") {
-    if (-not $Sent -and "$Text" -like '*PS *') {
-      $Bytes = [Text.Encoding]::UTF8.GetBytes("$Typed`r")
-      $Frame = [byte[]](@(0, [byte]($Bytes.Length -shr 8), [byte]($Bytes.Length -band 255)) + $Bytes)
-      $Process.StandardInput.BaseStream.Write($Frame, 0, $Frame.Length)
-      $Process.StandardInput.BaseStream.Flush()
-      $Sent = $true
-    }
-    if (-not $Reading.Wait(200)) { continue }
-    if ($Reading.Result -eq 0) { break }
-    [void]$Text.Append([Text.Encoding]::UTF8.GetString($Buffer, 0, $Reading.Result))
-    $Reading = $Process.StandardOutput.BaseStream.ReadAsync($Buffer, 0, $Buffer.Length)
-  }
-  if (-not $Process.HasExited) { $Process.Kill() }
-  "$Text"
 }
 
 function Start-AtThePc($Name, $Body) {
@@ -411,9 +385,8 @@ Run 'listed' @('list')
   Expect 'the tab of the elevated list was taken in' ($Listed -like '*//|drv_above_bash_1|*') $Listed
   Expect 'the elevated list is gone' (-not (Test-Path -LiteralPath $Above)) 'still there'
 
-  $Typed = '"level-" + [int]("$(whoami /groups)" -match ''S-1-16-8192'') + [int]("$(whoami /groups)" -match ''S-1-16-12288'')'
-  $Screen = Read-ThroughPhone "$script:Run attach drv_desk_bash_1 --frames --cols 120 --rows 30" $Typed 'level-10'
-  Expect 'the tab of the PC is used over SSH and has no administrator level' ($Screen -like '*level-10*') $Screen
+  $Used = Invoke-Test $script:PhonePort $Admin 'drv_desk_bash_1'
+  Expect 'the tab of the PC is used over SSH and has no administrator level' ($Used -eq 0) "the client of Drover ended with $Used, what it saw is above"
 
   $Made = Invoke-Phone "$script:Run new drv_phone_bash_1"
   Expect 'a tab is created over SSH' ($Made -match '^0') $Made
@@ -487,6 +460,10 @@ try {
   Write-Host "Windows PowerShell $($PSVersionTable.PSVersion)"
   $Protection = Get-MpComputerStatus -ErrorAction SilentlyContinue
   if ($Protection) { Write-Host "Defender real-time protection: $($Protection.RealTimeProtectionEnabled), behaviour monitoring: $($Protection.BehaviorMonitorEnabled), script scanning: $($Protection.AMServiceEnabled)" } else { Write-Host 'Defender status: not readable' }
+
+  $Typing = [Console]::InputEncoding
+  Write-Host "Console input code page $($Typing.CodePage), $($Typing.GetPreamble().Length) bytes written before what this script types into a program"
+  if ($Typing.GetPreamble().Length -gt 0) { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false }
 
   Say 'Folders'
   New-Folder $Root

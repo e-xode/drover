@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -326,6 +327,7 @@ pub struct LocalEngine {
     runtime: Option<PathBuf>,
     helper: Mutex<Option<Helper>>,
     running: Mutex<Option<Child>>,
+    lowering_fails: AtomicBool,
 }
 
 fn written_whole(incoming: &Path, binary: &[u8]) -> Result<(), CoreError> {
@@ -345,6 +347,7 @@ impl LocalEngine {
             runtime: None,
             helper: Mutex::new(None),
             running: Mutex::new(None),
+            lowering_fails: AtomicBool::new(false),
         }
     }
 
@@ -421,13 +424,16 @@ impl LocalEngine {
     pub fn ask(&self, requests: &[String]) -> Result<Vec<Reply>, CoreError> {
         let mut slot = locked(&self.helper);
         let replies = self.ask_the_helper(&mut slot, requests)?;
-        if !self.released_if_elevated(&mut slot, &replies)
-            || !ask::nothing_performed(requests, &replies)
-        {
+        if !self.released_if_elevated(&mut slot, &replies) {
+            self.lowering_fails.store(false, Ordering::Relaxed);
+            return Ok(replies);
+        }
+        if !ask::only_reads(requests) || self.lowering_fails.load(Ordering::Relaxed) {
             return Ok(replies);
         }
         let again = self.ask_the_helper(&mut slot, requests)?;
-        self.released_if_elevated(&mut slot, &again);
+        let still_elevated = self.released_if_elevated(&mut slot, &again);
+        self.lowering_fails.store(still_elevated, Ordering::Relaxed);
         Ok(again)
     }
 
@@ -967,7 +973,7 @@ mod tests {
             assert_eq!(sorted(computer.folder()), whole);
         }
 
-        const LEFT_ELEVATED: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || exit 0\necho started >> \"$0.starts\"\nif [ -e \"$0.lowered\" ]; then said=ok; else said='no not_lowered'; [ -e \"$0.stuck\" ] || : > \"$0.lowered\"; fi\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.26.0 contract 1\\n//end\\n';; list) printf '%s\\n//end\\n' \"$said\"; [ \"$said\" = ok ] || exit 0;; *) printf 'ok\\n//end\\n';; esac; done\n";
+        const LEFT_ELEVATED: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || exit 0\necho started >> \"$0.starts\"\nif [ -e \"$0.lowered\" ]; then said=ok; else said='no not_lowered'; [ -e \"$0.stuck\" ] || : > \"$0.lowered\"; fi\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.26.0 contract 1\\n//end\\n';; list) printf '%s\\n//end\\n' \"$said\"; [ \"$said\" = ok ] || exit 0;; *) printf '%s\\n//end\\n' \"$said\";; esac; done\n";
 
         fn starts(computer: &Computer) -> usize {
             let written = computer.engine.file.with_file_name("drover-engine.starts");
@@ -975,33 +981,48 @@ mod tests {
         }
 
         #[test]
-        fn a_helper_left_elevated_is_replaced_and_asked_again_only_if_nothing_was_done() {
+        fn a_helper_left_elevated_is_replaced_and_asked_again_for_a_listing() {
             let computer = Computer::holding(LEFT_ELEVATED);
             let listed = computer.engine.ask(&[ask::version(), ask::list()]).unwrap();
             assert_eq!(listed[1], Ok(String::new()));
             assert_eq!(starts(&computer), 2);
             computer.engine.ask(&[ask::list()]).unwrap();
             assert_eq!(starts(&computer), 2);
+        }
 
-            let half = Computer::holding(LEFT_ELEVATED);
-            let asked = [ask::kill("drv_a_bash_1").unwrap(), ask::list()];
-            let replies = half.engine.ask(&asked).unwrap();
-            assert_eq!(replies[1], Err("not_lowered".to_string()));
-            assert_eq!(starts(&half), 1);
-            assert_eq!(
-                half.engine.ask(&[ask::list()]).unwrap()[0],
-                Ok(String::new())
-            );
-            assert_eq!(starts(&half), 2);
+        #[test]
+        fn a_change_refused_by_a_helper_left_elevated_is_never_sent_again() {
+            let computer = Computer::holding(LEFT_ELEVATED);
+            let kill = ask::kill("drv_a_bash_1").unwrap();
+            let replies = computer.engine.ask(&[kill]).unwrap();
+            assert_eq!(replies, [Err("not_lowered".to_string())]);
+            assert_eq!(starts(&computer), 1);
+            let listed = computer.engine.ask(&[ask::list()]).unwrap();
+            assert_eq!(listed, [Ok(String::new())]);
+            assert_eq!(starts(&computer), 2);
+        }
 
-            let stuck = Computer::holding(LEFT_ELEVATED);
-            let marker = stuck.engine.file.with_file_name("drover-engine.stuck");
-            fs::write(marker, "").unwrap();
-            for _ in 0..2 {
-                let refused = stuck.engine.ask(&[ask::list()]).unwrap();
-                assert_eq!(refused[0], Err("not_lowered".to_string()));
+        #[test]
+        fn an_engine_that_never_lowers_itself_is_started_once_for_each_listing() {
+            let computer = Computer::holding(LEFT_ELEVATED);
+            let beside = |name: &str| computer.engine.file.with_file_name(name);
+            let refused = [Err("not_lowered".to_string())];
+            fs::write(beside("drover-engine.stuck"), "").unwrap();
+            for expected in [2, 3, 4] {
+                assert_eq!(computer.engine.ask(&[ask::list()]).unwrap(), refused);
+                assert_eq!(starts(&computer), expected);
             }
-            assert_eq!(starts(&stuck), 4);
+            fs::remove_file(beside("drover-engine.stuck")).unwrap();
+            assert_eq!(computer.engine.ask(&[ask::list()]).unwrap(), refused);
+            let listed = [Ok(String::new())];
+            assert_eq!(computer.engine.ask(&[ask::list()]).unwrap(), listed);
+            assert_eq!(starts(&computer), 6);
+
+            fs::remove_file(beside("drover-engine.lowered")).unwrap();
+            computer.engine.stop();
+            assert!(computer.engine.ask(&[ask::list()]).is_err());
+            assert_eq!(computer.engine.ask(&[ask::list()]).unwrap(), listed);
+            assert_eq!(starts(&computer), 8);
         }
 
         #[test]
