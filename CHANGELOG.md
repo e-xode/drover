@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-30
+
 ### Added
 
 - **The demonstration can be opened from the settings**, with your machines added: General, « Open
@@ -28,6 +30,17 @@ nor their place over a real terminal. The place of the cursor was checked in the
 Code 2.1.358 on Linux; OpenCode and the other agents were not tried.
 
 ### Changed
+
+- **The five themes are redone to be comfortable all day, and three have a new name and new
+  colours**: Modern dark is now Ember, Modern light is Sage, Solarized light is Paper. A settings
+  file that names an old one opens the new one. A custom theme keeps the colours written in it,
+  including one started from a renamed theme.
+  - Night keeps its look; five of its sixteen terminal colours that were hard to read (red, blue,
+    magenta, grey and bright red) are lighter.
+  - In Day, Ember, Sage and Paper, the terminal now raises a text colour to a contrast of 7 with
+    its background (4.5 before). This also applies to a custom theme started from one of them.
+  - **An agent already running keeps its colours until you restart it.**
+  - A version before this one does not know Ember, Sage and Paper: it shows Night.
 
 - **A session's state has its own column, before its name**, as on a machine's line. The bin and
   the eye take the place of the tab count, in room kept for them: nothing moves or changes width

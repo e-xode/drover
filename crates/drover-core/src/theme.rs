@@ -58,9 +58,12 @@ pub enum ThemeName {
     #[default]
     Night,
     Day,
-    ModernDark,
-    ModernLight,
-    SolarizedLight,
+    #[serde(alias = "modernDark")]
+    Ember,
+    #[serde(alias = "modernLight")]
+    Sage,
+    #[serde(alias = "solarizedLight")]
+    Paper,
     Custom,
 }
 
@@ -68,18 +71,18 @@ impl ThemeName {
     pub const SHIPPED: [ThemeName; 5] = [
         ThemeName::Night,
         ThemeName::Day,
-        ThemeName::ModernDark,
-        ThemeName::ModernLight,
-        ThemeName::SolarizedLight,
+        ThemeName::Ember,
+        ThemeName::Sage,
+        ThemeName::Paper,
     ];
 
     pub fn word(self) -> &'static str {
         match self {
             ThemeName::Night => "night",
             ThemeName::Day => "day",
-            ThemeName::ModernDark => "modernDark",
-            ThemeName::ModernLight => "modernLight",
-            ThemeName::SolarizedLight => "solarizedLight",
+            ThemeName::Ember => "ember",
+            ThemeName::Sage => "sage",
+            ThemeName::Paper => "paper",
             ThemeName::Custom => "custom",
         }
     }
@@ -92,9 +95,9 @@ impl ThemeName {
         match self {
             ThemeName::Night | ThemeName::Custom => include_str!("../../../themes/night.json"),
             ThemeName::Day => include_str!("../../../themes/day.json"),
-            ThemeName::ModernDark => include_str!("../../../themes/modernDark.json"),
-            ThemeName::ModernLight => include_str!("../../../themes/modernLight.json"),
-            ThemeName::SolarizedLight => include_str!("../../../themes/solarizedLight.json"),
+            ThemeName::Ember => include_str!("../../../themes/ember.json"),
+            ThemeName::Sage => include_str!("../../../themes/sage.json"),
+            ThemeName::Paper => include_str!("../../../themes/paper.json"),
         }
     }
 
@@ -235,16 +238,24 @@ impl From<&Appearance> for CustomTheme {
     }
 }
 
+fn current_base(written: &str) -> String {
+    match serde_json::from_value::<ThemeName>(Value::from(written)) {
+        Ok(name) => name.word().to_string(),
+        Err(_) => written.to_string(),
+    }
+}
+
 pub fn readable_custom<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<CustomTheme>, D::Error> {
     let written = Value::deserialize(deserializer)?;
     Ok(written.as_object().map(|custom| CustomTheme {
-        base: custom
-            .get("base")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
+        base: current_base(
+            custom
+                .get("base")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        ),
         ui: Tokens::readable(custom.get("ui")),
         terminal: Tokens::readable(custom.get("terminal")),
     }))
@@ -383,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn night_is_the_look_of_the_versions_before() {
+    fn night_keeps_its_look_and_lifts_the_colours_hard_to_read() {
         let night = Appearance::of(ThemeName::Night, None);
         assert_eq!(night.scheme, Scheme::Dark);
         assert_eq!(night.minimum_contrast, 1.0);
@@ -392,6 +403,16 @@ mod tests {
         assert_eq!(night.terminal.get("background"), Some("#0b0d11"));
         assert_eq!(night.terminal.get("selectionBackground"), Some("#2b3b57"));
         assert_eq!(night.terminal.get("cursorAccent"), Some("#000000"));
+        for (token, value) in [
+            ("red", "#e26159"),
+            ("green", "#4e9a06"),
+            ("blue", "#5a8fe8"),
+            ("magenta", "#a878c8"),
+            ("brightBlack", "#747c8d"),
+            ("brightRed", "#f0776e"),
+        ] {
+            assert_eq!(night.terminal.get(token), Some(value), "{token}");
+        }
         assert!(night.ignored.is_empty());
     }
 
@@ -429,10 +450,40 @@ mod tests {
             assert_eq!(read.theme, ThemeName::Night, "{written}");
             assert_eq!(read.appearance(), Appearance::of(ThemeName::Night, None));
         }
-        assert_eq!(
-            settings("{\"theme\": \"solarizedLight\"}").theme,
-            ThemeName::SolarizedLight
+        assert_eq!(settings("{\"theme\": \"paper\"}").theme, ThemeName::Paper);
+    }
+
+    #[test]
+    fn a_theme_that_was_renamed_is_read_under_its_new_name() {
+        for (before, now) in [
+            ("modernDark", ThemeName::Ember),
+            ("modernLight", ThemeName::Sage),
+            ("solarizedLight", ThemeName::Paper),
+        ] {
+            let read = settings(&format!("{{\"theme\": \"{before}\"}}"));
+            assert_eq!(read.theme, now, "{before}");
+            assert_eq!(read.appearance(), Appearance::of(now, None), "{before}");
+            let written = serde_json::to_string(&read).unwrap();
+            assert!(
+                written.contains(&format!("\"theme\":\"{}\"", now.word())),
+                "{written}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_custom_theme_started_from_a_renamed_one_keeps_its_colours() {
+        let read = settings(
+            "{\"theme\": \"custom\", \"customTheme\": {\"base\": \"solarizedLight\",
+              \"ui\": {\"bg\": \"#fdf6e3\"}, \"terminal\": {\"red\": \"#dc322f\"}}}",
         );
+        let shown = read.appearance();
+        assert_eq!(shown.base, ThemeName::Paper);
+        assert_eq!(shown.ui.get("bg"), Some("#fdf6e3"));
+        assert_eq!(shown.terminal.get("red"), Some("#dc322f"));
+        assert!(!shown.ignored.contains(&"base".to_string()));
+        let written = serde_json::to_string(&read).unwrap();
+        assert!(written.contains("\"base\":\"paper\""), "{written}");
     }
 
     #[test]
@@ -506,13 +557,13 @@ mod tests {
     #[test]
     fn the_first_choice_of_custom_writes_every_value_of_the_theme_shown() {
         let mut chosen = Settings::default();
-        chosen.choose_theme(ThemeName::ModernLight);
+        chosen.choose_theme(ThemeName::Sage);
         assert_eq!(chosen.custom_theme, None);
         chosen.choose_theme(ThemeName::Custom);
         let shown = chosen.appearance();
-        let source = Appearance::of(ThemeName::ModernLight, None);
+        let source = Appearance::of(ThemeName::Sage, None);
         assert_eq!(shown.name, ThemeName::Custom);
-        assert_eq!(shown.base, ThemeName::ModernLight);
+        assert_eq!(shown.base, ThemeName::Sage);
         assert_eq!(shown.scheme, Scheme::Light);
         assert_eq!((&shown.ui, &shown.terminal), (&source.ui, &source.terminal));
         assert!(shown.ignored.is_empty());

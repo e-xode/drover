@@ -41,12 +41,14 @@
       align-items: center;
       justify-content: center;
       min-height: $space-6;
+      border: 1px solid transparent;
       border-radius: $radius-small;
       color: $color-text-muted;
       text-align: center;
     }
 
     input:checked + span {
+      border-color: $color-border-strong;
       background: $color-surface-raised;
       color: $color-text;
     }
