@@ -11,7 +11,13 @@ function core(answers) {
     }
     return answer
   }
-  return { calls, commands: () => calls.map(([command]) => command), ...createDictation(invoke) }
+  const channels = []
+  const openChannel = (onmessage) => {
+    const channel = { onmessage }
+    channels.push(channel)
+    return channel
+  }
+  return { calls, channels, commands: () => calls.map(([command]) => command), ...createDictation(invoke, openChannel) }
 }
 
 const refusal = (code) => Object.assign(new Error(code), { code })
@@ -22,13 +28,28 @@ describe('dictation through the core', () => {
     let asked = null
     expect(await backend.dictate('fr', { recording: () => (asked = backend.commands()) })).toBe('hello')
     expect(asked).toEqual(['dictation_start'])
-    expect(backend.calls).toEqual([['dictation_start', { language: 'fr' }], ['dictation_heard']])
+    expect(backend.calls).toEqual([['dictation_start', { language: 'fr', live: backend.channels[0] }], ['dictation_heard']])
+  })
+
+  it('passes on what is heard while it records, and nothing after', async () => {
+    let release = null
+    const backend = core({ dictation_start: ['recording'], dictation_heard: [new Promise((resolve) => (release = resolve))] })
+    const said = []
+    const done = backend.dictate('en', { partial: (text) => said.push(text) })
+    const [live] = backend.channels
+    await Promise.resolve()
+    live.onmessage({ text: 'run the' })
+    live.onmessage({ text: 'run the tests' })
+    release('run the tests')
+    expect(await done).toBe('run the tests')
+    live.onmessage({ text: 'late' })
+    expect(said).toEqual(['run the', 'run the tests'])
   })
 
   it('opens the speech window when the phone cannot record inside Drover', async () => {
     const backend = core({ dictation_start: ['sheet'], dictate: ['hello'] })
     expect(await backend.dictate('fr')).toBe('hello')
-    expect(backend.calls).toEqual([['dictation_start', { language: 'fr' }], ['dictate', { language: 'fr' }]])
+    expect(backend.calls).toEqual([['dictation_start', { language: 'fr', live: backend.channels[0] }], ['dictate', { language: 'fr' }]])
   })
 
   it('gives nothing, and says so, when the recording was dropped before it began', async () => {

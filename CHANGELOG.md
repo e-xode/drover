@@ -6,6 +6,33 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The demonstration can be opened from the settings**, with your machines added: General, « Open
+  the demonstration », then « Leave » in the banner. It removes and changes nothing: the terminals
+  are detached while you are in it, what runs in them goes on, and no machine is asked anything. On
+  a phone, leaving may show the unlock sheet again, as a new start would. A dictated text still
+  waiting to be pasted is lost, as when Drover is closed. Not tried on a phone nor in an
+  application built for a computer.
+
+- **Android: your words appear while you dictate.** With the mic of Drover, what the phone has
+  understood so far is shown in grey where you type, and may change as you go on. It is only shown:
+  the text is still pasted once, at the end, without Enter, and the back button leaves nothing.
+  It takes three lines at most: of a long text you see the end, behind « … ».
+  Nothing is shown when the input is not on screen (history scrolled back, a menu or a question of
+  an agent), nor with a speech service that gives no words before the end; the speech window of the
+  phone is unchanged.
+
+Not tried on a phone: neither the words the speech service of a real phone sends while you speak,
+nor their place over a real terminal. The place of the cursor was checked in the input of Claude
+Code 2.1.358 on Linux; OpenCode and the other agents were not tried.
+
+### Changed
+
+- **A session's state has its own column, before its name**, as on a machine's line. The bin and
+  the eye take the place of the tab count, in room kept for them: nothing moves or changes width
+  any more under the pointer or the keyboard. The bin turns red under the pointer.
+
 ## [0.26.0] - 2026-12-30
 
 ### Fixed

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { claudeBox, createPasteGate, createPromptWatcher, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
+import { claudeBox, createPasteGate, createPromptWatcher, inputCursor, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
 
 const COLS = 46
 const RULE = '─'.repeat(COLS)
@@ -320,5 +320,36 @@ describe('the terminal pane given its size back', () => {
   it('reads the prompt again, though nothing new is drawn', () => {
     const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     expect(pane).toMatch(/function resize\(\) \{\s*if \(canFit\(\)\) \{\s*grid\.fitVisible\(\)\s*promptWatcher\?\.refresh\(\)/)
+  })
+})
+
+describe('the place of the input, for what is being dictated', () => {
+  const screen = claude(`❯${NBSP}`)
+
+  it('is the cursor in the prompt of the agent', () => {
+    expect(inputCursor(fakeTerminal(screen).terminal, { kind: 'claude' })).toEqual({ row: 3, column: 2 })
+  })
+
+  it('is none while the cursor is outside the prompt, or no prompt is shown', () => {
+    const fake = fakeTerminal(screen)
+    fake.buffer.cursorY = 5
+    expect(inputCursor(fake.terminal, { kind: 'claude' })).toBeNull()
+    expect(inputCursor(fakeTerminal(CLAUDE_MENU).terminal, { kind: 'claude' })).toBeNull()
+  })
+
+  it('is none over a history scrolled back', () => {
+    const fake = fakeTerminal(screen)
+    fake.buffer.baseY = 4
+    expect(inputCursor(fake.terminal, { kind: 'bash' })).toBeNull()
+  })
+
+  it('is none over a full-screen program of a tab of the engine, nor in the copy mode of tmux', () => {
+    const fake = fakeTerminal(['dev@preview:~$ ', '', '', ''])
+    fake.buffer.type = 'alternate'
+    expect(inputCursor(fake.terminal, { kind: 'bash', engine: true })).toBeNull()
+    expect(inputCursor(fake.terminal, { kind: 'bash', engine: false })).toEqual({ row: 3, column: 2 })
+    const copying = fakeTerminal([`an older line${' '.repeat(20)}[4/92]`, '', '', ''])
+    copying.buffer.type = 'alternate'
+    expect(inputCursor(copying.terminal, { kind: 'bash', engine: false })).toBeNull()
   })
 })

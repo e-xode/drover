@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { i18n } from '../i18n'
@@ -13,11 +13,16 @@ export function createTauriBackend() {
   const listeners = new Map()
   const pending = new Map()
   let subscribed = null
+  const opening = new Set()
+  let closing = false
 
   function deliver(id, kind, payload) {
     const listener = listeners.get(id)
     if (listener) {
       listener[kind](payload)
+      return
+    }
+    if (!opening.size) {
       return
     }
     if (!pending.has(id)) {
@@ -34,6 +39,26 @@ export function createTauriBackend() {
       ])
     }
     return subscribed
+  }
+
+  async function attach(machineId, tmuxName, cols, rows, handlers) {
+    await subscribe()
+    const id = await invoke('terminal_open', { machineId, tmuxName, cols, rows })
+    listeners.set(id, handlers)
+    for (const [kind, payload] of pending.get(id) || []) {
+      handlers[kind](payload)
+    }
+    pending.delete(id)
+    return {
+      write: (bytes) => invoke('terminal_write', { id, data: bytesToBase64(bytes) }),
+      resize: (nextCols, nextRows) => invoke('terminal_resize', { id, cols: nextCols, rows: nextRows }),
+      close: () => closeTerminal(id)
+    }
+  }
+
+  function closeTerminal(id) {
+    listeners.delete(id)
+    return invoke('terminal_close', { id })
   }
 
   return {
@@ -69,7 +94,7 @@ export function createTauriBackend() {
     machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),
     dictates: () => /\bAndroid\b/.test(globalThis.navigator?.userAgent || ''),
-    ...createDictation(invoke),
+    ...createDictation(invoke, (onMessage) => new Channel(onMessage)),
     windowFullscreen: (on) => invoke('window_fullscreen', { on }),
     engineInstall: (machineId) => invoke('engine_install', { machineId }),
     engineUpdate: (machineId) => invoke('engine_update', { machineId }),
@@ -87,22 +112,25 @@ export function createTauriBackend() {
       invoke('tab_create', { machineId, session, kind, fromTab: fromTab || null, cols, rows }),
     tabRename: (machineId, tmuxName, title) => invoke('tab_rename', { machineId, tmuxName, title }),
     tabKill: (machineId, tmuxName) => invoke('tab_kill', { machineId, tmuxName }),
-    async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
-      await subscribe()
-      const id = await invoke('terminal_open', { machineId, tmuxName, cols, rows })
-      listeners.set(id, handlers)
-      for (const [kind, payload] of pending.get(id) || []) {
-        handlers[kind](payload)
+    terminalOpen(...asked) {
+      if (closing) {
+        return new Promise(() => {})
       }
-      pending.delete(id)
-      return {
-        write: (bytes) => invoke('terminal_write', { id, data: bytesToBase64(bytes) }),
-        resize: (nextCols, nextRows) => invoke('terminal_resize', { id, cols: nextCols, rows: nextRows }),
-        close: () => {
-          listeners.delete(id)
-          return invoke('terminal_close', { id })
+      const attempt = attach(...asked)
+      opening.add(attempt)
+      return attempt.finally(() => {
+        opening.delete(attempt)
+        if (!opening.size) {
+          pending.clear()
         }
-      }
+      })
+    },
+    async closeTerminals() {
+      closing = true
+      const known = [...listeners.keys()].map(closeTerminal)
+      const late = [...opening].map((attempt) => attempt.then((terminal) => terminal.close()))
+      const results = await Promise.allSettled([...known, ...late])
+      results.filter((result) => result.status === 'rejected').forEach((result) => console.error(result.reason))
     }
   }
 }

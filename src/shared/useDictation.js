@@ -11,6 +11,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
   const recording = computed(() => phase.value === 'recording')
   const ending = computed(() => phase.value === 'ending')
   let target = null
+  let discarded = false
   let disposed = false
   const delivering = reactive(new Map())
   const unread = reactive(new Set())
@@ -60,6 +61,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     return delivering.get(idOf(tmuxName)) === true
   }
 
+  function preview(tmuxName, text) {
+    panes()[tmuxName]?.preview?.(text)
+  }
+
   async function deliver(tmuxName) {
     const id = idOf(tmuxName)
     if (delivering.has(id)) {
@@ -77,6 +82,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     } else if (held !== 'waiting' && text && !strayed(id, tabNamed(tmuxName)?.kind) && pane?.insert?.(text)) {
       keepDraft(id, '')
     }
+    preview(tmuxName, '')
   }
 
   function end(ask) {
@@ -92,6 +98,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
   }
 
   function cancel() {
+    if (recording.value) {
+      discarded = true
+      preview(target.tmuxName, '')
+    }
     end(drop)
   }
 
@@ -102,6 +112,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     if (scope() === target.scope && !tabs().some((tab) => tab.tmuxName === target.tmuxName)) {
       cancel()
     } else if (disposed || shown() !== target.id) {
+      preview(target.tmuxName, '')
       stop()
     }
   }
@@ -113,6 +124,12 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     const id = idOf(tmuxName)
     const kind = tabNamed(tmuxName)?.kind
     target = { tmuxName, id, scope: scope() }
+    discarded = false
+    const hearing = (text) => {
+      const tab = tabNamed(tmuxName)
+      const fits = !discarded && shown() === id && tab?.kind === kind && tab?.state?.name !== 'waiting'
+      preview(tmuxName, fits ? spokenText(text) : '')
+    }
     panes()[tmuxName]?.hush?.()
     phase.value = 'starting'
     report('')
@@ -126,7 +143,8 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
           phase.value = 'recording'
           follow()
         },
-        dropped: () => (left = true)
+        dropped: () => (left = true),
+        partial: hearing
       })
       if (heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS) {
         report('errors.dictation_failed')
@@ -134,18 +152,28 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
       if (spokenText(heard) && strayed(id, kind)) {
         keepDraft(id, '')
       }
+      const queued = ready.value.includes(tmuxName)
       keepDraft(id, withSpoken(draftOf(id), heard))
       if (offersSend(kind)) {
         dictatedFor(id, kind)
       }
+      if (queued || !ready.value.includes(tmuxName)) {
+        preview(tmuxName, '')
+      }
     } catch (err) {
       console.error(err)
+      preview(tmuxName, '')
       report(errorKey(err))
     }
     phase.value = ''
   }
 
   watch(() => `${shown()} ${tabs().map((tab) => tab.tmuxName).join(' ')}`, follow)
+
+  watch(
+    () => listening.value && tabNamed(target.tmuxName)?.state?.name === 'waiting',
+    (waits) => waits && preview(target.tmuxName, '')
+  )
 
   onScopeDispose(() => {
     disposed = true

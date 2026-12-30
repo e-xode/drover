@@ -408,6 +408,11 @@
     "autoHint": "Automatic: the language of the system, here {language}.",
     "dictationLanguage": "Dictation language",
     "dictationAutoHint": "Automatic: Drover's language if you chose one, otherwise your phone's speech service decides. If the text comes out in the wrong language, choose yours here.",
+    "demo": {
+      "label": "Demonstration",
+      "about": "Invented machines. Yours are not changed.",
+      "open": "Open the demonstration"
+    },
     "deviceKey": {
       "label": "Drover's key",
       "none": "None",
