@@ -38,8 +38,11 @@ over SSH: it had no administrator rights. Nothing was tried on a real PC: no Win
 neither the real pair of rights of a desktop session and an SSH one, nor PowerShell, the console
 host or the sign-in of Claude Code in a lowered SSH session, nor a session surviving the end of the
 connection that started it, nor the merge of the lists after a real restart, nor Windows 11's
-Administrator protection, nor a PC with User Account Control turned off. Claude Code and OpenCode
-were not tried in a lowered session.
+Administrator protection, nor a PC with User Account Control turned off.
+
+Claude Code 2.1.358 and OpenCode 2.7.0 started in tabs of a lowered session, over SSH, on a
+Windows Server 2025 runner: each drew its first screen and reacted to a key, without administrator
+rights. No account was used there, so signing in and a real request were not tried.
 
 ## [0.25.0] - 2026-12-30
 
