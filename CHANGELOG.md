@@ -28,9 +28,10 @@ All notable changes to Drover are documented here. The format follows
   renamed again.
 
 Tried with stand-in agents, on Linux in a container, with the engine and its shells stopped by
-signals. Not tried: a real reboot or logout; resuming real Claude Code or OpenCode conversations;
-Windows, where the engine was checked for compilation only and never run, so neither the restore
-nor a sign-out or shutdown is proven there. `--continue` and `--resume` are those of the current
+signals. On Windows, the engine's tests ran on Windows Server 2022 and 2025: after its process is
+forced to stop, a tab comes back with its name, title, order and folder. Not tried: a real reboot or
+logout; resuming real Claude Code or OpenCode conversations; on Windows, starting an agent again in
+a restored tab, and a sign-out or shutdown. `--continue` and `--resume` are those of the current
 Claude Code and OpenCode.
 
 ## [0.23.0] - 2026-12-30

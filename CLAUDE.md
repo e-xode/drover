@@ -76,10 +76,18 @@ interface sends names and choices, never shell text.
 - A tab leaves that list only when the user closes or deletes it or ends its shell, with the last
   tab of its session when that one is closed, when a new tab or a rename takes its name, or on
   `stop`. A tab ended by a shutdown, a logout or a crash is restored when the engine next starts,
-  which any request but `stop` and `report` does; after three short lives in a row, `list` and `has`
+  which any request but `stop` and `report` does: its agent starts again without a click at the
+  first such request, a plain listing included. After three short lives in a row, `list` and `has`
   no longer do.
 - To know a conversation, the engine runs the Claude Code already in the tab with `agents --json`,
-  bounded in time and size, and keeps only the process number, the identifier and the folder.
+  bounded in time and size, and keeps only the process number, the identifier and the folder. It
+  runs only a program of this account recognised as `claude` by its name: on Linux the first word
+  of its command line, or the script that `node`, `bun`, a shell or Python runs, is named `claude`,
+  its user identifiers and its mount, process and user namespaces being the engine's; on Windows
+  its image is named `claude`, with the same account and the same or a higher integrity level. The
+  running engine asks only after a Claude Code tab wrote something, at most every 30 seconds;
+  taking over the tabs of an older engine asks too when the list does not hold one of its Claude
+  Code tabs, or one wrote and the list is 30 seconds old.
 - It adds nothing to the live stream of a program; on attach it sends a reset, the history it
   holds and a redraw.
 
