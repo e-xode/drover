@@ -179,6 +179,7 @@ pub fn refusal(code: &str) -> CoreError {
         "unsafe_runtime" => CoreError::EngineUnsafe,
         "unreachable" => CoreError::EngineUnreachable,
         "confined" => CoreError::EngineConfined,
+        "list_not_saved" => CoreError::EngineListUnsaved,
         "invalid_name" => CoreError::InvalidName(String::new()),
         "invalid_input" => CoreError::InvalidInput("request".to_string()),
         other => CoreError::RemoteCommand(format!("the session engine answered {other}")),
@@ -397,6 +398,7 @@ mod tests {
         );
         assert_eq!(unsafe_folder.unwrap_err().code(), "engine_unsafe");
         assert_eq!(refusal("confined").code(), "engine_confined");
+        assert_eq!(refusal("list_not_saved").code(), "engine_list_unsaved");
         assert_eq!(refusal("name_taken").code(), "session_exists");
         assert_eq!(refusal("anything").code(), "remote_command");
     }

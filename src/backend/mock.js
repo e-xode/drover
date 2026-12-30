@@ -750,6 +750,7 @@ export function createMockBackend(search, world = {}) {
         sessions: (sessions[machineId] || []).map((session) => withNotices(notices, reads.get(machineId), { ...session, tabs: session.tabs.map(read) })),
         engine: code ? { code, message: code } : null,
         outdated: isOutdated(host),
+        unsaved: params.has('unsaved') && host.startsWith('staging'),
         windowsBuild: host.startsWith('windows') ? 26100 : null
       }
     },

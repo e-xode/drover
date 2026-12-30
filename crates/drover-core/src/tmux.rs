@@ -176,6 +176,7 @@ pub struct Listing {
     pub sessions: Vec<Session>,
     pub engine: Option<CoreError>,
     pub outdated: bool,
+    pub unsaved: bool,
     #[serde(rename = "windowsBuild")]
     pub windows_build: Option<u32>,
 }
@@ -186,6 +187,7 @@ impl Listing {
             sessions: Vec::new(),
             engine: Some(engine),
             outdated: false,
+            unsaved: false,
             windows_build: None,
         }
     }
@@ -402,10 +404,14 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
     }
     sessions.sort_by_key(|session| session.order.unwrap_or(u32::MAX));
     let outdated = engine.is_none() && engine_cli::outdated(output);
+    let unsaved = output
+        .lines()
+        .any(|line| line.trim() == engine_cli::UNSAVED_ROW);
     let listing = Listing {
         sessions,
         engine,
         outdated,
+        unsaved,
         windows_build: None,
     };
     let answered = marks(output, ANSWERED_MARKER);
@@ -651,6 +657,15 @@ mod tests {
         parse_list(&format!("{rows}__drover_now|1000\n"))
             .unwrap()
             .sessions
+    }
+
+    #[test]
+    fn a_list_the_engine_could_not_save_is_said_beside_its_sessions() {
+        let row = "//|drv_api_bash_1|0|5|1|/dev/pts/1||||/srv";
+        let listing = parse_list(&format!("{row}\n//unsaved|1\n")).unwrap();
+        assert!(listing.unsaved && listing.engine.is_none());
+        assert_eq!(listing.sessions.len(), 1);
+        assert!(!parse_list(row).unwrap().unsaved);
     }
 
     #[test]

@@ -20,6 +20,8 @@ pub const PATH: &str = r#""$HOME/.local/share/drover/engine/drover-engine""#;
 pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ -z "$e" ] || if l="$("$e" list 2>&1)"; then printf '%s\n' "$l"; else case "$l" in *unsafe_runtime*) echo __drover_engine_unsafe;; *) echo __drover_engine_failed;; esac; fi"#;
 const UNREACHABLE: &str = "drover-engine: unreachable";
 const UNSAFE_RUNTIME: &str = "drover-engine: unsafe_runtime";
+const UNSAVED_LIST: &str = "drover-engine: list_not_saved";
+pub const UNSAVED_ROW: &str = "//unsaved|1";
 const SUPPORTED_SYSTEMS: [&str; 1] = ["Linux x86_64"];
 const SYSTEM_MARKER: &str = "__drover_system";
 const PRESENT_MARKER: &str = "__drover_engine_present";
@@ -169,6 +171,9 @@ pub fn refused(output: &ExecOutput) -> Result<(), CoreError> {
     }
     if output.stderr.contains(UNREACHABLE) {
         return Err(CoreError::EngineUnreachable);
+    }
+    if output.stderr.contains(UNSAVED_LIST) {
+        return Err(CoreError::EngineListUnsaved);
     }
     Ok(())
 }
@@ -714,6 +719,7 @@ mod tests {
         for (said, code) in [
             ("drover-engine: unreachable\n", "engine_unreachable"),
             ("drover-engine: unsafe_runtime\n", "engine_unsafe"),
+            ("drover-engine: list_not_saved\n", "engine_list_unsaved"),
         ] {
             let answer = ExecOutput {
                 status: Some(1),

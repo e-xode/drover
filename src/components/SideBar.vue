@@ -291,6 +291,10 @@ function needsText(machine) {
   return t(machine.local && te(`${key}_local`) ? `${key}_local` : key)
 }
 
+function isUnsaved(machineId) {
+  return Boolean(fleet.status[machineId]?.unsaved) && !isCollapsed(machineId)
+}
+
 function canInstall(machineId) {
   return ['engine_required', 'engine_lost'].includes(needsOf(machineId)?.code)
 }
@@ -449,6 +453,8 @@ function offlineLabel(machine) {
           </div>
         </div>
         <p v-else-if="!isCollapsed(machine.id) && !isBusy(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
+
+        <p v-if="isUnsaved(machine.id)" class="machine__hint error-text" role="alert">{{ t('errors.engine_list_unsaved') }}</p>
 
         <template v-if="canUpdate(machine.id)">
           <button class="machine__update" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">

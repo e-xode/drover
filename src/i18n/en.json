@@ -539,6 +539,7 @@
     "engine_install_failed": "The engine could not be installed; nothing was changed. On Linux it needs the sha256sum command and a home folder where a file can be written and run; on Windows, PowerShell and a user folder where a program may be written and run.",
     "engine_version": "The engine on this machine is meant for another version of Drover. Its sessions are still running but cannot be shown here: update Drover on this device.",
     "engine_unreachable": "The Drover engine on this machine does not answer. Its sessions are not closed, but some may be missing from the list. Retry in a moment.",
+    "engine_list_unsaved": "The Drover engine on this machine could not save the list of sessions: the last changes may be lost when it restarts. Check the free space on that machine.",
     "engine_unusable": "The Drover engine file on this machine cannot run there, so no new session can be opened. Those already open in tmux stay usable. Drover never replaces that file: remove it as docs/session-engine.md says, then install the engine.",
     "engine_unsafe": "The Drover engine refuses its folder in /tmp on this machine, because it is not reserved to your account. Its sessions cannot be shown until that is corrected: docs/session-engine.md says how.",
     "engine_required": "To open new sessions, install the Drover engine on this machine: one file in ~/.local/share/drover/ on Linux, three files in %LOCALAPPDATA%\\drover-engine on Windows, which run while sessions are open. Those already open in tmux stay usable.",

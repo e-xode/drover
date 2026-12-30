@@ -1067,6 +1067,15 @@ describe('link of a machine', () => {
     expect(asked('m11')).toBe(5)
   })
 
+  it('says of a machine that its engine could not save the list', async () => {
+    const { state, actions, pollAt } = timed('?unsaved=1')
+    await actions.start()
+    await pollAt(0)
+    const unsaved = Object.values(state.status).filter((status) => status.unsaved)
+    expect(unsaved.length).toBeGreaterThan(0)
+    expect(Object.values(state.status).some((status) => status.state === 'ok' && !status.unsaved)).toBe(true)
+  })
+
   it('shows a machine that is only slow as busy, with nothing lost and nothing red', async () => {
     const { state, actions, asked, pollAt } = timed('?busy=1&outdated=1')
     await actions.start()

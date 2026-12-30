@@ -199,13 +199,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
-  function showListing(machineId, { sessions, engine, outdated, windowsBuild }) {
+  function showListing(machineId, { sessions, engine, outdated, unsaved, windowsBuild }) {
     const refusal = engine && normalizeError(engine)
     const shown = listsEngineTabs(refusal) ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
     noteReporting(machineId, sessions)
     endGrace(machineId)
-    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated) }
+    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated), unsaved: Boolean(unsaved) }
     if (!refusal) {
       state.windows[machineId] = Number.isInteger(windowsBuild)
       if (!outdated) {
