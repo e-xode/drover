@@ -2,6 +2,7 @@ use drover_core::config::ConfigStore;
 use drover_core::engine_bundle::{bundled_engine_for, BundledEngine, WINDOWS};
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore};
 use drover_core::machines::NewMachine;
+use drover_core::names::TabKind;
 use drover_core::tmux::{Listing, Session, StateKind, StateName, TabState};
 use drover_core::{Drover, TerminalEvent, TerminalSink};
 use std::io::Write;
@@ -470,4 +471,277 @@ async fn a_tab_opened_at_the_pc_is_used_over_ssh() {
     drover.terminal_close(terminal).await.unwrap();
     drover.reset_connections().await;
     println!("a tab opened at the PC was used over SSH");
+}
+
+const TERMINAL_QUERIES: [(&str, &str); 4] = [
+    ("\x1b[c", "\x1b[?1;2c"),
+    ("\x1b[0c", "\x1b[?1;2c"),
+    ("\x1b[6n", "\x1b[1;1R"),
+    ("\x1b[?2026$p", "\x1b[?2026;2$y"),
+];
+const AGENT_PATIENCE: Duration = Duration::from_secs(150);
+const KEY_PATIENCE: Duration = Duration::from_secs(30);
+const SETTLING: Duration = Duration::from_secs(5);
+
+struct Agent {
+    kind: TabKind,
+    name: &'static str,
+    first_screen: &'static [&'static str],
+    key: &'static str,
+    answer: &'static str,
+}
+
+const STARTED_AGENTS: [Agent; 2] = [
+    Agent {
+        kind: TabKind::Claude,
+        name: "Claude Code",
+        first_screen: &["textstyle", "getstarted", "welcometoclaude"],
+        key: "\x1b[B",
+        answer: "\u{276f}",
+    },
+    Agent {
+        kind: TabKind::Opencode,
+        name: "OpenCode",
+        first_screen: &["askanything"],
+        key: "zqproof",
+        answer: "zqproof",
+    },
+];
+
+fn drawn(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(read) = chars.next() {
+        if read != '\x1b' {
+            if read == '\n' || !read.is_control() {
+                out.push(read);
+            }
+            continue;
+        }
+        match chars.next() {
+            Some('[') => {
+                if let Some(end) = chars.find(|end| ('\x40'..='\x7e').contains(end)) {
+                    match end {
+                        'H' | 'f' => out.push('\n'),
+                        'C' => out.push(' '),
+                        _ => {}
+                    }
+                }
+            }
+            Some(']' | 'P' | '_' | '^') => {
+                if chars.find(|end| matches!(end, '\x07' | '\x1b')) == Some('\x1b') {
+                    chars.next();
+                }
+            }
+            Some('(' | ')') => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn squeezed(text: &str) -> String {
+    text.chars()
+        .filter(|read| !read.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+struct Screen<'a> {
+    drover: &'a Drover,
+    terminal: u64,
+    bytes: Captured,
+    answered: [usize; 4],
+}
+
+impl<'a> Screen<'a> {
+    async fn open(drover: &'a Drover, machine: &str, tab: &str) -> Screen<'a> {
+        let (sink, bytes) = collector();
+        let terminal = drover
+            .terminal_open(machine, tab, 120, 40, sink)
+            .await
+            .unwrap();
+        Screen {
+            drover,
+            terminal,
+            bytes,
+            answered: [0; 4],
+        }
+    }
+
+    fn mark(&self) -> usize {
+        self.bytes.lock().unwrap().len()
+    }
+
+    fn since(&self, mark: usize) -> String {
+        drawn(&self.bytes.lock().unwrap()[mark..])
+    }
+
+    async fn answer_the_queries(&mut self) {
+        let seen = shown(&self.bytes);
+        for (index, (query, reply)) in TERMINAL_QUERIES.iter().enumerate() {
+            let asked = seen.matches(query).count();
+            for _ in self.answered[index]..asked {
+                type_in(self.drover, self.terminal, reply).await;
+            }
+            self.answered[index] = asked;
+        }
+    }
+
+    async fn shows(&mut self, mark: usize, needles: &[&str], limit: Duration) -> bool {
+        let begun = Instant::now();
+        while begun.elapsed() < limit {
+            self.answer_the_queries().await;
+            let text = squeezed(&self.since(mark));
+            if needles.iter().any(|needle| text.contains(needle)) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        false
+    }
+
+    async fn settle(&mut self) {
+        let begun = Instant::now();
+        while begun.elapsed() < SETTLING {
+            self.answer_the_queries().await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    }
+
+    fn print(&self, label: &str, mark: usize) {
+        let text = self.since(mark);
+        let mut lines: Vec<&str> = text
+            .lines()
+            .map(str::trim_end)
+            .filter(|line| !line.is_empty())
+            .collect();
+        lines.dedup();
+        println!("--- screen: {label}");
+        for line in &lines[lines.len().saturating_sub(70)..] {
+            println!("{line}");
+        }
+        println!("--- end of screen");
+    }
+
+    async fn has_no_administrator_level(&mut self) -> bool {
+        let mark = self.mark();
+        type_in(self.drover, self.terminal, LEVEL_ASKED).await;
+        self.shows(mark, &[MEDIUM_AND_NOT_HIGH], KEY_PATIENCE).await
+    }
+
+    async fn leave_the_agent(&mut self) -> bool {
+        for _ in 0..6 {
+            let mark = self.mark();
+            type_in(self.drover, self.terminal, "\x03").await;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            type_in(self.drover, self.terminal, "\x03").await;
+            if self.shows(mark, &["psc:\\"], Duration::from_secs(5)).await {
+                self.settle().await;
+                return true;
+            }
+        }
+        false
+    }
+}
+
+async fn tried(screen: &mut Screen<'_>, agent: &Agent) -> Vec<String> {
+    let mut failures = Vec::new();
+    let name = agent.name;
+    if !screen.shows(0, agent.first_screen, AGENT_PATIENCE).await {
+        screen.print(&format!("{name}, no first screen"), 0);
+        return vec![format!("{name} drew no first screen")];
+    }
+    screen.settle().await;
+    screen.print(&format!("{name}, first screen"), 0);
+    reached(&format!("{name} drew its first screen"));
+
+    let mark = screen.mark();
+    type_in(screen.drover, screen.terminal, agent.key).await;
+    if screen.shows(mark, &[agent.answer], KEY_PATIENCE).await {
+        reached(&format!("{name} answered a typed key"));
+    } else {
+        failures.push(format!("{name} did not answer a typed key"));
+    }
+    screen.settle().await;
+    screen.print(&format!("{name}, after the key"), mark);
+
+    let mark = screen.mark();
+    if !screen.leave_the_agent().await {
+        failures.push(format!("{name} was not left"));
+    } else if screen.has_no_administrator_level().await {
+        reached(&format!("the tab of {name} has no administrator level"));
+    } else {
+        failures.push(format!("the tab of {name} did not show a medium level"));
+    }
+    screen.print(&format!("{name}, after leaving it"), mark);
+    failures
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_tabs_of_a_lowered_session_draw_their_first_screen() {
+    let asked = std::env::var("DROVER_TEST_WINDOWS_AGENTS").ok();
+    let Some((target, _)) = target().zip(asked) else {
+        eprintln!("skipped: the agents were not asked for");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let drover = drover_in(dir.path());
+    let public_key = drover
+        .key_create(Some(PASSPHRASE), false)
+        .unwrap()
+        .public_key
+        .unwrap();
+    std::fs::write(&target.authorized_keys, format!("{public_key}\n")).unwrap();
+    let probe = drover
+        .machine_probe(&target.host, target.port)
+        .await
+        .unwrap();
+    let machine = drover
+        .machine_add(NewMachine {
+            label: "windows".to_string(),
+            host: target.host.clone(),
+            port: target.port,
+            user: target.user.clone(),
+            host_key: probe.host_key.public_key,
+            key: String::new(),
+        })
+        .unwrap();
+    let machine = machine.id.as_str();
+    first_listing(&drover, machine).await;
+    drover.engine_install(machine).await.unwrap();
+    let session = drover.session_create(machine, 120, 40).await.unwrap();
+
+    let mut shell = Screen::open(&drover, machine, &session.tabs[0].tmux_name).await;
+    assert!(shell.shows(0, &["psc:\\"], AGENT_PATIENCE).await);
+    let mark = shell.mark();
+    type_in(
+        &drover,
+        shell.terminal,
+        "\"shell-\" + $PSVersionTable.PSVersion.Major + \"-\" + (Get-ExecutionPolicy)\r",
+    )
+    .await;
+    shell.settle().await;
+    shell.print("the shell of a tab", mark);
+    assert!(shell.has_no_administrator_level().await);
+    reached("the shell tab has no administrator level");
+    drover.terminal_close(shell.terminal).await.unwrap();
+
+    let mut failures = Vec::new();
+    for agent in &STARTED_AGENTS {
+        let tab = drover
+            .tab_create(machine, &session.name, agent.kind, None, 120, 40)
+            .await
+            .unwrap();
+        let mut screen = Screen::open(&drover, machine, &tab.tmux_name).await;
+        failures.extend(tried(&mut screen, agent).await);
+        drover.terminal_close(screen.terminal).await.unwrap();
+        drover.tab_kill(machine, &tab.tmux_name).await.unwrap();
+    }
+    drover.reset_connections().await;
+    assert!(failures.is_empty(), "{failures:?}");
+    println!("both agents drew their screen in a lowered session");
 }

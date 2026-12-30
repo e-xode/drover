@@ -11,205 +11,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows-2022:
-    runs-on: windows-2022
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: engine-windows-2022
-
-      - name: Lint the Windows engine
-        run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
-
-      - name: Test the Windows engine with the console of the system, each test program started outside cargo
-        shell: powershell
-        run: ./tests/windows/run-tests.ps1
-
-      - name: Fetch the pinned console package and check its digests and signatures
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'conpty')
-
-      - name: Test the Windows engine with the console of the package
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          $env:DROVER_TEST_CONPTY = Join-Path $env:RUNNER_TEMP 'conpty'
-          ./tests/windows/run-tests.ps1
-
-      - name: Refuse other users and lower integrity levels
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./tests/windows/foreign-peers.ps1
-
-  windows-2025:
+  lowered-agents:
+    name: agents in a lowered session over SSH, on Windows Server 2025 (proof branch only)
     runs-on: windows-2025
     timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: engine-windows-2025
-
-      - name: Lint the Windows engine
-        run: cargo clippy --locked -p drover-winsys -p drover-engine --all-targets -- -D warnings
-
-      - name: Test the Windows engine with the console of the system, each test program started outside cargo
-        shell: powershell
-        run: ./tests/windows/run-tests.ps1
-
-      - name: Fetch the pinned console package and check its digests and signatures
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'conpty')
-
-      - name: Test the Windows engine with the console of the package
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          $env:DROVER_TEST_CONPTY = Join-Path $env:RUNNER_TEMP 'conpty'
-          ./tests/windows/run-tests.ps1
-
-      - name: Refuse other users and lower integrity levels
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: ./tests/windows/foreign-peers.ps1
-
-  ssh-engine:
-    name: engine for the SSH test
-    runs-on: windows-2022
-    timeout-minutes: 30
-    outputs:
-      sha256: ${{ steps.build.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: engine-windows-ssh
-
-      - name: Build the session engine for Windows, then the same engine under an earlier version number
-        id: build
-        shell: bash
-        run: |
-          cargo build --locked --release -p drover-engine
-          git diff --exit-code -- Cargo.lock
-          mkdir -p ssh-test/engine ssh-test/older
-          cp target/release/drover-engine.exe ssh-test/engine/drover-engine-windows-x86_64.exe
-          (cd ssh-test/engine && sha256sum -- drover-engine-windows-x86_64.exe > drover-engine-windows-x86_64.exe.sha256 && cat drover-engine-windows-x86_64.exe.sha256)
-          echo "sha256=$(cut -d' ' -f1 ssh-test/engine/drover-engine-windows-x86_64.exe.sha256)" >> "$GITHUB_OUTPUT"
-          target/release/drover-engine.exe version
-          sed -i -E "/^\[workspace\.package\]/,/^\[profile/s/^version = \"[^\"]*\"/version = \"$OLDER\"/" Cargo.toml
-          sed -i -E "/^name = \"drover(-core|-engine|-winsys)?\"/{n;s/^version = \"[^\"]*\"/version = \"$OLDER\"/}" Cargo.lock
-          git diff --stat -- Cargo.toml Cargo.lock
-          cargo build --locked --release -p drover-engine
-          cp target/release/drover-engine.exe "ssh-test/older/drover-engine-$OLDER.exe"
-          target/release/drover-engine.exe version | grep -F "drover-engine $OLDER "
-          git checkout -- Cargo.toml Cargo.lock
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-          OLDER: 0.10.3
-
-      - name: Fetch the pinned console package and check its digests and signatures
-        shell: powershell
-        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:GITHUB_WORKSPACE 'ssh-test\engine')
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: drover-ssh-test-engine
-          path: ssh-test/*
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
-  ssh-linux-client:
-    name: Linux client for the SSH test
-    needs: ssh-engine
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: ssh-linux-client
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: drover-ssh-test-engine
-          path: ${{ runner.temp }}/ssh-test
-
-      - name: Build the test of the core as a static Linux program that carries both engines
-        run: ./scripts/build-windows-ssh-test.sh "$RUNNER_TEMP/linux-client"
-        env:
-          DROVER_WINDOWS_ENGINE_DIR: ${{ runner.temp }}/ssh-test/engine
-          DROVER_WINDOWS_ENGINE_SHA256: ${{ needs.ssh-engine.outputs.sha256 }}
-          DROVER_MIN_FREE_GB: '4'
-
-      - name: Export the root file system of the base image of the SSH test container, pinned by its digest
-        run: |
-          image="$(sed -n 's/^FROM //p' tests/sshd/Dockerfile)"
-          [[ "$image" =~ ^alpine:[0-9.]+@sha256:[0-9a-f]{64}$ ]] || { echo "the base image is not pinned by a digest: $image"; exit 1; }
-          docker pull -q "$image"
-          container="$(docker create "$image")"
-          docker export -o "$RUNNER_TEMP/linux-client/rootfs.tar" "$container"
-          docker rm "$container" > /dev/null
-          ls -l "$RUNNER_TEMP/linux-client"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: drover-ssh-test-linux-client
-          path: ${{ runner.temp }}/linux-client/*
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
-  ssh-from-linux:
-    name: SSH from a Linux client to Windows Server 2022
-    needs: [ssh-engine, ssh-linux-client]
-    runs-on: windows-2022
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: drover-ssh-test-engine
-          path: ${{ runner.temp }}/ssh-test
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: drover-ssh-test-linux-client
-          path: ${{ runner.temp }}/linux-client
-
-      - name: Open, leave and find again a session on this Windows, from a Linux system beside it
-        shell: powershell
-        run: |
-          ./tests/windows/ssh-test.ps1 -Test (Join-Path $env:RUNNER_TEMP 'linux-client\windows-ssh-test') `
-            -OlderEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\older\drover-engine-0.10.3.exe') `
-            -RootFileSystem (Join-Path $env:RUNNER_TEMP 'linux-client\rootfs.tar') `
-            -Engine (Join-Path $env:RUNNER_TEMP 'ssh-test\engine\drover-engine-windows-x86_64.exe') `
-            -Rounds 3
-
-  ssh-from-windows:
-    name: SSH from a Windows client to Windows Server 2025
-    needs: ssh-engine
-    runs-on: windows-2025
-    timeout-minutes: 75
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -218,13 +23,41 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ssh-from-windows
+          save-if: false
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: drover-ssh-test-engine
-          path: ${{ runner.temp }}/ssh-test
+      - name: Build the session engine for Windows
+        shell: bash
+        run: |
+          cargo build --locked --release -p drover-engine
+          git diff --exit-code -- Cargo.lock
+          mkdir -p "$RUNNER_TEMP/ssh-test/engine"
+          cp target/release/drover-engine.exe "$RUNNER_TEMP/ssh-test/engine/drover-engine-windows-x86_64.exe"
+          (cd "$RUNNER_TEMP/ssh-test/engine" && sha256sum -- drover-engine-windows-x86_64.exe > drover-engine-windows-x86_64.exe.sha256)
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
 
-      - name: Open, leave and find again a session on this Windows, from the same test built for Windows
+      - name: Fetch the pinned console package and check its digests and signatures
+        shell: powershell
+        run: ./scripts/fetch-conpty.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'ssh-test\engine')
+
+      - name: Install Claude Code and OpenCode from the npm packages of their publishers
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & npm.cmd install --global --no-fund --no-audit --loglevel=error '@anthropic-ai/claude-code' '@opencode/cli'
+          if ($LASTEXITCODE -ne 0) { throw "the agents were not installed: $LASTEXITCODE" }
+          $Prefix = "$(& npm.cmd prefix --global)".Trim().TrimEnd('\')
+          $Machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          if (@($Machine -split ';' | ForEach-Object { $_.TrimEnd('\') }) -notcontains $Prefix) {
+            Write-Host "$Prefix is added to the path of the machine"
+            [Environment]::SetEnvironmentVariable('Path', "$Machine;$Prefix", 'Machine')
+          }
+          & icacls.exe $Prefix /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+          Write-Host "npm prefix $Prefix"
+          Write-Host "Claude Code $(& (Join-Path $Prefix 'claude.cmd') --version)"
+          Write-Host "OpenCode $(& (Join-Path $Prefix 'opencode.cmd') --version)"
+
+      - name: Start the agents in tabs of a lowered session, over SSH, through the client of Drover
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -234,7 +67,9 @@ jobs:
           $Built = @($Messages | Where-Object { "$_".StartsWith('{') } | ForEach-Object { $_ | ConvertFrom-Json } |
             Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.executable })
           if ($Built.Count -ne 1) { throw 'expected one test program' }
-          ./tests/windows/ssh-test.ps1 -Test $Built[0].executable `
-            -OlderEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\older\drover-engine-0.10.3.exe') `
-            -Engine (Join-Path $env:RUNNER_TEMP 'ssh-test\engine\drover-engine-windows-x86_64.exe') `
-            -Rounds 3
+          $Newer = Join-Path $env:ProgramFiles 'PowerShell\7'
+          if (Test-Path -LiteralPath $Newer) {
+            Rename-Item -LiteralPath $Newer -NewName '7-aside'
+            Write-Host 'PowerShell 7 is set aside: the tabs run Windows PowerShell 5.1, as on a PC'
+          }
+          ./tests/windows/ssh-test.ps1 -Test $Built[0].executable -Agents

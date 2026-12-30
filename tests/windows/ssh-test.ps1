@@ -3,7 +3,8 @@ param(
   [string]$OlderEngine = '',
   [string]$RootFileSystem = '',
   [string]$Engine = '',
-  [int]$Rounds = 1
+  [int]$Rounds = 1,
+  [switch]$Agents
 )
 
 $ErrorActionPreference = 'Stop'
@@ -231,6 +232,10 @@ function Invoke-Test($Port, $User, $PcTab = '') {
   if ($OlderEngine -ne '') { $Variables['DROVER_TEST_WINDOWS_OLDER_ENGINE'] = $script:OlderPlaced }
   if ($PcTab -ne '') { $Variables['DROVER_TEST_WINDOWS_PC_TAB'] = $PcTab }
   $Only = @(if ($PcTab -ne '') { 'a_tab_opened_at_the_pc_is_used_over_ssh'; '--exact' })
+  if ($Agents) {
+    $Variables['DROVER_TEST_WINDOWS_AGENTS'] = '1'
+    $Only = @('agent_tabs_of_a_lowered_session_draw_their_first_screen', '--exact')
+  }
   if ($FromLinux) {
     $Pairs = @()
     foreach ($Name in $Variables.Keys) {
@@ -248,6 +253,10 @@ function Invoke-Test($Port, $User, $PcTab = '') {
   }
   if ($PcTab -ne '' -and $Exit -eq 0 -and "$Said" -notlike '*a tab opened at the PC was used over SSH*') {
     Write-Host 'the test of the tab of the PC ended well without having used it'
+    return 1
+  }
+  if ($Agents -and $Exit -eq 0 -and "$Said" -notlike '*both agents drew their screen in a lowered session*') {
+    Write-Host 'the test of the agents ended well without having run them'
     return 1
   }
   $Exit
@@ -571,7 +580,7 @@ try {
   $Failures = 0
   Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName = 'scp.exe'" -SourceIdentifier DroverScp
   Write-Host "scp.exe on the path of the system: $(@(where.exe scp.exe 2>$null) -join ', ')"
-  foreach ($Round in 1..$Rounds) {
+  foreach ($Round in @(if (-not $Agents) { 1..$Rounds })) {
     foreach ($Server in $Servers) {
       foreach ($Shell in $Shells) {
         foreach ($User in $Users) {
@@ -588,7 +597,10 @@ try {
   $UacChanged = $true
   $Administrator = $Users[0]
   $Admin = $Administrator.Name
-  foreach ($Server in $Servers) {
+  if ($Agents) {
+    Invoke-Case 'agents' $Servers[0] $Shells[0] $Administrator 'administrator, two levels'
+  }
+  foreach ($Server in @(if (-not $Agents) { $Servers })) {
     foreach ($Shell in $Shells) {
       Invoke-Case 'two levels' $Server $Shell $Administrator 'administrator, two levels'
     }
