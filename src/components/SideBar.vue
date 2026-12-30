@@ -454,6 +454,7 @@ function offlineLabel(machine) {
           <button class="machine__update" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
             {{ engineOf(machine.id)?.installing ? t('machines.engineUpdating') : t('machines.engineUpdate') }}
           </button>
+          <p v-if="fleet.windows[machine.id]" class="machine__hint muted">{{ t('machines.engineUpdateWindows') }}</p>
           <p v-if="engineOf(machine.id)?.error" class="machine__hint error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
         </template>
 

@@ -166,6 +166,7 @@
     "engineIntroLocal": "Drover now needs its session engine on this computer: it keeps your sessions running when you close Drover. It is one file in your user folder, without administrator rights, which runs only while sessions are open.",
     "engineUpdate": "Update the engine to keep sessions",
     "engineUpdating": "Updating…",
+    "engineUpdateWindows": "After the update, restart this PC: sessions opened there remotely will no longer have administrator rights.",
     "edit": "Edit {label}",
     "fix": "Fix the connection",
     "offline": "offline",

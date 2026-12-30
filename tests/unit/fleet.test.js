@@ -119,6 +119,16 @@ describe('fleet store', () => {
     expect(state.windows.m1).toBe(false)
   })
 
+  it('offers to update an older engine on a Windows machine until it is installed', async () => {
+    const { state, actions } = setup('?windows&outdated')
+    await actions.start()
+    await actions.refreshSessions('m5')
+    expect(state.windows.m5).toBe(true)
+    expect(state.status.m5.outdated).toBe(true)
+    await actions.installEngine('m5')
+    expect(state.status.m5.outdated).toBe(false)
+  })
+
   it('tells a Windows server from what it announces, and assumes nothing when it does not answer', async () => {
     const { actions } = setup()
     expect(await actions.announcesWindows('windows.example.test', 22)).toBe(true)
