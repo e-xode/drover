@@ -23,8 +23,9 @@ Close Drover, edit, start it again.
 
 - `language` is `auto`, `en` or `fr`. With the theme, it is what the application writes itself,
   from its settings window, while it runs.
-- `theme` is `night` (when the key is absent), `day`, `modernDark`, `modernLight`,
-  `solarizedLight` or `custom`; an unknown word means Night. `customTheme` holds the colours of
+- `theme` is `night` (when the key is absent), `day`, `ember`, `sage`, `paper` or `custom`; an
+  unknown word means Night. The earlier words `modernDark`, `modernLight` and `solarizedLight` are
+  read as `ember`, `sage` and `paper`. `customTheme` holds the colours of
   the custom theme: `base`, one of the five names above, then `ui` (15 colours) and `terminal`
   (21 colours, the names xterm.js uses), written in full by the settings window the first time
   « Custom » is chosen. A colour is `#rrggbb`, and `#rrggbbaa` for `overlay` only. One that is

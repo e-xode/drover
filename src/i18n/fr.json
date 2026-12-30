@@ -336,9 +336,9 @@
       "names": {
         "night": "Nuit",
         "day": "Jour",
-        "modernDark": "Moderne sombre",
-        "modernLight": "Moderne clair",
-        "solarizedLight": "Solarized clair",
+        "ember": "Braise",
+        "sage": "Sauge",
+        "paper": "Papier",
         "custom": "Personnalisé"
       },
       "hint": "Le choix s'applique tout de suite, au terminal comme au reste.",

@@ -336,9 +336,9 @@
       "names": {
         "night": "Night",
         "day": "Day",
-        "modernDark": "Modern dark",
-        "modernLight": "Modern light",
-        "solarizedLight": "Solarized light",
+        "ember": "Ember",
+        "sage": "Sage",
+        "paper": "Paper",
         "custom": "Custom"
       },
       "hint": "The choice applies at once, to the terminal as to the rest.",

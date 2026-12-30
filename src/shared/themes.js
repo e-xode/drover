@@ -1,14 +1,14 @@
 import day from '../../themes/day.json'
-import modernDark from '../../themes/modernDark.json'
-import modernLight from '../../themes/modernLight.json'
+import ember from '../../themes/ember.json'
 import night from '../../themes/night.json'
-import solarizedLight from '../../themes/solarizedLight.json'
+import paper from '../../themes/paper.json'
+import sage from '../../themes/sage.json'
 
 const INTERFACE_OF_TERMINAL = 5
 
 export const CUSTOM = 'custom'
 export const DEFAULT_THEME = 'night'
-export const SHIPPED = Object.freeze({ night, day, modernDark, modernLight, solarizedLight })
+export const SHIPPED = Object.freeze({ night, day, ember, sage, paper })
 export const SHIPPED_NAMES = Object.freeze(Object.keys(SHIPPED))
 export const THEME_NAMES = Object.freeze([...SHIPPED_NAMES, CUSTOM])
 export const UI_TOKENS = Object.freeze(Object.keys(night.ui))

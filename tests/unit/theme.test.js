@@ -28,6 +28,7 @@ const XTERM_DEFAULT_ANSI = [
   '#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf',
   '#555753', '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec'
 ]
+const NIGHT_LIFTED = { red: '#e26159', blue: '#5a8fe8', magenta: '#a878c8', brightBlack: '#747c8d', brightRed: '#f0776e' }
 const READABLE_TEXT = 4.5
 const READABLE_MARK = 3
 const INTERFACE_PAIRS = [
@@ -97,7 +98,7 @@ describe('the themes shipped with Drover', () => {
     expect(Object.keys(en.settings.theme.tokens)).toHaveLength(UI_TOKENS.length + TERMINAL_TOKENS.length)
   })
 
-  it('keep Night as Drover looked before themes', () => {
+  it('keep Night as Drover looked before themes, the colours hard to read lifted', () => {
     const night = shippedAppearance('night')
     expect(night.ui).toEqual({
       bg: '#0e1014', surface: '#15181e', surfaceRaised: '#1c2028', border: '#272c37', borderStrong: '#454d5e',
@@ -109,7 +110,10 @@ describe('the themes shipped with Drover', () => {
       background: '#0b0d11', foreground: '#e7e9ee', cursor: '#6ea8fe', cursorAccent: '#000000', selectionBackground: '#2b3b57',
       scrollbarSliderBackground: '#5d667a', scrollbarSliderHoverBackground: '#8d95a8', scrollbarSliderActiveBackground: '#8d95a8'
     })
-    expect(ANSI_TOKENS.map((token) => night.terminal[token])).toEqual(XTERM_DEFAULT_ANSI)
+    expect(ANSI_TOKENS.map((token) => night.terminal[token])).toEqual(
+      ANSI_TOKENS.map((token, place) => NIGHT_LIFTED[token] ?? XTERM_DEFAULT_ANSI[place])
+    )
+    expect(Object.keys(NIGHT_LIFTED).filter((token) => contrast(night.terminal[token], night.terminal.background) < READABLE_TEXT)).toEqual([])
     expect(terminalOptions(DEFAULT_SETTINGS.terminal, night).minimumContrastRatio).toBe(1)
   })
 
@@ -148,7 +152,7 @@ describe('the theme shown', () => {
     for (const theme of [undefined, null, 'sepia', 12, 'Day']) {
       expect(appearanceOf({ theme })).toEqual(shippedAppearance('night'))
     }
-    expect(appearanceOf({ theme: 'solarizedLight' }).scheme).toBe('light')
+    expect(appearanceOf({ theme: 'paper' }).scheme).toBe('light')
   })
 
   it('takes a custom value from its base when it is missing or badly written, and says which', () => {
@@ -189,9 +193,9 @@ describe('the theme shown', () => {
     const used = [...STYLES.matchAll(/^\$color-[a-z-]+: var\((--color-[a-z-]+)\);$/gm)].map((match) => match[1])
     expect(Object.keys(variables).sort()).toEqual(used.sort())
     expect(STYLES).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/)
-    expect(variables['--color-surface-raised']).toBe('#e9ecf1')
-    expect(variables['--color-terminal-bg']).toBe('#ffffff')
-    expect(variables['--color-overlay']).toBe('#1b1f2752')
+    expect(variables['--color-surface-raised']).toBe('#fafbfc')
+    expect(variables['--color-terminal-bg']).toBe('#f4f5f7')
+    expect(variables['--color-overlay']).toBe('#0d101566')
     const tampered = shippedAppearance('day')
     tampered.ui.bg = 'red; background: url(x)'
     expect(cssVariables(tampered)['--color-bg']).toBeUndefined()
@@ -206,9 +210,9 @@ describe('the theme shown', () => {
       scrollbarSliderHoverBackground: day.ui.scrollHover,
       scrollbarSliderActiveBackground: day.ui.scrollHover
     })
-    expect(options.minimumContrastRatio).toBe(4.5)
+    expect(options.minimumContrastRatio).toBe(7)
     expect(options.fontSize).toBe(13)
-    expect(swatchOf(day)).toEqual(['#f6f7f9', '#ffffff', '#1b1f27', '#2557c7', '#955400'])
+    expect(swatchOf(day)).toEqual(['#dfe2e8', '#f4f5f7', '#0d1015', '#1c4298', '#7c4600'])
   })
 })
 
@@ -217,7 +221,7 @@ describe('the theme between two starts', () => {
     const storage = memory()
     const applied = fakeRoot()
     applyAppearance(shippedAppearance('day'), applied, storage)
-    expect(applied.set['--color-bg']).toBe('#ffffff')
+    expect(applied.set['--color-bg']).toBe('#f4f5f7')
     expect(applied.style.colorScheme).toBe('light')
 
     const restored = fakeRoot()
@@ -256,7 +260,7 @@ describe('choosing a theme', () => {
 
   it('starts on the theme of the settings', async () => {
     expect((await started()).state.appearance).toEqual(shippedAppearance('night'))
-    expect((await started('theme=modernDark')).state.appearance.name).toBe('modernDark')
+    expect((await started('theme=ember')).state.appearance.name).toBe('ember')
     expect((await started('theme=sepia')).state.appearance.name).toBe('night')
   })
 
@@ -284,13 +288,13 @@ describe('choosing a theme', () => {
   })
 
   it('starts the custom theme from the theme in use when the window opened, not from the ones passed over', async () => {
-    const { state, actions } = await started('theme=modernLight')
-    await actions.chooseTheme('day', 'modernLight')
+    const { state, actions } = await started('theme=sage')
+    await actions.chooseTheme('day', 'sage')
     expect(state.settings.customTheme).toBeFalsy()
-    await actions.chooseTheme('solarizedLight', 'modernLight')
-    await actions.chooseTheme('custom', 'modernLight')
-    expect(state.appearance).toMatchObject({ name: 'custom', base: 'modernLight', ui: SHIPPED.modernLight.ui, terminal: SHIPPED.modernLight.terminal })
-    expect(state.settings.customTheme.base).toBe('modernLight')
+    await actions.chooseTheme('paper', 'sage')
+    await actions.chooseTheme('custom', 'sage')
+    expect(state.appearance).toMatchObject({ name: 'custom', base: 'sage', ui: SHIPPED.sage.ui, terminal: SHIPPED.sage.terminal })
+    expect(state.settings.customTheme.base).toBe('sage')
   })
 
   it('keeps the custom colours already made when Custom is reached again', async () => {
@@ -311,10 +315,10 @@ describe('choosing a theme', () => {
   })
 
   it('copies the theme shown the first time Custom is chosen, and keeps the custom values afterwards', async () => {
-    const { state, actions } = await started('theme=modernLight')
+    const { state, actions } = await started('theme=sage')
     await actions.chooseTheme('custom')
-    expect(state.appearance).toMatchObject({ name: 'custom', base: 'modernLight', ui: SHIPPED.modernLight.ui, terminal: SHIPPED.modernLight.terminal, ignored: [] })
-    expect(state.settings.customTheme.base).toBe('modernLight')
+    expect(state.appearance).toMatchObject({ name: 'custom', base: 'sage', ui: SHIPPED.sage.ui, terminal: SHIPPED.sage.terminal, ignored: [] })
+    expect(state.settings.customTheme.base).toBe('sage')
 
     const edited = customOf(state.appearance)
     edited.ui.accent = '#ff00aa'
