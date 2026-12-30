@@ -1762,6 +1762,10 @@ impl Engine {
     fn cut_off(&self) {
         let daemon = self.daemon();
         end(&[daemon]);
+        self.wait_until_cut_off();
+    }
+
+    fn wait_until_cut_off(&self) {
         wait_for("the daemon to be gone", || {
             let refused = UnixStream::connect(self.socket()).is_err();
             (self.daemons().is_empty() && refused).then_some(())
@@ -1850,9 +1854,7 @@ fn tabs_come_back_after_their_daemon_and_shells_are_gone() {
     let daemon = engine.daemon();
     let ended = Command::new("kill").arg(daemon.to_string()).status();
     assert!(ended.unwrap().success());
-    wait_for("the daemon to be gone", || {
-        engine.daemons().is_empty().then_some(())
-    });
+    engine.wait_until_cut_off();
     assert_eq!(engine.rows(), before);
     wait_for("the agents to be typed once more", || {
         (engine.typed() == expected).then_some(())
