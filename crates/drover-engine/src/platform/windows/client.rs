@@ -118,9 +118,12 @@ impl Daemons {
     }
 
     fn stop(&self) -> Result<String, Failure> {
-        let reply = match reach(&self.runtime).and_then(|pipe| exchange(pipe, &Request::Stop)) {
-            Err(Failure::Protocol | Failure::Io(_)) => Ok(String::new()),
-            reply => reply,
+        let reply = match reach(&self.runtime) {
+            Ok(pipe) => match exchange(pipe, &Request::Stop) {
+                Err(Failure::Protocol | Failure::Io(_)) => Ok(String::new()),
+                reply => reply,
+            },
+            Err(failure) => Err(failure),
         };
         if matches!(reply, Ok(_) | Err(Failure::NotRunning)) {
             self.runtime.kept().into_iter().for_each(kept::delete);
