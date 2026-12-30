@@ -1,4 +1,4 @@
-export function createPaneGrid({ terminal, fit, frame, remember }) {
+export function createPaneGrid({ terminal, fit, frame, remember, held = () => false }) {
   let told = null
   let order = null
 
@@ -21,10 +21,15 @@ export function createPaneGrid({ terminal, fit, frame, remember }) {
   return {
     current: () => ({ cols: terminal.cols, rows: terminal.rows }),
     fitVisible() {
-      fitFrame()
-      tell()
+      if (!held()) {
+        fitFrame()
+        tell()
+      }
     },
     fitShown() {
+      if (held()) {
+        return
+      }
       fitFrame()
       if (order) {
         send()

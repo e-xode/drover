@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createPaneGrid } from '../../src/panes/paneGrid'
 
-function setup({ fitted = { cols: 121, rows: 49 }, frame = { cols: 0, rows: 0 } } = {}) {
+function setup({ fitted = { cols: 121, rows: 49 }, frame = { cols: 0, rows: 0 }, held } = {}) {
   const terminal = {
     cols: 80,
     rows: 24,
@@ -19,6 +19,7 @@ function setup({ fitted = { cols: 121, rows: 49 }, frame = { cols: 0, rows: 0 } 
     terminal,
     fit,
     frame,
+    held,
     remember(cols, rows) {
       frame.cols = cols
       frame.rows = rows
@@ -110,6 +111,35 @@ describe('pane grid', () => {
     grid.attached(grid.current(), send)
     grid.detached()
     grid.fitShown()
+    expect(orders).toEqual([])
+  })
+
+  it('sends nothing while the column is dragged, then one size once it is let go', () => {
+    const drag = { on: false }
+    const { grid, fit, terminal, orders, send } = setup({ held: () => drag.on })
+    grid.fitVisible()
+    grid.attached(grid.current(), send)
+    drag.on = true
+    for (const cols of [116, 110, 104]) {
+      fit.size = { cols, rows: 49 }
+      grid.fitVisible()
+      grid.fitShown()
+    }
+    expect(orders).toEqual([])
+    expect(terminal.cols).toBe(121)
+    drag.on = false
+    grid.fitVisible()
+    grid.fitVisible()
+    expect(orders).toEqual(['104x49'])
+  })
+
+  it('sends nothing after a drag that ends on the same grid', () => {
+    const drag = { on: true }
+    const { grid, orders, send } = setup({ held: () => drag.on })
+    grid.attached({ cols: 121, rows: 49 }, send)
+    grid.fitVisible()
+    drag.on = false
+    grid.fitVisible()
     expect(orders).toEqual([])
   })
 })

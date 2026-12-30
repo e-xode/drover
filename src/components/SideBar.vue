@@ -285,6 +285,11 @@ function needsText(machine) {
   return t(machine.local && te(`${key}_local`) ? `${key}_local` : key)
 }
 
+function machineTitle(machine) {
+  const address = machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`
+  return [...new Set([machine.label, address])].join('\n')
+}
+
 function isUnsaved(machineId) {
   return Boolean(fleet.status[machineId]?.unsaved) && !isCollapsed(machineId)
 }
@@ -384,7 +389,7 @@ function offlineLabel(machine) {
             @submit="(label) => renameMachine(machine.id, label)"
             @cancel="renaming = null"
           />
-          <span v-else class="machine__title" :title="machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`" @pointerdown="drag.start" @dblclick="startRename(machine.id)">
+          <span v-else class="machine__title" :title="machineTitle(machine)" @pointerdown="drag.start" @dblclick="startRename(machine.id)">
             <span class="machine__label">{{ machine.label }}</span>
             <span v-if="isListed(machine.id) || isComingBack(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
             <span v-if="isQuiet(fleet, machine.id)" class="machine__quiet" role="img" :aria-label="t('notices.quiet')" :title="t('notices.quiet')"><AppIcon name="quiet" /></span>
@@ -512,7 +517,7 @@ function offlineLabel(machine) {
                   <span class="session__state">
                     <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" :finished="sessionFinished(fleet, machine.id, row.session)" />
                   </span>
-                  <span class="session__name">{{ row.session.label }}</span>
+                  <span class="session__name" :title="row.session.label">{{ row.session.label }}</span>
                   <span class="session__count" role="img" :aria-label="tabCount(row.session)" :title="tabCount(row.session)">{{ row.session.tabs.length }}</span>
                 </button>
                 <button class="button button--ghost button--icon session__aside session__delete" type="button" :title="deleteLabel(row)" :aria-label="deleteLabel(row)" @click="askToDelete(machine.id, row.session)">

@@ -1,0 +1,51 @@
+@use '../styles/variables' as *;
+
+.column-edge {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: $edge-grab;
+  margin-right: -$edge-grab;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+
+  &::before {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: $edge-line;
+    content: '';
+    transition: background $transition-fast;
+  }
+
+  &:hover::before {
+    background: $color-border-strong;
+  }
+
+  &:focus-visible {
+    outline: 0;
+
+    &::before {
+      background: $color-accent;
+    }
+  }
+
+  &--dragging::before,
+  &--dragging:hover::before {
+    background: $color-text-muted;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .column-edge::before {
+    transition: none;
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .column-edge {
+    display: none;
+  }
+}

@@ -211,6 +211,7 @@
     "tabMoved": "{tab}: position {position} of {count}",
     "moved": "{name}: position {position} of {count}",
     "menu": "Machines and sessions",
+    "columnWidth": "Width of the column",
     "menuWaiting": "Machines and sessions: {count} session waits for you | Machines and sessions: {count} sessions wait for you",
     "rename": "New name of the session",
     "renameTab": "New name of the tab",
