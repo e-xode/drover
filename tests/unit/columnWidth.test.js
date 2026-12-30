@@ -227,3 +227,16 @@ describe('resizing the column', () => {
     expect(column.style.width).toBe('280px')
   })
 })
+
+describe('a column that goes away during a drag', () => {
+  it('leaves the terminals free to fit again', () => {
+    let element = { style: { width: '' }, parentElement: { clientWidth: 1280 }, getBoundingClientRect: () => ({ width: 280 }) }
+    const resize = createColumnResize({ column: () => element, storage: null, settled: () => {}, schedule: () => 1, unschedule: () => {} })
+    resize.down({ clientX: 280 })
+    resize.move({ clientX: 320 })
+    expect(columnDragging.value).toBe(true)
+    element = null
+    resize.cancel()
+    expect(columnDragging.value).toBe(false)
+  })
+})

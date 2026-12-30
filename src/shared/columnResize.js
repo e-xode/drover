@@ -47,8 +47,12 @@ export function createColumnResize({ column, storage, settled, schedule = (job) 
   function cancel() {
     const ended = end()
     if (ended?.moved) {
-      column().style.width = ended.style
-      finish()
+      columnDragging.value = false
+      const element = column()
+      if (element) {
+        element.style.width = ended.style
+      }
+      settled()
     }
   }
 

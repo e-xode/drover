@@ -14,8 +14,9 @@ All notable changes to Drover are documented here. The format follows
   edge, from 240 to 480 pixels, the terminal always keeping at least 480. Double-click, or Enter
   with the edge focused, goes back to 280; the arrow keys move it by 8, Home and End go to the
   limits, Escape gives up a drag. The width is remembered on this device. The terminal is laid out
-  again once, when you let go. At its narrowest, « Add a machine » drops its plus sign. A phone
-  does not change.
+  again once, when you let go. At its narrowest, « Add a machine » drops its plus sign. A narrow
+  window, as a phone held upright, does not change; a phone held sideways or an Android tablet
+  gets the edge too.
 
 ### Changed
 
