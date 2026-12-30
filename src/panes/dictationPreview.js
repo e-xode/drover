@@ -1,8 +1,11 @@
 import { spaced } from '../shared/prompt'
 import { placeComposition } from './composition'
+import { PREVIEW_LINES, previewLines } from './previewLines'
 import { inputCursor } from './promptWatcher'
 
 export const REDRAW_PAUSE_MS = 100
+
+const PROBE_LENGTH = 32
 
 export function createDictationPreview(terminal, { screen }) {
   const helpers = terminal.element.querySelector('.xterm-helpers')
@@ -13,6 +16,7 @@ export function createDictationPreview(terminal, { screen }) {
   let stale = false
   let text = ''
   let placed = ''
+  let aligned = ''
 
   function set(name, value) {
     view.style.setProperty(`--preview-${name}`, `${value}px`)
@@ -34,6 +38,22 @@ export function createDictationPreview(terminal, { screen }) {
     return buffer.getLine(buffer.viewportY + row)?.getCell(column - 1)?.getChars() || ''
   }
 
+  function alignOnCells(cellWidth) {
+    const key = [terminal.options.fontFamily, terminal.options.fontSize, cellWidth].join('|')
+    if (key === aligned) {
+      return
+    }
+    const probe = terminal.element.ownerDocument.createElement('span')
+    probe.textContent = 'W'.repeat(PROBE_LENGTH)
+    set('spacing', 0)
+    view.replaceChildren(probe)
+    const advance = probe.getBoundingClientRect().width / PROBE_LENGTH
+    if (advance) {
+      set('spacing', cellWidth - advance)
+      aligned = key
+    }
+  }
+
   function show(spot, width, height) {
     const cell = { width: width / terminal.cols, height: height / terminal.rows }
     const shown = spaced(text, textBefore(spot))
@@ -45,21 +65,22 @@ export function createDictationPreview(terminal, { screen }) {
     if (!view) {
       create()
     }
-    view.textContent = shown
     view.style.fontFamily = terminal.options.fontFamily
     view.style.fontSize = `${terminal.options.fontSize}px`
     set('width', width)
-    set('room', height)
     set('row', cell.height)
     helpers.appendChild(view)
-    const heightWith = (indent) => {
-      set('indent', indent)
-      return Math.min(view.scrollHeight, height)
+    alignOnCells(cell.width)
+    const limit = Math.min(PREVIEW_LINES, terminal.rows)
+    let lines = []
+    const rowsWith = (used) => {
+      lines = previewLines(shown, { columns: terminal.cols, used, limit })
+      return lines.length
     }
-    const fitted = placeComposition({ left: spot.column * cell.width, top: spot.row * cell.height, screenHeight: height }, heightWith)
-    set('indent', fitted.indent)
-    set('top', fitted.top)
-    view.scrollTop = view.scrollHeight
+    const fitted = placeComposition({ left: spot.column, top: spot.row, screenHeight: terminal.rows }, rowsWith)
+    view.textContent = lines.join('\n')
+    set('indent', fitted.indent * cell.width)
+    set('top', fitted.top * cell.height)
   }
 
   function draw() {

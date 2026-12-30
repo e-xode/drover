@@ -18,6 +18,7 @@ All notable changes to Drover are documented here. The format follows
 - **Android: your words appear while you dictate.** With the mic of Drover, what the phone has
   understood so far is shown in grey where you type, and may change as you go on. It is only shown:
   the text is still pasted once, at the end, without Enter, and the back button leaves nothing.
+  It takes three lines at most: of a long text you see the end, behind « … ».
   Nothing is shown when the input is not on screen (history scrolled back, a menu or a question of
   an agent), nor with a speech service that gives no words before the end; the speech window of the
   phone is unchanged.

@@ -657,15 +657,17 @@ While the phone records, what it has understood so far is drawn in grey at the i
 of Drover's drawn over the program there. `Recording.kt` sends the finished segments followed by the
 current partial result, each time they change, on a channel that `dictation_start` receives; a
 speech service that gives no partial result sends nothing and no text is drawn.
-`src/panes/dictationPreview.js` draws it from the cursor, wrapped to the width of the terminal and
-placed like the text an on-screen keyboard composes (`placeComposition`), at most ten times a
-second; it listens to the drawings of the terminal only while it has text, and neither writes to the
-terminal nor changes its size. It draws nothing where the cursor is not at the input
-(`inputCursor`): history scrolled back, no prompt of Claude Code or OpenCode on screen or the cursor
-outside it, a full-screen program in a tab of the engine, the copy mode of `tmux`, a terminal that
-is not live, a tab that waits for an answer. A full-screen program in a tab of `tmux` cannot be told
-apart, and the text is drawn at its cursor. The words are kept in memory while the recording lasts,
-and are neither logged nor sent to the machine: the one paste at the end is unchanged.
+`src/panes/dictationPreview.js` draws it from the cursor, on the cells of the terminal, three lines
+at most: of a longer text only the end is drawn, behind « … » (`previewLines.js` wraps it, so that
+nothing is measured on each drawing); the whole text is pasted. It is placed like the text an
+on-screen keyboard composes (`placeComposition`), at most ten times a second; it listens to the
+drawings of the terminal only while it has text, and neither writes to the terminal nor changes its
+size. It draws nothing where the cursor is not at the input (`inputCursor`): history scrolled back,
+no prompt of Claude Code or OpenCode on screen or the cursor outside it, a full-screen program in a
+tab of the engine, the copy mode of `tmux`, a terminal that is not live, a tab that waits for an
+answer. A full-screen program in a tab of `tmux` cannot be told apart, and the text is drawn at its
+cursor. The words are kept in memory while the recording lasts, and are neither logged nor sent to
+the machine: the one paste at the end is unchanged.
 
 On Android the recording is made inside Drover (`src/backend/dictation.js`,
 `src-tauri/android/Recording.kt`): the phone's `SpeechRecognizer` listens, started again after a

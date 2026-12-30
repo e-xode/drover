@@ -2,8 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDictationPreview, REDRAW_PAUSE_MS } from '../../src/panes/dictationPreview'
 
 const CELL = { width: 8, height: 16 }
+const ADVANCE = 7.5
 
-function setup({ cursorX = 2, lines = ['$ '], context = { kind: 'bash', engine: false } } = {}) {
+const WORDS = Array.from({ length: 60 }, (_, index) => `word${index}`).join(' ')
+
+function probe() {
+  const span = {
+    textContent: '',
+    getBoundingClientRect: () => ({ width: span.textContent.length * ADVANCE })
+  }
+  return span
+}
+
+function setup({ cursorX = 2, rows = 10, lines = ['$ '], context = { kind: 'bash', engine: false } } = {}) {
   const shown = []
   const listeners = []
   const written = []
@@ -11,7 +22,7 @@ function setup({ cursorX = 2, lines = ['$ '], context = { kind: 'bash', engine: 
     const variables = {}
     const view = {
       variables,
-      scrollHeight: CELL.height,
+      replaceChildren: () => {},
       style: { setProperty: (name, value) => (variables[name] = value) },
       setAttribute: () => {},
       remove: () => shown.splice(0),
@@ -24,7 +35,7 @@ function setup({ cursorX = 2, lines = ['$ '], context = { kind: 'bash', engine: 
   }
   const parts = {
     '.xterm-helpers': { appendChild: (view) => shown.splice(0, 1, view) },
-    '.xterm-screen': { clientWidth: 40 * CELL.width, clientHeight: 10 * CELL.height }
+    '.xterm-screen': { clientWidth: 40 * CELL.width, clientHeight: rows * CELL.height }
   }
   const buffer = {
     type: 'normal',
@@ -39,9 +50,9 @@ function setup({ cursorX = 2, lines = ['$ '], context = { kind: 'bash', engine: 
   }
   const terminal = {
     cols: 40,
-    rows: 10,
+    rows,
     options: { fontFamily: 'monospace', fontSize: 13 },
-    element: { querySelector: (selector) => parts[selector], ownerDocument: { createElement: node } },
+    element: { querySelector: (selector) => parts[selector], ownerDocument: { createElement: (name) => (name === 'span' ? probe() : node()) } },
     buffer: { active: buffer },
     onRender: (listener) => {
       listeners.push(listener)
@@ -97,6 +108,63 @@ describe('the words drawn at the input while they are spoken', () => {
     render()
     pass()
     expect(written).toEqual(['run'])
+  })
+
+  it('are set on the cells of the terminal', () => {
+    const { preview, view } = setup()
+    preview.show('run')
+    expect(view().variables['--preview-spacing']).toBe('0.5px')
+  })
+
+  it('wrap between words, without a mark while they hold on three lines', () => {
+    const { preview, view } = setup()
+    preview.show(WORDS.slice(0, 90))
+    const drawn = view().text.split('\n')
+    expect(drawn).toHaveLength(3)
+    expect(drawn.join('')).toBe(WORDS.slice(0, 90))
+    expect(drawn[0].trimEnd().length).toBeLessThanOrEqual(38)
+    expect(drawn.slice(1).every((line) => line.trimEnd().length <= 40)).toBe(true)
+  })
+
+  it('keep only their end on three lines when they are long, behind a mark', () => {
+    const { preview, view, pass } = setup()
+    preview.show(WORDS)
+    const drawn = view().text.split('\n')
+    expect(drawn).toHaveLength(3)
+    expect(drawn[0].startsWith('… word')).toBe(true)
+    expect(drawn[2].endsWith('word59')).toBe(true)
+    expect(WORDS.endsWith(drawn.join('').slice(2))).toBe(true)
+    expect(drawn[0].trimEnd().length).toBeLessThanOrEqual(38)
+    expect(view().variables).toMatchObject({ '--preview-indent': '16px', '--preview-top': '0px' })
+    preview.show(`${WORDS} and the last one`)
+    pass()
+    expect(view().text.endsWith('and the last one')).toBe(true)
+    expect(view().text.split('\n')).toHaveLength(3)
+  })
+
+  it('end at the bottom of the screen, on three lines, from its left edge', () => {
+    const { preview, buffer, view } = setup()
+    buffer.cursorY = 9
+    preview.show(WORDS)
+    expect(view().text.split('\n')).toHaveLength(3)
+    expect(view().variables).toMatchObject({ '--preview-indent': '0px', '--preview-top': '112px' })
+  })
+
+  it('take fewer lines on a screen that holds fewer', () => {
+    const { preview, view } = setup({ rows: 2 })
+    preview.show(WORDS)
+    const drawn = view().text.split('\n')
+    expect(drawn).toHaveLength(2)
+    expect(drawn[1].endsWith('word59')).toBe(true)
+  })
+
+  it('cut a word longer than a line, and count two cells for a wide character', () => {
+    const { preview, view, pass } = setup({ cursorX: 0, lines: [''] })
+    preview.show('a'.repeat(50))
+    expect(view().text).toBe(`${'a'.repeat(40)}\n${'a'.repeat(10)}`)
+    preview.show('語'.repeat(25))
+    pass()
+    expect(view().text).toBe(`${'語'.repeat(20)}\n${'語'.repeat(5)}`)
   })
 
   it('leave no timer at rest, and none, nor a listener, once cleared', () => {

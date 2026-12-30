@@ -21,13 +21,12 @@
       top: var(--preview-top);
       left: 0;
       width: var(--preview-width);
-      max-height: var(--preview-room);
       overflow: hidden;
       background: $color-terminal-bg;
       color: $color-text-muted;
       line-height: var(--preview-row);
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
+      letter-spacing: var(--preview-spacing);
+      white-space: pre;
       text-indent: var(--preview-indent);
       pointer-events: none;
       clip-path: polygon(
