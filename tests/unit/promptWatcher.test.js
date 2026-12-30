@@ -121,6 +121,23 @@ describe('what the input of an agent holds', () => {
     expect(state(OPENCODE_SESSION.map((row, index) => (index === 7 ? '  ┃  run the tests' : row)), { kind: 'opencode' })).toBe('text')
   })
 
+  it('counts the shell mode of both agents as not empty', () => {
+    expect(state(claude(`!${NBSP}`))).toBe('text')
+    expect(state(OPENCODE_HOME.map((row, index) => (index === 2 ? '  ┃  Run a command… "ls -la"' : row)), { kind: 'opencode' })).toBe('text')
+    expect(state(OPENCODE_SESSION.map((row, index) => (index === 9 ? '  ┃  Shell' : row)), { kind: 'opencode' })).toBe('text')
+  })
+
+  it('does not take typed words for a placeholder of OpenCode', () => {
+    const typed = (words) => OPENCODE_SESSION.map((row, index) => (index === 7 ? `  ┃  ${words}` : row))
+    expect(state(typed('Ask anything about the build'), { kind: 'opencode' })).toBe('text')
+    expect(state(typed('Run a command for me'), { kind: 'opencode' })).toBe('text')
+    const whole = fakeTerminal(typed('Ask anything…'))
+    Object.assign(whole.buffer, { cursorY: 7, cursorX: 18 })
+    expect(inputState(whole.terminal, { kind: 'opencode', engine: true, drawn: true })).toBe('text')
+    Object.assign(whole.buffer, { cursorX: 5 })
+    expect(inputState(whole.terminal, { kind: 'opencode', engine: true, drawn: true })).toBe('empty')
+  })
+
   it('says nothing of a prompt that is not on screen', () => {
     expect(state(CLAUDE_MENU)).toBe('hidden')
     expect(state(claude('❯ '), { drawn: false })).toBe('hidden')

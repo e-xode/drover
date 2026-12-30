@@ -104,11 +104,12 @@ recognise your keyword, with a detector that runs on the phone (Vosk and its Fre
 by the application). That sound stays in memory, and is neither kept nor sent. After the keyword,
 the phone's speech service listens, as for a dictation, and the rules above apply to it. After a few
 seconds of silence Drover sends the words to the agent of that tab and presses Enter by itself,
-unless you end with « annule »; it sends nothing while the agent waits for an answer or when its
-state cannot be read. It only sends words said after that keyword: it does not listen while the
-agent's input already holds text or the tab keeps a dictation it did not make, its own words that
-were not pasted are dropped at the next keyword, and words cut by an error of the speech service or
-by leaving Drover are dropped. Drover does not recognise your voice: anyone near the phone who says
+unless you end with « annule »; it sends nothing while the agent waits for an answer, when its
+state cannot be read or when its input is in shell mode. It only sends words said after that
+keyword: it does not listen while the agent's input already holds text or the tab keeps a dictation
+it did not make, its own words that were not pasted are dropped at the next keyword, and words cut
+by an error of the speech service or by leaving Drover are dropped. A recording in which nothing is
+recognised ends after a minute. Drover does not recognise your voice: anyone near the phone who says
 the keyword can send words to that agent. The mode stops when you leave Drover, or after 30 minutes
 without the keyword.
 
@@ -285,11 +286,12 @@ téléphone (Vosk et son modèle français, embarqués dans l'application). Ce s
 n'est ni gardé ni envoyé. Après le mot-clé, le service vocal du téléphone écoute, comme pour une
 dictée, et les règles ci-dessus s'y appliquent. Après quelques secondes de silence, Drover envoie les
 mots à l'agent de cet onglet et appuie de lui-même sur Entrée, sauf si vous terminez par « annule » ;
-il n'envoie rien tant que l'agent attend une réponse ou quand son état ne peut pas être lu. Il
-n'envoie que les mots dits après ce mot-clé : il n'écoute pas tant que la zone de saisie de l'agent
-contient déjà du texte ou que l'onglet garde une dictée qu'il n'a pas faite, ses propres mots non
-collés sont abandonnés au mot-clé suivant, et les mots coupés par une erreur du service vocal ou
-parce que vous quittez Drover sont abandonnés. Drover ne reconnaît pas votre voix : toute personne
+il n'envoie rien tant que l'agent attend une réponse, quand son état ne peut pas être lu ou quand sa
+saisie est en mode shell. Il n'envoie que les mots dits après ce mot-clé : il n'écoute pas tant que
+la zone de saisie de l'agent contient déjà du texte ou que l'onglet garde une dictée qu'il n'a pas
+faite, ses propres mots non collés sont abandonnés au mot-clé suivant, et les mots coupés par une
+erreur du service vocal ou parce que vous quittez Drover sont abandonnés. Un enregistrement où rien
+n'est reconnu s'arrête au bout d'une minute. Drover ne reconnaît pas votre voix : toute personne
 près du téléphone qui dit le mot-clé peut envoyer des mots à cet agent. Le mode s'arrête quand vous
 quittez Drover, ou après 30 minutes sans le mot-clé.
 

@@ -315,7 +315,8 @@
       "prompt": "Dictée gardée : l’invite de l’agent n’est pas à l’écran.",
       "screen": "Dictée gardée : le terminal montre un programme en plein écran ou son historique.",
       "agent": "Dictée gardée : elle était pour un agent qui n’est plus dans cet onglet.",
-      "typed": "Dictée gardée : la zone de saisie de l’agent contient déjà du texte."
+      "typed": "Dictée gardée : la zone de saisie de l’agent contient déjà du texte.",
+      "unsent": "Dictée gardée : elle n’a pas été envoyée."
     }
   },
   "handsFree": {

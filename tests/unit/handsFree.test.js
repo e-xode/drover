@@ -1,6 +1,7 @@
 import { effectScope, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
+import { within } from '../../src/shared/within'
 import { useDictation } from '../../src/shared/useDictation'
 import { IDLE_MS, SEND_WAIT_MS, useHandsFree } from '../../src/shared/useHandsFree'
 import { useSend } from '../../src/shared/useSend'
@@ -88,7 +89,7 @@ function setup({ lateReady = false, lateRecording = false } = {}) {
         halt: async () => {},
         drop: async () => live && spoken.at(-1)(null),
         shown: () => onScreen.value,
-        readHold: (name) => holds.deliver(name),
+        readHold: (name, wait) => holds.deliver(name, wait),
         reports: () => false,
         panes: () => panes.value,
         scope: () => session.name,
@@ -97,7 +98,7 @@ function setup({ lateReady = false, lateRecording = false } = {}) {
         status: () => listing.value,
         report
       })
-      const { submit } = useSend({ readHold: (name) => holds.send(name), reports: () => false, panes: () => panes.value, shown: () => (dictation.listening.value ? '' : onScreen.value), report })
+      const { submit } = useSend({ readHold: (name, wait) => holds.send(name, wait), reports: () => false, panes: () => panes.value, shown: () => (dictation.listening.value ? '' : onScreen.value), report })
       const handsFree = useHandsFree({
         watchKeyword: (keyword, { ready }) => {
           const watcher = { keyword }
@@ -116,6 +117,7 @@ function setup({ lateReady = false, lateRecording = false } = {}) {
         play: async (name) => events.push(['play', name]),
         rest: async () => events.push(['rest']),
         discard: dictation.discard,
+        abandon: dictation.abandon,
         typed: dictation.hasTyped,
         listen: dictation.listen,
         cancel: dictation.cancel,
@@ -234,23 +236,17 @@ describe('hands-free on a tab', () => {
     expect(draftOf(ID)).toBe('run the tests')
   })
 
-  it('does not press Enter for an older text before the new one is pasted', async () => {
+  it('presses no Enter for an older text when the new one is not pasted', async () => {
     const run = setup()
     const pane = run.panes.value['tab-1']
     pane.sendable = true
-    const insert = pane.insert
     pane.insert = () => false
     run.handsFree.start('tab-1')
     await flush()
     await run.hear()
     await run.say('and the lint')
-    expect(run.enters()).toBe(0)
-    pane.insert = insert
-    pane.pasteBlocked = 'later'
-    await flush()
-    pane.pasteBlocked = ''
-    await flush()
-    expect(run.events.filter(([name]) => name === 'insert' || name === 'enter')).toEqual([['insert', 'and the lint'], ['enter']])
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect([run.enters(), run.played().at(-1)]).toEqual([0, 'unsent'])
   })
 
   it('pauses while another tab or a dialog is in front, and comes back', async () => {
@@ -373,7 +369,7 @@ describe('turning hands-free off while it sends', () => {
     run.handsFree.end()
     state.release()
     await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
-    expect(run.enters()).toBe(0)
+    expect([run.inserts(), run.enters(), run.dictation.keptFor('tab-1')]).toEqual([[], 0, 'unsent'])
   })
 
   it('presses no Enter when Drover is left while the paste is not yet seen', async () => {
@@ -462,13 +458,14 @@ describe('what an Enter of hands-free may send', () => {
 
   it('sends nothing older when the words are discarded while they wait', async () => {
     const run = await dictating()
-    const pane = run.panes.value['tab-1']
-    pane.sendable = true
-    pane.insert = () => false
+    run.panes.value['tab-1'].sendable = true
+    const state = held()
+    run.holds.deliver = state.read
     await run.say('run the tests')
     run.dictation.discard('tab-1')
+    state.release()
     await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
-    expect([run.enters(), run.played()]).toEqual([0, ['heard', 'cancelled']])
+    expect([run.inserts(), run.enters(), run.played()]).toEqual([[], 0, ['heard', 'cancelled']])
   })
 
   it('neither pastes nor sends when the state of the agent cannot be read', async () => {
@@ -542,5 +539,67 @@ describe('the sound output of hands-free', () => {
     other.handsFree.start('tab-2')
     await flush()
     expect(run.rests()).toBe(0)
+  })
+})
+
+const readIn = (ms) => (name, wait = 3000) => within(new Promise((resolve) => setTimeout(() => resolve(''), ms)), wait, 'unread')
+
+describe('a state that takes long to read', () => {
+  it('is waited for before the words are pasted and before Enter', async () => {
+    const run = await dictating()
+    run.holds.deliver = readIn(5000)
+    run.holds.send = readIn(5000)
+    await run.say('run the tests')
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS * 2)
+    expect([run.inserts(), run.enters(), run.played().at(-1)]).toEqual([['run the tests'], 1, 'sent'])
+  })
+
+  it('never brings the words of a refused turn into the input later', async () => {
+    const run = await dictating()
+    run.holds.deliver = readIn(60000)
+    await run.say('run the tests')
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect([run.played().at(-1), run.dictation.keptFor('tab-1')]).toEqual(['unsent', 'unread'])
+    run.holds.deliver = async () => ''
+    run.listing.value = { state: 'ok' }
+    await flush()
+    expect([run.inserts(), draftOf(ID)]).toEqual([[], 'run the tests'])
+    await run.hear()
+    expect(run.spoken).toHaveLength(2)
+  })
+})
+
+describe('words that cannot be pasted', () => {
+  it.each([
+    ['the prompt has left the screen', (pane) => (pane.typedAlready = 'hidden')],
+    ['the pane does not take them', (pane) => (pane.insert = () => false)]
+  ])('end the turn at once with a notice when %s', async (_, hide) => {
+    const run = await dictating()
+    const pane = run.panes.value['tab-1']
+    const insert = pane.insert
+    hide(pane)
+    await run.say('run the tests')
+    expect([run.played().at(-1), run.dictation.keptFor('tab-1'), run.reports.at(-1)]).toEqual(['unsent', 'prompt', 'handsFree.unsentKept'])
+    pane.typedAlready = ''
+    pane.insert = insert
+    pane.pasteBlocked = 'prompt'
+    await flush()
+    pane.pasteBlocked = ''
+    await flush()
+    expect(run.inserts()).toEqual([])
+  })
+
+  it('include those that would start a shell command', async () => {
+    const run = await dictating()
+    await run.say('! rm the build folder')
+    expect([run.inserts(), run.enters(), run.played().at(-1), run.dictation.keptFor('tab-1')]).toEqual([[], 0, 'unsent', 'unsent'])
+  })
+
+  it('are dropped when the mode is turned off as the recording ends', async () => {
+    const run = await dictating()
+    run.dictation.stop()
+    run.handsFree.end()
+    await run.say('run the tests')
+    expect([run.inserts(), draftOf(ID)]).toEqual([[], ''])
   })
 })

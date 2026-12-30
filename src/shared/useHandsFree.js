@@ -1,18 +1,19 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { errorKey } from './errors'
+import { SEND_WAIT_MS } from './holdRead'
 import { draftOf } from './prompt'
 import { offersSend } from './promptControl'
 import { until } from './until'
 
+export { SEND_WAIT_MS }
 export const IDLE_MS = 30 * 60 * 1000
-export const SEND_WAIT_MS = 8000
 export const MOST_FAILURES = 2
-const BLOCKING = ['waiting', 'agent', 'terminal', 'prompt', 'screen', 'unread', 'typed']
+const BLOCKING = ['waiting', 'agent', 'terminal', 'prompt', 'screen', 'unread', 'typed', 'unsent']
 const HEARING = ['waiting', 'dictating', 'sending']
 const owner = shallowRef(null)
 let watching = null
 
-export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, listen, cancel, submit, discard, typed, panes, shown, idOf, kindOf, waits, keptFor, report }) {
+export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, listen, cancel, submit, discard, abandon, typed, panes, shown, idOf, kindOf, waits, keptFor, report }) {
   const self = Symbol('hands-free')
   const target = shallowRef(null)
   const phase = ref('off')
@@ -39,6 +40,9 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
       return
     }
     const dictating = phase.value === 'dictating'
+    if (phase.value === 'sending') {
+      abandon(target.value.tmuxName)
+    }
     target.value = null
     phase.value = 'off'
     round.value += 1
@@ -168,6 +172,7 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
       own.set(id, draftOf(id))
     }
     if (!current()) {
+      abandon(tmuxName)
       return
     }
     if (outcome === 'failed') {
@@ -186,6 +191,9 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
     }
     phase.value = 'sending'
     const sent = await send(tmuxName, current)
+    if (!sent) {
+      abandon(tmuxName)
+    }
     if (!current()) {
       return
     }
@@ -217,7 +225,7 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
     if (left() || !panes()[tmuxName]?.sendable) {
       return false
     }
-    return submit(tmuxName, { still: () => !left(), known: true })
+    return submit(tmuxName, { still: () => !left(), known: true, wait: SEND_WAIT_MS })
   }
 
   function onVisibility() {

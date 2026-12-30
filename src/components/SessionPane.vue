@@ -227,6 +227,7 @@ const {
   keptFor,
   discard,
   delivers,
+  abandon,
   hasTyped
 } = useDictation({
   dictate: (events, options) => backend.dictate(spokenLanguage(fleet.dictationLanguage, fleet.settings.language), events, options),
@@ -267,6 +268,7 @@ const handsFree = useHandsFree({
   cancel: cancelDictation,
   submit,
   discard,
+  abandon,
   typed: hasTyped,
   panes: () => panes.value,
   shown: shownTab,

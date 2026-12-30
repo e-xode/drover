@@ -3,16 +3,16 @@ import { ref } from 'vue'
 export function useSend({ readHold, reports, panes, shown, report }) {
   const sending = ref(false)
 
-  async function read(tmuxName) {
+  async function read(tmuxName, wait) {
     try {
-      return await readHold(tmuxName)
+      return await readHold(tmuxName, wait)
     } catch (err) {
       console.error(err)
       return 'unread'
     }
   }
 
-  async function submit(tmuxName, { still = () => true, known = false } = {}) {
+  async function submit(tmuxName, { still = () => true, known = false, wait } = {}) {
     const asked = shown()
     if (sending.value || !asked) {
       return false
@@ -20,7 +20,7 @@ export function useSend({ readHold, reports, panes, shown, report }) {
     sending.value = true
     report('')
     const reported = reports(tmuxName)
-    const held = await read(tmuxName)
+    const held = await read(tmuxName, wait)
     sending.value = false
     if (held === 'waiting' || shown() !== asked || !still()) {
       return false

@@ -315,7 +315,8 @@
       "prompt": "Dictation kept: the agent’s prompt is not on screen.",
       "screen": "Dictation kept: the terminal shows a full-screen program or its history.",
       "agent": "Dictation kept: it was for an agent that is no longer in this tab.",
-      "typed": "Dictation kept: the agent’s input already holds text."
+      "typed": "Dictation kept: the agent’s input already holds text.",
+      "unsent": "Dictation kept: it was not sent."
     }
   },
   "handsFree": {

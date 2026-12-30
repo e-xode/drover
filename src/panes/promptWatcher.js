@@ -87,7 +87,9 @@ export function inputCursor(terminal, { kind, engine }) {
   return { row: buffer.cursorY, column: Math.min(buffer.cursorX, terminal.cols - 1) }
 }
 
-const PLACEHOLDERS = /^(Ask anything|Run a command)/
+const PLACEHOLDER = /^Ask anything(…|\.{3})( ".*)?$/
+const CLAUDE_SHELL = /^!/
+const OPENCODE_SHELL = /┃\s+Shell\b/
 
 function typedIn(terminal, row) {
   const buffer = terminal.buffer.active
@@ -110,18 +112,30 @@ function holdsText(terminal, { first, last }) {
   return false
 }
 
-function boxedText(rows, { first, last }) {
-  const inside = rows
-    .slice(first, last + 1)
-    .map((row) => row.slice(row.indexOf('┃') + 1).trim())
-    .filter(Boolean)
-    .join(' ')
-  return inside !== '' && !PLACEHOLDERS.test(inside)
+function cursorPast(terminal, row, column) {
+  const buffer = terminal.buffer.active
+  return buffer.cursorY === row && buffer.cursorX > column
+}
+
+function boxedText(terminal, rows, { first, last }) {
+  const inside = []
+  for (let row = first; row <= last; row += 1) {
+    const column = rows[row].indexOf('┃') + 1
+    const text = rows[row].slice(column).trim()
+    if (text) {
+      inside.push({ row, start: rows[row].indexOf(text, column), text })
+    }
+  }
+  if (!inside.length) {
+    return false
+  }
+  const [opening] = inside
+  return !PLACEHOLDER.test(inside.map((line) => line.text).join(' ')) || cursorPast(terminal, opening.row, opening.start)
 }
 
 const HOLDS = {
-  claude: (terminal, rows, box) => holdsText(terminal, box),
-  opencode: (terminal, rows, box) => boxedText(rows, box)
+  claude: (terminal, rows, box) => CLAUDE_SHELL.test(rows[box.first]) || holdsText(terminal, box),
+  opencode: (terminal, rows, box) => OPENCODE_SHELL.test(rows[box.last + 1]) || boxedText(terminal, rows, box)
 }
 
 export function inputState(terminal, screen) {

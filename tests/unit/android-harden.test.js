@@ -201,13 +201,27 @@ describe('the dictation plugin', () => {
     expect(recording).toContain('private val handsFree = quietMs > 0L')
     expect(recording).toContain('if (begun && !handsFree) stop() else cancel()')
     expect(recording).toContain('if (handsFree && heardWords()) return settle(true)')
-    expect(recording).toContain('clock.postDelayed({ if (handsFree) settle(true) else stop() }, LONGEST_MS)')
-    expect(recording).toContain('if (failed && handsFree) return finish(Ending.FAILED, "")')
+    expect(recording).toContain('clock.postDelayed({ if (handsFree) finish(Ending.FAILED, "") else stop() }, LONGEST_MS)')
+    expect(recording).toContain('if (failed && handsFree && cutShort()) return finish(Ending.FAILED, "")')
+  })
+
+  it('keeps the final words of a hands-free recording when the service fails between two sentences', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(recording).toContain('private fun cutShort(): Boolean = unfinished || partial.isNotBlank() || said.isEmpty()')
+    expect(recording).toMatch(/private fun keep\(text: String\) \{[^}]*unfinished = false/)
+    expect(recording).toMatch(/if \(!segmented\) keep\(heard\)\s*unfinished = false/)
+    expect(recording.split('unfinished = true')).toHaveLength(3)
+  })
+
+  it('ends a hands-free recording where nothing is recognised for a minute', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    expect(recording).toContain('private const val NOTHING_SAID_MS = 60_000L')
+    expect(recording).toContain('if (handsFree) clock.postDelayed({ if (!heardWords()) settle(false) }, NOTHING_SAID_MS)')
   })
 
   it('does not count down on a speaker whose speech service gives no partial results', () => {
     const recording = read('src-tauri/android/Recording.kt')
-    expect(recording).toMatch(/spoke = true\s*begin\(\)\s*clock\.removeCallbacks\(quiet\)/)
+    expect(recording).toMatch(/spoke = true\s*unfinished = true\s*begin\(\)\s*clock\.removeCallbacks\(quiet\)/)
     expect(recording).toContain('Runnable { if (spoke || said.isNotEmpty()) stop() else settle(false) }')
     expect(recording).toContain('if (current) awaitQuiet(if (partials) quietMs else NO_SPEECH_MS)')
   })
