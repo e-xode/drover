@@ -504,7 +504,7 @@
     "bad_passphrase": "Wrong passphrase.",
     "passphrase_too_short": "The passphrase needs at least 8 characters.",
     "key_store": "The key could not be stored or read.",
-    "invalid_name": "Use lowercase letters, digits and dashes, starting with a letter or a digit (32 characters at most).",
+    "invalid_name": "This name is too long or holds a character that cannot be used. Capitals, spaces, dots and accents take more room.",
     "invalid_input": "One of the fields is not valid.",
     "machine_not_found": "This machine is no longer registered.",
     "unreachable": "The machine cannot be reached.",

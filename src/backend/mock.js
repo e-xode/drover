@@ -1,5 +1,5 @@
 import { textToBytes } from '../shared/bytes'
-import { isValidSessionName } from '../shared/names'
+import { suggestSessionName } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 import { appearanceOf, customOf, customProblem, shippedAppearance } from '../shared/theme'
@@ -15,11 +15,22 @@ const CANDIDATES = [
   { name: 'id_rsa', path: '/home/dev/.ssh/id_rsa', encrypted: true }
 ]
 const FINGERPRINT = 'SHA256:PreviewPreviewPreviewPreviewPreviewPreview0'
+const TYPED_NAME = /^[^|\p{Cc}]{1,32}$/u
 const CHECK_COMMAND = 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
 const WINDOWS_CHECK_COMMAND = 'ssh-keygen -lf C:\\ProgramData\\ssh\\ssh_host_ed25519_key.pub'
 
 function fail(code, message) {
   return Promise.reject({ code, message: message || code })
+}
+
+function freeName(base, others) {
+  const stem = base || 'session'
+  const taken = new Set(others.map((item) => item.name))
+  let name = stem
+  for (let number = 2; taken.has(name); number += 1) {
+    name = `${stem.slice(0, 29)}-${number}`
+  }
+  return name
 }
 
 export function tab(session, kind, index, idleSeconds, directory = '/home/dev', engine = true) {
@@ -779,20 +790,23 @@ export function createMockBackend(search, world = {}) {
       machine.label = label
       return { ...machine }
     },
-    async sessionRename(machineId, session, name) {
-      if (!isValidSessionName(name)) {
+    async sessionRename(machineId, session, text) {
+      if (!TYPED_NAME.test(text)) {
         return fail('invalid_name')
       }
       if (hidesSessions(machineId)) {
         return fail(hidesSessions(machineId))
       }
-      if (sessions[machineId].some((item) => item.name === name)) {
+      const others = sessions[machineId].filter((item) => item.name !== session)
+      if (others.some((item) => item.label === text)) {
         return fail('session_exists')
       }
       const target = sessions[machineId].find((item) => item.name === session)
+      const name = freeName(suggestSessionName(text), others)
       target.tabs = target.tabs.map((item) => ({ ...item, tmuxName: item.tmuxName.replace(`drv_${session}_`, `drv_${name}_`) }))
       target.name = name
-      target.label = name
+      target.label = text
+      return name
     },
     async sessionDelete(machineId, session) {
       if (hidesSessions(machineId)) {

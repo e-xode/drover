@@ -17,7 +17,8 @@ use crate::machines::{
     MachineTest, NewMachine, LABEL_MAX,
 };
 use crate::names::{
-    automatic_number, through_sh, tmux_name, validate_session_name, validate_tmux_name, TabKind,
+    automatic_number, session_name_for, through_sh, tmux_name, validate_session_name,
+    validate_tmux_name, TabKind,
 };
 use crate::settings::{Language, Settings};
 use crate::shelf::{key_name, KeyShelf};
@@ -1201,14 +1202,15 @@ impl Drover {
         &self,
         machine_id: &str,
         session: &str,
-        name: &str,
-    ) -> Result<(), CoreError> {
-        validate_session_name(name)?;
-        if session == name {
-            return Ok(());
+        typed: &str,
+    ) -> Result<String, CoreError> {
+        if automatic_number(typed.trim()).is_some() {
+            return Err(CoreError::InvalidName(typed.to_string()));
         }
-        if automatic_number(name).is_some() {
-            return Err(CoreError::InvalidName(name.to_string()));
+        let written = session_name_for(typed)?;
+        let name = written.as_str();
+        if session == name {
+            return Ok(written);
         }
         let sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
         if sessions.iter().any(|known| known.name == name) {
@@ -1225,7 +1227,8 @@ impl Drover {
                 pairs.push((tab.tmux_name.clone(), renamed));
             }
             let _held = asker.hold();
-            return asker.done(ask::rename(&pairs)?).await;
+            asker.done(ask::rename(&pairs)?).await?;
+            return Ok(written);
         }
         let command = tmux::rename_command(name, &current.tabs)?;
         let output = self.change(machine_id, &command).await?;
@@ -1235,7 +1238,8 @@ impl Drover {
         {
             return Err(CoreError::SessionExists);
         }
-        tmux::refusal(&output)
+        tmux::refusal(&output)?;
+        Ok(written)
     }
 
     pub async fn session_delete(&self, machine_id: &str, session: &str) -> Result<(), CoreError> {
@@ -1905,7 +1909,7 @@ mod tests {
                 .tab_create(id, "a", TabKind::Bash, None, 80, 24)
                 .await
                 .map(drop),
-            Asked::SessionRename => drover.session_rename(id, "a", "b").await,
+            Asked::SessionRename => drover.session_rename(id, "a", "b").await.map(drop),
             Asked::SessionsOrder => drover.sessions_order(id, &["a".to_string()]).await,
             Asked::TabsOrder => drover.tabs_order(id, "a", &tabs).await,
             Asked::TabRename => drover.tab_rename(id, "drv_a_bash_1", "title").await,

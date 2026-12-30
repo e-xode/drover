@@ -8,7 +8,6 @@ import { moveStep } from '../shared/keyboard'
 import { isHidden } from '../shared/hidden'
 import { machineKeyNeed } from '../shared/keys'
 import { isOffline, isReturning } from '../shared/link'
-import { suggestSessionName } from '../shared/names'
 import { woven } from '../shared/order'
 import { isQuiet } from '../shared/quiet'
 import { asideMark, machineFinished, machineState, sessionFinished, sessionState } from '../shared/states'
@@ -234,12 +233,7 @@ function renameMachine(machineId, label) {
 }
 
 function renameSession(machineId, session, text) {
-  const name = suggestSessionName(text)
-  if (!name) {
-    renaming.value = null
-    return null
-  }
-  return rename(machineId, () => actions.renameSession(machineId, session, name))
+  return rename(machineId, () => actions.renameSession(machineId, session, text.normalize('NFC')))
 }
 
 function isSelected(machineId, session) {

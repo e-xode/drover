@@ -22,6 +22,10 @@ All notable changes to Drover are documented here. The format follows
 ### Changed
 
 - Every machine and this computer ask for the engine of this version, which keeps the sessions.
+- A renamed session keeps what you type: capitals, dots, spaces and accents. A name with many of
+  them is shorter than 32 characters; one that is too long is refused. An older Drover shows such a
+  session under a coded name starting with `t--`, and sessions renamed before keep their dashes until
+  renamed again.
 
 Tried with stand-in agents, on Linux in a container, with the engine and its shells stopped by
 signals. Not tried: a real reboot or logout; resuming real Claude Code or OpenCode conversations;

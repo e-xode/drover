@@ -504,7 +504,7 @@
     "bad_passphrase": "Phrase de passe incorrecte.",
     "passphrase_too_short": "La phrase de passe doit compter au moins 8 caractères.",
     "key_store": "La clé n'a pas pu être enregistrée ou lue.",
-    "invalid_name": "Utilisez des minuscules, des chiffres et des tirets, en commençant par une lettre ou un chiffre (32 caractères au plus).",
+    "invalid_name": "Ce nom est trop long ou contient un caractère impossible à utiliser. Les majuscules, les espaces, les points et les accents prennent plus de place.",
     "invalid_input": "L'un des champs n'est pas valide.",
     "machine_not_found": "Cette machine n'est plus enregistrée.",
     "unreachable": "La machine est injoignable.",

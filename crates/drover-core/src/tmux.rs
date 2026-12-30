@@ -2,7 +2,7 @@ use crate::engine_cli;
 use crate::error::CoreError;
 use crate::names::{
     automatic_name, automatic_number, parse_tmux_name, quote_directory, sh_quote, tmux_name,
-    valid_title, validate_tmux_name, TabKind, AGENT_COMMANDS,
+    typed_name, valid_title, validate_tmux_name, TabKind, AGENT_COMMANDS,
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -285,28 +285,39 @@ fn folder_name(directory: &str) -> &str {
 }
 
 fn label_sessions(sessions: &mut [Session]) {
-    let mut taken: HashSet<String> = sessions
-        .iter()
-        .filter(|session| automatic_number(&session.name).is_none())
-        .map(|session| session.name.clone())
-        .collect();
-    for session in sessions {
+    let mut taken = HashSet::new();
+    for session in sessions.iter_mut() {
         if automatic_number(&session.name).is_none() {
-            session.label = session.name.clone();
-            continue;
+            session.label = typed_name(&session.name).unwrap_or_else(|| session.name.clone());
+            taken.insert(session.label.clone());
         }
-        let folder = session
-            .tabs
-            .first()
-            .map_or("/", |tab| folder_name(&tab.directory))
-            .to_string();
-        let mut label = folder.clone();
-        let mut suffix = 1;
-        while !taken.insert(label.clone()) {
-            suffix += 1;
-            label = format!("{folder}-{suffix}");
+    }
+    for session in sessions {
+        if automatic_number(&session.name).is_some() {
+            session.label = free_label(session, &mut taken);
         }
-        session.label = label;
+    }
+}
+
+fn free_label(session: &Session, taken: &mut HashSet<String>) -> String {
+    let folder = session
+        .tabs
+        .first()
+        .map_or("/", |tab| folder_name(&tab.directory))
+        .to_string();
+    let mut label = folder.clone();
+    let mut suffix = 1;
+    while !taken.insert(label.clone()) {
+        suffix += 1;
+        label = format!("{folder}-{suffix}");
+    }
+    label
+}
+
+fn place_by_name(session: &Session) -> String {
+    match automatic_number(&session.name) {
+        Some(_) => session.name.clone(),
+        None => session.label.to_lowercase(),
     }
 }
 
@@ -397,6 +408,7 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
     }
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
     label_sessions(&mut sessions);
+    sessions.sort_by_cached_key(place_by_name);
     for session in &mut sessions {
         session
             .tabs
@@ -642,6 +654,7 @@ pub fn attach_command(tmux_name: &str, history: u32) -> Result<String, CoreError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::names::session_name_for;
     use crate::ssh::ExecOutput;
 
     fn row(name: &str, created: u64, tty: u32, current: &str, directory: &str) -> String {
@@ -1024,6 +1037,26 @@ mod tests {
         assert!(
             create_command("drv_api_bash_1", Some("/srv/a\nb"), None, 80, 24, OFFERED).is_err()
         );
+    }
+
+    #[test]
+    fn a_renamed_session_is_shown_and_placed_as_it_was_typed() {
+        let written = |typed: &str| session_name_for(typed).unwrap();
+        let rows: String = [written("Zed"), written("Api"), "beta".into()]
+            .iter()
+            .map(|session| row(&format!("drv_{session}_bash_1"), 1, 1, "bash", "/srv/x"))
+            .chain([row("drv_auto--1_bash_1", 1, 1, "bash", "/srv/Api")])
+            .collect();
+        let sessions = listing(&rows);
+        let shown: Vec<&str> = sessions
+            .iter()
+            .map(|session| session.label.as_str())
+            .collect();
+        assert_eq!(shown, ["Api", "Api-2", "beta", "Zed"]);
+        let name = written("e-xode.Audio Synth");
+        let command = rename_command(&name, &sessions[0].tabs).unwrap();
+        assert!(command.contains(&format!("drv_{name}_bash_1")));
+        assert!(!command.contains("Audio") && !command.contains("e-xode"));
     }
 
     #[test]

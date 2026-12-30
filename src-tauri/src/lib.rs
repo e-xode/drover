@@ -760,7 +760,7 @@ async fn session_rename(
     machine_id: String,
     session: String,
     name: String,
-) -> Result<(), CoreError> {
+) -> Result<String, CoreError> {
     drover.session_rename(&machine_id, &session, &name).await
 }
 

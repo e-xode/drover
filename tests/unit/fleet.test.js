@@ -404,6 +404,32 @@ describe('fleet store', () => {
     expect(state.activeTab['m1/backend']).toBe('drv_backend_bash_2')
   })
 
+  it('keeps a session name as typed and follows the name the machine gives it', async () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    actions.hide('m1', 'api')
+    await actions.renameSession('m1', 'api', 'E-xode.Back End')
+    const written = 'e-xode-back-end'
+    expect(state.sessions.m1.map((session) => [session.name, session.label])).toContainEqual([written, 'E-xode.Back End'])
+    expect(state.selection).toEqual({ machineId: 'm1', session: written })
+    expect(state.activeTab[`m1/${written}`]).toBe(`drv_${written}_bash_2`)
+    expect(readHidden(storage)).toEqual([`m1/${written}`])
+  })
+
+  it('keeps everything in place when only the shown name of a session changes', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    await actions.renameSession('m1', 'api', 'API')
+    expect(state.sessions.m1.map((session) => [session.name, session.label])).toContainEqual(['api', 'API'])
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
+    expect(state.activeTab['m1/api']).toBe('drv_api_bash_2')
+  })
+
   it('deletes a session with its tabs, its hidden mark and the selection', async () => {
     const storage = memory()
     const { state, actions } = setup('', storage)

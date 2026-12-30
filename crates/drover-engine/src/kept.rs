@@ -405,6 +405,16 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_of_a_session_with_a_typed_name_is_kept_whole() {
+        let name = "drv_t--e--xode-0-audio-1-synth_bash_1";
+        let kept = Kept {
+            starts: 0,
+            entries: vec![entry(name, ELSEWHERE, None, None)],
+        };
+        assert_eq!(Kept::parse(kept.encode().as_bytes()), Some(kept));
+    }
+
+    #[test]
     fn a_field_that_would_break_a_line_keeps_the_entry_out() {
         for broken in ["a\tb", "a\nb", "a\rb"] {
             let kept = Kept {

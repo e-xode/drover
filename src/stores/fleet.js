@@ -894,16 +894,25 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
-  async function renameSession(machineId, session, name) {
-    if (name === session) {
-      return
-    }
+  async function renameSession(machineId, session, text) {
+    let name
     renaming = true
     try {
-      await api.sessionRename(machineId, session, name)
+      name = await api.sessionRename(machineId, session, text)
     } finally {
       renaming = false
     }
+    const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
+    if (listed) {
+      listed.label = text
+    }
+    if (name !== session) {
+      followRename(machineId, session, name, listed)
+    }
+    await refreshSessions(machineId)
+  }
+
+  function followRename(machineId, session, name, listed) {
     renameSeen(machineId, session, name)
     renameHidden(machineId, session, name)
     renameStamps(machineId, session, name)
@@ -914,16 +923,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       state.activeTab[selectionKey(machineId, name)] = activeTab.replace(`drv_${session}_`, `drv_${name}_`)
       delete state.activeTab[previousKey]
     }
-    const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
     if (listed) {
       listed.name = name
-      listed.label = name
       listed.tabs = listed.tabs.map((tab) => ({ ...tab, tmuxName: tab.tmuxName.replace(`drv_${session}_`, `drv_${name}_`) }))
     }
     if (state.selection?.machineId === machineId && state.selection.session === session) {
       state.selection = { machineId, session: name }
     }
-    await refreshSessions(machineId)
   }
 
   async function deleteSession(machineId, session) {

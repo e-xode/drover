@@ -182,7 +182,15 @@ sees the same sessions.
 The order of sessions is a tmux user option, `@drover_order`, written on every tab of each session
 of the machine; sessions without it follow, by name, and a new tab takes its session's. A name
 given to a tab is the option `@drover_title` of that tab (at most 64 characters, no control
-character, no `|`). The order of machines is the order of the `machines` array of `config.json`.
+character, no `|`).
+
+`<session>` holds lowercase letters, digits and dashes, 32 characters at most. A renamed session
+shows what was typed: a name that needs more than that is written in `<session>` itself, after
+`t--` (`names::session_name_for`, read back by `typed_name`), so nothing else is stored and every
+device reads the same name. There `a-z` and `0-9` stand for themselves, `-` is `--`, `A-Z` are `-a`
+to `-z`, `.` is `-0`, a space is `-1` and any other character is `-9<hex code point>-`. A plain name
+is written as it is. A name too long once written is refused, never cut. Commands carry only the
+written name. The order of machines is the order of the `machines` array of `config.json`.
 
 - Create: `tmux new-session -d`, then, for an agent, its command is typed into the shell with
   `send-keys`, as a user would. Leaving the agent returns to the shell.
