@@ -403,6 +403,29 @@ describe('fleet store', () => {
     expect(state.activeTab['m1/backend']).toBe('drv_backend_bash_2')
   })
 
+  it('deletes a session with its tabs, its hidden mark and the selection', async () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.hide('m1', 'api')
+    await actions.deleteSession('m1', 'api')
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['web-front'])
+    expect(readHidden(storage)).toEqual([])
+    expect(state.selection).toBeNull()
+    expect(state.activeTab['m1/api']).toBeUndefined()
+  })
+
+  it('keeps a session that could not be deleted, and says why', async () => {
+    const { state, actions, api } = setup()
+    await actions.start()
+    actions.select('m1', 'api')
+    api.sessionDelete = () => Promise.reject({ code: 'engine_unreachable' })
+    await expect(actions.deleteSession('m1', 'api')).rejects.toMatchObject({ code: 'engine_unreachable' })
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
+  })
+
   it('creates a session at once, selects its tab and clears the selection when it ends', async () => {
     const { state, actions } = setup()
     await actions.start()

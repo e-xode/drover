@@ -1312,6 +1312,13 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
 
     an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothing(&dev).await;
 
+    drover.session_delete(machine, "mixed").await.unwrap();
+    let left = dev.tabs().await;
+    assert!(
+        !left.iter().any(|tab| tab.starts_with("drv_mixed_")),
+        "{left:?}"
+    );
+    drover.session_delete(machine, "mixed").await.unwrap();
     dev.close_every_tab().await;
     assert_eq!(dev.says(&in_tmux("drv_mixed_bash_1")).await, "");
     let removal = r#"rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" && echo removed"#;

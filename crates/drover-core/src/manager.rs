@@ -1238,6 +1238,26 @@ impl Drover {
         tmux::refusal(&output)
     }
 
+    pub async fn session_delete(&self, machine_id: &str, session: &str) -> Result<(), CoreError> {
+        validate_session_name(session)?;
+        let sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
+        let Some(deleted) = sessions.iter().find(|known| known.name == session) else {
+            return Ok(());
+        };
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            let _held = asker.hold();
+            for tab in &deleted.tabs {
+                match asker.one(ask::kill(&tab.tmux_name)?).await? {
+                    Err(code) if code == ask::UNKNOWN_TAB => {}
+                    reply => drop(ask::accepted(reply)?),
+                }
+            }
+            return Ok(());
+        }
+        let command = tmux::session_kill_command(&deleted.tabs)?;
+        tmux::refusal(&self.change(machine_id, &command).await?)
+    }
+
     pub async fn sessions_order(
         &self,
         machine_id: &str,
@@ -1851,11 +1871,12 @@ mod tests {
         TabsOrder,
         TabRename,
         TabKill,
+        SessionDelete,
     }
 
     const READS: [(Asked, u16); 2] = [(Asked::List, 0), (Asked::HookStates, 0)];
 
-    const CHANGES: [(Asked, u16); 8] = [
+    const CHANGES: [(Asked, u16); 9] = [
         (Asked::HookChange, 0),
         (Asked::SessionCreate, 1),
         (Asked::TabCreate, 1),
@@ -1864,6 +1885,7 @@ mod tests {
         (Asked::TabsOrder, 1),
         (Asked::TabRename, 0),
         (Asked::TabKill, 0),
+        (Asked::SessionDelete, 1),
     ];
 
     async fn asked(drover: &Drover, id: &str, what: Asked) -> Result<(), CoreError> {
@@ -1883,6 +1905,7 @@ mod tests {
             Asked::TabsOrder => drover.tabs_order(id, "a", &tabs).await,
             Asked::TabRename => drover.tab_rename(id, "drv_a_bash_1", "title").await,
             Asked::TabKill => drover.tab_kill(id, "drv_a_bash_1").await,
+            Asked::SessionDelete => drover.session_delete(id, "a").await,
         }
     }
 

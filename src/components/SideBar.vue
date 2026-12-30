@@ -23,7 +23,7 @@ defineProps({
   canFullscreen: { type: Boolean, default: false },
   fullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['add-machine', 'open-settings', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen', 'try-demo'])
+const emit = defineEmits(['add-machine', 'open-settings', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen', 'try-demo', 'delete-session'])
 const { t, te } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
@@ -153,6 +153,14 @@ function shelfMark(machineId) {
 
 function asideLabel(row) {
   return t(row.aside ? 'sessions.unhide' : 'sessions.hide', { name: row.session.label })
+}
+
+function deleteLabel(row) {
+  return t('sessions.delete', { name: row.session.label })
+}
+
+function askToDelete(machineId, session) {
+  emit('delete-session', { machineId, name: session.name, label: session.label, tabs: session.tabs.length })
 }
 
 function guardRepeatedClick(event) {
@@ -500,6 +508,9 @@ function offlineLabel(machine) {
                   <span class="session__name">{{ row.session.label }}</span>
                   <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" :finished="sessionFinished(fleet, machine.id, row.session)" />
                   <span class="session__count" role="img" :aria-label="tabCount(row.session)" :title="tabCount(row.session)">{{ row.session.tabs.length }}</span>
+                </button>
+                <button class="button button--ghost button--icon session__aside session__delete" type="button" :title="deleteLabel(row)" :aria-label="deleteLabel(row)" @click="askToDelete(machine.id, row.session)">
+                  <AppIcon name="trash" />
                 </button>
                 <button class="button button--ghost button--icon session__aside" type="button" :title="asideLabel(row)" :aria-label="asideLabel(row)" @click="setAside($event, machine.id, row.session.name, !row.aside)">
                   <AppIcon :name="row.aside ? 'show' : 'hide'" />

@@ -217,7 +217,11 @@
     "hide": "Masquer {name} (la session reste ouverte)",
     "unhide": "Réafficher {name} dans la colonne",
     "seeHidden": "Voir les sessions masquées",
-    "foldHidden": "Replier les sessions masquées"
+    "foldHidden": "Replier les sessions masquées",
+    "delete": "Supprimer {name}",
+    "deleteTitle": "Supprimer {name} ?",
+    "deleteText": "Son onglet et ce qui y tourne sont arrêtés. Les agents gardent leur propre historique de conversation. | Ses {count} onglets et ce qui y tourne sont arrêtés. Les agents gardent leur propre historique de conversation.",
+    "deleteConfirm": "Supprimer"
   },
   "states": {
     "working": "Travaille",

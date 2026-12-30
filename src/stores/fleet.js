@@ -925,6 +925,23 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     await refreshSessions(machineId)
   }
 
+  async function deleteSession(machineId, session) {
+    try {
+      await api.sessionDelete(machineId, session)
+    } catch (error) {
+      await refreshSessions(machineId)
+      throw error
+    }
+    unhide(machineId, session)
+    dropNotices(machineId, session)
+    state.sessions[machineId] = (state.sessions[machineId] || []).filter((item) => item.name !== session)
+    delete state.activeTab[selectionKey(machineId, session)]
+    if (state.selection?.machineId === machineId && state.selection.session === session) {
+      state.selection = null
+    }
+    await refreshSessions(machineId)
+  }
+
   function select(machineId, session) {
     state.selection = { machineId, session }
     dropNotices(machineId, session)
@@ -1002,6 +1019,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     removeMachine,
     renameMachine,
     renameSession,
+    deleteSession,
     orderMachines,
     orderSessions,
     orderTabs,

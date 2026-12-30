@@ -765,6 +765,15 @@ async fn session_rename(
 }
 
 #[tauri::command]
+async fn session_delete(
+    drover: Shared<'_>,
+    machine_id: String,
+    session: String,
+) -> Result<(), CoreError> {
+    drover.session_delete(&machine_id, &session).await
+}
+
+#[tauri::command]
 async fn session_create(
     drover: Shared<'_>,
     machine_id: String,
@@ -943,6 +952,7 @@ pub fn run() {
             sessions_order,
             tabs_order,
             session_rename,
+            session_delete,
             session_create,
             tab_create,
             tab_rename,

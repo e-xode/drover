@@ -606,6 +606,20 @@ pub fn kill_command(tmux_name: &str) -> Result<String, CoreError> {
     ))
 }
 
+pub fn session_kill_command(tabs: &[Tab]) -> Result<String, CoreError> {
+    let mut kills = Vec::new();
+    for tab in tabs {
+        let name = &tab.tmux_name;
+        kills.push(format!(
+            "{{ {}; case $? in 0) {};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) {};; esac; }}",
+            engine_cli::owns(name)?,
+            engine_cli::kill_command(name)?,
+            engine_cli::LOST
+        ));
+    }
+    Ok(format!("{}; {}", guard(), kills.join(" && ")))
+}
+
 pub fn attach_command(tmux_name: &str, history: u32) -> Result<String, CoreError> {
     let engine = engine_cli::attach_command(tmux_name, history)?;
     let tmux = format!(
@@ -994,6 +1008,25 @@ mod tests {
         assert!(
             create_command("drv_api_bash_1", Some("/srv/a\nb"), None, 80, 24, OFFERED).is_err()
         );
+    }
+
+    #[test]
+    fn every_tab_of_a_deleted_session_is_stopped_where_it_lives() {
+        let tabs = listing(&format!(
+            "{}{}",
+            ordered("drv_api_claude_1", "", "/srv"),
+            ordered("drv_api_bash_2", "", "/srv")
+        ));
+        let command = session_kill_command(&tabs[0].tabs).unwrap();
+        assert!(command.starts_with(&guard()));
+        for name in ["drv_api_claude_1", "drv_api_bash_2"] {
+            assert!(command.contains(&format!(
+                "{{ own {name}; case $? in 0) \"$e\" kill {name};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) "
+            )));
+        }
+        let mut hostile = tabs[0].tabs.clone();
+        hostile[1].tmux_name = "drv_api_bash_2; id".to_string();
+        assert!(session_kill_command(&hostile).is_err());
     }
 
     #[test]
@@ -1517,6 +1550,11 @@ mod tests {
             );
             let kill = kill_command("drv_y_bash_1").unwrap();
             assert_eq!(machine.runs(&kill), (true, "killed-in-tmux\n".to_string()));
+            let whole = session_kill_command(&tabs[0].tabs).unwrap();
+            assert_eq!(machine.runs(&whole), (true, String::new()));
+            assert_eq!(machine.runs(&create), (true, "__drover_tmux\n".to_string()));
+            assert_eq!(machine.runs(&whole), (true, "killed-in-tmux\n".to_string()));
+            assert_eq!(machine.tmux_tabs(), ["drv_old_bash_1"]);
         }
 
         #[test]

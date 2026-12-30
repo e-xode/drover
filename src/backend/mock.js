@@ -793,6 +793,12 @@ export function createMockBackend(search, world = {}) {
       target.name = name
       target.label = name
     },
+    async sessionDelete(machineId, session) {
+      if (hidesSessions(machineId)) {
+        return fail(hidesSessions(machineId))
+      }
+      sessions[machineId] = (sessions[machineId] || []).filter((item) => item.name !== session)
+    },
     async sessionCreate(machineId) {
       if (stateOf(machineId)) {
         return fail(stateOf(machineId))

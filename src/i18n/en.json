@@ -217,7 +217,11 @@
     "hide": "Hide {name} (the session stays open)",
     "unhide": "Show {name} in the column again",
     "seeHidden": "See the hidden sessions",
-    "foldHidden": "Fold the hidden sessions"
+    "foldHidden": "Fold the hidden sessions",
+    "delete": "Delete {name}",
+    "deleteTitle": "Delete {name}?",
+    "deleteText": "Its tab and what runs in it are stopped. Agents keep their own conversation history. | Its {count} tabs and what runs in them are stopped. Agents keep their own conversation history.",
+    "deleteConfirm": "Delete"
   },
   "states": {
     "working": "Working",
