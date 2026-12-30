@@ -11,6 +11,7 @@ packages on the development server, for testing; they are the same everywhere, C
 | Linux (`.deb`, `.rpm`) | GitHub Actions | workflow `installers` (tag `v*`, or by hand) | workflow artifact; the release, on a tag |
 | Linux, for testing | development server | `./scripts/build-linux.sh` | `artifacts/linux/` |
 | Android (`.apk`, arm64), signed with the release key | GitHub Actions | workflow `installers` (tag `v*`) | the release |
+| Android app bundle (`.aab`, arm64) for Google Play, signed with the release key | GitHub Actions | workflow `installers` (tag `v*`) | workflow artifact `drover-play-<version>`, 90 days |
 | Android (`.apk` and `.aab`, arm64), for testing | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
 
 ## Releases
@@ -44,9 +45,10 @@ change is the first run of the job that publishes.
   published. When an Android job fails, the release is still published, with its five files and
   a red run: that version has no Android package, since a published release is never changed,
   and the next one brings it. A run by hand builds a package and an app bundle signed with a
-  test key, for testing only; the app bundle (`.aab`) for Google Play is built where the keystore
-  is: [google-play.md](google-play.md). Not tried yet: the first tag pushed with the key is the
-  first run of these jobs.
+  test key, for testing only. On a tag, the same job then signs the app bundle for Google Play
+  with the release key, under the same checks, and keeps it as the artifact
+  `drover-play-<version>` of the run, never in the release: [google-play.md](google-play.md). If
+  that step fails, the release is not affected and the artifact is missing.
 - **After the release is public**, the job `linux repository and AUR` asks two other workflows to
   run on `main`: `linux-repository` rebuilds the apt, dnf and pacman repositories of
   [install.md](install.md) from the last three releases and publishes them on GitHub Pages; `aur`
@@ -235,7 +237,7 @@ package with `apksigner`, both with the same key.
 file, which the Android tools and the JDK read under that name). Keep a copy somewhere safe:
 without it, an update cannot be installed over the application already on a phone. The keystore
 and its password never enter the repository. `./scripts/release-keys.sh` (below) gives them to
-GitHub as two secrets, for the job that signs the package of a release.
+GitHub as two secrets, for the job that signs the package and the app bundle of a release.
 
 ## Release keys
 

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Number of the installers run, started by hand on main, whose Android app bundle is sent (empty to send no bundle)
+        description: Number of the installers run of a version tag, whose signed Android app bundle is sent (empty to send no bundle)
         type: string
         default: ''
       listing:
@@ -59,17 +59,19 @@ jobs:
         run: |
           case "$RUN_ID" in *[!0-9]*) echo "not a run number"; exit 1 ;; esac
           run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
-            -q '[.path, .conclusion, .event, .head_repository.full_name, .head_branch] | @tsv')"
-          IFS=$'\t' read -r path conclusion event repository ref <<< "$run"
+            -q '[.path, .conclusion, .event, .head_repository.full_name, .head_branch, .head_sha] | @tsv')"
+          IFS=$'\t' read -r path conclusion event repository ref commit <<< "$run"
           [ "$path" = ".github/workflows/installers.yml" ] || { echo "not a run of installers"; exit 1; }
           [ "$conclusion" = "success" ] || { echo "the run did not succeed"; exit 1; }
           [ "$repository" = "$GITHUB_REPOSITORY" ] || { echo "the run is from another repository"; exit 1; }
-          [ "$event" = "workflow_dispatch" ] || { echo "the run was started by $event, not by hand"; exit 1; }
-          [ "$ref" = "main" ] || { echo "the run is not of main"; exit 1; }
-          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'drover-android-*' -D "$RUNNER_TEMP/android"
-          bundles="$(find "$RUNNER_TEMP/android" -name '*.aab')"
-          [ "$(printf '%s\n' "$bundles" | grep -c .)" = 1 ] || { echo "expected one app bundle"; exit 1; }
-          echo "BUNDLE=$bundles" >> "$GITHUB_ENV"
+          [ "$event" = "push" ] || { echo "the run was started by $event, not by a version tag"; exit 1; }
+          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the run is not of a version tag"; exit 1; }
+          position="$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main" -q .status)"
+          case "$position" in ahead|identical) ;; *) echo "the commit of the run is not on main"; exit 1 ;; esac
+          version="${ref#v}"
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "drover-play-$version" -D "$RUNNER_TEMP/android"
+          [ "$(ls -A "$RUNNER_TEMP/android")" = "Drover_${version}_arm64.aab" ] || { echo "expected one app bundle"; exit 1; }
+          echo "BUNDLE=$RUNNER_TEMP/android/Drover_${version}_arm64.aab" >> "$GITHUB_ENV"
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}

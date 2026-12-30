@@ -9,7 +9,7 @@ ticked.
 
 | What | Where |
 | --- | --- |
-| Android App Bundle, `drover-<version>-<abi>.aab`, beside the `.apk` | `./scripts/build-android.sh`, job `android` of the workflow `installers` |
+| Android App Bundle, `drover-<version>-<abi>.aab`, beside the `.apk` | `./scripts/build-android.sh`, job `android` of the workflow `installers`; signed with the release key by the job `android signed` on a version tag |
 | Target API level (36) and the ban on system backup, applied to the generated project and checked on the package | `scripts/android-harden.mjs`, `scripts/build-android.sh` |
 | Store listing: title, descriptions, release notes, icon, feature graphic, per language | `store/google-play/listings/<language>/` |
 | Default language and public website of the listing | `store/google-play/details.json` |
@@ -25,8 +25,9 @@ language has a folder `phone-screenshots/`, it must hold 2 to 8 PNG files, sent 
 their names.
 
 A bundle whose name ends in `-testkey` was signed with a throw-away key: `play-publish.mjs`
-refuses it. The package (`.apk`) a version tag attaches to its GitHub release is signed with the
-release key by the workflow; the app bundle of that run is not, and never goes to Google Play.
+refuses it. The package (`.apk`) and the app bundle of a version tag are signed with the release
+key by the workflow; the package goes to the GitHub release, the bundle stays an artifact of the
+run.
 
 ## Why API level 36
 
@@ -89,9 +90,9 @@ the key to give Google at the first upload (step 3). `./scripts/build-android.sh
 `drover-<version>-<abi>.apk` and `.aab` with it on the machine that holds it. Keep a copy of the
 keystore and of its password file somewhere safe. They never enter the repository.
 
-The workflow `installers` holds that key as a secret for one job, which signs the package of a
-release and nothing else. Its app bundle is signed with a test key and is not accepted by
-`play-publish.mjs`: the bundle for Google Play is built where the keystore is.
+The workflow `installers` holds that key as a secret for one job, which signs the package and the
+app bundle of a version tag and nothing else. The bundle of a run by hand is signed with a test
+key, and `play-publish.mjs` refuses it.
 
 ### 3. First upload, by hand
 
@@ -101,10 +102,17 @@ release > Testing > Internal testing > Create new release. In the App signing se
 anything is uploaded: Change app signing key, then one of the Export and upload options, and
 follow what the console shows to send the key of `android-release.jks`, encrypted for Google by
 the tool it gives. This choice is made once: after the first release Google's key cannot be
-replaced by ours. Then upload `artifacts/android/drover-<version>-aarch64.aab`, signed with the
-same key, and save. The names of these options were read in Android's documentation on
+replaced by ours. Then upload `Drover_<version>_arm64.aab`, from the artifact
+`drover-play-<version>` of the run `release v<version>` (command below), and save. The names of these options were read in Android's documentation on
 2026-12-29, not in the console. Google suggests a separate upload key afterwards, which it can
 replace if it is lost: not done here.
+
+```bash
+gh run download <run number> -R e-xode/drover -n drover-play-<version>
+```
+
+The bundle and the package of a version have the same version code. A phone that has the GitHub
+package moves to Google Play when Google Play offers a later version.
 
 ### 4. A Google Cloud identity without a key file
 
@@ -180,9 +188,8 @@ kept: the release is created as a **draft** on the internal test track, to be ro
 console; `--status completed` rolls it out to the internal testers at once. Users of the API report
 that an application never published accepts draft releases only; Google's pages do not say.
 
-From GitHub, the workflow `play` does the same with the bundle of an `installers` run started by
-hand on `main` (a version tag builds no bundle, and `play` refuses any other run), once such a run
-produces a bundle signed with the upload key:
+From GitHub, the workflow `play` does the same with the bundle of the `installers` run of a
+version tag; it refuses any other run:
 
 ```bash
 gh workflow run play -R e-xode/drover -f run_id=<run number> -f listing=true
