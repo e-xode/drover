@@ -20,10 +20,11 @@ pub enum Failure {
     HookUnsupported,
     NoAgent,
     ListNotSaved,
+    NotLowered,
     Io(io::ErrorKind),
 }
 
-const CODES: [(Failure, &str); 17] = [
+const CODES: [(Failure, &str); 18] = [
     (Failure::Usage, "usage"),
     (Failure::InvalidName, "invalid_name"),
     (Failure::InvalidInput, "invalid_input"),
@@ -41,6 +42,7 @@ const CODES: [(Failure, &str); 17] = [
     (Failure::HookUnsupported, "hook_unsupported"),
     (Failure::NoAgent, "no_agent"),
     (Failure::ListNotSaved, "list_not_saved"),
+    (Failure::NotLowered, "not_lowered"),
 ];
 
 impl Failure {

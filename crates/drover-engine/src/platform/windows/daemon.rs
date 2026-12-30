@@ -4,7 +4,7 @@ use crate::keeper::{
     folders_there, keep_up_to_date, type_in_turn, Asking, Ending, Facts, Keeper, Planned, Stir,
     Typing, PRESENCE_PATIENCE, SURVIVAL,
 };
-use crate::kept::{spelled, Entry, Word, KEPT_ROW, UNSAVED_ROW};
+use crate::kept::{self, spelled, Entry, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::names::{tab_kind, TabKind};
 use crate::outbox::{locked, Batch, Outbox, Pace};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
@@ -661,9 +661,17 @@ fn leave_if_unused(engine: Arc<Engine>) -> io::Result<()> {
 
 pub fn serve() -> Result<(), Failure> {
     let runtime = Runtime::locate()?;
+    if runtime.steps_down()? {
+        return Err(Failure::NotLowered);
+    }
     let Some(listener) = runtime.listen()? else {
         return Ok(());
     };
+    if let (Some(own), Some(above)) = (runtime.kept(), runtime.left_above()) {
+        if let Err(failure) = kept::absorb(own, above) {
+            report(failure);
+        }
+    }
     let kept = runtime.kept().map(Path::to_path_buf);
     let engine = Arc::new(Engine {
         runtime,

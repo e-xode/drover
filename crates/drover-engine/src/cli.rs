@@ -2,6 +2,8 @@
 use crate::client::attach_frames;
 use crate::client::{attach, converse, ensure_running, Daemons, SERVE_COMMAND};
 use crate::daemon::serve;
+#[cfg(windows)]
+use crate::failure::report;
 use crate::failure::Failure;
 use crate::history::LINES_MAX;
 use crate::hooks::{self, REPORT_COMMAND};
@@ -13,6 +15,8 @@ use crate::runtime::GENERATION;
 use crate::status::Reported;
 use crate::tab::now;
 use crate::CONTRACT;
+#[cfg(windows)]
+use drover_winsys::{run_lowered, Identity};
 use std::env;
 use std::process::ExitCode;
 
@@ -240,6 +244,48 @@ fn started_by_a_client() -> bool {
         .is_some_and(|program| program == OWN_EXECUTABLE)
 }
 
+#[cfg(windows)]
+pub fn lowerable(command: &Command) -> bool {
+    !matches!(command, Command::Version | Command::Daemon)
+}
+
+#[cfg(windows)]
+fn must_lower(command: &Command) -> Result<bool, Failure> {
+    if !lowerable(command) || !Identity::current()?.steps_down()? {
+        return Ok(false);
+    }
+    if matches!(command, Command::Ask(Request::Hooks { .. })) {
+        return Ok(true);
+    }
+    Ok(!Daemons::locate()?.running()?)
+}
+
+#[cfg(windows)]
+fn not_done(command: &Command, failure: Failure) -> ExitCode {
+    report(failure);
+    if *command == Command::Converse {
+        if let Err(unanswered) = converse(|_| Err(failure), &version()) {
+            report(unanswered);
+        }
+    }
+    ExitCode::from(failure.exit_status())
+}
+
+#[cfg(windows)]
+fn from_a_lower_level(command: &Command) -> Option<ExitCode> {
+    match must_lower(command) {
+        Ok(false) => None,
+        Ok(true) => Some(match run_lowered() {
+            Ok(status) => u8::try_from(status).map_or(ExitCode::FAILURE, ExitCode::from),
+            Err(error) => {
+                report(error);
+                not_done(command, Failure::NotLowered)
+            }
+        }),
+        Err(failure) => Some(not_done(command, failure)),
+    }
+}
+
 fn run_daemon() -> ExitCode {
     match serve() {
         Ok(()) => ExitCode::SUCCESS,
@@ -278,7 +324,13 @@ pub fn run(arguments: Vec<String>) -> ExitCode {
         Ok(Command::Daemon) if started_by_a_client() => return run_daemon(),
         #[cfg(windows)]
         Ok(Command::Daemon) => return run_daemon(),
-        Ok(command) => perform(command),
+        Ok(command) => {
+            #[cfg(windows)]
+            if let Some(status) = from_a_lower_level(&command) {
+                return status;
+            }
+            perform(command)
+        }
         Err(failure) => Err(failure),
     };
     match outcome {
@@ -463,6 +515,28 @@ mod tests {
         assert_eq!(Failure::NameTaken.exit_status(), 4);
         assert_eq!(Failure::NoDirectory.exit_status(), 5);
         assert_eq!(Failure::UnsafeRuntime.exit_status(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn every_command_of_a_client_is_lowered_and_the_rest_is_not() {
+        let kept = [&["version"][..], &["serve", "2"]];
+        for arguments in kept {
+            assert!(!lowerable(&parse(arguments).unwrap()), "{arguments:?}");
+        }
+        let lowered = [
+            &["ask"][..],
+            &["serve"],
+            &["list"],
+            &["stop"],
+            &["new", "drv_a_bash_1"],
+            &["kill", "drv_a_bash_1"],
+            &["hooks", "status"],
+            &["attach", "drv_a_bash_1", "--frames"],
+        ];
+        for arguments in lowered {
+            assert!(lowerable(&parse(arguments).unwrap()), "{arguments:?}");
+        }
     }
 
     #[cfg(windows)]

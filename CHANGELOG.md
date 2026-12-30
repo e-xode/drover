@@ -6,6 +6,32 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-30
+
+### Fixed
+
+- **One list of sessions on a Windows administrator account.** Sessions opened at the PC were not
+  listed from your phone or another computer over SSH, and the reverse. Both now use the same list.
+  The engine reached over SSH gives up its administrator rights to do so.
+
+### Changed
+
+- **Tabs opened on a Windows PC over SSH no longer have administrator rights**, nor do those of
+  Drover for Windows run as administrator. Do not type an administrator password into a tab: a
+  malicious program already running under your account, without administrator rights, could read
+  or alter what you do from the phone, as it already can with the sessions of the PC.
+- Windows engines below this version are listed as to update. **Update, then restart the PC
+  once**: until then, sessions already open over SSH stay apart, with their rights, and over SSH
+  you keep seeing only those. After the restart the two lists become one.
+- Where the rights cannot be lowered, the request is refused.
+
+This is to be tried by the Windows tests of the repository, run by hand, on Windows Server with
+User Account Control turned on in the registry only. Not tried: any Windows 10 or 11 PC, so
+neither the real pair of rights of a desktop session and an SSH one, nor PowerShell, the console
+host or the sign-in of Claude Code in a lowered SSH session, nor a session surviving the end of the
+connection that started it, nor the merge of the lists after a real restart, nor Windows 11's
+Administrator protection. Claude Code and OpenCode were not tried in a lowered session.
+
 ## [0.25.0] - 2026-12-30
 
 ### Added

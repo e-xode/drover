@@ -804,8 +804,8 @@ mod tests {
         }
 
         #[test]
-        fn the_engine_of_a_windows_computer_is_updated_to_one_that_keeps_the_tabs() {
-            let keeping: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.24.0 contract 1'\n";
+        fn the_engine_of_a_windows_computer_is_updated_to_one_with_one_list_of_tabs() {
+            let keeping: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.26.0 contract 1'\n";
             let on_windows = |computer: Computer| Computer {
                 engine: LocalEngine::at(
                     WINDOWS,
@@ -818,14 +818,14 @@ mod tests {
             assert_eq!(linux.engine.needed(), (0, 24, 0));
             assert!(!linux.engine.needs_update());
             let kept = linux.identity();
-            linux.engine.install(&carried(keeping, "0.24.0")).unwrap();
+            linux.engine.install(&carried(keeping, "0.26.0")).unwrap();
             assert_eq!(linux.identity(), kept);
             let windows = on_windows(Computer::holding(NEWER));
-            assert_eq!(windows.engine.needed(), (0, 24, 0));
+            assert_eq!(windows.engine.needed(), (0, 26, 0));
             assert!(windows.engine.needs_update());
             let bundled = BundledEngine {
                 system: WINDOWS,
-                ..carried(keeping, "0.24.0")
+                ..carried(keeping, "0.26.0")
             };
             windows.engine.install(&bundled).unwrap();
             assert_eq!(fs::read(&windows.engine.file).unwrap(), keeping);

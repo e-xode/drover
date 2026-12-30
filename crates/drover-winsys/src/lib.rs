@@ -3,11 +3,13 @@
 mod console;
 mod handle;
 mod identity;
+mod lower;
 mod pipe;
 mod process;
 
 pub use console::{open, Console, Host, Job, Shell, Terminal};
 pub use identity::{Identity, Level};
+pub use lower::run_lowered;
 pub use pipe::{Feed, Listener, Pipe};
 pub use process::{
     build_number, confinement, image_of, processes, shutting_down, start_detached, Confinement,

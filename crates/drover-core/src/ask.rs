@@ -375,8 +375,8 @@ mod tests {
             .unwrap()
             .outdated
         };
-        assert!(on_windows("0.10.4") && on_windows("0.22.0") && on_windows("0.23.9"));
-        assert!(!on_windows("0.24.0") && !on_windows("0.25.0"));
+        assert!(on_windows("0.10.4") && on_windows("0.24.0") && on_windows("0.25.9"));
+        assert!(!on_windows("0.26.0") && !on_windows("0.27.0"));
         let over_ssh = listing(
             version("drover-engine 0.24.0 contract 1"),
             Ok(rows.to_string()),
