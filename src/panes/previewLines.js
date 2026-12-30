@@ -12,7 +12,7 @@ function widthOf(text) {
 }
 
 function wordsOf(text) {
-  return text.split(/(?<= )/)
+  return text.match(/[^ ]* |[^ ]+/g) ?? []
 }
 
 function wrapped(text, first, rest) {
