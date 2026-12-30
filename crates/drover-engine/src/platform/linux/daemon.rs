@@ -7,7 +7,7 @@ use crate::keeper::{
 use crate::kept::{Entry, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::names::tab_kind;
 use crate::outbox::{locked, Batch, Outbox, Pace};
-use crate::procfs::{group_of, program_of};
+use crate::procfs::{group_of, ours, program_of};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
 use crate::runtime::{same_user, Identity, Runtime};
 use crate::status::Reported;
@@ -136,12 +136,13 @@ fn conversations_of(seen: &[Seen]) -> Vec<(String, u32, Conversation)> {
         seen.iter()
             .filter(|seen| seen.facts.agent == Some(Word::Claude))
     };
-    let Some((program, leading)) =
-        claude().find_map(|seen| program_of(i32::try_from(seen.facts.process).ok()?))
-    else {
+    let Some((asked, (program, leading))) = claude().find_map(|seen| {
+        let process = i32::try_from(seen.facts.process).ok()?;
+        Some((process, program_of(process)?))
+    }) else {
         return Vec::new();
     };
-    claude::ask(&program, &leading)
+    claude::ask(&program, &leading, || ours(asked))
         .into_iter()
         .filter_map(|conversation| {
             let process = i32::try_from(conversation.process).ok()?;

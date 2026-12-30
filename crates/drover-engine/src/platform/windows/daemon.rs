@@ -149,10 +149,12 @@ fn conversations_of(seen: &[Seen]) -> Vec<(String, u32, Conversation)> {
         seen.iter()
             .filter(|seen| seen.facts.agent == Some(Word::Claude))
     };
-    let Some(program) = claude().find_map(|seen| program_of(seen.facts.process)) else {
+    let Some((asked, program)) =
+        claude().find_map(|seen| Some((seen.facts.process, program_of(seen.facts.process)?)))
+    else {
         return Vec::new();
     };
-    claude::ask(&program, &[])
+    claude::ask(&program, &[], || own_process(asked))
         .into_iter()
         .filter_map(|conversation| {
             let seen = claude().find(|seen| seen.tab.holds(conversation.process))?;

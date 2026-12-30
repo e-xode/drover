@@ -53,10 +53,26 @@ struct Standing {
     namespaces: [PathBuf; 3],
 }
 
+fn only_account(status: &str) -> Option<u32> {
+    let held = status.lines().find_map(|line| line.strip_prefix("Uid:"))?;
+    let held: Vec<u32> = held
+        .split_whitespace()
+        .map(|account| account.parse().ok())
+        .collect::<Option<_>>()?;
+    let [real, effective, saved, files] = held[..] else {
+        return None;
+    };
+    [effective, saved, files]
+        .iter()
+        .all(|account| *account == real)
+        .then_some(real)
+}
+
 fn standing(process: &str) -> Option<Standing> {
     let [mount, processes, users] = NAMESPACES.map(|kind| namespace(process, kind));
+    let status = fs::read_to_string(format!("/proc/{process}/status")).ok()?;
     Some(Standing {
-        account: fs::metadata(format!("/proc/{process}")).ok()?.uid(),
+        account: only_account(&status)?,
         namespaces: [mount?, processes?, users?],
     })
 }
@@ -66,10 +82,7 @@ fn stands_with(theirs: Option<Standing>, own: Option<Standing>) -> bool {
 }
 
 pub fn ours(process: i32) -> bool {
-    let own = standing("self").map(|standing| Standing {
-        account: own_uid(),
-        ..standing
-    });
+    let own = standing("self").filter(|own| own.account == own_uid());
     stands_with(standing(&process.to_string()), own)
 }
 
@@ -251,6 +264,23 @@ mod tests {
         assert_eq!(program_of(process), None);
         other.kill().unwrap();
         other.wait().unwrap();
+    }
+
+    #[test]
+    fn a_program_is_of_an_account_only_when_all_its_identifiers_are() {
+        let status = |held: &str| format!("Name:\tsleep\nUid:\t{held}\nGid:\t7\t7\t7\t7\n");
+        assert_eq!(only_account(&status("1000\t1000\t1000\t1000")), Some(1000));
+        for held in [
+            "1000\t0\t0\t0",
+            "0\t1000\t1000\t1000",
+            "1000\t1000\t0\t1000",
+            "1000\t1000\t1000\t0",
+            "1000",
+            "",
+        ] {
+            assert_eq!(only_account(&status(held)), None, "{held:?}");
+        }
+        assert_eq!(only_account("Name:\tsleep\n"), None);
     }
 
     #[test]

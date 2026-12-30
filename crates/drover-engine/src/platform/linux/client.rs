@@ -95,18 +95,18 @@ fn agents_by_terminal() -> Vec<(u64, Word)> {
         .collect()
 }
 
-fn claude_on(listed: &[Listed]) -> Option<(PathBuf, Vec<String>)> {
+fn claude_on(listed: &[Listed]) -> Option<(i32, (PathBuf, Vec<String>))> {
     processes()
         .filter(|process| agent_of(*process) == Some("claude"))
         .filter(|process| tab_of(*process, listed).is_some())
-        .find_map(program_of)
+        .find_map(|process| Some((process, program_of(process)?)))
 }
 
 fn conversations_on(listed: &[Listed]) -> Vec<(String, String)> {
-    let Some((program, leading)) = claude_on(listed) else {
+    let Some((asked, (program, leading))) = claude_on(listed) else {
         return Vec::new();
     };
-    claude::ask(&program, &leading)
+    claude::ask(&program, &leading, || ours(asked))
         .into_iter()
         .filter_map(|conversation| {
             let tab = tab_of(i32::try_from(conversation.process).ok()?, listed)?;

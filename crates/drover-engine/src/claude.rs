@@ -240,13 +240,15 @@ fn gathered(child: &Child) -> Option<drover_winsys::Job> {
         .ok()
 }
 
-fn answer_of(mut command: Command) -> Option<String> {
-    let mut child = match command
+fn answer_of(mut command: Command, still_ours: impl Fn() -> bool) -> Option<String> {
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
+        .stderr(Stdio::null());
+    if !still_ours() {
+        return None;
+    }
+    let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
             report(error);
@@ -283,13 +285,13 @@ fn answer_of(mut command: Command) -> Option<String> {
     answer
 }
 
-pub fn ask(program: &Path, leading: &[String]) -> Vec<Conversation> {
+pub fn ask(program: &Path, leading: &[String], still_ours: impl Fn() -> bool) -> Vec<Conversation> {
     let mut command = command(program, leading);
     command
         .args(leading)
         .args(ARGUMENTS)
         .env(QUIET_VARIABLE, "1");
-    answer_of(command).map_or_else(Vec::new, |answer| conversations(&answer))
+    answer_of(command, still_ours).map_or_else(Vec::new, |answer| conversations(&answer))
 }
 
 fn config_folder() -> Option<PathBuf> {
@@ -353,7 +355,7 @@ mod tests {
             command
                 .args(["-c", &format!("sleep 31 >&2 & echo $! > \"$0\"; {end}")])
                 .arg(&started);
-            answer_of(command);
+            answer_of(command, || true);
             let grandchild = fs::read_to_string(&started).unwrap();
             let status = format!("/proc/{}/stat", grandchild.trim());
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -367,6 +369,20 @@ mod tests {
                 ended = gone();
             }
             assert!(ended, "{name}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_that_stopped_being_ours_is_not_started() {
+        let folder = tempfile::tempdir().unwrap();
+        let mark = folder.path().join("started");
+        for still_ours in [false, true] {
+            let mut command = command(Path::new("/bin/sh"), &[]);
+            command.args(["-c", "touch \"$0\"; echo '[]'"]).arg(&mark);
+            let answer = answer_of(command, || still_ours);
+            assert_eq!(answer.is_some(), still_ours);
+            assert_eq!(mark.exists(), still_ours);
         }
     }
 
@@ -406,10 +422,10 @@ mod tests {
         let started = std::time::Instant::now();
         let mut silent = Command::new("sh");
         silent.args(["-c", "exec sleep 30"]);
-        assert_eq!(answer_of(silent), None);
+        assert_eq!(answer_of(silent, || true), None);
         assert!(started.elapsed() < Duration::from_secs(10));
         let mut answering = Command::new("sh");
         answering.args(["-c", "echo '[]'"]);
-        assert_eq!(answer_of(answering).as_deref(), Some("[]\n"));
+        assert_eq!(answer_of(answering, || true).as_deref(), Some("[]\n"));
     }
 }

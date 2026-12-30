@@ -45,13 +45,17 @@ pub fn running() -> Vec<Process> {
     })
 }
 
-pub fn own_process(process: u32) -> bool {
+fn runs_as_this_account(theirs: io::Result<Identity>) -> bool {
     Identity::current()
-        .and_then(|own| Identity::of_process(process).map(|its| own.trusts(&its)))
+        .and_then(|own| theirs.map(|theirs| own.trusts(&theirs)))
         .unwrap_or_else(|error| {
             report(error);
             false
         })
+}
+
+pub fn own_process(process: u32) -> bool {
+    runs_as_this_account(Identity::of_process(process))
 }
 
 #[derive(Default)]
@@ -412,11 +416,15 @@ impl Tab {
 mod tests {
     use super::*;
 
-    const SYSTEM_PROCESS: u32 = 4;
-
     #[test]
     fn only_a_process_of_this_account_is_run() {
         assert!(own_process(std::process::id()));
-        assert!(!own_process(SYSTEM_PROCESS));
+        let own = Identity::current().unwrap();
+        assert!(runs_as_this_account(Ok(own.clone())));
+        let other = Identity {
+            sid: format!("{}9", own.sid),
+            ..own
+        };
+        assert!(!runs_as_this_account(Ok(other)));
     }
 }
