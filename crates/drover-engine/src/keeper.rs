@@ -52,6 +52,7 @@ pub fn type_in_turn<T>(
                 }
                 Err(error) => {
                     report_unless_closed(&error);
+                    skipped(&tab);
                     break;
                 }
             }
@@ -243,6 +244,7 @@ pub fn keep_up_to_date(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hold {
     Free,
+    Due,
     Awaiting(Instant),
     Staying(Option<String>),
 }
@@ -297,6 +299,7 @@ impl Held {
     fn waits(&self, facts: &Facts, now: Instant) -> bool {
         match &self.hold {
             Hold::Free => false,
+            Hold::Due => true,
             Hold::Awaiting(deadline) => facts.agent != self.entry.agent && now < *deadline,
             Hold::Staying(first) => {
                 facts.agent.is_none()
@@ -332,16 +335,10 @@ fn session_of(name: &str) -> Option<&str> {
     name.split('_').nth(1)
 }
 
-fn planned(
-    entry: &Entry,
-    word: Option<String>,
-    home: &str,
-    there: bool,
-    deadline: Instant,
-) -> Planned {
+fn planned(entry: &Entry, word: Option<String>, home: &str, there: bool) -> Planned {
     let word = word.filter(|_| there);
     let hold = match (&word, entry.agent) {
-        (Some(_), _) => Hold::Awaiting(deadline),
+        (Some(_), _) => Hold::Due,
         (None, Some(_)) => Hold::Staying(None),
         (None, None) if !there => Hold::Staying(None),
         (None, None) => Hold::Free,
@@ -482,18 +479,12 @@ impl Keeper {
         self.save();
         let entries = self.entries();
         let words = resume_words(&entries, has_transcript);
-        let mut deadline = Instant::now() + SETTLE;
         entries
             .iter()
             .zip(words)
             .map(|(entry, word)| {
                 let word = word.filter(|_| types);
-                let there = present(&entry.directory);
-                let planned = planned(entry, word, home, there, deadline);
-                if planned.word.is_some() {
-                    deadline += TYPING_PAUSE;
-                }
-                planned
+                planned(entry, word, home, present(&entry.directory))
             })
             .collect()
     }
@@ -513,7 +504,7 @@ impl Keeper {
             .find(|(entry, _)| entry.name == name)?;
         let word = word.filter(|_| self.typing);
         let there = present(&entry.directory);
-        Some(planned(entry, word, home, there, Instant::now() + SETTLE))
+        Some(planned(entry, word, home, there))
     }
 
     pub fn bind(&mut self, name: &str, token: &str, hold: Hold) -> bool {
@@ -526,6 +517,14 @@ impl Keeper {
         held.told = None;
         held.restored = Some(Instant::now());
         true
+    }
+
+    pub fn typed(&mut self, token: &str) {
+        if let Some(held) = self.found(token) {
+            if held.hold == Hold::Due {
+                held.hold = Hold::Awaiting(Instant::now() + SETTLE);
+            }
+        }
     }
 
     pub fn skipped(&mut self, token: &str) {
@@ -797,8 +796,28 @@ fn changed(path: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> bool {
     next == before || saved(path, &next)
 }
 
-pub fn forget_killed(path: &Path, name: &str) -> bool {
-    changed(path, |entries| entries.retain(|entry| entry.name != name))
+fn named(row: &str) -> Option<&str> {
+    row.strip_prefix(ROW_START)?.split('|').next()
+}
+
+pub fn forget_killed(path: &Path, name: &str, listing: impl FnOnce() -> Option<String>) -> bool {
+    let session = session_of(name);
+    let of_the_session = |listed: &str| session_of(listed) == session;
+    changed(path, |entries| {
+        entries.retain(|entry| entry.name != name);
+        if !entries.iter().any(|entry| of_the_session(&entry.name)) {
+            return;
+        }
+        let none_is_listed = listing().is_some_and(|rows| {
+            !rows
+                .lines()
+                .filter_map(named)
+                .any(|listed| listed != name && of_the_session(listed))
+        });
+        if none_is_listed {
+            entries.retain(|entry| !of_the_session(&entry.name));
+        }
+    })
 }
 
 pub fn follow_renamed(path: &Path, pairs: &[(String, String)]) -> bool {
@@ -889,6 +908,7 @@ mod tests {
         keeper.bind("drv_a_claude_1", "t1", planned[0].hold.clone());
         assert!(keeper.brief("t1"));
         let now = Instant::now();
+        keeper.typed("t1");
         keeper.observe("t1", &facts(WORK, None, 10), now);
         assert_eq!(keeper.entries(), [conversing(ID)]);
         keeper.observe("t1", &facts(WORK, Some(Word::Claude), 20), now);
@@ -917,11 +937,84 @@ mod tests {
         let mut keeper = keeper(place.path(), &[conversing(ID)], 0);
         let planned = keeper.restoring(HOME, |_| true, |_| true);
         keeper.bind("drv_a_claude_1", "t1", planned[0].hold.clone());
+        keeper.typed("t1");
         let later = keeper.deadline().unwrap() + TYPING_PAUSE;
         keeper.observe("t1", &facts(WORK, None, 10), later);
         keeper.settle(later);
         assert_eq!(keeper.entries(), [entry("drv_a_claude_1", None)]);
         assert_eq!(keeper.deadline(), None);
+    }
+
+    #[test]
+    fn a_tab_keeps_its_agent_until_its_word_is_typed_however_long_that_takes() {
+        let place = tempfile::tempdir().unwrap();
+        let entries: Vec<Entry> = (1..=8)
+            .map(|index| Entry {
+                name: format!("drv_a_claude_{index}"),
+                ..conversing(ID)
+            })
+            .collect();
+        let mut keeper = keeper(place.path(), &entries, 0);
+        for (planned, index) in keeper.restoring(HOME, |_| true, |_| true).iter().zip(1..) {
+            keeper.bind(&planned.name, &format!("t{index}"), planned.hold.clone());
+        }
+        let late = Instant::now() + SETTLE * 10;
+        for index in 1..=8 {
+            keeper.observe(&format!("t{index}"), &facts(WORK, None, index), late);
+        }
+        keeper.settle(late);
+        assert_eq!(keeper.entries(), entries);
+        assert_eq!(keeper.deadline(), None);
+
+        let before = Instant::now();
+        keeper.typed("t1");
+        let deadline = keeper.deadline().unwrap();
+        assert!(deadline >= before + SETTLE && deadline <= Instant::now() + SETTLE);
+        keeper.settle(deadline);
+        for index in 1..=8 {
+            keeper.observe(&format!("t{index}"), &facts(WORK, None, index), deadline);
+        }
+        let kept = keeper.entries();
+        assert_eq!(kept[0].agent, None);
+        assert_eq!(kept[1..], entries[1..]);
+    }
+
+    #[test]
+    fn a_word_that_cannot_be_typed_is_said_skipped() {
+        let skipped = std::cell::Cell::new(0);
+        type_in_turn(
+            vec![((), "claude".to_string())],
+            |_, _| Err(io::ErrorKind::BrokenPipe.into()),
+            |_| skipped.set(skipped.get() + 1),
+        );
+        assert_eq!(skipped.get(), 1);
+    }
+
+    #[test]
+    fn the_last_listed_tab_of_a_session_of_an_older_daemon_takes_the_session_with_it() {
+        let place = tempfile::tempdir().unwrap();
+        let entries = [
+            entry("drv_a_bash_1", None),
+            entry("drv_a_bash_2", None),
+            entry("drv_b_bash_1", None),
+        ];
+        let path = place.path().join("sessions").join("machine.tabs");
+        let rows = |names: &[&str]| {
+            let rows: String = names
+                .iter()
+                .map(|name| format!("//|{name}|0|1|1|/dev/pts/1||||/srv\n"))
+                .collect();
+            Some(rows)
+        };
+        for (listing, left) in [
+            (rows(&["drv_b_bash_1"]), 1),
+            (rows(&["drv_a_bash_3", "drv_b_bash_1"]), 2),
+            (None, 2),
+        ] {
+            keeper(place.path(), &entries, 0);
+            assert!(forget_killed(&path, "drv_a_bash_1", || listing.clone()));
+            assert_eq!(written(place.path()).entries, entries[3 - left..]);
+        }
     }
 
     #[test]
@@ -1044,7 +1137,7 @@ mod tests {
         keeper.opened("t1", entry("drv_a_bash_1", None));
         keeper.stopped();
         assert!(!adopt(&path, "", |_, _| true, |_| Vec::new()));
-        forget_killed(&path, "drv_a_bash_1");
+        forget_killed(&path, "drv_a_bash_1", || None);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "not ours\n");
     }
 
@@ -1101,7 +1194,7 @@ mod tests {
             |_| panic!("asked again too soon"),
         );
         assert_eq!(written(place.path()).entries, expected);
-        assert!(forget_killed(&path, "drv_a_claude_1"));
+        assert!(forget_killed(&path, "drv_a_claude_1", || None));
         assert_eq!(written(place.path()).entries, expected[1..]);
     }
 

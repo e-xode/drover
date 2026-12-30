@@ -1,7 +1,7 @@
 use crate::claude::{self, Conversation};
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::keeper::{
-    folders_there, keep_up_to_date, type_in_turn, Asking, Ending, Keeper, Planned, Stir,
+    folders_there, keep_up_to_date, type_in_turn, Asking, Ending, Keeper, Planned, Stir, Typing,
     PRESENCE_PATIENCE, SURVIVAL,
 };
 use crate::kept::{Entry, Word, KEPT_ROW, UNSAVED_ROW};
@@ -195,6 +195,29 @@ fn receive(tab: &Tab, reader: &mut BufReader<UnixStream>) -> Result<(), Failure>
 }
 
 impl Engine {
+    fn holding(
+        runtime: Runtime,
+        listener: Arc<UnixListener>,
+        identity: Identity,
+        lock: File,
+    ) -> Self {
+        let kept = runtime.kept().map(Path::to_path_buf);
+        Self {
+            runtime,
+            state: Mutex::new(State::default()),
+            listening: Mutex::new(Listening {
+                listener,
+                identity,
+                lock,
+            }),
+            watcher: inotify::init(inotify::CreateFlags::CLOEXEC)
+                .map_err(report)
+                .ok(),
+            keeper: Mutex::new(Keeper::open(kept, never_frozen)),
+            stirred: Arc::default(),
+        }
+    }
+
     fn leave_if_idle(&self) {
         let state = locked(&self.state);
         if state.tabs.is_empty() && state.connections == 0 && state.watches == 0 {
@@ -243,7 +266,13 @@ impl Engine {
     fn type_words(&self, typing: Vec<(Arc<Tab>, String)>) {
         type_in_turn(
             typing,
-            |tab, word| tab.type_unless_touched(word),
+            |tab, word| {
+                let typing = tab.type_unless_touched(word);
+                if matches!(typing, Ok(Typing::Done)) {
+                    locked(&self.keeper).typed(tab.token());
+                }
+                typing
+            },
             |tab| locked(&self.keeper).skipped(tab.token()),
         );
     }
@@ -445,11 +474,11 @@ impl Engine {
             agent: Word::of(kind),
             conversation: None,
         };
-        let admitted = self
-            .admit(&name)
-            .map(|mut state| drop(state.tabs.insert(name, tab.clone())));
-        let launched = admitted.and_then(|()| {
+        let admitted = self.admit(&name).map(|mut state| {
+            state.tabs.insert(name, tab.clone());
             locked(&self.keeper).opened(tab.token(), entry);
+        });
+        let launched = admitted.and_then(|()| {
             self.stirred.stir();
             self.launch(&tab, kind.launch_word())
         });
@@ -511,7 +540,6 @@ impl Engine {
                 state.tabs.insert(new.clone(), tab);
             }
         }
-        drop(state);
         locked(&self.keeper).renamed(pairs);
         Ok(())
     }
@@ -759,21 +787,7 @@ pub fn serve() -> Result<(), Failure> {
     };
     let (listener, identity) = runtime.listen()?;
     let listener = Arc::new(listener);
-    let kept = runtime.kept().map(Path::to_path_buf);
-    let engine = Arc::new(Engine {
-        runtime,
-        state: Mutex::new(State::default()),
-        listening: Mutex::new(Listening {
-            listener: listener.clone(),
-            identity,
-            lock,
-        }),
-        watcher: inotify::init(inotify::CreateFlags::CLOEXEC)
-            .map_err(report)
-            .ok(),
-        keeper: Mutex::new(Keeper::open(kept, never_frozen)),
-        stirred: Arc::default(),
-    });
+    let engine = Arc::new(Engine::holding(runtime, listener.clone(), identity, lock));
     locked(&engine.state).connections += 1;
     let started = engine
         .restore()
@@ -787,4 +801,77 @@ pub fn serve() -> Result<(), Failure> {
     }
     announce()?;
     engine.keep_reachable()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine(base: &Path) -> Arc<Engine> {
+        let runtime = Runtime::under(base);
+        runtime.create().unwrap();
+        let lock = hold_the_lock(&runtime).unwrap().unwrap();
+        let (listener, identity) = runtime.listen().unwrap();
+        let engine = Arc::new(Engine::holding(runtime, Arc::new(listener), identity, lock));
+        locked(&engine.state).connections += 1;
+        engine
+    }
+
+    fn changes_the_tabs_with_the_list_in_hand(
+        engine: &Arc<Engine>,
+        name: &str,
+        change: impl FnOnce(&Arc<Engine>) + Send + 'static,
+    ) {
+        let list = locked(&engine.keeper);
+        let changing = {
+            let engine = engine.clone();
+            thread::spawn(move || change(&engine))
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut refused = 0;
+        while refused < 50 {
+            match engine.state.try_lock() {
+                Ok(state) => {
+                    assert!(
+                        !state.tabs.contains_key(name),
+                        "{name} is ahead of the list"
+                    );
+                    refused = 0;
+                }
+                Err(_) => refused += 1,
+            }
+            assert!(Instant::now() < deadline, "{name} never reached the tabs");
+            thread::sleep(Duration::from_millis(10));
+        }
+        drop(list);
+        changing.join().unwrap();
+    }
+
+    #[test]
+    fn a_tab_and_its_entry_change_together() {
+        let base = tempfile::tempdir().unwrap();
+        let engine = engine(base.path());
+        changes_the_tabs_with_the_list_in_hand(&engine, "drv_a_bash_1", |engine| {
+            let size = Size { cols: 80, rows: 24 };
+            engine
+                .create(
+                    "drv_a_bash_1".to_string(),
+                    Some("/".to_string()),
+                    None,
+                    size,
+                )
+                .unwrap();
+        });
+        changes_the_tabs_with_the_list_in_hand(&engine, "drv_b_bash_1", |engine| {
+            let pairs = [("drv_a_bash_1".to_string(), "drv_b_bash_1".to_string())];
+            engine.rename(&pairs).unwrap();
+        });
+        let names: Vec<String> = locked(&engine.keeper)
+            .entries()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(names, ["drv_b_bash_1"]);
+        engine.stop();
+    }
 }

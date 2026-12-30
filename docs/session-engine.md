@@ -88,7 +88,8 @@ After a restart of the machine, a logout or a crash of the engine, the first con
 your devices opens the tabs again, each in its folder. Nothing runs until then. Claude Code and
 OpenCode are then started by the engine itself, without a click of yours: the connection that lists
 your sessions is enough. A tab leaves the list when you close it, delete its session, or end its
-shell yourself (`exit`, Ctrl+D).
+shell yourself (`exit`, Ctrl+D). Closing the last tab of a session also removes whatever the list
+still held of that session.
 
 | What was in front of the tab | What the engine types when it comes back |
 | --- | --- |
@@ -225,7 +226,7 @@ is skipped, and a file that is not a regular file of the account, is over 1 MiB 
 header is refused and never overwritten. A line that is not text is a bad line like another. It is
 written beside under another name, synced, then renamed. While a write fails, or the file is
 refused, the listing carries `//unsaved|1` and `kill` answers `list_not_saved` once the tab is
-closed. A test runtime (`DROVER_ENGINE_RUNTIME_DIR` or `DROVER_ENGINE_NAMESPACE`) has its own.
+closed; a `rename` that was done is answered as done. A test runtime (`DROVER_ENGINE_RUNTIME_DIR` or `DROVER_ENGINE_NAMESPACE`) has its own.
 
 `keeper.rs` decides what is in it, and only the daemon writes it:
 
@@ -239,13 +240,15 @@ closed. A test runtime (`DROVER_ENGINE_RUNTIME_DIR` or `DROVER_ENGINE_NAMESPACE`
   seconds and only after a Claude Code tab wrote something. It gives each conversation its process.
   It runs in its own process group (a job on Windows), ended with its answer or after 3 seconds;
 - a program in front of a tab counts as an agent, and may be run, only when it is of the engine's
-  account, in the engine's mount, process and user namespaces (on Windows, of the same account and
-  integrity level or higher).
+  account (its real, effective, saved and file system users alike), in the engine's mount, process
+  and user namespaces (on Windows, of the same account and integrity level or higher), and this is
+  looked at again just before it is run.
 
 A daemon that starts opens every tab of the list before it accepts a connection, then types the
 words one second apart, under the same lock as a client's input: a tab a client typed in gets none
 (a terminal's own replies do not count), and on Linux the word waits for the shell to be in front,
-5 seconds at most. `starts` counts the restores that did not last a minute (`kept::may_start`).
+5 seconds at most. A tab waiting for its word keeps what is written of it until the word is typed
+or given up; its agent then has 30 seconds to appear. `starts` counts the restores that did not last a minute (`kept::may_start`).
 Without a daemon, any request but `stop` and `report` starts one when the list is not empty; after
 three short lives, `list` and `has` are answered from the file for ten minutes, and no word is typed
 until a restore lasts a minute.

@@ -294,11 +294,22 @@ impl Daemons {
             }
         }
         let renamed = self.ask_both(&Request::Rename(pairs.to_vec()))?;
-        let saved = self
-            .current
-            .kept()
-            .is_none_or(|path| keeper::follow_renamed(path, pairs));
-        saved_or_said(saved, renamed)
+        if let Some(path) = self.current.kept() {
+            keeper::follow_renamed(path, pairs);
+        }
+        Ok(renamed)
+    }
+
+    fn still_listed(&self) -> Option<String> {
+        let listed = |reply| {
+            unless_absent(reply)
+                .map(Option::unwrap_or_default)
+                .map_err(report)
+                .ok()
+        };
+        let current = listed(self.ask_current(&Request::List))?;
+        let earlier = listed(self.ask_earlier(&Request::List))?;
+        Some(current + &earlier)
     }
 
     fn create(&self, name: &str, request: &Request) -> Result<String, Failure> {
@@ -326,7 +337,7 @@ impl Daemons {
                 let saved = self
                     .current
                     .kept()
-                    .is_none_or(|path| keeper::forget_killed(path, name));
+                    .is_none_or(|path| keeper::forget_killed(path, name, || self.still_listed()));
                 saved_or_said(saved, killed)
             }
             Request::Has(_) | Request::Title { .. } | Request::Report { .. } => {

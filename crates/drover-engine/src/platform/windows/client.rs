@@ -1,6 +1,6 @@
 use crate::conversation;
 use crate::daemon::{Stream, READY};
-use crate::failure::{past_a_leaving_daemon, report_unless_closed, Failure};
+use crate::failure::{past_a_leaving_daemon, report, report_unless_closed, Failure};
 use crate::keeper;
 use crate::kept::{self, KEPT_ROW, UNSAVED_ROW};
 use crate::protocol::{read_reply, Request, Size};
@@ -155,11 +155,10 @@ impl Daemons {
 
     fn rename(&self, request: &Request, pairs: &[(String, String)]) -> Result<String, Failure> {
         let renamed = self.ask_the_daemon(request)?;
-        let saved = self
-            .runtime
-            .kept()
-            .is_none_or(|path| keeper::follow_renamed(path, pairs));
-        saved.then_some(renamed).ok_or(Failure::ListNotSaved)
+        if let Some(path) = self.runtime.kept() {
+            keeper::follow_renamed(path, pairs);
+        }
+        Ok(renamed)
     }
 
     pub fn ask(&self, request: &Request) -> Result<String, Failure> {
@@ -173,10 +172,11 @@ impl Daemons {
             Request::List => self.list(),
             Request::Kill(name) => {
                 let killed = self.ask_the_daemon(request)?;
-                let saved = self
-                    .runtime
-                    .kept()
-                    .is_none_or(|path| keeper::forget_killed(path, name));
+                let saved = self.runtime.kept().is_none_or(|path| {
+                    keeper::forget_killed(path, name, || {
+                        self.ask_the_daemon(&Request::List).map_err(report).ok()
+                    })
+                });
                 saved.then_some(killed).ok_or(Failure::ListNotSaved)
             }
             Request::Rename(pairs) => self.rename(request, pairs),

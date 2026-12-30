@@ -2,9 +2,10 @@
 
 use drover_core::tmux::{parse_list, Session, StateKind, StateName, TabState};
 use drover_engine::failure::Failure;
+use drover_engine::kept::{self, Entry, Kept};
 use drover_engine::protocol::{read_line, write_frame, write_reply, Request, Size, INPUT_FRAME};
 use drover_engine::pty::{open_pair, set_size};
-use drover_engine::runtime::{own_uid, BASE_VARIABLE, GENERATION};
+use drover_engine::runtime::{own_uid, Runtime, BASE_VARIABLE, GENERATION};
 use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File, Permissions};
@@ -18,7 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::OnceLock;
+use std::sync::PoisonError;
+use std::sync::Weak;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -68,6 +70,7 @@ fn resident_megabytes(process: u32) -> f64 {
 struct Engine {
     base: TempDir,
     home: TempDir,
+    _copy: Arc<TempDir>,
 }
 
 fn disposable_account() -> bool {
@@ -77,14 +80,19 @@ fn disposable_account() -> bool {
             .any(|mark| Path::new(mark).exists())
 }
 
-fn copy_of_the_engine() -> &'static Path {
-    static COPY: OnceLock<PathBuf> = OnceLock::new();
-    COPY.get_or_init(|| {
-        let folder = env::temp_dir().join(format!("drover-engine-tests-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let copy = folder.join("drover-engine");
-        fs::copy(env!("CARGO_BIN_EXE_drover-engine"), &copy).unwrap();
-        copy
+fn copy_of_the_engine() -> Arc<TempDir> {
+    static COPY: Mutex<Weak<TempDir>> = Mutex::new(Weak::new());
+    let mut shared = COPY.lock().unwrap_or_else(PoisonError::into_inner);
+    shared.upgrade().unwrap_or_else(|| {
+        let folder = Arc::new(tempfile::tempdir().unwrap());
+        let copied = Command::new("cp")
+            .arg(env!("CARGO_BIN_EXE_drover-engine"))
+            .arg(folder.path())
+            .status()
+            .unwrap();
+        assert!(copied.success());
+        *shared = Arc::downgrade(&folder);
+        folder
     })
 }
 
@@ -93,8 +101,10 @@ impl Engine {
         let engine = Self {
             base: tempfile::tempdir().unwrap(),
             home: tempfile::tempdir().unwrap(),
+            _copy: copy_of_the_engine(),
         };
-        fs::hard_link(copy_of_the_engine(), engine.program()).unwrap();
+        let copy = engine._copy.path().join("drover-engine");
+        fs::hard_link(copy, engine.program()).unwrap();
         engine
     }
 
@@ -1875,6 +1885,34 @@ fn tabs_come_back_after_their_daemon_and_shells_are_gone() {
 }
 
 #[test]
+fn a_restored_agent_that_is_left_after_its_word_was_typed_is_no_longer_kept() {
+    if !disposable_account() {
+        eprintln!("skipped: an agent is only started in a container or on a CI runner");
+        return;
+    }
+    let engine = Engine::with_agents();
+    engine.ok(&["new", "drv_a_opencode_1"]);
+    wait_for("the agent to be typed", || {
+        (engine.typed().len() == 1).then_some(())
+    });
+    engine.wait_until_kept("the agent", |kept| kept.contains("\topencode\t"));
+    engine.forget_typed();
+    engine.cut_off();
+    engine.ok(&["list"]);
+    wait_for("the agent to be typed again", || {
+        (engine.typed().len() == 1).then_some(())
+    });
+    let mut client = Client::attach(&engine, "drv_a_opencode_1", USUAL);
+    thread::sleep(Duration::from_secs(8));
+    client.send("\x03");
+    client.send("echo left-$((6*7))\r");
+    client.wait("left-42");
+    engine.wait_until_kept("the agent to be left", |kept| {
+        !kept.contains("\topencode\t")
+    });
+}
+
+#[test]
 fn a_tab_that_was_closed_or_left_does_not_come_back() {
     let engine = Engine::new();
     engine.ok(&["new", "drv_a_bash_1"]);
@@ -2056,6 +2094,79 @@ fn a_list_that_cannot_be_saved_is_said_by_the_listing_and_by_a_deletion() {
         (1, "drover-engine: list_not_saved".to_string())
     );
     assert_eq!(tabs_of(&engine), ["drv_b_bash_1"]);
+}
+
+fn older_daemon_listing(engine: &Engine, names: &'static [&'static str]) {
+    let listener = listen_as_a_daemon(engine);
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let Ok(line) = read_line(&mut reader) else {
+                continue;
+            };
+            let reply = match Request::parse(&line) {
+                Ok(Request::List) => Ok(names
+                    .iter()
+                    .map(|name| format!("//|{name}|0|1|1|/dev/pts/999||||/srv\n"))
+                    .collect()),
+                Ok(Request::Has(_)) => Err(Failure::UnknownTab),
+                Ok(Request::Kill(_) | Request::Rename(_)) => Ok(String::new()),
+                _ => Err(Failure::Protocol),
+            };
+            if let Err(error) = write_reply(&mut stream, &reply) {
+                eprintln!("the older daemon could not answer: {error}");
+            }
+        }
+    });
+}
+
+fn list_of(engine: &Engine, names: &[&str]) -> PathBuf {
+    let runtime = Runtime::under(engine.base.path());
+    let file = runtime.kept().unwrap().to_path_buf();
+    let entries = names
+        .iter()
+        .map(|name| Entry {
+            name: name.to_string(),
+            order: None,
+            title: String::new(),
+            directory: "/srv".to_string(),
+            agent: None,
+            conversation: None,
+        })
+        .collect();
+    fs::create_dir_all(engine.folder()).unwrap();
+    fs::set_permissions(engine.folder(), Permissions::from_mode(0o700)).unwrap();
+    kept::write(&file, &Kept { starts: 0, entries }.encode()).unwrap();
+    file
+}
+
+fn names_in(file: &Path) -> Vec<String> {
+    let list = kept::read(file).unwrap().unwrap();
+    list.entries.into_iter().map(|entry| entry.name).collect()
+}
+
+#[test]
+fn closing_the_last_listed_tab_of_a_session_of_an_older_daemon_forgets_the_session() {
+    let engine = Engine::new();
+    let file = list_of(&engine, &["drv_a_bash_1", "drv_a_bash_2", "drv_b_bash_1"]);
+    older_daemon_listing(&engine, &["drv_b_bash_1"]);
+    engine.ok(&["kill", "drv_a_bash_1"]);
+    assert_eq!(names_in(&file), ["drv_b_bash_1"]);
+}
+
+#[test]
+fn a_rename_that_happened_is_not_refused_because_the_list_was_not_saved() {
+    let engine = Engine::new();
+    let file = list_of(&engine, &["drv_a_bash_1"]);
+    let folder = file.parent().unwrap();
+    let elsewhere = folder.with_extension("elsewhere");
+    fs::rename(folder, &elsewhere).unwrap();
+    symlink(&elsewhere, folder).unwrap();
+    older_daemon_listing(&engine, &["drv_c_bash_1"]);
+    engine.ok(&["rename", "drv_a_bash_1", "drv_c_bash_1"]);
+    assert_eq!(names_in(&file), ["drv_a_bash_1"]);
+    assert!(engine.ok(&["list"]).contains("//unsaved|1\n"));
 }
 
 #[test]

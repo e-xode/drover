@@ -2,7 +2,7 @@ use crate::claude::{self, Conversation};
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::keeper::{
     folders_there, keep_up_to_date, type_in_turn, Asking, Ending, Facts, Keeper, Planned, Stir,
-    PRESENCE_PATIENCE, SURVIVAL,
+    Typing, PRESENCE_PATIENCE, SURVIVAL,
 };
 use crate::kept::{spelled, Entry, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::names::{tab_kind, TabKind};
@@ -268,7 +268,13 @@ impl Engine {
     fn type_words(&self, typing: Vec<(Arc<Tab>, String)>) {
         type_in_turn(
             typing,
-            |tab, word| tab.type_unless_touched(word),
+            |tab, word| {
+                let typing = tab.type_unless_touched(word);
+                if matches!(typing, Ok(Typing::Done)) {
+                    locked(&self.keeper).typed(tab.token());
+                }
+                typing
+            },
             |tab| locked(&self.keeper).skipped(tab.token()),
         );
     }
@@ -473,11 +479,11 @@ impl Engine {
             agent: Word::of(kind),
             conversation: None,
         };
-        let admitted = self
-            .admit(&name)
-            .map(|mut state| drop(state.tabs.insert(name, tab.clone())));
-        let launched = admitted.and_then(|()| {
+        let admitted = self.admit(&name).map(|mut state| {
+            state.tabs.insert(name, tab.clone());
             locked(&self.keeper).opened(tab.token(), entry);
+        });
+        let launched = admitted.and_then(|()| {
             self.stirred.stir();
             self.launch(&tab, launch_word(kind, &directory))
         });
@@ -538,7 +544,6 @@ impl Engine {
                 state.tabs.insert(new.clone(), tab);
             }
         }
-        drop(state);
         locked(&self.keeper).renamed(pairs);
         Ok(())
     }
