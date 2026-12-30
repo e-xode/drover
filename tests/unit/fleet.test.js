@@ -428,6 +428,20 @@ describe('fleet store', () => {
     keepDraft(other, '')
   })
 
+  it('drops the kept text of a session that was deleted although the list was not saved', async () => {
+    const { state, actions, api } = setup()
+    await actions.start()
+    const draft = draftId('m1', state.sessions.m1.find((session) => session.name === 'api').tabs[0].tmuxName)
+    keepDraft(draft, 'said to the deleted one')
+    const remove = api.sessionDelete
+    api.sessionDelete = async (...words) => {
+      await remove(...words)
+      return Promise.reject({ code: 'engine_list_unsaved' })
+    }
+    await expect(actions.deleteSession('m1', 'api')).rejects.toMatchObject({ code: 'engine_list_unsaved' })
+    expect(draftOf(draft)).toBe('')
+  })
+
   it('keeps a session that could not be deleted, and says why', async () => {
     const { state, actions, api } = setup()
     await actions.start()

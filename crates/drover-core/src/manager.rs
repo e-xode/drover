@@ -1246,13 +1246,18 @@ impl Drover {
         };
         if let Way::Asked(asker) = self.way(machine_id).await? {
             let _held = asker.hold();
+            let mut saved = Ok(());
             for tab in &deleted.tabs {
                 match asker.one(ask::kill(&tab.tmux_name)?).await? {
                     Err(code) if code == ask::UNKNOWN_TAB => {}
-                    reply => drop(ask::accepted(reply)?),
+                    reply => match ask::accepted(reply) {
+                        Ok(_) => {}
+                        Err(unsaved @ CoreError::EngineListUnsaved) => saved = Err(unsaved),
+                        Err(refused) => return Err(refused),
+                    },
                 }
             }
-            return Ok(());
+            return saved;
         }
         let command = tmux::session_kill_command(&deleted.tabs)?;
         tmux::refusal(&self.change(machine_id, &command).await?)
@@ -2183,6 +2188,29 @@ mod tests {
         assert!(renamed.local && renamed.label == "Laptop");
         drover.machine_remove(&added.id).await.unwrap();
         assert!(drover.local_available().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_list_that_cannot_be_saved_does_not_stop_a_session_from_being_deleted() {
+        use std::os::unix::fs::PermissionsExt;
+        const UNSAVING: &str = "#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.24.0 contract 1'; exit 0; }\nwhile read -r line; do printf '%s\\n' \"$line\" >> \"$0.asked\"; case \"$line\" in version) printf 'ok\\ndrover-engine 0.24.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n//|drv_a_bash_2|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; kill*) printf 'no list_not_saved\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("drover-engine");
+        std::fs::write(&file, UNSAVING).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = LocalEngine::at(crate::local::LINUX, file, dir.path().join("images"));
+        let drover = plain_drover(dir.path()).0.with_local_engine(engine);
+        let computer = drover.machine_add_local("Desk").unwrap();
+
+        let deleted = drover.session_delete(&computer.id, "a").await;
+        assert_eq!(deleted.unwrap_err().code(), "engine_list_unsaved");
+        let asked = std::fs::read_to_string(dir.path().join("drover-engine.asked")).unwrap();
+        let killed: Vec<&str> = asked
+            .lines()
+            .filter_map(|line| line.strip_prefix("kill\t"))
+            .collect();
+        assert_eq!(killed, ["drv_a_bash_1", "drv_a_bash_2"]);
     }
 
     #[derive(Default, Clone)]

@@ -20,7 +20,7 @@ pub const PATH: &str = r#""$HOME/.local/share/drover/engine/drover-engine""#;
 pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ -z "$e" ] || if l="$("$e" list 2>&1)"; then printf '%s\n' "$l"; else case "$l" in *unsafe_runtime*) echo __drover_engine_unsafe;; *) echo __drover_engine_failed;; esac; fi"#;
 const UNREACHABLE: &str = "drover-engine: unreachable";
 const UNSAFE_RUNTIME: &str = "drover-engine: unsafe_runtime";
-const UNSAVED_LIST: &str = "drover-engine: list_not_saved";
+pub const UNSAVED_LIST: &str = "drover-engine: list_not_saved";
 pub const UNSAVED_ROW: &str = "//unsaved|1";
 const SUPPORTED_SYSTEMS: [&str; 1] = ["Linux x86_64"];
 const SYSTEM_MARKER: &str = "__drover_system";

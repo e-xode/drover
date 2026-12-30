@@ -617,9 +617,10 @@ pub fn session_kill_command(tabs: &[Tab]) -> Result<String, CoreError> {
     for tab in tabs {
         let name = &tab.tmux_name;
         kills.push(format!(
-            "{{ {}; case $? in 0) {};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) {};; esac; }}",
+            "{{ {}; case $? in 0) m=\"$({} 2>&1)\" || {{ printf '%s\\n' \"$m\" >&2; [ \"$m\" = '{}' ]; }};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) {};; esac; }}",
             engine_cli::owns(name)?,
             engine_cli::kill_command(name)?,
+            engine_cli::UNSAVED_LIST,
             engine_cli::LOST
         ));
     }
@@ -1036,7 +1037,7 @@ mod tests {
         assert!(command.starts_with(&guard()));
         for name in ["drv_api_claude_1", "drv_api_bash_2"] {
             assert!(command.contains(&format!(
-                "{{ own {name}; case $? in 0) \"$e\" kill {name};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) "
+                "{{ own {name}; case $? in 0) m=\"$(\"$e\" kill {name} 2>&1)\" || {{ printf '%s\\n' \"$m\" >&2; [ \"$m\" = 'drover-engine: list_not_saved' ]; }};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) "
             )));
         }
         let mut hostile = tabs[0].tabs.clone();
@@ -1570,6 +1571,34 @@ mod tests {
             assert_eq!(machine.runs(&create), (true, "__drover_tmux\n".to_string()));
             assert_eq!(machine.runs(&whole), (true, "killed-in-tmux\n".to_string()));
             assert_eq!(machine.tmux_tabs(), ["drv_old_bash_1"]);
+        }
+
+        #[test]
+        fn every_tab_of_a_session_is_closed_when_the_list_cannot_be_saved() {
+            let body = |refusal: &str| {
+                format!(
+                    "case \"$1\" in version) echo 'drover-engine 0.24.0 contract 1';; has) exit 0;; kill) echo \"$2\" >> \"$HOME/asked\"; echo 'drover-engine: {refusal}' >&2; exit 1;; esac"
+                )
+            };
+            let rows = format!(
+                "{}{}",
+                row("drv_api_bash_1", 1, 1, "bash", "/srv"),
+                row("drv_api_bash_2", 1, 1, "bash", "/srv")
+            );
+            let command = session_kill_command(&listing(&rows)[0].tabs).unwrap();
+            for (refusal, code, asked) in [
+                (
+                    "list_not_saved",
+                    Err("engine_list_unsaved"),
+                    "drv_api_bash_1\ndrv_api_bash_2\n",
+                ),
+                ("unreachable", Err("engine_unreachable"), "drv_api_bash_1\n"),
+            ] {
+                let machine = Machine::new(Some(&body(refusal)), false);
+                assert_eq!(machine.answers(&command).map(drop), code);
+                let kills = fs::read_to_string(machine.0.path().join("asked")).unwrap();
+                assert_eq!(kills, asked, "{refusal}");
+            }
         }
 
         #[test]
