@@ -45,12 +45,15 @@ class Recording(
   private var languages: List<String>,
   private val judged: (Ending) -> Unit,
   private val started: () -> Unit,
+  private val heardSoFar: (String) -> Unit,
   private val ended: (Ending, String) -> Unit
 ) {
   private var recognizer: SpeechRecognizer = heardBy(SpeechRecognizer.createSpeechRecognizer(context))
   private val clock = Handler(Looper.getMainLooper())
   private val said = mutableListOf<String>()
   private var partial = ""
+  private var partials = false
+  private var told = ""
   private var asking = false
   private var segmented = false
   private var stopping = false
@@ -178,6 +181,14 @@ class Recording(
     partial = ""
   }
 
+  private fun tell() {
+    if (over || !partials) return
+    val text = (said + partial.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+    if (text == told) return
+    told = text
+    heardSoFar(text)
+  }
+
   private fun settle(failed: Boolean) {
     if (over) return
     keep(partial)
@@ -242,6 +253,8 @@ class Recording(
       if (text.isNotBlank()) {
         spoke = true
         partial = text
+        partials = true
+        tell()
       }
     }
 
@@ -251,6 +264,7 @@ class Recording(
       val text = first(segmentResults).ifBlank { partial }
       if (text.isNotBlank()) spoke = true
       keep(text)
+      tell()
     }
 
     override fun onEndOfSegmentedSession() {
@@ -261,6 +275,7 @@ class Recording(
       if (!current) return
       val heard = first(results).ifBlank { partial }
       if (!segmented) keep(heard)
+      tell()
       if (stopping || heard.isBlank()) settle(false) else listen()
     }
 

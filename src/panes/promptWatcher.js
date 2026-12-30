@@ -3,6 +3,7 @@ const CLAUDE_PROMPT = /^[❯>!](\s|$)/
 const CLAUDE_TEXT_COLUMN = 2
 const OPENCODE_EDGE = /^( *)╹▀{3,}/
 const OPENCODE_ROWS = 4
+const COPY_MODE_POSITION = /\[\d+\/\d+\]$/
 
 function isRule(text = '', cols) {
   return text.startsWith('──') && text.endsWith('─') && text.length >= cols * RULE_SHARE
@@ -68,6 +69,22 @@ export function pasteBlock(terminal, { kind, engine, drawn }) {
     return !scrolledBack(buffer) && matcher(screenRows(terminal), terminal.cols) ? '' : 'prompt'
   }
   return scrolledBack(buffer) || (engine && buffer.type === 'alternate') ? 'screen' : ''
+}
+
+export function inputCursor(terminal, { kind, engine }) {
+  if (pasteBlock(terminal, { kind, engine, drawn: true })) {
+    return null
+  }
+  const buffer = terminal.buffer.active
+  const rows = screenRows(terminal)
+  if (!engine && buffer.type === 'alternate' && COPY_MODE_POSITION.test(rows[0])) {
+    return null
+  }
+  const box = BOXES[kind]?.(rows, terminal.cols)
+  if (box && (buffer.cursorY < box.first || buffer.cursorY > box.last)) {
+    return null
+  }
+  return { row: buffer.cursorY, column: Math.min(buffer.cursorX, terminal.cols - 1) }
 }
 
 export function createPasteGate(terminal, { screen, blocked }) {

@@ -90,7 +90,9 @@ service to listen, until you tap the red square, leave Drover or stay silent, an
 most. That service may send the audio to its publisher, under its own rules and your settings. From
 Android 14, when Drover's language and the dictation language are both automatic, the speech service
 also receives the phone's preferred languages plus French and English, to tell which one is spoken.
-Drover receives the text only: it neither receives nor keeps the audio. It puts the text in the terminal of
+Drover receives the text only: it neither receives nor keeps the audio. While you speak, what is
+understood so far is shown in grey at the input, on the phone only: it is not kept and not sent to
+your machine. It puts the text in the terminal of
 the tab where you tapped, so the text reaches that machine as soon as it is inserted. Drover presses
 no Enter by itself: the program there acts on it when you confirm, with the arrow that appears
 under the terminal of Claude Code or OpenCode, or with your keyboard. A program that does not take
@@ -252,7 +254,9 @@ vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, 
 le silence, et cinq minutes au plus. Ce service peut envoyer le son à son éditeur, selon ses propres
 règles et vos réglages. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont
 toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour
-reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Il
+reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son.
+Pendant que vous parlez, ce qui est compris jusque-là s’affiche en gris à l’endroit de la saisie, sur
+le téléphone seulement : ce n’est ni conservé ni envoyé à votre machine. Il
 place le texte dans le terminal de l'onglet où vous avez touché le micro : le texte atteint donc
 cette machine dès qu'il est inséré. Drover n'appuie pas sur Entrée de lui-même : le programme agit
 quand vous validez, avec la flèche affichée sous le terminal de Claude Code ou d'OpenCode, ou avec votre

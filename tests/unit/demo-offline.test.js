@@ -91,7 +91,7 @@ function recordNetwork(reached, { userAgent, invoked }) {
       reached.push(['invoke', command, args])
       return Promise.resolve(invoked[command])
     },
-    transformCallback: record('transformCallback', 1)
+    transformCallback: () => 1
   })
 }
 
@@ -167,7 +167,7 @@ describe('the demonstration stays on the device', () => {
     const { backend, reached } = await opened(true, { invoked: { dictation_start: answer } })
     await backend.dictate('fr')
     expect(reached.map(([name, command]) => [name, command])).toEqual(commands.map((command) => ['invoke', command]))
-    expect(reached[0][2]).toEqual({ language: 'fr' })
+    expect(reached[0][2]).toEqual({ language: 'fr', live: expect.any(Object) })
     expect(Object.keys(reached[1][2] ?? {}).filter((key) => key !== 'language')).toEqual([])
   })
 

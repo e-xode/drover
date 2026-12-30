@@ -115,6 +115,24 @@ const LOST_AFTER_MS = 600
 const LOST_LISTINGS = 3
 const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relance les tests puis montre-moi le diff' }
 const SHEET_CLOSED_MS = 1500
+const PARTIAL_EVERY_MS = 400
+const PARTIALS = {
+  en: ['run the text', 'run the tests again then', 'run the tests again, then show me'],
+  fr: ['relance l’été', 'relance les tests puis', 'relance les tests puis montre-moi']
+}
+
+function speak(language, partial) {
+  const coming = [...(PARTIALS[language] || PARTIALS.en)]
+  let timer = null
+  function next() {
+    partial(coming.shift())
+    if (coming.length) {
+      timer = setTimeout(next, PARTIAL_EVERY_MS)
+    }
+  }
+  timer = setTimeout(next, PARTIAL_EVERY_MS)
+  return () => clearTimeout(timer)
+}
 
 function linkSessions() {
   return [
@@ -667,7 +685,7 @@ export function createMockBackend(search, world = {}) {
     },
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
     dictates: () => params.get('dictate') !== 'off',
-    async dictate(language, { recording = () => {}, dropped = () => {} } = {}) {
+    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {} } = {}) {
       const outcome = params.get('dictate')
       const spoken = DICTATED[language] || DICTATED.en
       if (outcome === 'left') {
@@ -678,10 +696,15 @@ export function createMockBackend(search, world = {}) {
       if (!outcome) {
         await wait()
         endDictation(true)
+        let hushed = () => {}
         const ended = new Promise((resolve) => {
-          endDictation = (kept) => resolve(kept ? spoken : null)
+          endDictation = (kept) => {
+            hushed()
+            resolve(kept ? spoken : null)
+          }
         })
         recording()
+        hushed = speak(language, partial)
         return ended
       }
       const held = globalThis.document?.activeElement

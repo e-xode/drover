@@ -21,6 +21,7 @@ import AppIcon from '../components/AppIcon.vue'
 import LinkDialog from '../components/LinkDialog.vue'
 import { actions, fleet } from '../stores/fleet'
 import { createComposition } from './composition'
+import { createDictationPreview } from './dictationPreview'
 import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
 import { createLinks } from './links'
@@ -92,6 +93,7 @@ let grid = null
 let resizeTimer = null
 let gpu = null
 let composition = null
+let preview = null
 let selection = null
 let touchScroll = null
 let promptWatcher = null
@@ -534,6 +536,7 @@ function insert(text) {
   if (disposed || !isAttached() || !pasteGate.lets()) {
     return false
   }
+  preview?.show('')
   composition?.finish()
   ctrlArmed.value = false
   const spread = spaced(text, textBeforeCursor())
@@ -566,6 +569,9 @@ onMounted(() => {
   touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
   links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
   composition = createComposition(terminal, { coarse, intercept: takeControl })
+  preview = createDictationPreview(terminal, {
+    screen: () => (state.value === 'attached' && received.value && !veil.value ? { kind: props.tab.kind, engine: props.tab.engine } : null)
+  })
   pasteGate = createPasteGate(terminal, {
     screen: () => ({ kind: props.tab.kind, engine: props.tab.engine, drawn: received.value }),
     blocked: (reason) => (pasteBlocked.value = reason)
@@ -608,6 +614,7 @@ watch(
     if (!active) {
       ctrlArmed.value = false
       offered.value = null
+      preview.show('')
       touchScroll.stop()
       terminal.blur()
       gpu.release()
@@ -623,7 +630,13 @@ watch(
 watch([() => props.tab.kind, () => props.tab.engine], () => {
   promptWatcher?.refresh()
   pasteGate?.look()
+  preview?.refresh()
 })
+
+watch(
+  () => Boolean(veil.value),
+  () => preview?.refresh()
+)
 
 watch(asked, boundAsked)
 
@@ -694,6 +707,7 @@ onBeforeUnmount(() => {
   }
   gpu?.release()
   composition?.dispose()
+  preview?.dispose()
   promptWatcher?.dispose()
   pasteGate?.release()
   links?.dispose()
@@ -724,6 +738,7 @@ defineExpose({
   insert,
   pasteBlocked,
   releasePaste: () => pasteGate?.release(),
+  preview: (text) => preview?.show(text),
   submit: sendControl.submit,
   sendable: computed(() => sendControl.sendable.value && prompted.value),
   offering: sendControl.pending,

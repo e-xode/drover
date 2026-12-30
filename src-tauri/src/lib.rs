@@ -339,6 +339,13 @@ struct DictationAsked {
 }
 
 #[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct RecordingAsked {
+    language: Language,
+    live: tauri::ipc::Channel,
+}
+
+#[cfg(target_os = "android")]
 #[derive(Deserialize)]
 struct Dictated {
     text: Option<String>,
@@ -418,16 +425,22 @@ async fn dictate(webview: tauri::Webview, language: Language) -> Result<Option<S
 async fn start_recording(
     webview: tauri::Webview,
     language: Language,
+    live: tauri::ipc::Channel,
 ) -> Result<RecordingState, CoreError> {
-    ask_plugin::<RecordingStarted>(&webview, "startRecording", DictationAsked { language })
-        .await
-        .map(|started| started.state)
+    ask_plugin::<RecordingStarted>(
+        &webview,
+        "startRecording",
+        RecordingAsked { language, live },
+    )
+    .await
+    .map(|started| started.state)
 }
 
 #[cfg(not(target_os = "android"))]
 async fn start_recording(
     _webview: tauri::Webview,
     _language: Language,
+    _live: tauri::ipc::Channel,
 ) -> Result<RecordingState, CoreError> {
     Err(CoreError::InvalidInput("dictation_start".to_string()))
 }
@@ -458,8 +471,9 @@ async fn end_recording(_webview: tauri::Webview, command: &str) -> Result<(), Co
 async fn dictation_start(
     webview: tauri::Webview,
     language: Language,
+    live: tauri::ipc::Channel,
 ) -> Result<RecordingState, CoreError> {
-    start_recording(webview, language).await
+    start_recording(webview, language, live).await
 }
 
 #[tauri::command]

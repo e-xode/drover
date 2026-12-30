@@ -545,3 +545,140 @@ describe('a dictation recorded inside Drover', () => {
     vi.restoreAllMocks()
   })
 })
+
+function talking({ query = '', readHold } = {}) {
+  const heard = {}
+  const dictate = (events) =>
+    new Promise((resolve, reject) => {
+      Object.assign(heard, { say: events.partial, end: resolve, fail: reject })
+      events.recording()
+    })
+  const harness = setup({ query, dictate, readHold })
+  const shown = []
+  harness.pane.preview = (text) => shown.push(text)
+  const done = harness.dictation.listen('tab-1')
+  return { ...harness, heard, shown, done }
+}
+
+describe('the words shown while they are spoken', () => {
+  it('are replaced by their corrections, then pasted once', async () => {
+    const { dictation, heard, shown, inserted, done } = talking()
+    heard.say('run the text')
+    heard.say('run the tests again')
+    expect(shown).toEqual(['run the text', 'run the tests again'])
+    expect([inserted, draftOf(ID)]).toEqual([[], ''])
+    dictation.stop()
+    heard.say(SPOKEN)
+    heard.end(SPOKEN)
+    await done
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+    expect(shown.at(-1)).toBe('')
+  })
+
+  it('hold no control character', async () => {
+    const { heard, shown, done } = talking()
+    heard.say('run\nthe tests\x1b')
+    expect(shown).toEqual(['run the tests'])
+    heard.end(null)
+    await done
+  })
+
+  it('leave nothing after the back button, even when more arrive', async () => {
+    const { dictation, heard, shown, inserted, done } = talking()
+    heard.say('run the')
+    dictation.cancel()
+    expect(shown).toEqual(['run the', ''])
+    heard.say('run the tests')
+    heard.end(null)
+    await done
+    await settle()
+    expect(shown.slice(2).filter(Boolean)).toEqual([])
+    expect([inserted, draftOf(ID)]).toEqual([[], ''])
+  })
+
+  it('are cleared by a change of tab, and never shown in the other one', async () => {
+    const harness = talking()
+    const elsewhere = withSecondTab(harness)
+    harness.heard.say('run the')
+    harness.onScreen.value = OTHER
+    await nextTick()
+    harness.heard.say('run the tests')
+    expect(harness.shown.at(-1)).toBe('')
+    harness.heard.end(SPOKEN)
+    await harness.done
+    await settle()
+    expect(harness.shown.slice(1).filter(Boolean)).toEqual([])
+    expect([harness.inserted, elsewhere]).toEqual([[SPOKEN], []])
+  })
+
+  it('are not shown over a tab that waits for an answer', async () => {
+    const { session, heard, shown, inserted, done } = talking()
+    session.tabs[0].state = { name: 'waiting' }
+    heard.say('yes')
+    heard.end('yes')
+    await done
+    await settle()
+    expect(shown.filter(Boolean)).toEqual([])
+    expect(inserted).toEqual([])
+    expect(draftOf(ID)).toBe('yes')
+  })
+
+  it('stay until the states are read and the text is pasted', async () => {
+    let answer = null
+    const { heard, shown, inserted, done } = talking({ readHold: () => new Promise((resolve) => (answer = resolve)) })
+    heard.say('run the')
+    heard.end(SPOKEN)
+    await done
+    await settle()
+    expect(shown).toEqual(['run the'])
+    answer('')
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+    expect(shown).toEqual(['run the', ''])
+  })
+
+  it('are cleared when the text is kept for later', async () => {
+    const { pane, heard, shown, done } = talking()
+    pane.attached = false
+    heard.say('run the')
+    heard.end(SPOKEN)
+    await done
+    await settle()
+    expect(shown.at(-1)).toBe('')
+    expect(draftOf(ID)).toBe(SPOKEN)
+  })
+
+  it('are cleared when the service fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { heard, shown, done } = talking()
+    heard.say('run the')
+    heard.fail(Object.assign(new Error('failed'), { code: 'dictation_failed' }))
+    await done
+    expect(shown.at(-1)).toBe('')
+    vi.restoreAllMocks()
+  })
+
+  it('change nothing with a service that gives none', async () => {
+    const { heard, shown, inserted, done } = talking()
+    heard.end(SPOKEN)
+    await done
+    await settle()
+    expect(shown.filter(Boolean)).toEqual([])
+    expect(inserted).toEqual([SPOKEN])
+  })
+
+  it('grow and are corrected in the preview, and stop with the recording', async () => {
+    vi.useFakeTimers()
+    const backend = createMockBackend('')
+    const said = []
+    const done = backend.dictate('en', { partial: (text) => said.push(text) })
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(said).toEqual(['run the text', 'run the tests again then'])
+    await backend.dictationStop()
+    await expect(done).resolves.toBe(SPOKEN)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(said).toHaveLength(2)
+    vi.useRealTimers()
+  })
+})

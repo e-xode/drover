@@ -18,6 +18,7 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
 import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
@@ -34,6 +35,7 @@ private var silentInARow = 0
 @InvokeArg
 class DictationAsked {
   var language: String? = null
+  var live: Channel? = null
 }
 
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = MICROPHONE)])
@@ -161,10 +163,13 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
 
   private fun record(invoke: Invoke) {
     var begun = false
+    val live = invoke.parseArgs(DictationAsked::class.java).live
     val next = Recording(activity, listening(invoke), languagesFor(invoke), ::judge, {
       begun = true
       activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       state(invoke, "recording")
+    }, { soFar ->
+      live?.send(JSObject().apply { put("text", soFar) })
     }, { ending, text ->
       recording = null
       activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

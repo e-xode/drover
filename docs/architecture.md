@@ -592,7 +592,7 @@ terminal, `ControlBar.vue` is a bar of one height on every tab: the button that 
 above it at the left, the mic and the send arrow at the right. While the agent of the tab waits,
 `AnswerKeys.vue` takes their place, once no finger is down and no on-screen keyboard is open; until
 then the mic stays, greyed, and the keys button bears an amber dot. A dictation in progress keeps
-its square: the answers come once it is over. Nothing is drawn over the terminal and the bar never
+its square: the answers come once it is over. The bar draws nothing over the terminal and never
 appears or goes, so the size sent to the machine does not change with it. The mic is greyed while
 its tab is not attached, redraws after a cut, or is covered by the list of tabs or a dialog.
 
@@ -652,6 +652,20 @@ anything else; words dictated afterwards for what the tab runs then replace it. 
 why a text waits, and closing it drops the text. A speech service that heard nothing is an error of its own; one
 that closes within a second without a result is reported as not answering, since nobody closes it
 that fast.
+
+While the phone records, what it has understood so far is drawn in grey at the input, the one thing
+of Drover's drawn over the program there. `Recording.kt` sends the finished segments followed by the
+current partial result, each time they change, on a channel that `dictation_start` receives; a
+speech service that gives no partial result sends nothing and no text is drawn.
+`src/panes/dictationPreview.js` draws it from the cursor, wrapped to the width of the terminal and
+placed like the text an on-screen keyboard composes (`placeComposition`), at most ten times a
+second; it listens to the drawings of the terminal only while it has text, and neither writes to the
+terminal nor changes its size. It draws nothing where the cursor is not at the input
+(`inputCursor`): history scrolled back, no prompt of Claude Code or OpenCode on screen or the cursor
+outside it, a full-screen program in a tab of the engine, the copy mode of `tmux`, a terminal that
+is not live, a tab that waits for an answer. A full-screen program in a tab of `tmux` cannot be told
+apart, and the text is drawn at its cursor. The words are kept in memory while the recording lasts,
+and are neither logged nor sent to the machine: the one paste at the end is unchanged.
 
 On Android the recording is made inside Drover (`src/backend/dictation.js`,
 `src-tauri/android/Recording.kt`): the phone's `SpeechRecognizer` listens, started again after a

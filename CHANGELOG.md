@@ -6,6 +6,19 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Android: your words appear while you dictate.** With the mic of Drover, what the phone has
+  understood so far is shown in grey where you type, and may change as you go on. It is only shown:
+  the text is still pasted once, at the end, without Enter, and the back button leaves nothing.
+  Nothing is shown when the input is not on screen (history scrolled back, a menu or a question of
+  an agent), nor with a speech service that gives no words before the end; the speech window of the
+  phone is unchanged.
+
+Not tried on a phone: neither the words the speech service of a real phone sends while you speak,
+nor their place over a real terminal. The place of the cursor was checked in the input of Claude
+Code 2.1.358 on Linux; OpenCode and the other agents were not tried.
+
 ## [0.26.0] - 2026-12-30
 
 ### Fixed

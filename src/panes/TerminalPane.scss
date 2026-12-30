@@ -16,6 +16,30 @@
       background-clip: content-box;
     }
 
+    :deep(.dictation-preview) {
+      position: absolute;
+      top: var(--preview-top);
+      left: 0;
+      width: var(--preview-width);
+      max-height: var(--preview-room);
+      overflow: hidden;
+      background: $color-terminal-bg;
+      color: $color-text-muted;
+      line-height: var(--preview-row);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      text-indent: var(--preview-indent);
+      pointer-events: none;
+      clip-path: polygon(
+        var(--preview-indent) 0,
+        100% 0,
+        100% 100%,
+        0 100%,
+        0 var(--preview-row),
+        var(--preview-indent) var(--preview-row)
+      );
+    }
+
     :deep(.composition-wrapped .composition-view) {
       top: var(--composition-top) !important;
       left: 0 !important;
