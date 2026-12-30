@@ -1763,7 +1763,8 @@ impl Engine {
         let daemon = self.daemon();
         end(&[daemon]);
         wait_for("the daemon to be gone", || {
-            self.daemons().is_empty().then_some(())
+            let refused = UnixStream::connect(self.socket()).is_err();
+            (self.daemons().is_empty() && refused).then_some(())
         });
     }
 
