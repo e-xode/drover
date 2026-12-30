@@ -58,7 +58,8 @@ const CALLS = {
   tabCreate: ['m1', 'boutique', 'opencode', SHOP, 80, 24],
   tabRename: ['m1', SHOP, 'Renamed'],
   tabKill: ['m1', SHELL],
-  terminalOpen: ['m1', SHOP, 80, 24, { onData: () => {}, onExit: () => {} }]
+  terminalOpen: ['m1', SHOP, 80, 24, { onData: () => {}, onExit: () => {} }],
+  closeTerminals: []
 }
 
 function storageOf(entries) {

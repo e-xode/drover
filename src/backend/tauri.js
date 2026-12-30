@@ -13,6 +13,8 @@ export function createTauriBackend() {
   const listeners = new Map()
   const pending = new Map()
   let subscribed = null
+  const opening = new Set()
+  let closing = false
 
   function deliver(id, kind, payload) {
     const listener = listeners.get(id)
@@ -34,6 +36,26 @@ export function createTauriBackend() {
       ])
     }
     return subscribed
+  }
+
+  async function attach(machineId, tmuxName, cols, rows, handlers) {
+    await subscribe()
+    const id = await invoke('terminal_open', { machineId, tmuxName, cols, rows })
+    listeners.set(id, handlers)
+    for (const [kind, payload] of pending.get(id) || []) {
+      handlers[kind](payload)
+    }
+    pending.delete(id)
+    return {
+      write: (bytes) => invoke('terminal_write', { id, data: bytesToBase64(bytes) }),
+      resize: (nextCols, nextRows) => invoke('terminal_resize', { id, cols: nextCols, rows: nextRows }),
+      close: () => closeTerminal(id)
+    }
+  }
+
+  function closeTerminal(id) {
+    listeners.delete(id)
+    return invoke('terminal_close', { id })
   }
 
   return {
@@ -87,22 +109,18 @@ export function createTauriBackend() {
       invoke('tab_create', { machineId, session, kind, fromTab: fromTab || null, cols, rows }),
     tabRename: (machineId, tmuxName, title) => invoke('tab_rename', { machineId, tmuxName, title }),
     tabKill: (machineId, tmuxName) => invoke('tab_kill', { machineId, tmuxName }),
-    async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
-      await subscribe()
-      const id = await invoke('terminal_open', { machineId, tmuxName, cols, rows })
-      listeners.set(id, handlers)
-      for (const [kind, payload] of pending.get(id) || []) {
-        handlers[kind](payload)
+    terminalOpen(...asked) {
+      if (closing) {
+        return new Promise(() => {})
       }
-      pending.delete(id)
-      return {
-        write: (bytes) => invoke('terminal_write', { id, data: bytesToBase64(bytes) }),
-        resize: (nextCols, nextRows) => invoke('terminal_resize', { id, cols: nextCols, rows: nextRows }),
-        close: () => {
-          listeners.delete(id)
-          return invoke('terminal_close', { id })
-        }
-      }
+      const attempt = attach(...asked)
+      opening.add(attempt)
+      return attempt.finally(() => opening.delete(attempt))
+    },
+    async closeTerminals() {
+      closing = true
+      await Promise.allSettled([...opening])
+      await Promise.all([...listeners.keys()].map(closeTerminal))
     }
   }
 }

@@ -762,9 +762,13 @@ its engine installed or updated), `?latency=<ms>`. A new machine whose host star
 
 ## Demonstration
 
-While no machine is added, the first screen and the empty list offer a demonstration, in the built
-application as in a browser. `src/shared/demo.js` writes a flag, with a copy of the settings, to
-`sessionStorage` and reloads the page; `src/backend/index.js` then loads `src/backend/demo.js`
+While no machine is added, the first screen and the empty list offer a demonstration, and the
+settings offer it at any time (General), in the built application as in a browser.
+`src/shared/demo.js` writes a flag, with a copy of the settings, to `sessionStorage`, cancels a
+recording, closes the open terminals (`closeTerminals`, three seconds at most) and reloads the
+page. A terminal closed that way is only detached: the session and what runs in it go on. The core
+stays as it was, with its connections and the key it has opened, and the page asks it nothing until
+the demonstration ends; `src/backend/index.js` then loads `src/backend/demo.js`
 instead of the core, so no state of the real application is carried over and the demonstration
 ends with the window. It is the preview backend with invented machines in `*.example.test`, no
 public key, no link opened and a canned terminal: what is typed gets a prepared answer, and no

@@ -890,6 +890,7 @@ export function createMockBackend(search, world = {}) {
       }
       sessions[machineId] = list.filter((session) => session.tabs.length > 0)
     },
+    closeTerminals: async () => attached.clear(),
     async terminalOpen(machineId, tmuxName, cols, rows, handlers) {
       if (openingHangs) {
         openingHangs = false

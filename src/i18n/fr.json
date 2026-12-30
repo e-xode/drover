@@ -408,6 +408,11 @@
     "autoHint": "Automatique : la langue du système, ici {language}.",
     "dictationLanguage": "Langue de dictée",
     "dictationAutoHint": "Automatique : la langue de Drover si vous l'avez choisie, sinon le service vocal du téléphone décide. Si le texte sort dans une autre langue, choisissez la vôtre ici.",
+    "demo": {
+      "label": "Démonstration",
+      "about": "Des machines inventées. Les vôtres ne changent pas.",
+      "open": "Ouvrir la démonstration"
+    },
     "deviceKey": {
       "label": "Clé de Drover",
       "none": "Aucune",

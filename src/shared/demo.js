@@ -2,6 +2,7 @@ import { within } from './within'
 
 const KEY = 'drover.demo'
 const LEAVE_BOUND_MS = 1000
+const CLOSE_BOUND_MS = 3000
 
 function readDemo() {
   try {
@@ -14,14 +15,31 @@ function readDemo() {
 
 export const demo = readDemo()
 
-export function enterDemo(settings) {
+async function bounded(work, ms) {
+  try {
+    await within(work(), ms)
+  } catch (err) {
+    console.error(err)
+  }
+}
+
+async function silence(backend) {
+  if (backend.dictates()) {
+    await bounded(() => backend.dictationCancel(), LEAVE_BOUND_MS)
+  }
+}
+
+export async function enterDemo(backend, settings) {
   try {
     globalThis.sessionStorage.setItem(KEY, JSON.stringify(settings))
   } catch (err) {
     console.error(err)
-    return
+    return false
   }
+  await silence(backend)
+  await bounded(() => backend.closeTerminals(), CLOSE_BOUND_MS)
   globalThis.location.reload()
+  return true
 }
 
 export function abandonDemo(err) {
@@ -42,12 +60,6 @@ export function leaveDemo() {
 }
 
 export async function quitDemo(backend) {
-  if (backend.dictates()) {
-    try {
-      await within(backend.dictationCancel(), LEAVE_BOUND_MS)
-    } catch (err) {
-      console.error(err)
-    }
-  }
+  await silence(backend)
   leaveDemo()
 }

@@ -34,7 +34,7 @@ const KEY_SUMMARIES = { none: 'settings.deviceKey.none', locked: 'settings.devic
 const props = defineProps({
   canFullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['close', 'edit-colours'])
+const emit = defineEmits(['close', 'edit-colours', 'try-demo'])
 
 useCover()
 const { t, locale } = useI18n()
@@ -260,6 +260,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 </button>
               </div>
               <p v-if="fleet.dictationLanguage === 'auto'" class="settings__hint">{{ t('settings.dictationAutoHint') }}</p>
+            </section>
+            <section v-if="!demo" class="settings__field">
+              <h3 class="settings__label">{{ t('settings.demo.label') }}</h3>
+              <div class="settings__line">
+                <span>{{ t('settings.demo.about') }}</span>
+                <button class="button" type="button" @click="emit('try-demo')">{{ t('settings.demo.open') }}</button>
+              </div>
             </section>
           </template>
           <section v-else-if="family === 'appearance'" class="settings__field">

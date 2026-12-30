@@ -8,6 +8,13 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
+- **The demonstration can be opened from the settings**, with your machines added: General, « Open
+  the demonstration », then « Leave » in the banner. It removes and changes nothing: the terminals
+  are detached while you are in it, what runs in them goes on, and no machine is asked anything. On
+  a phone, leaving may show the unlock sheet again, as a new start would. A dictated text still
+  waiting to be pasted is lost, as when Drover is closed. Not tried on a phone nor in an
+  application built for a computer.
+
 - **Android: your words appear while you dictate.** With the mic of Drover, what the phone has
   understood so far is shown in grey where you type, and may change as you go on. It is only shown:
   the text is still pasted once, at the end, without Enter, and the back button leaves nothing.

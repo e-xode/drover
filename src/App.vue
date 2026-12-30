@@ -78,7 +78,10 @@ async function tryDemo() {
   if (fullscreen.value) {
     await toggleFullscreen()
   }
-  enterDemo(fleet.settings)
+  stopPolling()
+  if (!(await enterDemo(backend, fleet.settings))) {
+    startPolling()
+  }
 }
 
 function openDialog(name, machine) {
@@ -198,7 +201,7 @@ onBeforeUnmount(() => {
       @changed="(id) => sidebar?.unfold(id)"
       @review-host-key="(machine) => openDialog('host-key', machine)"
     />
-    <SettingsDialog v-if="dialog?.name === 'settings'" :can-fullscreen="canFullscreen" @close="closeSettings" @edit-colours="editColours" />
+    <SettingsDialog v-if="dialog?.name === 'settings'" :can-fullscreen="canFullscreen" @close="closeSettings" @edit-colours="editColours" @try-demo="tryDemo" />
     <ThemeEditor v-if="editingColours && fleet.appearance.name === CUSTOM" @close="closeColours" />
     <DeviceKeyDialog v-if="dialog?.name === 'device-key'" @close="dialog = null" />
     <BaseDialog v-if="fleet.keyRefusal" :title="t('key.dialogTitle')" @close="actions.dismissKeyRefusal()">
