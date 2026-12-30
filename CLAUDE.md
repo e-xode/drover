@@ -57,8 +57,9 @@ interface sends names and choices, never shell text.
   machine without a connection: the core writes the engine file and talks to it directly, and
   nothing of it goes through SSH or the network.
 - A tab starts the user's login shell (PowerShell on Windows) and, for an agent, types into it one
-  word chosen by the tab's kind from four constants: `claude`, `opencode`, `claude.cmd`,
-  `opencode.cmd`. On Windows, `PATH`, `PATHEXT`, the files they lead to, the text of the `.cmd`
+  word among `claude`, `opencode`, `claude.cmd`, `opencode.cmd`. When the engine restores a tab,
+  that word may be followed by `--continue`, `--resume`, or `--resume` and a conversation
+  identifier that is a strict UUID. Nothing else is ever typed. On Windows, `PATH`, `PATHEXT`, the files they lead to, the text of the `.cmd`
   file beside the agent's script (read, never changed) and the files of the opened folder only
   choose between the two words of the kind; nothing of them is typed or put on a command line.
 - PowerShell may be started with one fixed text (`windows_text::session_aliases`) that holds words
@@ -68,8 +69,15 @@ interface sends names and choices, never shell text.
   `node.exe` beside it or is read as running one existing `.exe` under its own folder. Nothing
   read from the `.cmd` is put on a command line. The text never replaces an alias, a function or a
   program the user put first, sets or bypasses no execution policy and writes no file.
-- The engine writes no terminal content to disk or logs; of a status report (OSC 7501) it keeps
-  the state, its kind and its identifier, never its text.
+- The engine writes one file of its own, the list of its tabs: name, order, title, folder, agent
+  word, conversation identifier. It never writes terminal content, a command line or an environment
+  to disk or logs; of a status report (OSC 7501) it keeps the state, its kind and its identifier,
+  never its text.
+- A tab leaves that list only when the user closes or deletes it or ends its shell, or on `stop`. A
+  tab ended by a shutdown, a logout or a crash is restored when the engine next starts, which any
+  request but `stop` and `report` does.
+- To know a conversation, the engine runs the Claude Code already in the tab with `agents --json`,
+  bounded in time and size, and keeps only the process number, the identifier and the folder.
 - It adds nothing to the live stream of a program; on attach it sends a reset, the history it
   holds and a redraw.
 

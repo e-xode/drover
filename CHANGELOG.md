@@ -6,6 +6,29 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-30
+
+### Added
+
+- **Sessions come back after a restart.** The session engine keeps the list of its tabs on the
+  machine. After a reboot, a logout or a crash, the first connection from any of your devices opens
+  them again with their names, order, titles and folders, and Claude Code and OpenCode take up their
+  conversations. There is nothing to press. A tab goes only when you close it, delete its session or
+  end its shell. What was on the screen, running commands and the options an agent was started with
+  do not come back. Update the engine of each machine: until then, its sessions end with a restart
+  as before.
+- **Delete a session.** A trash button on a session stops all its tabs, after a confirmation.
+
+### Changed
+
+- Every machine and this computer ask for the engine of this version, which keeps the sessions.
+
+Tried with stand-in agents, on Linux in a container, with the engine and its shells stopped by
+signals. Not tried: a real reboot or logout; resuming real Claude Code or OpenCode conversations;
+Windows, where the engine was checked for compilation only and never run, so neither the restore
+nor a sign-out or shutdown is proven there. `--continue` and `--resume` are those of the current
+Claude Code and OpenCode.
+
 ## [0.23.0] - 2026-12-30
 
 ### Changed

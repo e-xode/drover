@@ -26,7 +26,8 @@ colour only where it means something, and a design made to be looked at all day.
 - **What each agent is doing, at a glance**: working, waiting for you, finished or failed, on the
   tab, the session and the machine.
 - **Sessions that outlive the window.** Close Drover, lose the network, change device: the agents
-  keep working, and the same sessions are there when you come back.
+  keep working, and the same sessions are there when you come back. After the machine restarts,
+  they are opened again.
 - **Nothing to fill in.** **+** opens a shell on the machine; go to your project and start your
   agent. The session takes the folder's name, and the tab says what runs in it.
 - **Real terminals**, built for fluid scrolling, with copy on select and an image you paste

@@ -53,7 +53,10 @@ Only to the machines you have added, over an encrypted SSH connection:
   machine; images older than a day are deleted there at the next paste;
 - the commands that list, open, name, order and close your sessions;
 - Drover's session engine, only when you ask for it to be installed or updated. It runs on the
-  machine, does not listen on the network and does not write terminal content to disk;
+  machine, does not listen on the network and does not write terminal content to disk. On the
+  machine, the engine keeps a list of your open tabs (name, order, title, folder, agent and the
+  identifier of its conversation) to reopen them after a restart. The list stays on that machine,
+  readable by your account only, and holds no terminal content;
 - when you ask for it, per machine and per agent, the order to write or remove a hook of
   Drover's in that agent's own settings on the machine: the file
   `~/.copilot/hooks/drover.json` for Copilot, `~/.grok/hooks/drover.json` for Grok. The engine
@@ -126,7 +129,10 @@ interface remembers (folded machines, hidden sessions) is in that folder on Linu
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
 folder `~/.cache/drover`, the hooks you asked for (« Remove » in the window of the machine, or
 delete `~/.copilot/hooks/drover.json` and `~/.grok/hooks/drover.json`) and, if it is installed, the
-engine ([session-engine.md](session-engine.md#removing-the-engine) says how).
+engine ([session-engine.md](session-engine.md#removing-the-engine) says how). The engine's list of
+your tabs is kept until you close or delete them, or stop the engine: it is in
+`~/.local/share/drover/sessions` on a Linux machine and in `%LOCALAPPDATA%\drover-engine` on a
+Windows one.
 
 ## Children
 
@@ -203,7 +209,10 @@ Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée
 - les commandes qui listent, ouvrent, nomment, ordonnent et ferment vos sessions ;
 - le moteur de sessions de Drover, seulement quand vous demandez son installation ou sa mise à
   jour. Il fonctionne sur la machine, n'écoute pas sur le réseau et n'écrit pas le contenu des
-  terminaux sur le disque ;
+  terminaux sur le disque. Sur la machine, le moteur garde la liste de vos onglets ouverts (nom,
+  ordre, titre, dossier, agent et identifiant de sa conversation) pour les rouvrir après un
+  redémarrage. La liste reste sur cette machine, lisible par votre seul compte, et ne contient rien
+  de ce qu'affichent les terminaux ;
 - quand vous le demandez, par machine et par agent, l'ordre d'écrire ou de retirer un hook de
   Drover dans les réglages de cet agent sur la machine : le fichier
   `~/.copilot/hooks/drover.json` pour Copilot, `~/.grok/hooks/drover.json` pour Grok. Le moteur
@@ -283,7 +292,10 @@ Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drov
 `~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, les hooks que vous avez demandés
 (« Retirer » dans la fenêtre de la machine, ou supprimez `~/.copilot/hooks/drover.json` et
 `~/.grok/hooks/drover.json`) et, s'il est installé, le moteur (la marche à suivre est dans
-[session-engine.md](session-engine.md#removing-the-engine)).
+[session-engine.md](session-engine.md#removing-the-engine)). La liste de vos onglets tenue par le
+moteur est gardée jusqu'à ce que vous les fermiez ou les supprimiez, ou que vous arrêtiez le
+moteur : elle est dans `~/.local/share/drover/sessions` sur une machine Linux et dans
+`%LOCALAPPDATA%\drover-engine` sur une machine Windows.
 
 ## Enfants
 
