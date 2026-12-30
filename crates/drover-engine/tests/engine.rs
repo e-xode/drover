@@ -2156,6 +2156,31 @@ fn closing_the_last_listed_tab_of_a_session_of_an_older_daemon_forgets_the_sessi
 }
 
 #[test]
+fn closing_a_tab_of_an_older_daemon_that_leaves_starts_no_other_daemon() {
+    let engine = Engine::new();
+    let file = list_of(&engine, &["drv_a_bash_1", "drv_a_bash_2", "drv_b_bash_1"]);
+    let listener = listen_as_a_daemon(&engine);
+    let socket = engine.socket();
+    let older = thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let Ok(line) = read_line(&mut reader) else {
+                continue;
+            };
+            assert!(matches!(Request::parse(&line), Ok(Request::Kill(_))));
+            fs::remove_file(&socket).unwrap();
+            write_reply(&mut stream, &Ok(String::new())).unwrap();
+            break;
+        }
+    });
+    engine.ok(&["kill", "drv_a_bash_1"]);
+    older.join().unwrap();
+    assert!(engine.daemons().is_empty());
+    assert_eq!(names_in(&file), ["drv_b_bash_1"]);
+}
+
+#[test]
 fn a_rename_that_happened_is_not_refused_because_the_list_was_not_saved() {
     let engine = Engine::new();
     let file = list_of(&engine, &["drv_a_bash_1"]);

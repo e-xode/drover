@@ -629,7 +629,7 @@ pub fn session_kill_command(tabs: &[Tab]) -> Result<String, CoreError> {
     for tab in tabs {
         let name = &tab.tmux_name;
         kills.push(format!(
-            "{{ {}; case $? in 0) m=\"$({} 2>&1)\" || {{ printf '%s\\n' \"$m\" >&2; [ \"$m\" = '{}' ]; }};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) {};; esac; }}",
+            "{{ {}; case $? in 0) m=\"$({} 2>&1)\" || {{ printf '%s\\n' \"$m\" >&2; case \"$m\" in *'{}') ;; *) false;; esac; }};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) {};; esac; }}",
             engine_cli::owns(name)?,
             engine_cli::kill_command(name)?,
             engine_cli::UNSAVED_LIST,
@@ -1070,7 +1070,7 @@ mod tests {
         assert!(command.starts_with(&guard()));
         for name in ["drv_api_claude_1", "drv_api_bash_2"] {
             assert!(command.contains(&format!(
-                "{{ own {name}; case $? in 0) m=\"$(\"$e\" kill {name} 2>&1)\" || {{ printf '%s\\n' \"$m\" >&2; [ \"$m\" = 'drover-engine: list_not_saved' ]; }};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) "
+                "{{ own {name}; case $? in 0) m=\"$(\"$e\" kill {name} 2>&1)\" || {{ printf '%s\\n' \"$m\" >&2; case \"$m\" in *'drover-engine: list_not_saved') ;; *) false;; esac; }};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) "
             )));
         }
         let mut hostile = tabs[0].tabs.clone();
@@ -1610,7 +1610,7 @@ mod tests {
         fn every_tab_of_a_session_is_closed_when_the_list_cannot_be_saved() {
             let body = |refusal: &str| {
                 format!(
-                    "case \"$1\" in version) echo 'drover-engine 0.24.0 contract 1';; has) exit 0;; kill) echo \"$2\" >> \"$HOME/asked\"; echo 'drover-engine: {refusal}' >&2; exit 1;; esac"
+                    "case \"$1\" in version) echo 'drover-engine 0.24.0 contract 1';; has) exit 0;; kill) echo \"$2\" >> \"$HOME/asked\"; echo 'drover-engine: No space left on device (os error 28)' >&2; echo 'drover-engine: {refusal}' >&2; exit 1;; esac"
                 )
             };
             let rows = format!(

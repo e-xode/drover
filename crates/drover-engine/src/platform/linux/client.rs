@@ -307,7 +307,7 @@ impl Daemons {
                 .map_err(report)
                 .ok()
         };
-        let current = listed(self.ask_current(&Request::List))?;
+        let current = listed(ask_through(|| reach(&self.current), &Request::List))?;
         let earlier = listed(self.ask_earlier(&Request::List))?;
         Some(current + &earlier)
     }

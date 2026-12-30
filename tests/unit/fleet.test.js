@@ -454,18 +454,29 @@ describe('fleet store', () => {
     keepDraft(other, '')
   })
 
-  it('drops the kept text of a session that was deleted although the list was not saved', async () => {
-    const { state, actions, api } = setup()
+  it('forgets a session that was deleted although the list was not saved, as any deleted one', async () => {
+    const storage = memory()
+    const { state, actions, api } = setup('', storage)
     await actions.start()
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    actions.hide('m1', 'api')
+    state.notices.push({ machineId: 'm1', session: 'api', tmuxName: 'drv_api_bash_2', name: 'done', since: 1 })
     const draft = draftId('m1', state.sessions.m1.find((session) => session.name === 'api').tabs[0].tmuxName)
     keepDraft(draft, 'said to the deleted one')
     const remove = api.sessionDelete
     api.sessionDelete = async (...words) => {
       await remove(...words)
+      api.sessionsList = () => Promise.reject({ code: 'unreachable' })
       return Promise.reject({ code: 'engine_list_unsaved' })
     }
     await expect(actions.deleteSession('m1', 'api')).rejects.toMatchObject({ code: 'engine_list_unsaved' })
     expect(draftOf(draft)).toBe('')
+    expect(readHidden(storage)).toEqual([])
+    expect(state.notices.filter((item) => item.session === 'api')).toEqual([])
+    expect(state.activeTab['m1/api']).toBeUndefined()
+    expect(state.selection).toBeNull()
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['web-front'])
   })
 
   it('keeps a session that could not be deleted, and says why', async () => {

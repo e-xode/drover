@@ -934,25 +934,28 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   async function deleteSession(machineId, session) {
     const tabs = (state.sessions[machineId] || []).find((item) => item.name === session)?.tabs || []
-    const forgetDrafts = () => tabs.forEach((tab) => keepDraft(draftId(machineId, tab.tmuxName), ''))
     try {
       await api.sessionDelete(machineId, session)
     } catch (error) {
-      await refreshSessions(machineId)
-      if (!(state.sessions[machineId] || []).some((item) => item.name === session)) {
-        forgetDrafts()
+      if (normalizeError(error).code === 'engine_list_unsaved') {
+        forgetSession(machineId, session, tabs)
       }
+      await refreshSessions(machineId)
       throw error
     }
+    forgetSession(machineId, session, tabs)
+    await refreshSessions(machineId)
+  }
+
+  function forgetSession(machineId, session, tabs) {
     unhide(machineId, session)
     dropNotices(machineId, session)
-    forgetDrafts()
+    tabs.forEach((tab) => keepDraft(draftId(machineId, tab.tmuxName), ''))
     state.sessions[machineId] = (state.sessions[machineId] || []).filter((item) => item.name !== session)
     delete state.activeTab[selectionKey(machineId, session)]
     if (state.selection?.machineId === machineId && state.selection.session === session) {
       state.selection = null
     }
-    await refreshSessions(machineId)
   }
 
   function select(machineId, session) {

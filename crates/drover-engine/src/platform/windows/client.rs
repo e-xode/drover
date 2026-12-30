@@ -153,6 +153,17 @@ impl Daemons {
         }
     }
 
+    fn still_listed(&self) -> Option<String> {
+        match past_a_leaving_daemon(|| exchange(reach(&self.runtime)?, &Request::List)) {
+            Ok(rows) => Some(rows),
+            Err(Failure::NotRunning) => Some(String::new()),
+            Err(failure) => {
+                report(failure);
+                None
+            }
+        }
+    }
+
     fn rename(&self, request: &Request, pairs: &[(String, String)]) -> Result<String, Failure> {
         let renamed = self.ask_the_daemon(request)?;
         if let Some(path) = self.runtime.kept() {
@@ -172,11 +183,10 @@ impl Daemons {
             Request::List => self.list(),
             Request::Kill(name) => {
                 let killed = self.ask_the_daemon(request)?;
-                let saved = self.runtime.kept().is_none_or(|path| {
-                    keeper::forget_killed(path, name, || {
-                        self.ask_the_daemon(&Request::List).map_err(report).ok()
-                    })
-                });
+                let saved = self
+                    .runtime
+                    .kept()
+                    .is_none_or(|path| keeper::forget_killed(path, name, || self.still_listed()));
                 saved.then_some(killed).ok_or(Failure::ListNotSaved)
             }
             Request::Rename(pairs) => self.rename(request, pairs),

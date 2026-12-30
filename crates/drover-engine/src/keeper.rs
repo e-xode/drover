@@ -803,21 +803,24 @@ fn named(row: &str) -> Option<&str> {
 pub fn forget_killed(path: &Path, name: &str, listing: impl FnOnce() -> Option<String>) -> bool {
     let session = session_of(name);
     let of_the_session = |listed: &str| session_of(listed) == session;
-    changed(path, |entries| {
+    let mut left = false;
+    let forgotten = changed(path, |entries| {
         entries.retain(|entry| entry.name != name);
-        if !entries.iter().any(|entry| of_the_session(&entry.name)) {
-            return;
-        }
-        let none_is_listed = listing().is_some_and(|rows| {
-            !rows
-                .lines()
-                .filter_map(named)
-                .any(|listed| listed != name && of_the_session(listed))
-        });
-        if none_is_listed {
-            entries.retain(|entry| !of_the_session(&entry.name));
-        }
-    })
+        left = entries.iter().any(|entry| of_the_session(&entry.name));
+    });
+    if !forgotten || !left {
+        return forgotten;
+    }
+    let none_is_listed = listing().is_some_and(|rows| {
+        !rows
+            .lines()
+            .filter_map(named)
+            .any(|listed| listed != name && of_the_session(listed))
+    });
+    !none_is_listed
+        || changed(path, |entries| {
+            entries.retain(|entry| !of_the_session(&entry.name))
+        })
 }
 
 pub fn follow_renamed(path: &Path, pairs: &[(String, String)]) -> bool {
@@ -1015,6 +1018,24 @@ mod tests {
             assert!(forget_killed(&path, "drv_a_bash_1", || listing.clone()));
             assert_eq!(written(place.path()).entries, entries[3 - left..]);
         }
+    }
+
+    #[test]
+    fn a_killed_tab_leaves_the_list_before_the_listing_which_loses_nothing_written_meanwhile() {
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("sessions").join("machine.tabs");
+        let entries = [entry("drv_a_bash_1", None), entry("drv_a_bash_2", None)];
+        keeper(place.path(), &entries, 0);
+        assert!(forget_killed(&path, "drv_a_bash_1", || {
+            assert_eq!(written(place.path()).entries, entries[1..]);
+            keeper(
+                place.path(),
+                &[entries[1].clone(), entry("drv_b_bash_1", None)],
+                0,
+            );
+            Some(String::new())
+        }));
+        assert_eq!(written(place.path()).entries, [entry("drv_b_bash_1", None)]);
     }
 
     #[test]
