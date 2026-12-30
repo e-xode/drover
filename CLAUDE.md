@@ -73,9 +73,11 @@ interface sends names and choices, never shell text.
   word, conversation identifier. It never writes terminal content, a command line or an environment
   to disk or logs; of a status report (OSC 7501) it keeps the state, its kind and its identifier,
   never its text.
-- A tab leaves that list only when the user closes or deletes it or ends its shell, or on `stop`. A
-  tab ended by a shutdown, a logout or a crash is restored when the engine next starts, which any
-  request but `stop` and `report` does.
+- A tab leaves that list only when the user closes or deletes it or ends its shell, with the last
+  tab of its session when that one is closed, when a new tab or a rename takes its name, or on
+  `stop`. A tab ended by a shutdown, a logout or a crash is restored when the engine next starts,
+  which any request but `stop` and `report` does; after three short lives in a row, `list` and `has`
+  no longer do.
 - To know a conversation, the engine runs the Claude Code already in the tab with `agents --json`,
   bounded in time and size, and keeps only the process number, the identifier and the folder.
 - It adds nothing to the live stream of a program; on attach it sends a reset, the history it
