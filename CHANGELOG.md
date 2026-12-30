@@ -6,6 +6,29 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-30
+
+### Changed
+
+- **On a phone, a bar under the terminal holds the keys, the mic and the send arrow.** It is the
+  same on every tab and keeps its height: the button that opens the keys is at its left, the mic and
+  the arrow at its right, drawn larger. The answers to an agent's question show in it, and nothing is
+  drawn over the agent's prompt any more. The terminal is 3 to 4 rows shorter. The mic stays there
+  over a menu, a full-screen program or a history scrolled back, but nothing dictated is pasted
+  there: the text is kept and goes in once the prompt of Claude Code or OpenCode is back or, in any
+  other tab, once the full-screen program or the history is left. In a tab kept by tmux that is not
+  an agent's, a full-screen program cannot be told from the shell, as before. A text dictated for
+  Claude Code or OpenCode never goes into anything else: if the agent leaves the tab, it stays kept,
+  until it is closed or other words are dictated there. The notice of a kept text now says why it
+  waits, and closing it drops the text. The arrow shows only when the prompt is on screen.
+- **Tabs on a phone: the ones out of sight show.** The close button is on the open tab only, a side
+  of the tab bar that holds more tabs fades, and the number of tabs at the right opens their list,
+  with the state of each, its close button and a new tab. An amber dot on the number says that a tab
+  out of sight waits for you. To close another tab, open it first or use the list.
+
+A computer's layout does not change. This was tried with preview data in a headless Chromium with
+emulated touch. It was not tried on a phone, nor with a real Claude Code or OpenCode session.
+
 ## [0.22.0] - 2026-12-30
 
 ### Added

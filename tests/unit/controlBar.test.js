@@ -1,0 +1,139 @@
+import { createSSRApp, effectScope, nextTick, ref } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import BaseDialog from '../../src/components/BaseDialog.vue'
+import ControlBar from '../../src/components/ControlBar.vue'
+import { i18n } from '../../src/i18n'
+import { paneCovered, useCover } from '../../src/shared/overlays'
+import { offersSend } from '../../src/shared/promptControl'
+import { useAgentControls } from '../../src/shared/useAgentControls'
+
+const FLAGS = [false, true]
+
+const rendered = (component, props) => renderToString(createSSRApp(component, props).use(i18n))
+const bar = (props) => rendered(ControlBar, { dictates: true, ...props })
+
+async function slotsOf(props) {
+  const html = await bar(props)
+  const voice = html.slice(html.indexOf('control-bar__voice'))
+  return [...voice.matchAll(/<(button|span class="control-bar__empty")[^>]*>/g)].map(([tag]) => /aria-label="([^"]+)"/.exec(tag)?.[1] ?? 'empty')
+}
+
+describe('the bar under the terminal', () => {
+  it('has the keys button on every tab, with or without a speech service', async () => {
+    for (const dictates of FLAGS) {
+      const html = await bar({ dictates })
+      expect(html).toContain('aria-label="Keys"')
+      expect(html.includes('aria-label="Dictate"')).toBe(dictates)
+    }
+  })
+
+  it('draws the square that stops while recording, whatever else holds the mic', async () => {
+    const html = await bar({ listening: true, recording: true, frozen: true })
+    expect(html).toContain('aria-label="Stop dictating"')
+    expect(html).not.toContain('disabled')
+  })
+
+  it('holds the mic and the arrow still while the agent asks or the tab is not there', async () => {
+    const html = await bar({ frozen: true, sendable: true })
+    expect(html).toMatch(/disabled[^>]*aria-label="Dictate"/)
+    expect(html).toMatch(/disabled[^>]*aria-label="Send"/)
+    expect(html).not.toMatch(/disabled[^>]*aria-label="Keys"/)
+  })
+
+  it('takes the answers to a question in the place of the mic', async () => {
+    const html = await bar({ answering: true })
+    expect(html).toContain('answer-keys')
+    expect(html).not.toContain('control-bar__voice')
+    expect(html).toContain('aria-label="Keys"')
+    expect(await bar({ dictates: false, answering: true })).toContain('answer-keys')
+  })
+
+  it('marks the keys button for a question whose answers are not shown', async () => {
+    expect(await bar({ marked: true })).toContain('control-bar__pip')
+    expect(await bar({})).not.toContain('control-bar__pip')
+  })
+})
+
+describe('the two places of an agent tab', () => {
+  it('has the mic at the edge while idle or starting', async () => {
+    expect(await slotsOf({})).toEqual(['Dictate'])
+    expect(await slotsOf({ listening: true })).toEqual(['Dictate'])
+  })
+
+  it('keeps the edge empty while dictating and while the words are on their way', async () => {
+    expect(await slotsOf({ paired: true, listening: true, recording: true })).toEqual(['Stop dictating', 'empty'])
+    expect(await slotsOf({ paired: true, listening: true })).toEqual(['Dictate', 'empty'])
+    expect(await slotsOf({ paired: true })).toEqual(['Dictate', 'empty'])
+  })
+
+  it('puts the arrow at the edge once there is something to send, and not while listening', async () => {
+    expect(await slotsOf({ sendable: true, paired: true })).toEqual(['Dictate', 'Send'])
+    expect(await slotsOf({ sendable: true, paired: true, listening: true })).toEqual(['Dictate', 'empty'])
+    expect(await slotsOf({ sendable: true, paired: true, listening: true, recording: true })).toEqual(['Stop dictating', 'empty'])
+  })
+
+  it('never puts the square where the arrow goes', async () => {
+    for (const listening of FLAGS) {
+      for (const recording of FLAGS) {
+        for (const sendable of FLAGS) {
+          const slots = await slotsOf({ paired: true, listening, recording, sendable })
+          expect(slots).toHaveLength(2)
+          expect(slots[1]).not.toBe('Stop dictating')
+          expect(slots[0]).not.toBe('Send')
+        }
+      }
+    }
+  })
+
+  it('cannot send twice, and greys the mic only when it cannot be used', async () => {
+    const html = await bar({ sendable: true, sending: true })
+    expect(html).toMatch(/disabled[^>]*aria-label="Send"/)
+    expect(html).not.toMatch(/disabled[^>]*aria-label="Dictate"/)
+    expect(html).toContain('control-bar__mic--quiet')
+  })
+
+  it('is offered by the agents Drover starts only', () => {
+    expect(['claude', 'opencode', 'bash', 'codex'].map(offersSend)).toEqual([true, true, false, false])
+  })
+})
+
+describe('the answers to an agent while a dictation records', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('wait for the square to be gone, then come', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const state = ref(null)
+    const busy = ref(true)
+    const scope = effectScope()
+    const controls = scope.run(() => useAgentControls({ tabId: () => 'tab', state: () => state.value, send: () => {}, busy: () => busy.value }))
+    state.value = 'waiting'
+    await nextTick()
+    expect([controls.answering.value, controls.marked.value]).toEqual([false, true])
+    busy.value = false
+    await nextTick()
+    expect([controls.answering.value, controls.marked.value]).toEqual([true, false])
+    scope.stop()
+  })
+})
+
+describe('what covers the session pane', () => {
+  it('is counted until the last cover is gone', () => {
+    const menu = ref(false)
+    const app = effectScope()
+    const dialog = effectScope()
+    app.run(() => useCover(() => menu.value))
+    expect(paneCovered.value).toBe(false)
+    dialog.run(() => useCover())
+    expect(paneCovered.value).toBe(true)
+    dialog.stop()
+    expect(paneCovered.value).toBe(false)
+    app.stop()
+  })
+
+  it('includes every dialog', async () => {
+    expect(paneCovered.value).toBe(false)
+    await rendered(BaseDialog, { title: 'Example' })
+    expect(paneCovered.value).toBe(true)
+  })
+})

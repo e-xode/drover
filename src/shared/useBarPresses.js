@@ -2,7 +2,7 @@ import { computed, shallowRef, watch } from 'vue'
 import { createPress } from './press'
 import { createTapGuard } from './tapGuard'
 
-export function useSpotPresses({ live, dictate, stop, send }) {
+export function useBarPresses({ live, dictate, stop, send }) {
   const held = shallowRef(null)
   const shown = computed(() => held.value ?? live())
   const guard = createTapGuard()

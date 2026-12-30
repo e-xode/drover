@@ -1,9 +1,11 @@
-import { effectScope, nextTick, reactive, ref } from 'vue'
+import { createSSRApp, effectScope, nextTick, reactive, ref } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockBackend } from '../../src/backend/mock'
 import { paneCovered, useCover } from '../../src/shared/overlays'
 import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
-import { controlPlace, keepsControl } from '../../src/shared/promptControl'
+import ControlBar from '../../src/components/ControlBar.vue'
+import { i18n } from '../../src/i18n'
 import { CLOSED_AT_ONCE_MS, useDictation } from '../../src/shared/useDictation'
 
 const ID = draftId('m1', 'tab-1')
@@ -110,6 +112,126 @@ describe('a dictation from the mic on the prompt', () => {
     expect(inserted).toEqual([SPOKEN])
   })
 
+  function offScreen(pane, inserted) {
+    const screen = { block: 'prompt', released: 0 }
+    pane.insert = (text) => {
+      if (screen.block) {
+        pane.pasteBlocked = screen.block
+        return false
+      }
+      inserted.push(text)
+      return true
+    }
+    pane.releasePaste = () => {
+      screen.released += 1
+      pane.pasteBlocked = ''
+    }
+    screen.back = () => {
+      screen.block = ''
+      pane.pasteBlocked = ''
+    }
+    return screen
+  }
+
+  it('is kept while the prompt of the agent is not on screen, then inserted once', async () => {
+    const { pane, inserted, dictation } = setup()
+    const screen = offScreen(pane, inserted)
+    await dictation.listen('tab-1')
+    await settle()
+    expect(inserted).toEqual([])
+    expect(draftOf(ID)).toBe(SPOKEN)
+    expect(dictation.keptFor('tab-1')).toBe('prompt')
+    screen.back()
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+    expect(draftOf(ID)).toBe('')
+    expect(dictation.keptFor('tab-1')).toBe('')
+  })
+
+  it('is dropped by its notice, and never comes back', async () => {
+    const { pane, inserted, dictation } = setup()
+    const screen = offScreen(pane, inserted)
+    await dictation.listen('tab-1')
+    await settle()
+    dictation.discard('tab-1')
+    expect([draftOf(ID), dictation.keptFor('tab-1'), screen.released]).toEqual(['', '', 1])
+    screen.back()
+    await settle()
+    expect(inserted).toEqual([])
+  })
+
+  it('says why it waits', async () => {
+    const { pane, session, listing, dictation } = setup()
+    pane.attached = false
+    await dictation.listen('tab-1')
+    await settle()
+    expect(dictation.keptFor('tab-1')).toBe('terminal')
+    pane.attached = true
+    pane.pasteBlocked = 'screen'
+    expect(dictation.keptFor('tab-1')).toBe('screen')
+    session.tabs[0].state = { name: 'waiting' }
+    expect(dictation.keptFor('tab-1')).toBe('waiting')
+    session.tabs[0].state = { name: 'working' }
+    listing.value = { state: 'error' }
+    pane.pasteBlocked = ''
+    expect(dictation.keptFor('tab-1')).toBe('unread')
+  })
+
+  it('never goes to anything but the agent it was dictated for', async () => {
+    const { pane, session, inserted, dictation } = setup()
+    session.tabs[0].kind = 'claude'
+    const screen = offScreen(pane, inserted)
+    await dictation.listen('tab-1')
+    await settle()
+    for (const kind of ['bash', 'opencode', 'codex']) {
+      session.tabs[0].kind = kind
+      screen.back()
+      await settle()
+      expect([inserted, dictation.keptFor('tab-1')]).toEqual([[], 'agent'])
+    }
+    session.tabs[0].kind = 'claude'
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+  })
+
+  it('gives way to the words dictated for what the tab runs now', async () => {
+    const { pane, session, inserted, dictation } = setup()
+    session.tabs[0].kind = 'claude'
+    const screen = offScreen(pane, inserted)
+    await dictation.listen('tab-1')
+    await settle()
+    session.tabs[0].kind = 'bash'
+    screen.back()
+    await dictation.listen('tab-1')
+    await settle()
+    expect([inserted, draftOf(ID)]).toEqual([[SPOKEN], ''])
+  })
+
+  it('does not go to the shell when the agent leaves while the states are read', async () => {
+    let answer = null
+    const { session, inserted, dictation } = setup({ readHold: () => new Promise((resolve) => (answer = resolve)) })
+    session.tabs[0].kind = 'claude'
+    await dictation.listen('tab-1')
+    await settle()
+    session.tabs[0].kind = 'bash'
+    answer('')
+    await settle()
+    expect([inserted, draftOf(ID)]).toEqual([[], SPOKEN])
+  })
+
+  it('stays bound to its agent in a screen that is built again', async () => {
+    const first = setup()
+    first.session.tabs[0].kind = 'claude'
+    first.pane.attached = false
+    await first.dictation.listen('tab-1')
+    await settle()
+    first.scope.stop()
+    const second = setup()
+    second.session.tabs[0].kind = 'bash'
+    await settle()
+    expect([second.inserted, second.dictation.keptFor('tab-1')]).toEqual([[], 'agent'])
+  })
+
   it('is on its way from the square to the terminal while the states are read', async () => {
     let answer = null
     const { dictation } = setup({ readHold: () => new Promise((resolve) => (answer = resolve)) })
@@ -151,11 +273,11 @@ describe('a dictation from the mic on the prompt', () => {
     await settle()
     expect(inserted).toEqual([])
     expect(draftOf(ID)).toBe(SPOKEN)
-    expect(dictation.keeps('tab-1')).toBe(true)
+    expect(dictation.keptFor('tab-1')).not.toBe('')
     listing.value = { state: 'ok' }
     await settle()
     expect(inserted).toEqual([SPOKEN])
-    expect(dictation.keeps('tab-1')).toBe(false)
+    expect(dictation.keptFor('tab-1')).toBe('')
   })
 
   it('waits without asking while the listing of such a tab fails', async () => {
@@ -166,7 +288,7 @@ describe('a dictation from the mic on the prompt', () => {
     await dictation.listen('tab-1')
     await settle()
     expect(readHold).not.toHaveBeenCalled()
-    expect(dictation.keeps('tab-1')).toBe(true)
+    expect(dictation.keptFor('tab-1')).not.toBe('')
     listing.value = { state: 'ok' }
     await settle()
     expect(inserted).toEqual([SPOKEN])
@@ -192,7 +314,7 @@ describe('a dictation from the mic on the prompt', () => {
     await settle()
     expect(reads).toHaveLength(2)
     expect(dictation.delivers('tab-1')).toBe(false)
-    expect(dictation.keeps('tab-1')).toBe(true)
+    expect(dictation.keptFor('tab-1')).not.toBe('')
   })
 
   it('asks again only when a new listing comes', async () => {
@@ -363,19 +485,23 @@ describe('a dictation recorded inside Drover', () => {
 
   it('has a stop control for as long as it records, whatever the agent asks meanwhile', async () => {
     const harness = setup({ query: '' })
-    const asks = ref(false)
-    const held = () => keepsControl({ listening: harness.dictation.listening.value, asks: asks.value, lingering: null })
+    const drawn = () =>
+      renderToString(
+        createSSRApp(ControlBar, {
+          dictates: true,
+          listening: harness.dictation.listening.value,
+          recording: harness.dictation.recording.value,
+          frozen: true
+        }).use(i18n)
+      )
     const done = harness.dictation.listen('tab-1')
-    asks.value = true
-    expect(harness.dictation.recording.value).toBe(false)
-    expect(held()).toBe(true)
     await settle()
-    expect(harness.dictation.recording.value).toBe(true)
-    expect(held()).toBe(true)
-    expect(controlPlace({ spot: null, last: null, recording: true })).not.toBeNull()
+    const bar = await drawn()
+    expect(bar).toContain('control-bar__mic--recording')
+    expect(bar).not.toContain('disabled')
     harness.dictation.stop()
     await done
-    expect(held()).toBe(false)
+    expect(await drawn()).not.toContain('control-bar__mic--recording')
   })
 
   it('says nothing when Drover is left before it records', async () => {

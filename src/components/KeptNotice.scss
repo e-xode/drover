@@ -1,0 +1,15 @@
+@use '../styles/variables' as *;
+
+.kept-notice {
+  color: $color-text-muted;
+
+  &__reason {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__close {
+    width: $touch-min;
+    height: $touch-min;
+  }
+}

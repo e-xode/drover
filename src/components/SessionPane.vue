@@ -10,11 +10,11 @@ import { rowOpen, toggleRow } from '../shared/keyRow'
 import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
-import { paneCovered } from '../shared/overlays'
+import { paneCovered, useCover } from '../shared/overlays'
 import { tabLabel } from '../shared/names'
 import { createHoldRead } from '../shared/holdRead'
 import { draftId, keepDraft } from '../shared/prompt'
-import { keepsControl, offersSend } from '../shared/promptControl'
+import { offersSend } from '../shared/promptControl'
 import { byCreation } from '../shared/sessions'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useAgentControls } from '../shared/useAgentControls'
@@ -22,15 +22,17 @@ import { useBackLayer } from '../shared/useBackLayer'
 import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
 import { useSend } from '../shared/useSend'
+import { useTabStrip } from '../shared/useTabStrip'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
-import AnswerKeys from './AnswerKeys.vue'
 import AppIcon from './AppIcon.vue'
+import ControlBar from './ControlBar.vue'
 import InlineRename from './InlineRename.vue'
+import KeptNotice from './KeptNotice.vue'
 import KeyBar from './KeyBar.vue'
-import PromptSpot from './PromptSpot.vue'
 import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
+import TabList from './TabList.vue'
 
 const props = defineProps({
   machine: { type: Object, required: true },
@@ -46,6 +48,7 @@ const renaming = ref('')
 const busy = ref(false)
 const CLOSE_GUARD_MS = 500
 const SETTLE_BOUND_MS = 1000
+const FADE_STEPS = 4
 const closing = ref(false)
 const error = ref('')
 const settled = ref(false)
@@ -210,13 +213,6 @@ function report(key) {
   error.value = key ? t(key) : ''
 }
 
-const controls = useAgentControls({
-  tabId: () => tabId(props.activeTab),
-  state: () => lineState(activeItem.value),
-  send: sendKey,
-  spot: () => activePane.value?.spot
-})
-const { waiting: asks, answering, marked, lingering } = controls
 const shownTab = () => (props.visible && !paneCovered.value ? tabId(props.activeTab) : '')
 const {
   listening,
@@ -225,7 +221,8 @@ const {
   listen,
   stop: stopDictation,
   cancel: cancelDictation,
-  keeps,
+  keptFor,
+  discard,
   delivers
 } = useDictation({
   dictate: (events) => backend.dictate(spokenLanguage(fleet.dictationLanguage, fleet.settings.language), events),
@@ -241,6 +238,13 @@ const {
   report
 })
 useBackLayer(() => recording.value, cancelDictation)
+const controls = useAgentControls({
+  tabId: () => tabId(props.activeTab),
+  state: () => lineState(activeItem.value),
+  send: sendKey,
+  busy: () => listening.value
+})
+const { waiting: asks, answering, marked } = controls
 const { sending, submit } = useSend({
   ...held,
   panes: () => panes.value,
@@ -249,8 +253,67 @@ const { sending, submit } = useSend({
 })
 const sendable = computed(() => Boolean(activePane.value?.sendable))
 const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
-const spot = computed(() => lingering.value || activePane.value?.spot)
-const kept = computed(() => keeps(props.activeTab))
+const frozen = computed(() => asks.value || paneCovered.value || !activePane.value?.ready)
+const keptReason = computed(() => keptFor(props.activeTab))
+
+const listed = ref(false)
+const listShown = () => listed.value && props.visible
+const tabStrip = useTabStrip({
+  strip,
+  ids: tabIds,
+  active: () => props.activeTab,
+  visible: () => props.visible,
+  waits: (tmuxName) => props.session.tabs.some((tab) => tab.tmuxName === tmuxName && stateOf(tab) === 'waiting')
+})
+const { edges, hiddenWaiting } = tabStrip
+const countLabel = computed(() => {
+  const count = props.session.tabs.length
+  return t(hiddenWaiting.value ? 'sessions.tabListWaiting' : 'sessions.tabList', { count })
+})
+const listRows = computed(() =>
+  props.session.tabs.map((tab) => {
+    const state = stateOf(tab)
+    return {
+      id: tab.tmuxName,
+      label: label(tab),
+      active: tab.tmuxName === props.activeTab,
+      state,
+      stateLabelKey: state ? stateLabelKey(tab, state) : '',
+      finished: finishedTabs(fleet, props.machine.id, [tab])
+    }
+  })
+)
+
+function closeList() {
+  listed.value = false
+}
+
+useCover(listShown)
+useBackLayer(listShown, closeList)
+watch(() => props.visible, closeList)
+
+function choose(tmuxName) {
+  closeList()
+  actions.selectTab(props.machine.id, props.session.name, tmuxName)
+}
+
+function addFromList() {
+  closeList()
+  add('bash')
+}
+
+function stopListed(tmuxName) {
+  const tab = props.session.tabs.find((item) => item.tmuxName === tmuxName)
+  if (tab) {
+    stop(tab)
+  }
+}
+
+function stopFromStrip(tab) {
+  if (tabStrip.closes()) {
+    stop(tab)
+  }
+}
 
 async function stop(tab) {
   closing.value = true
@@ -271,100 +334,120 @@ async function stop(tab) {
         <AppIcon name="menu" />
         <span v-if="waiting > 0" class="session-pane__pip" aria-hidden="true"></span>
       </button>
-      <div
-        ref="strip"
-        class="session-pane__tabs scroll-edge"
-        role="tablist"
-        @click.capture="drag.filterClick"
-      >
-        <span class="session-pane__slot" data-drag-slot aria-hidden="true"></span>
+      <div class="session-pane__strip">
         <div
-          v-for="tab in session.tabs"
-          :key="tab.tmuxName"
-          class="tab"
-          :class="{ 'tab--active': tab.tmuxName === activeTab }"
-          :data-drag-id="tab.tmuxName"
-          @pointerdown="drag.start"
+          ref="strip"
+          class="session-pane__tabs scroll-edge"
+          role="tablist"
+          @click.capture="drag.filterClick"
         >
-          <InlineRename
-            v-if="renaming === tab.tmuxName"
-            class="tab__rename"
-            data-drag-block
-            :value="label(tab)"
-            :label="t('sessions.renameTab')"
-            :maxlength="64"
-            allow-empty
-            @submit="(title) => rename(tab, title)"
-            @cancel="endRename()"
-          />
-          <button
-            v-else
-            class="tab__select"
-            type="button"
-            role="tab"
-            :title="label(tab)"
-            :aria-selected="tab.tmuxName === activeTab"
-            @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
-            @dblclick="renaming = tab.tmuxName"
-            @keydown="(event) => shift(event, tab)"
+          <span class="session-pane__slot" data-drag-slot aria-hidden="true"></span>
+          <div
+            v-for="tab in session.tabs"
+            :key="tab.tmuxName"
+            class="tab"
+            :class="{ 'tab--active': tab.tmuxName === activeTab }"
+            :data-drag-id="tab.tmuxName"
+            @pointerdown="drag.start"
           >
-            <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" :finished="finishedTabs(fleet, machine.id, [tab])" />
-            <span class="tab__title">{{ label(tab) }}</span>
-          </button>
-          <button class="tab__close" data-drag-block type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stop(tab)"><AppIcon name="close" /></button>
+            <InlineRename
+              v-if="renaming === tab.tmuxName"
+              class="tab__rename"
+              data-drag-block
+              :value="label(tab)"
+              :label="t('sessions.renameTab')"
+              :maxlength="64"
+              allow-empty
+              @submit="(title) => rename(tab, title)"
+              @cancel="endRename()"
+            />
+            <button
+              v-else
+              class="tab__select"
+              type="button"
+              role="tab"
+              :title="label(tab)"
+              :aria-selected="tab.tmuxName === activeTab"
+              @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
+              @dblclick="renaming = tab.tmuxName"
+              @keydown="(event) => shift(event, tab)"
+            >
+              <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" :finished="finishedTabs(fleet, machine.id, [tab])" />
+              <span class="tab__title">{{ label(tab) }}</span>
+            </button>
+            <button class="tab__close" data-drag-block type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stopFromStrip(tab)"><AppIcon name="close" /></button>
+          </div>
         </div>
+        <span v-if="edges.left" class="session-pane__fade session-pane__fade--left" aria-hidden="true"><span v-for="step in FADE_STEPS" :key="step" class="session-pane__fade-step"></span></span>
+        <span v-if="edges.right" class="session-pane__fade session-pane__fade--right" aria-hidden="true"><span v-for="step in FADE_STEPS" :key="step" class="session-pane__fade-step"></span></span>
       </div>
       <span class="visually-hidden" aria-live="polite">{{ moved }}</span>
       <div class="session-pane__add">
         <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
       </div>
-      <button class="button button--ghost button--icon session-pane__keys" :class="{ 'session-pane__keys--open': keysOpen }" type="button" :aria-expanded="keysOpen" :title="t('prompt.keys')" :aria-label="t('prompt.keys')" @mousedown.prevent @click="toggleKeys">
-        <AppIcon name="keyboard" />
-        <span v-if="marked" class="session-pane__pip" role="status" :aria-label="t('states.waiting')"></span>
+      <button class="button button--ghost session-pane__count" :class="{ 'session-pane__count--open': listed }" type="button" :aria-expanded="listed" :title="countLabel" :aria-label="countLabel" @mousedown.prevent @click="listed = !listed">
+        <span class="session-pane__total">{{ session.tabs.length }}</span>
+        <AppIcon name="chevron" />
+        <span v-if="hiddenWaiting" class="session-pane__pip" aria-hidden="true"></span>
       </button>
     </header>
 
-    <SessionNotice v-if="visible" line />
+    <div class="session-pane__rest">
+      <SessionNotice v-if="visible" line />
 
-    <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
-    <p v-if="kept" class="session-pane__notice muted" role="status">{{ t('prompt.kept') }}</p>
+      <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
+      <KeptNotice v-if="keptReason" :key="activeTab" class="session-pane__notice" :reason="keptReason" @discard="discard(activeTab)" />
 
-    <div class="session-pane__body">
-      <div v-for="tab in opened" v-show="tab.tmuxName === activeTab" :key="tab.tmuxName" class="session-pane__view" role="tabpanel">
-        <component
-          :is="paneFor(tab)"
-          :ref="(instance) => setPane(tab.tmuxName, instance)"
-          :machine-id="machine.id"
-          :tab="tab"
-          :active="visible && tab.tmuxName === activeTab"
-          :wide="tab.tmuxName === activeTab && paired"
-          @settled="settle"
-        />
+      <div class="session-pane__body">
+        <div v-for="tab in opened" v-show="tab.tmuxName === activeTab" :key="tab.tmuxName" class="session-pane__view" role="tabpanel">
+          <component
+            :is="paneFor(tab)"
+            :ref="(instance) => setPane(tab.tmuxName, instance)"
+            :machine-id="machine.id"
+            :tab="tab"
+            :active="visible && tab.tmuxName === activeTab"
+            @settled="settle"
+          />
+        </div>
       </div>
-      <PromptSpot
-        v-if="dictates && keepsControl({ listening, asks, lingering, covered: paneCovered })"
-        :spot="spot"
+
+      <KeyBar
+        v-if="keysOpen"
+        :ctrl-armed="Boolean(activePane?.ctrlArmed)"
+        @key="sendKey"
+        @ctrl="activePane?.armCtrl?.()"
+        @keyboard="activePane?.openKeyboard?.()"
+      />
+
+      <ControlBar
+        :dictates="dictates"
         :listening="listening"
         :recording="recording"
-        :frozen="Boolean(lingering)"
         :paired="paired"
         :sendable="sendable"
         :sending="sending"
+        :frozen="frozen"
+        :answering="answering"
+        :marked="marked"
+        :keys-open="keysOpen"
         @dictate="listen(activeTab)"
         @stop="stopDictation"
         @send="submit(activeTab)"
+        @keys="toggleKeys"
+        @key="controls.press"
+      />
+
+      <TabList
+        v-if="listed"
+        :rows="listRows"
+        :closable="!busy && !closing"
+        :addable="!busy && !refusesNewTabs"
+        @select="choose"
+        @close="stopListed"
+        @add="addFromList"
+        @dismiss="closeList"
       />
     </div>
-
-    <AnswerKeys v-if="answering" @key="controls.press" />
-
-    <KeyBar
-      v-if="keysOpen"
-      :ctrl-armed="Boolean(activePane?.ctrlArmed)"
-      @key="sendKey"
-      @ctrl="activePane?.armCtrl?.()"
-      @keyboard="activePane?.openKeyboard?.()"
-    />
   </section>
 </template>
 

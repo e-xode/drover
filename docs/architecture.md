@@ -563,36 +563,42 @@ longer reaches the remote program as a control character.
 ## Panes
 
 `src/panes/index.js` returns the component that displays a tab. Contract: props `machineId`, `tab`
-(`tmuxName`, `kind`, `index`), `active`, `wide` (room for two controls on the prompt); optional
-exposed methods `sendKey(sequence)`, `armCtrl()`, `disarmCtrl()`, `openKeyboard()`, `ctrlArmed`,
-used by the touch key bar, and `spot`, `hush()`, `insert(text)`, `attached`, `offering`,
-`sendable` and `submit()`, used by the mic and the send arrow of a touch screen.
+(`tmuxName`, `kind`, `index`), `active`; optional exposed methods `sendKey(sequence)`, `armCtrl()`,
+`disarmCtrl()`, `openKeyboard()`, `ctrlArmed`, used by the touch key bar, and `ready`, `hush()`,
+`insert(text)`, `attached`, `offering`, `sendable` and `submit()`, used by the mic and the send
+arrow of a touch screen.
 
-A touch screen has no text field of Drover's: the program's own prompt is the input line.
-`src/panes/promptSpot.js` says where the mic goes over the terminal, as a sibling of it, or that
-there is no place for it. It knows the input box of two agents, from their screens: Claude Code, the
-lowest `❯` (`>` on Windows, or `!`) row between two rules, whichever its renderer, and OpenCode, the block of `┃`
-rows closed by `╹▀`. The mic takes the last four columns of the lowest row of that box where they
-are free, a word being composed counted as text; dim text of Claude Code, its suggestions, lies
-under a patch of the terminal's background. It never leaves the box, and is hidden when no row is
-free, on a screen of these agents where no box is found (a menu, a permission question) and while a
-history is scrolled back. Any other tab (a shell, another agent) has it at the end of the cursor's
-row when free, and none over a full-screen program of an engine tab, which tmux does not let tell
-apart. Only the pane on screen looks, after a drawing of the terminal or a change of the composed
-word, and only on a touch screen with a speech service; no timer runs. While a dictation is
-recorded, the mic is a red square that stops it, kept at its last place when the box is no longer
-found, inside the screen, or at the bottom right when none is known
-(`src/shared/promptControl.js`).
+A touch screen has no text field of Drover's: the program's own prompt is the input line. Under the
+terminal, `ControlBar.vue` is a bar of one height on every tab: the button that opens the keys
+above it at the left, the mic and the send arrow at the right. While the agent of the tab waits,
+`AnswerKeys.vue` takes their place, once no finger is down and no on-screen keyboard is open; until
+then the mic stays, greyed, and the keys button bears an amber dot. A dictation in progress keeps
+its square: the answers come once it is over. Nothing is drawn over the terminal and the bar never
+appears or goes, so the size sent to the machine does not change with it. The mic is greyed while
+its tab is not attached, redraws after a cut, or is covered by the list of tabs or a dialog.
 
-The mic is a transparent target larger than its icon. `src/shared/press.js` acts when the finger
-lifts over it and cancels the touch events, so that the browser makes no click, long press or
-keyboard out of them; a click without a touch (mouse, screen reader) acts as usual. It keeps its
-place while a finger is on it, and nothing of xterm.js can lie above it: the terminal's view is a
-stacking context of its own.
+`src/panes/promptWatcher.js` tells whether the prompt of an agent is on screen, for the arrow. It
+knows the input box of two agents, from their screens: Claude Code, the lowest `❯` (`>` on Windows,
+or `!`) row between two rules, whichever its renderer, and OpenCode, the block of `┃` rows closed by
+`╹▀`. For the arrow it reads rows only while one is offered, in the pane on screen, after a drawing
+of the terminal; no timer runs. A menu, a permission question, a full-screen program or a history
+scrolled back has no prompt, and so no arrow.
 
-Once a dictated text is pasted into a tab of Claude Code or OpenCode, an arrow sends it with one
-Enter. It takes the mic's place at the edge and the mic stands beside it; while dictating, the
-square stands there too and the edge stays empty, so that the square is never where the arrow
+Nothing dictated is pasted there either: before a paste the screen is read once (`createPasteGate`).
+A tab of Claude Code or OpenCode takes the text only where its prompt is; a shell tab or another
+agent refuses it over a history scrolled back and, for a tab of the engine, over a full-screen
+program (`tmux` always draws one, so its tabs are not told apart there); no tab takes it before it
+has drawn anything. A refused text is kept like one for a tab that waits, and only while one is kept
+is the screen read again, after each batch of output or drawing.
+
+`src/shared/press.js` makes the mic and the arrow act when the finger lifts over them, and cancels
+the touch events, so that the browser makes no click, long press or keyboard out of them; a click
+without a touch (mouse, screen reader) acts as usual. What is under a finger does not change until
+it lifts.
+
+Once a dictated text is pasted into a tab of Claude Code or OpenCode, the arrow sends it with one
+Enter. It takes the mic's place at the right end and the mic stands beside it; while dictating, the
+square stands there too and the end stays empty, so that the square is never where the arrow
 appears. `src/shared/sendControl.js` holds whether it is offered: any key, input or paste in the
 terminal, a key of the row or of the answers, a lost connection or a change of the program in the
 tab withdraws it, and so does, for Claude Code, a prompt seen empty after it was seen with words
@@ -603,20 +609,28 @@ one that reports states and could not be read; an agent that reports none is not
 `src/shared/holdRead.js` is that read, shared with dictation: the states could not be read when the
 machine did not answer, and for a tab of the engine when the engine did not (every refusal but
 `engine_required` and `engine_unusable`). Its tabs then show no state, so the store remembers which
-tabs have reported one. With two controls, the free width asked of a row is that of both; where
-Claude Code's box has no such row, they go on its bottom rule. `src/shared/useSpotPresses.js`
-ignores for half a second a tap on the mic or the arrow once they are drawn, given a place again, or
-after what is in the two places changed, never one on the square. The keyboard is not opened.
+tabs have reported one. `src/shared/useBarPresses.js` ignores for half a second a tap on the mic or
+the arrow once they are drawn or after what is in the two places changed, never one on the square.
+The keyboard is not opened.
+
+On a touch screen the tab strip shows the close button on the open tab only, and ignores it for half
+a second after another tab opened. A side of the strip that still holds tabs fades, and the count of
+tabs at its right opens `TabList.vue`: each tab with its state and its close button, and a new tab.
+The count bears an amber dot when a waiting tab is out of view. `src/shared/useTabStrip.js` learns
+what is in view from an `IntersectionObserver`; no scroll listener nor timer runs.
 
 `src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
 then the backend's `dictate`, which says when it records. The square, a change of tab or session,
-the pane going away and anything that covers it (the list of sessions on a narrow screen, a dialog,
-the settings: `src/shared/overlays.js`) stop the recording; the back button and the closing of the
+the pane going away and anything that covers it (the list of sessions on a narrow screen, the list of
+tabs, a dialog, the settings: `src/shared/overlays.js`) stop the recording; the back button and the closing of the
 tab cancel it. The
 text is pasted once, when the recording is over, into the terminal of the tab where the mic was
 tapped, never followed by Enter: only the arrow or the keyboard sends it. While that tab waits for
-an answer (its states are read again just before) or its terminal is not attached, the text is kept
-in memory and pasted afterwards. A speech service that heard nothing is an error of its own; one
+an answer (its states are read again just before), its terminal is not attached or its screen
+refuses it, the text is kept in memory and pasted afterwards. A text dictated for Claude Code or
+OpenCode is marked with that agent (`src/shared/prompt.js`) and is never pasted while the tab runs
+anything else; words dictated afterwards for what the tab runs then replace it. `KeptNotice.vue` says
+why a text waits, and closing it drops the text. A speech service that heard nothing is an error of its own; one
 that closes within a second without a result is reported as not answering, since nobody closes it
 that fast.
 

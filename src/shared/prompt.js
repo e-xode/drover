@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { listsEngineTabs } from './sessions'
 
 const drafts = reactive(new Map())
+const agents = reactive(new Map())
 
 export function draftId(machineId, tmuxName) {
   return `${machineId}/${tmuxName}`
@@ -16,7 +17,18 @@ export function keepDraft(id, text) {
     drafts.set(id, text)
   } else {
     drafts.delete(id)
+    agents.delete(id)
   }
+}
+
+export function dictatedFor(id, agent) {
+  if (drafts.has(id) && !agents.has(id)) {
+    agents.set(id, agent)
+  }
+}
+
+export function strayed(id, kind) {
+  return agents.has(id) && agents.get(id) !== kind
 }
 
 export function typedText(text) {

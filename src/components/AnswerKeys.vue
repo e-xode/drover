@@ -18,7 +18,7 @@ const ANSWERS = [
 <template>
   <div class="answer-keys">
     <button v-for="key in ANSWERS" :key="key.id" class="answer-keys__key" type="button" :aria-label="key.title && t(key.title)" @mousedown.prevent @click="emit('key', key.sequence)">
-      {{ key.text || t(key.label) }}
+      <span class="answer-keys__face">{{ key.text || t(key.label) }}</span>
     </button>
   </div>
 </template>

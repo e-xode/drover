@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -25,7 +25,7 @@ import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
 import { createLinks } from './links'
 import { createPaneGrid } from './paneGrid'
-import { createSpotWatcher } from './promptSpot'
+import { createPasteGate, createPromptWatcher } from './promptWatcher'
 import { terminalOptions, themeOptions } from './terminalOptions'
 import { createTouchScroll, rowsPerReport } from './touchScroll'
 
@@ -38,8 +38,7 @@ const STATUS_REPORT = 7501
 const props = defineProps({
   machineId: { type: String, required: true },
   tab: { type: Object, required: true },
-  active: { type: Boolean, default: false },
-  wide: { type: Boolean, default: false }
+  active: { type: Boolean, default: false }
 })
 const emit = defineEmits(['settled'])
 const { t } = useI18n()
@@ -65,13 +64,14 @@ const sendingImage = ref(false)
 const statusError = ref('')
 const offered = ref(null)
 const received = ref(false)
-const spot = shallowRef(null)
+const prompted = ref(false)
+const pasteBlocked = ref('')
 const sendControl = createSendControl({
   kind: () => props.tab.kind,
   attached: () => state.value === 'attached',
   veiled: () => Boolean(veil.value),
   connected: isAttached,
-  placed: () => Boolean(spot.value),
+  placed: () => prompted.value,
   write: send,
   disarm: () => (ctrlArmed.value = false)
 })
@@ -94,7 +94,8 @@ let gpu = null
 let composition = null
 let selection = null
 let touchScroll = null
-let spotWatcher = null
+let promptWatcher = null
+let pasteGate = null
 let links = null
 let wroteAt = 0
 let heardAt = 0
@@ -306,7 +307,7 @@ function canFit() {
 function resize() {
   if (canFit()) {
     grid.fitVisible()
-    spotWatcher?.refresh()
+    promptWatcher?.refresh()
   }
 }
 
@@ -320,22 +321,12 @@ function followFrame() {
   return !props.active && grid.followFrame()
 }
 
-function measureScreen() {
-  const screen = terminal.element.querySelector('.xterm-screen').getBoundingClientRect()
-  const pane = root.value.getBoundingClientRect()
-  return screen.width ? { left: screen.left - pane.left, top: screen.top - pane.top, width: screen.width, height: screen.height, paneWidth: pane.width } : null
-}
-
 function watchPrompt() {
-  return createSpotWatcher(terminal, {
+  return createPromptWatcher(terminal, {
     kind: () => props.tab.kind,
-    engine: () => props.tab.engine,
-    composed: () => composition?.composed() || 0,
     active: () => props.active,
-    measure: measureScreen,
-    moved: (next) => (spot.value = next),
-    wide: () => props.wide,
-    offering: () => sendControl.pending.value,
+    wanted: () => sendControl.pending.value,
+    found: (value) => (prompted.value = value),
     filled: sendControl.filled
   })
 }
@@ -349,7 +340,7 @@ async function show() {
   muteKeyboard(terminal.textarea)
   focus()
   start()
-  spotWatcher?.refresh()
+  promptWatcher?.refresh()
 }
 
 function resizeAfterPause() {
@@ -540,7 +531,7 @@ function textBeforeCursor() {
 }
 
 function insert(text) {
-  if (disposed || !isAttached()) {
+  if (disposed || !isAttached() || !pasteGate.lets()) {
     return false
   }
   composition?.finish()
@@ -548,6 +539,7 @@ function insert(text) {
   const spread = spaced(text, textBeforeCursor())
   terminal.paste(terminal.modes.bracketedPasteMode ? spread : oneLine(spread))
   sendControl.inserted()
+  promptWatcher?.refresh()
   return true
 }
 
@@ -573,9 +565,13 @@ onMounted(() => {
   terminal.open(host.value)
   touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
   links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
-  composition = createComposition(terminal, { coarse, intercept: takeControl, changed: () => spotWatcher?.refresh() })
+  composition = createComposition(terminal, { coarse, intercept: takeControl })
+  pasteGate = createPasteGate(terminal, {
+    screen: () => ({ kind: props.tab.kind, engine: props.tab.engine, drawn: received.value }),
+    blocked: (reason) => (pasteBlocked.value = reason)
+  })
   if (coarse && dictates) {
-    spotWatcher = watchPrompt()
+    promptWatcher = watchPrompt()
   }
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
@@ -624,7 +620,10 @@ watch(
   }
 )
 
-watch([() => props.tab.kind, () => props.tab.engine, () => props.wide], () => spotWatcher?.refresh())
+watch([() => props.tab.kind, () => props.tab.engine], () => {
+  promptWatcher?.refresh()
+  pasteGate?.look()
+})
 
 watch(asked, boundAsked)
 
@@ -695,7 +694,8 @@ onBeforeUnmount(() => {
   }
   gpu?.release()
   composition?.dispose()
-  spotWatcher?.dispose()
+  promptWatcher?.dispose()
+  pasteGate?.release()
   links?.dispose()
   touchScroll?.dispose()
   terminal?.dispose()
@@ -722,11 +722,13 @@ defineExpose({
     ctrlArmed.value = false
   },
   insert,
+  pasteBlocked,
+  releasePaste: () => pasteGate?.release(),
   submit: sendControl.submit,
-  sendable: sendControl.sendable,
+  sendable: computed(() => sendControl.sendable.value && prompted.value),
   offering: sendControl.pending,
   hush,
-  spot: computed(() => (state.value === 'attached' && received.value && !veil.value ? spot.value : null)),
+  ready: computed(() => state.value === 'attached' && received.value && !veil.value),
   attached: computed(() => state.value === 'attached'),
   ctrlArmed,
   focus

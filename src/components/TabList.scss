@@ -1,0 +1,126 @@
+@use '../styles/variables' as *;
+
+.tab-list {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+
+  &__veil {
+    position: absolute;
+    inset: 0;
+    background: $color-overlay;
+  }
+
+  &__rows {
+    position: relative;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden auto;
+    border-bottom: 1px solid $color-border-strong;
+    background: $color-surface;
+    list-style: none;
+  }
+
+  &__row {
+    position: relative;
+    display: flex;
+    border-bottom: 1px solid $color-border;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+
+    &--active {
+      background: $color-surface-raised;
+
+      &::before {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: $mark-inset;
+        width: $mark-thickness;
+        height: $mark-length;
+        margin: auto 0;
+        border-radius: $mark-radius;
+        background: $color-text;
+        content: '';
+      }
+    }
+  }
+
+  &__select,
+  &__add,
+  &__close {
+    min-height: $action-target;
+    border: 0;
+    background: transparent;
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+      outline-offset: -2px;
+    }
+
+    &:disabled {
+      opacity: $opacity-dragged;
+      cursor: default;
+    }
+  }
+
+  &__select,
+  &__add {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: $space-3;
+    min-width: 0;
+    padding: 0 $space-2 0 $space-4;
+    text-align: left;
+  }
+
+  &__add {
+    color: $color-text-muted;
+  }
+
+  &__mark {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    width: $icon-size;
+  }
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__state {
+    flex: none;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+
+    &--waiting {
+      color: $color-warning;
+    }
+
+    &--failed {
+      color: $color-danger;
+    }
+  }
+
+  &__close {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: $action-target;
+    padding: 0;
+    color: $color-text-muted;
+  }
+}

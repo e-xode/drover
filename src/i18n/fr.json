@@ -202,6 +202,9 @@
     "tabs": "{count} onglet | {count} onglets",
     "empty": "Choisissez une session à gauche, ou créez-en une sur une machine.",
     "addTab": "Ajouter un onglet",
+    "tabList": "Onglets : {count}",
+    "tabListWaiting": "Onglets : {count}, un onglet hors de vue vous attend",
+    "newTab": "Nouvel onglet",
     "closeTab": "Arrêter cet onglet",
     "tabMoved": "{tab} : position {position} sur {count}",
     "moved": "{name} : position {position} sur {count}",
@@ -297,7 +300,15 @@
     "stop": "Arrêter la dictée",
     "send": "Envoyer",
     "unsent": "Pas envoyé : l’état de l’agent n’a pas pu être lu. Réessayez.",
-    "kept": "Dictée gardée : elle ira dans le terminal dès que l’onglet pourra la recevoir."
+    "discard": "Abandonner la dictée",
+    "kept": {
+      "waiting": "Dictée gardée : l’agent attend votre réponse.",
+      "unread": "Dictée gardée : l’état de l’agent n’a pas pu être lu.",
+      "terminal": "Dictée gardée : le terminal n’est pas encore rattaché.",
+      "prompt": "Dictée gardée : l’invite de l’agent n’est pas à l’écran.",
+      "screen": "Dictée gardée : le terminal montre un programme en plein écran ou son historique.",
+      "agent": "Dictée gardée : elle était pour un agent qui n’est plus dans cet onglet."
+    }
   },
   "fullscreen": {
     "enter": "Plein écran (F11)",
@@ -475,7 +486,7 @@
     "sentTitle": "Ce qui est envoyé, et à qui",
     "sent": "Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte. Les liens de la page « À propos » des réglages ouvrent le navigateur du système à une adresse fixe, sur github.com ou www.e-xode.net, seulement quand vous cliquez : Drover lui-même n'y envoie rien, et le site reçoit alors ce que tout site reçoit de votre navigateur. Un lien web écrit dans un terminal s'ouvre aussi dans ce navigateur, seulement quand vous faites Ctrl+clic dessus ou que vous le touchez ; quand son adresse n'est pas écrite ainsi à l'écran, Drover vous la montre d'abord.",
     "sharingTitle": "Partage",
-    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles. Sur Android, quand vous touchez le micro, Drover demande au service vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez le silence, et cinq minutes au plus. Ce service peut envoyer le son à son éditeur selon ses propres règles. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son, et place le texte dans le terminal de cet onglet sans appuyer de lui-même sur Entrée : elle part quand vous validez, avec la flèche affichée sur l'invite de Claude Code ou d'OpenCode ou avec votre clavier.",
+    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles. Sur Android, quand vous touchez le micro, Drover demande au service vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez le silence, et cinq minutes au plus. Ce service peut envoyer le son à son éditeur selon ses propres règles. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son, et place le texte dans le terminal de cet onglet sans appuyer de lui-même sur Entrée : elle part quand vous validez, avec la flèche affichée sous le terminal de Claude Code ou d'OpenCode ou avec votre clavier.",
     "permissionsTitle": "Autorisations",
     "permissions": "Sur Android, Drover demande l'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte, pour vous demander d'ouvrir ses clés : il ne voit ni votre empreinte ni votre code. Il ne demande aucun accès au stockage : un fichier de clé que vous choisissez dans le sélecteur du téléphone est lu une fois, et lui seul. Il demande l'accès au micro la première fois que vous touchez le micro, pour la dictée seulement. Vous pouvez refuser : la dictée passe alors par la fenêtre vocale du téléphone.",
     "deletionTitle": "Suppression",

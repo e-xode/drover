@@ -10,7 +10,7 @@
   &__key {
     flex: 1 1 0;
     min-width: 0;
-    min-height: $touch-target;
+    min-height: $touch-min;
     padding: 0;
     border: 1px solid $color-border;
     border-radius: $radius-small;

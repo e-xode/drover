@@ -16,7 +16,7 @@ function node() {
   }
 }
 
-function setup({ coarse = true, value = '', intercept, changed } = {}) {
+function setup({ coarse = true, value = '', intercept } = {}) {
   const sent = []
   const textarea = { ...node(), value }
   const parts = { '.xterm-screen': node(), '.xterm-helpers': node(), '.composition-view': node() }
@@ -28,7 +28,7 @@ function setup({ coarse = true, value = '', intercept, changed } = {}) {
     blur: vi.fn(() => textarea.listeners.blur?.()),
     focus: vi.fn()
   }
-  const composition = createComposition(terminal, { coarse, intercept, changed })
+  const composition = createComposition(terminal, { coarse, intercept })
   const fire = (type) => textarea.listeners[type]?.()
   const dictate = (text) => {
     fire('compositionstart')
@@ -125,23 +125,6 @@ describe('composed text and an armed Ctrl', () => {
     expect(terminal.focus).not.toHaveBeenCalled()
     composition.finish()
     expect(sent).toEqual(['bonjour'])
-  })
-})
-
-describe('how long the word being composed is', () => {
-  beforeEach(() => vi.useFakeTimers())
-  afterEach(() => vi.useRealTimers())
-
-  it('is told as it changes, and is nothing once it ends', () => {
-    const changed = vi.fn()
-    const { composition, fire, dictate } = setup({ value: 'kept', changed })
-    expect(composition.composed()).toBe(0)
-    dictate('bonjour')
-    expect(composition.composed()).toBe(7)
-    expect(changed).toHaveBeenCalledOnce()
-    fire('compositionend')
-    expect(composition.composed()).toBe(0)
-    expect(changed).toHaveBeenCalledTimes(2)
   })
 })
 
