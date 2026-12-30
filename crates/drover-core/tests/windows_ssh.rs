@@ -454,4 +454,5 @@ async fn a_tab_opened_at_the_pc_is_used_over_ssh() {
     );
     drover.terminal_close(terminal).await.unwrap();
     drover.reset_connections().await;
+    println!("a tab opened at the PC was used over SSH");
 }

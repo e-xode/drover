@@ -176,6 +176,22 @@ impl Asker {
         }
     }
 
+    async fn ask_for(
+        &self,
+        effect: Effect,
+        requests: Vec<String>,
+    ) -> Result<Vec<Reply>, CoreError> {
+        match self {
+            Asker::Local(engine) if effect == Effect::Changes => {
+                locally(engine, LOCAL_PATIENCE, move |engine| {
+                    engine.ask_once(&requests)
+                })
+                .await
+            }
+            _ => self.ask(requests).await,
+        }
+    }
+
     async fn one(&self, request: String) -> Result<Reply, CoreError> {
         let mut replies = self.ask(vec![request]).await?;
         replies.pop().ok_or(CoreError::EngineUnreachable)
@@ -1144,8 +1160,11 @@ impl Drover {
         engine_cli::read_install(&output)
     }
 
-    async fn asked_list(&self, asker: &Asker) -> Result<Listing, CoreError> {
-        match asker.ask(vec![ask::version(), ask::list()]).await {
+    async fn asked_list(&self, asker: &Asker, before: Effect) -> Result<Listing, CoreError> {
+        match asker
+            .ask_for(before, vec![ask::version(), ask::list()])
+            .await
+        {
             Ok(replies) => {
                 let mut replies = replies.into_iter();
                 match (replies.next(), replies.next()) {
@@ -1162,7 +1181,7 @@ impl Drover {
 
     pub async fn sessions_list(&self, machine_id: &str) -> Result<Listing, CoreError> {
         if let Way::Asked(asker) = self.way(machine_id).await? {
-            return self.asked_list(&asker).await;
+            return self.asked_list(&asker, Effect::Reads).await;
         }
         let asked = self.watching(machine_id, |watch| watch.asks(Instant::now()))?;
         let command = if asked {
@@ -1180,7 +1199,7 @@ impl Drover {
 
     async fn sessions_at_a_click(&self, machine_id: &str) -> Result<Listing, CoreError> {
         if let Way::Asked(asker) = self.way(machine_id).await? {
-            return self.asked_list(&asker).await;
+            return self.asked_list(&asker, Effect::Changes).await;
         }
         let command = tmux::list_command(self.offered);
         tmux::parse_list(&self.run(machine_id, &command).await?)
@@ -2215,6 +2234,29 @@ mod tests {
             .filter_map(|line| line.strip_prefix("kill\t"))
             .collect();
         assert_eq!(killed, ["drv_a_bash_1", "drv_a_bash_2"]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_listing_made_to_change_something_is_not_asked_again_of_another_engine() {
+        use std::os::unix::fs::PermissionsExt;
+        const LEFT_ELEVATED: &str = "#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.26.0 contract 1'; exit 0; }\nif [ -e \"$0.lowered\" ]; then said=ok; else said=no; : > \"$0.lowered\"; fi\nwhile read -r line; do printf '%s\\n' \"$line\" >> \"$0.asked\"; case \"$line\" in version) printf 'ok\\ndrover-engine 0.26.0 contract 1\\n//end\\n';; list) [ $said = ok ] || { printf 'no not_lowered\\n//end\\n'; exit 0; }; printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; *) printf 'ok\\n//end\\n';; esac; done\n";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("drover-engine");
+        std::fs::write(&file, LEFT_ELEVATED).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = LocalEngine::at(crate::local::LINUX, file, dir.path().join("images"));
+        let drover = plain_drover(dir.path()).0.with_local_engine(engine);
+        let computer = drover.machine_add_local("Desk").unwrap();
+        let asked = || std::fs::read_to_string(dir.path().join("drover-engine.asked")).unwrap();
+
+        let refused = drover.session_delete(&computer.id, "a").await;
+        assert_eq!(refused.unwrap_err().code(), "engine_not_lowered");
+        assert_eq!(asked().matches("list\n").count(), 1);
+        assert!(!asked().contains("kill"));
+
+        drover.session_delete(&computer.id, "a").await.unwrap();
+        assert_eq!(asked().matches("kill\tdrv_a_bash_1\n").count(), 1);
     }
 
     #[derive(Default, Clone)]

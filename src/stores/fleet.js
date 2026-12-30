@@ -987,17 +987,23 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function renameTab(machineId, tmuxName, title) {
-    await api.tabRename(machineId, tmuxName, title)
-    const tab = (state.sessions[machineId] || []).flatMap((session) => session.tabs).find((item) => item.tmuxName === tmuxName)
-    if (tab) {
-      tab.title = title
+    try {
+      await api.tabRename(machineId, tmuxName, title)
+      const tab = (state.sessions[machineId] || []).flatMap((session) => session.tabs).find((item) => item.tmuxName === tmuxName)
+      if (tab) {
+        tab.title = title
+      }
+    } finally {
+      await refreshSessions(machineId)
     }
-    await refreshSessions(machineId)
   }
 
   async function killTab(machineId, tmuxName) {
-    await api.tabKill(machineId, tmuxName)
-    await refreshSessions(machineId)
+    try {
+      await api.tabKill(machineId, tmuxName)
+    } finally {
+      await refreshSessions(machineId)
+    }
   }
 
   function pollOnce() {

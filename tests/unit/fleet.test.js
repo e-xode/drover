@@ -489,6 +489,19 @@ describe('fleet store', () => {
     expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
   })
 
+  it('lists the machine again when a tab could not be closed or renamed', async () => {
+    const { actions, api } = setup()
+    await actions.start()
+    const refuse = () => Promise.reject({ code: 'engine_not_lowered' })
+    api.tabKill = refuse
+    api.tabRename = refuse
+    const listed = counted(api, 'sessionsList')
+    await expect(actions.killTab('m1', 'drv_api_bash_2')).rejects.toMatchObject({ code: 'engine_not_lowered' })
+    expect(listed).toEqual([['m1']])
+    await expect(actions.renameTab('m1', 'drv_api_claude_1', 'Deploy')).rejects.toMatchObject({ code: 'engine_not_lowered' })
+    expect(listed).toEqual([['m1'], ['m1']])
+  })
+
   it('creates a session at once, selects its tab and clears the selection when it ends', async () => {
     const { state, actions } = setup()
     await actions.start()

@@ -239,8 +239,8 @@ for it.
   in that engine only, and no hook can be read or changed. At the first connection after the restart, the two kept lists become one:
   a tab whose number is taken gets the next free one.
 - Until that restart, the earlier engine ends when its last tab is closed, and a list shown from it
-  can outlive it: closing, renaming or moving a tab from such a list, over SSH, then acts on the
-  tab of the PC that has the same name. Look at a fresh list first.
+  can outlive it: closing, renaming or moving a tab or a session from such a list, over SSH, then
+  acts on the one of the PC that has the same name. Look at a fresh list first.
 - This applies where Windows separates the two levels: User Account Control on. A standard account
   always had one list. The account named Administrator that Windows creates is left as it was.
 

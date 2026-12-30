@@ -25,8 +25,8 @@ All notable changes to Drover are documented here. The format follows
   you keep seeing only those, and the hooks of Copilot and Grok cannot be read or changed. After
   the restart the two lists become one.
 - Between the update and that restart, a list shown from the earlier engine can outlive it, as it
-  ends when its last tab is closed. Closing, renaming or moving a tab from such a list, on your
-  phone or another computer, then acts on the tab of the PC that has the same name.
+  ends when its last tab is closed. Closing, renaming or moving a tab or a session from such a
+  list, on your phone or another computer, then acts on the one of the PC that has the same name.
 - Where the rights cannot be lowered, the request is refused and Drover says so.
 
 This is to be tried by the Windows tests of the repository, run by hand, on Windows Server with

@@ -238,13 +238,18 @@ function Invoke-Test($Port, $User, $PcTab = '') {
       if ($Value -match '^[A-Za-z]:\\') { $Value = Convert-ToLinuxPath $Value }
       $Pairs += "$Name=$Value"
     }
-    & wsl.exe -d $Distribution -- env @Pairs /root/windows-ssh-test @Only --nocapture --test-threads=1 | Out-Host
-    return $LASTEXITCODE
+    & wsl.exe -d $Distribution -- env @Pairs /root/windows-ssh-test @Only --nocapture --test-threads=1 | Tee-Object -Variable Said | Out-Host
+    $Exit = $LASTEXITCODE
+  } else {
+    foreach ($Name in $Variables.Keys) { Set-Item -Path "Env:$Name" -Value $Variables[$Name] }
+    & $script:TestPlaced @Only --nocapture --test-threads=1 | Tee-Object -Variable Said | Out-Host
+    $Exit = $LASTEXITCODE
+    Remove-Item -Path Env:DROVER_TEST_WINDOWS_PC_TAB -ErrorAction SilentlyContinue
   }
-  foreach ($Name in $Variables.Keys) { Set-Item -Path "Env:$Name" -Value $Variables[$Name] }
-  & $script:TestPlaced @Only --nocapture --test-threads=1 | Out-Host
-  $Exit = $LASTEXITCODE
-  Remove-Item -Path Env:DROVER_TEST_WINDOWS_PC_TAB -ErrorAction SilentlyContinue
+  if ($PcTab -ne '' -and $Exit -eq 0 -and "$Said" -notlike '*a tab opened at the PC was used over SSH*') {
+    Write-Host 'the test of the tab of the PC ended well without having used it'
+    return 1
+  }
   $Exit
 }
 

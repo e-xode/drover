@@ -253,7 +253,9 @@ exception: a direct `hooks` command is lowered all the same, and `hooks` asked i
 conversation that was using it answers `not_lowered` rather than an empty list and ends after a
 listing; the desktop application then starts another one, which steps down, and sends again only
 what reads (`version`, `list`, `hooks status`): the two engines have their own tabs, and a change
-meant for one must not reach a tab of the same name in the other. Over SSH every request starts
+meant for one must not reach a tab of the same name in the other. For the same reason the listing
+made at a click, before a session or a tab is created, renamed, moved or deleted, is not sent
+again: the refusal reaches the user. Over SSH every request starts
 its own conversation, so nothing tells a change made from a list of the ended engine apart: until
 the PC is restarted, it reaches the tab of that name in the medium one. A daemon at the
 medium level that starts while no such engine holds the elevated pipe takes the elevated list

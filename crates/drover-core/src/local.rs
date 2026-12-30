@@ -422,13 +422,21 @@ impl LocalEngine {
     }
 
     pub fn ask(&self, requests: &[String]) -> Result<Vec<Reply>, CoreError> {
+        self.asked(requests, ask::only_reads(requests))
+    }
+
+    pub fn ask_once(&self, requests: &[String]) -> Result<Vec<Reply>, CoreError> {
+        self.asked(requests, false)
+    }
+
+    fn asked(&self, requests: &[String], repeatable: bool) -> Result<Vec<Reply>, CoreError> {
         let mut slot = locked(&self.helper);
         let replies = self.ask_the_helper(&mut slot, requests)?;
         if !self.released_if_elevated(&mut slot, &replies) {
             self.lowering_fails.store(false, Ordering::Relaxed);
             return Ok(replies);
         }
-        if !ask::only_reads(requests) || self.lowering_fails.load(Ordering::Relaxed) {
+        if !repeatable || self.lowering_fails.load(Ordering::Relaxed) {
             return Ok(replies);
         }
         let again = self.ask_the_helper(&mut slot, requests)?;
