@@ -8,7 +8,6 @@ import { moveStep } from '../shared/keyboard'
 import { isHidden } from '../shared/hidden'
 import { machineKeyNeed } from '../shared/keys'
 import { isOffline, isReturning } from '../shared/link'
-import { suggestSessionName } from '../shared/names'
 import { woven } from '../shared/order'
 import { isQuiet } from '../shared/quiet'
 import { asideMark, machineFinished, machineState, sessionFinished, sessionState } from '../shared/states'
@@ -23,7 +22,7 @@ defineProps({
   canFullscreen: { type: Boolean, default: false },
   fullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['add-machine', 'open-settings', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen', 'try-demo'])
+const emit = defineEmits(['add-machine', 'open-settings', 'review-host-key', 'edit-machine', 'set-up-key', 'navigate', 'toggle-fullscreen', 'try-demo', 'delete-session'])
 const { t, te } = useI18n()
 const renaming = ref(null)
 const failure = ref(null)
@@ -155,6 +154,14 @@ function asideLabel(row) {
   return t(row.aside ? 'sessions.unhide' : 'sessions.hide', { name: row.session.label })
 }
 
+function deleteLabel(row) {
+  return t('sessions.delete', { name: row.session.label })
+}
+
+function askToDelete(machineId, session) {
+  emit('delete-session', { machineId, name: session.name, label: session.label, tabs: session.tabs.length })
+}
+
 function guardRepeatedClick(event) {
   guardedUntil = event.timeStamp + REPEAT_GUARD_MS
 }
@@ -226,12 +233,7 @@ function renameMachine(machineId, label) {
 }
 
 function renameSession(machineId, session, text) {
-  const name = suggestSessionName(text)
-  if (!name) {
-    renaming.value = null
-    return null
-  }
-  return rename(machineId, () => actions.renameSession(machineId, session, name))
+  return rename(machineId, () => actions.renameSession(machineId, session, text.normalize('NFC')))
 }
 
 function isSelected(machineId, session) {
@@ -281,6 +283,10 @@ function needsText(machine) {
   }
   const key = errorKey(needsOf(machine.id))
   return t(machine.local && te(`${key}_local`) ? `${key}_local` : key)
+}
+
+function isUnsaved(machineId) {
+  return Boolean(fleet.status[machineId]?.unsaved) && !isCollapsed(machineId)
 }
 
 function canInstall(machineId) {
@@ -442,6 +448,8 @@ function offlineLabel(machine) {
         </div>
         <p v-else-if="!isCollapsed(machine.id) && !isBusy(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
 
+        <p v-if="isUnsaved(machine.id)" class="machine__hint error-text" role="alert">{{ t('errors.engine_list_unsaved') }}</p>
+
         <template v-if="canUpdate(machine.id)">
           <button class="machine__update" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
             {{ engineOf(machine.id)?.installing ? t('machines.engineUpdating') : t('machines.engineUpdate') }}
@@ -500,6 +508,9 @@ function offlineLabel(machine) {
                   <span class="session__name">{{ row.session.label }}</span>
                   <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" :finished="sessionFinished(fleet, machine.id, row.session)" />
                   <span class="session__count" role="img" :aria-label="tabCount(row.session)" :title="tabCount(row.session)">{{ row.session.tabs.length }}</span>
+                </button>
+                <button class="button button--ghost button--icon session__aside session__delete" type="button" :title="deleteLabel(row)" :aria-label="deleteLabel(row)" @click="askToDelete(machine.id, row.session)">
+                  <AppIcon name="trash" />
                 </button>
                 <button class="button button--ghost button--icon session__aside" type="button" :title="asideLabel(row)" :aria-label="asideLabel(row)" @click="setAside($event, machine.id, row.session.name, !row.aside)">
                   <AppIcon :name="row.aside ? 'show' : 'hide'" />

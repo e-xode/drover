@@ -1,4 +1,6 @@
 use crate::failure::{report, report_unless_closed, Failure};
+use crate::keeper::{typed_by_a_person, Ending, Facts as KeptFacts, Stir, Typing};
+use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
@@ -6,11 +8,11 @@ use crate::protocol::Size;
 use crate::shell::start_shell;
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use crate::windows_text::agent_program;
-use drover_winsys::{processes, Console, Feed, Process, Shell};
+use drover_winsys::{processes, Console, Feed, Identity, Process, Shell};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -22,6 +24,7 @@ const READ_SIZE: usize = 64 * 1024;
 const KILL_GRACE: Duration = Duration::from_secs(10);
 const MEMBERS_PAUSE: Duration = Duration::from_millis(250);
 const NOBODY: u32 = 0;
+const INTERPRETERS: [&str; 2] = ["node.exe", "bun.exe"];
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -42,6 +45,19 @@ pub fn running() -> Vec<Process> {
     })
 }
 
+fn runs_as_this_account(theirs: io::Result<Identity>) -> bool {
+    Identity::current()
+        .and_then(|own| theirs.map(|theirs| own.trusts(&theirs)))
+        .unwrap_or_else(|error| {
+            report(error);
+            false
+        })
+}
+
+pub fn own_process(process: u32) -> bool {
+    runs_as_this_account(Identity::of_process(process))
+}
+
 #[derive(Default)]
 struct Facts {
     title: String,
@@ -52,7 +68,7 @@ pub struct Tab {
     console: Mutex<Option<Console>>,
     packaged: bool,
     input: Mutex<Option<Arc<Feed>>>,
-    typing: Mutex<()>,
+    typing: Mutex<bool>,
     output: Mutex<Option<File>>,
     shell: Shell,
     token: String,
@@ -65,6 +81,8 @@ pub struct Tab {
     answered: AtomicU32,
     activity: AtomicU64,
     attached: AtomicUsize,
+    wrote: AtomicBool,
+    stirred: Arc<Stir>,
 }
 
 struct Front {
@@ -73,7 +91,12 @@ struct Front {
 }
 
 impl Tab {
-    pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
+    pub fn start(
+        directory: &Path,
+        size: Size,
+        order: Option<u32>,
+        stirred: &Arc<Stir>,
+    ) -> Result<Arc<Self>, Failure> {
         let token = new_token();
         let terminal = start_shell(directory, size, &token)?;
         Ok(Arc::new(Self {
@@ -81,7 +104,7 @@ impl Tab {
             packaged: terminal.console.packaged(),
             console: Mutex::new(Some(terminal.console)),
             input: Mutex::new(Some(Arc::new(terminal.input))),
-            typing: Mutex::new(()),
+            typing: Mutex::new(false),
             output: Mutex::new(Some(terminal.output)),
             shell: terminal.shell,
             created: now(),
@@ -96,6 +119,8 @@ impl Tab {
             answered: AtomicU32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
+            wrote: AtomicBool::new(false),
+            stirred: stirred.clone(),
         }))
     }
 
@@ -135,6 +160,45 @@ impl Tab {
             rest = &rest[used..];
         }
         self.activity.store(now(), Ordering::Relaxed);
+        self.wrote.store(true, Ordering::Relaxed);
+        self.stirred.stir();
+    }
+
+    pub fn wrote(&self) -> bool {
+        self.wrote.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn holds(&self, process: u32) -> bool {
+        self.shell
+            .members()
+            .is_ok_and(|members| members.contains(&process))
+    }
+
+    fn hidden_by_an_interpreter(&self, running: &[Process]) -> Option<bool> {
+        let members = self.shell.members().ok()?;
+        Some(running.iter().any(|process| {
+            members.contains(&process.id)
+                && INTERPRETERS
+                    .iter()
+                    .any(|interpreter| process.program.eq_ignore_ascii_case(interpreter))
+        }))
+    }
+
+    pub fn kept_facts(&self, running: &[Process]) -> Option<KeptFacts> {
+        locked(&self.console).as_ref()?;
+        let front = self.front(running);
+        if front.agent.is_none() && self.hidden_by_an_interpreter(running)? {
+            return None;
+        }
+        Some(KeptFacts {
+            directory: self.directory.clone(),
+            agent: front
+                .agent
+                .filter(|_| own_process(front.process))
+                .and_then(Word::parse),
+            process: front.process,
+            activity: self.activity.load(Ordering::Relaxed),
+        })
     }
 
     fn take_note(&self, news: News) {
@@ -181,11 +245,33 @@ impl Tab {
         }
     }
 
-    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+    fn feed(&self) -> io::Result<Arc<Feed>> {
         let input = locked(&self.input).clone().ok_or(ErrorKind::BrokenPipe)?;
         self.answered.store(NOBODY, Ordering::Relaxed);
+        Ok(input)
+    }
+
+    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        let input = self.feed()?;
         let _turn = locked(&self.typing);
         (&*input).write_all(bytes)
+    }
+
+    pub fn input(&self, bytes: &[u8]) -> io::Result<()> {
+        let input = self.feed()?;
+        let mut touched = locked(&self.typing);
+        *touched |= typed_by_a_person(bytes);
+        (&*input).write_all(bytes)
+    }
+
+    pub fn type_unless_touched(&self, word: &str) -> io::Result<Typing> {
+        let input = self.feed()?;
+        let touched = locked(&self.typing);
+        if *touched {
+            return Ok(Typing::Touched);
+        }
+        (&*input).write_all(format!("{word}\r").as_bytes())?;
+        Ok(Typing::Done)
     }
 
     pub fn resize(&self, size: Size) -> Result<(), Failure> {
@@ -260,13 +346,20 @@ impl Tab {
         self.shell.members().is_ok_and(|members| members.is_empty())
     }
 
-    pub fn end_shell(&self) {
+    fn ending(&self, in_time: bool) -> Ending {
+        let code = self.shell.exit_code().map_err(report).ok();
+        Ending::of_exit_code(code, in_time)
+    }
+
+    pub fn end_shell(&self) -> Ending {
         let deadline = Instant::now() + KILL_GRACE;
-        self.shell.wait(Some(KILL_GRACE));
+        let ended = self.shell.wait(Some(KILL_GRACE));
+        let ending = self.ending(ended);
         while Instant::now() < deadline && !self.emptied() {
             thread::sleep(MEMBERS_PAUSE);
         }
         self.finish_off();
+        ending
     }
 
     pub fn set_title(&self, title: String) {
@@ -316,5 +409,22 @@ impl Tab {
             facts.title,
             self.directory.split(char::is_control).next().unwrap_or(""),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_process_of_this_account_is_run() {
+        assert!(own_process(std::process::id()));
+        let own = Identity::current().unwrap();
+        assert!(runs_as_this_account(Ok(own.clone())));
+        let other = Identity {
+            sid: format!("{}9", own.sid),
+            ..own
+        };
+        assert!(!runs_as_this_account(Ok(other)));
     }
 }

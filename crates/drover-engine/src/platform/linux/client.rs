@@ -1,19 +1,24 @@
+use crate::claude;
 use crate::conversation;
 use crate::daemon::READY;
 use crate::failure::{past_a_leaving_daemon, report, report_unless_closed, Failure};
+use crate::keeper::{self, Listed};
+use crate::kept::{self, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::outbox::locked;
+use crate::procfs::{agent_of, device_of, ours, place_of, processes, program_of};
 use crate::protocol::{
     read_reply, resize_payload, write_frame, Request, Size, INPUT_FRAME, RESIZE_FRAME,
 };
 use crate::pty::{size_of, OWN_EXECUTABLE};
 use crate::runtime::Runtime;
 use rustix::termios::{isatty, tcgetattr, tcsetattr, OptionalActions};
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -52,6 +57,83 @@ fn reach(runtime: &Runtime) -> Result<UnixStream, Failure> {
         thread::sleep(REACH_PAUSE);
     }
     Err(Failure::Unreachable)
+}
+
+fn reach_kept(runtime: &Runtime) -> Result<UnixStream, Failure> {
+    match reach(runtime) {
+        Err(Failure::NotRunning) if runtime.kept().and_then(kept::waiting).is_some() => {
+            runtime.create()?;
+            reach_starting(runtime)
+        }
+        reached => reached,
+    }
+}
+
+fn at_rest(runtime: &Runtime, request: &Request) -> Option<Result<String, Failure>> {
+    let answer = kept::answer_at_rest(runtime.kept()?, request)?;
+    matches!(reach(runtime), Err(Failure::NotRunning)).then_some(answer)
+}
+
+fn terminal_held_by(process: i32) -> Option<u64> {
+    let terminal = place_of(process).filter(|_| ours(process))?.terminal;
+    (terminal != 0).then_some(terminal)
+}
+
+fn tab_of(process: i32, listed: &[Listed]) -> Option<&Listed> {
+    let terminal = terminal_held_by(process)?;
+    listed
+        .iter()
+        .find(|tab| device_of(&tab.terminal) == Some(terminal))
+}
+
+fn agents_by_terminal() -> Vec<(u64, Word)> {
+    processes()
+        .filter_map(|process| {
+            let word = agent_of(process).and_then(Word::parse)?;
+            Some((terminal_held_by(process)?, word))
+        })
+        .collect()
+}
+
+fn claude_on(listed: &[Listed]) -> Option<(i32, (PathBuf, Vec<String>))> {
+    processes()
+        .filter(|process| agent_of(*process) == Some("claude"))
+        .filter(|process| tab_of(*process, listed).is_some())
+        .find_map(|process| Some((process, program_of(process)?)))
+}
+
+fn conversations_on(listed: &[Listed]) -> Vec<(String, String)> {
+    let Some((asked, (program, leading))) = claude_on(listed) else {
+        return Vec::new();
+    };
+    claude::ask(&program, &leading, || ours(asked))
+        .into_iter()
+        .filter_map(|conversation| {
+            let tab = tab_of(i32::try_from(conversation.process).ok()?, listed)?;
+            Some((tab.name.clone(), conversation.id))
+        })
+        .collect()
+}
+
+fn adopt(path: &Path, rows: &str) -> bool {
+    let seen = OnceCell::new();
+    let runs = |tab: &Listed, word| {
+        device_of(&tab.terminal).is_some_and(|terminal| {
+            seen.get_or_init(agents_by_terminal)
+                .contains(&(terminal, word))
+        })
+    };
+    keeper::adopt(path, rows, runs, conversations_on)
+}
+
+fn saved_or_said(saved: bool, reply: String) -> Result<String, Failure> {
+    saved.then_some(reply).ok_or(Failure::ListNotSaved)
+}
+
+fn without_the_marker(body: &str) -> String {
+    body.split_inclusive('\n')
+        .filter(|line| line.trim_end() != KEPT_ROW)
+        .collect()
 }
 
 fn ask_through(
@@ -153,7 +235,24 @@ impl Daemons {
     }
 
     fn ask_current(&self, request: &Request) -> Result<String, Failure> {
-        ask_through(|| reach(&self.current), request)
+        match request {
+            Request::Stop | Request::Report { .. } => ask_through(|| reach(&self.current), request),
+            _ => at_rest(&self.current, request)
+                .unwrap_or_else(|| ask_through(|| reach_kept(&self.current), request)),
+        }
+    }
+
+    fn taken_over(&self, request: &Request, body: String) -> String {
+        if *request != Request::List {
+            return body;
+        }
+        if body.lines().any(|line| line == KEPT_ROW) {
+            return without_the_marker(&body);
+        }
+        match self.current.kept() {
+            Some(path) if !adopt(path, &body) => format!("{body}{UNSAVED_ROW}\n"),
+            _ => body,
+        }
     }
 
     fn ask_earlier(&self, request: &Request) -> Result<String, Failure> {
@@ -168,8 +267,12 @@ impl Daemons {
     }
 
     fn ask_both(&self, request: &Request) -> Result<String, Failure> {
-        let current = unless_absent(stopped(request, self.ask_current(request)))?;
+        let current = unless_absent(stopped(request, self.ask_current(request)))?
+            .map(|body| self.taken_over(request, body));
         let earlier = unless_absent(stopped(request, self.ask_earlier(request)))?;
+        if *request == Request::Stop {
+            self.current.kept().into_iter().for_each(kept::delete);
+        }
         match (current, earlier) {
             (None, None) => Err(Failure::NotRunning),
             (current, earlier) => Ok(current.into_iter().chain(earlier).collect()),
@@ -190,7 +293,23 @@ impl Daemons {
                 return Err(Failure::NameTaken);
             }
         }
-        self.ask_both(&Request::Rename(pairs.to_vec()))
+        let renamed = self.ask_both(&Request::Rename(pairs.to_vec()))?;
+        if let Some(path) = self.current.kept() {
+            keeper::follow_renamed(path, pairs);
+        }
+        Ok(renamed)
+    }
+
+    fn still_listed(&self) -> Option<String> {
+        let listed = |reply| {
+            unless_absent(reply)
+                .map(Option::unwrap_or_default)
+                .map_err(report)
+                .ok()
+        };
+        let current = listed(ask_through(|| reach(&self.current), &Request::List))?;
+        let earlier = listed(self.ask_earlier(&Request::List))?;
+        Some(current + &earlier)
     }
 
     fn create(&self, name: &str, request: &Request) -> Result<String, Failure> {
@@ -213,7 +332,15 @@ impl Daemons {
             Request::List | Request::Order { .. } | Request::Stop => self.ask_both(request),
             Request::Rename(pairs) => self.rename(pairs),
             Request::New { name, .. } => self.create(name, request),
-            Request::Has(_) | Request::Kill(_) | Request::Title { .. } | Request::Report { .. } => {
+            Request::Kill(name) => {
+                let killed = self.ask_the_owner(request)?;
+                let saved = self
+                    .current
+                    .kept()
+                    .is_none_or(|path| keeper::forget_killed(path, name, || self.still_listed()));
+                saved_or_said(saved, killed)
+            }
+            Request::Has(_) | Request::Title { .. } | Request::Report { .. } => {
                 self.ask_the_owner(request)
             }
             Request::Attach { .. } | Request::Hooks { .. } => Err(Failure::Protocol),
@@ -221,7 +348,7 @@ impl Daemons {
     }
 
     fn join(&self, request: &Request) -> Result<Joined, Failure> {
-        match past_a_leaving_daemon(|| join(reach(&self.current), request)) {
+        match past_a_leaving_daemon(|| join(reach_kept(&self.current), request)) {
             Err(Failure::UnknownTab | Failure::NotRunning) => {
                 match past_a_leaving_daemon(|| join(self.reach_earlier(), request)) {
                     Err(Failure::NotRunning) => Err(Failure::UnknownTab),
@@ -348,4 +475,53 @@ pub fn converse(
 ) -> Result<(), Failure> {
     let (input, output) = (BufReader::new(own(io::stdin())?), own(io::stdout())?);
     conversation::converse(input, output, ask, version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pty::open_pair;
+    use std::os::fd::OwnedFd;
+    use std::time::Instant;
+
+    fn started(script: &Path, slave: &OwnedFd, takes_the_terminal: bool) -> std::process::Child {
+        let mut command = Command::new("setsid");
+        if takes_the_terminal {
+            command.arg("--ctty");
+        }
+        let child = command
+            .arg("sh")
+            .arg(script)
+            .stdin(slave.try_clone().unwrap())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while agent_of(child.id() as i32) != Some("claude") && Instant::now() < deadline {
+            thread::sleep(REACH_PAUSE);
+        }
+        assert_eq!(agent_of(child.id() as i32), Some("claude"));
+        child
+    }
+
+    #[test]
+    fn a_program_is_found_on_the_terminal_that_controls_it_and_no_other() {
+        let (_master, slave, terminal) = open_pair().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let script = folder.path().join("claude");
+        std::fs::write(&script, "sleep 30\ntrue\n").unwrap();
+        let listed = [Listed {
+            name: "drv_a_claude_1".to_string(),
+            terminal,
+        }];
+        for takes_the_terminal in [false, true] {
+            let mut claude = started(&script, &slave, takes_the_terminal);
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while takes_the_terminal && claude_on(&listed).is_none() && Instant::now() < deadline {
+                thread::sleep(REACH_PAUSE);
+            }
+            assert_eq!(claude_on(&listed).is_some(), takes_the_terminal);
+            claude.kill().unwrap();
+            claude.wait().unwrap();
+        }
+    }
 }

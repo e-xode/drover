@@ -17,8 +17,8 @@ it.
   SHA-256 against the one built with the application, and a copy that differs is deleted.
 - **What runs**: while tabs are open, one `drover-engine` process holds them and listens on a
   socket only your account can reach, under `/tmp/drover-<uid>/`. It never listens on the network,
-  writes no terminal content to disk, and exits when its last tab is closed. Sessions are lost when
-  the machine restarts, as with `tmux`.
+  writes no terminal content to disk, and exits when its last tab is closed.
+- **Sessions come back**: see [After a restart](#after-a-restart).
 - **Scrolling** in an engine tab is the terminal's own while a program writes line after line, as
   a shell or Claude Code do: the wheel does not make a round trip to the machine. A program that
   draws the whole screen and takes the wheel (OpenCode, Claude Code in full-screen rendering)
@@ -29,7 +29,9 @@ it.
   application cannot end your sessions. When the engine of a machine is older than Drover needs,
   Drover says so and your click replaces the file, for that machine; everything keeps working
   until then. Tabs already open stay open, kept by the engine that started them, in a second
-  `drover-engine` process that ends with the last of them. With a home folder shared by several
+  `drover-engine` process that ends with the last of them. The new engine writes them into its
+  list at the first listing, so that they come back too; one of them that you then end by `exit`
+  comes back once. With a home folder shared by several
   machines this holds only for the machine you update from: close the tabs of the others first,
   because replacing the file may stop their engine.
 - **What a tab says about its program**: Claude Code, and OpenCode 2.1.0 or later, report whether
@@ -75,9 +77,60 @@ The engine needs `sha256sum` and a home folder where a file may be executed. Whe
 missing, no new session can be opened on an x86_64 Linux server; those already in `tmux` stay
 usable.
 
+## After a restart
+
+The engine keeps a list of its tabs, in `~/.local/share/drover/sessions/` on Linux and in
+`%LOCALAPPDATA%\drover-engine` on Windows, readable by your account only: the name, order, title
+and folder of each tab, the agent in front of it and the identifier of its conversation. It holds no
+terminal content and no command line.
+
+After a restart of the machine, a logout or a crash of the engine, the first connection from any of
+your devices opens the tabs again, each in its folder. Nothing runs until then. Claude Code and
+OpenCode are then started by the engine itself, without a click of yours: the connection that lists
+your sessions is enough. A tab leaves the list when you close it, delete its session, or end its
+shell yourself (`exit`, Ctrl+D). Closing the last tab of a session also removes whatever the list
+still held of that session.
+
+| What was in front of the tab | What the engine types when it comes back |
+| --- | --- |
+| Claude Code, conversation known | `claude --resume <identifier>` |
+| Claude Code, conversation never used or removed | `claude` |
+| Claude Code, conversation unknown, alone in its folder | `claude --continue` |
+| Claude Code, conversation unknown, several in one folder | `claude --resume`, which asks you which one |
+| OpenCode, the last one active in its folder | `opencode --continue` |
+| Other OpenCode tabs of that folder | `opencode` |
+| A shell, or any other agent | nothing |
+
+What does not come back:
+
+- what was on the screen, its history, and what was running in a shell;
+- the options you started an agent with. Claude Code restores the model and most permission modes of
+  a conversation, not `bypassPermissions` nor options such as `--mcp-config` or `--add-dir`; it may
+  ask whether to resume the conversation;
+- on Windows, the folder a shell or OpenCode had moved to: the tab opens in the folder it was opened
+  in. Where Claude Code is run by `node.exe` (an `npm` install), its conversation is not known;
+- a tab whose folder is gone, or does not answer within 2 seconds (a network folder), opens in your
+  home folder, without its agent;
+- the agent of a tab you already typed in before its turn came;
+- on Linux, the agent of a tab where a program your profile started still reads the terminal when
+  its turn comes and 5 seconds later (a question it asks, a `tmux attach`). It stays on the list and
+  is tried again the next time the engine starts, unless you move to another folder or start another
+  agent in that tab. A question your profile asks with the shell's own `read`, or a program it
+  replaces the shell with (`exec`), is not seen: the words go to it;
+- an agent run by another account (`sudo`, `su`) or inside a container: the engine only runs, and
+  only brings back, programs of your account that see the same files and processes as itself;
+- tabs kept by `tmux`.
+
+If the engine ends within a minute of opening the tabs three times in a row, a listing shows the
+kept tabs without starting it for ten minutes. Opening, creating or deleting one of them starts it
+at once; the shells come back without their agents.
+
+Where the list cannot be saved (a full disk, a file that is not the engine's), the sessions go on
+and Drover says so under the machine.
+
 ## Removing the engine
 
-On the machine (this ends the sessions it holds). Remove first the hooks
+On the machine (this ends the sessions it holds and forgets them). Remove first the hooks
 you asked for, from the window of the machine or by deleting `~/.copilot/hooks/drover.json`
 and `~/.grok/hooks/drover.json`: a hook left behind keeps calling an engine that is gone,
 which does nothing and reports no error.
@@ -97,7 +150,8 @@ On a Windows PC the engine and its two console files are in `%LOCALAPPDATA%\drov
 ## Sessions kept by tmux
 
 A tab kept by `tmux` is a `tmux` session named `drv_<session>_<kind>_<n>`, which you
-can also attach to from any terminal; Drover leaves your other `tmux` sessions out of its list.
+can also attach to from any terminal (a session renamed with capitals, dots, spaces or accents is
+written there in another form, which starts with `t--`); Drover leaves your other `tmux` sessions out of its list.
 So that a program can copy from such a tab, Drover turns `allow-passthrough` on for that tab when
 it opens it. The option stays on that `tmux` window after you detach, and replaces an `off` you
 had set on it; nothing else in your `tmux` changes: a program that writes a bare OSC 52 there,
@@ -115,7 +169,10 @@ PC sees in [machines.md](machines.md#a-windows-pc).
 
 A tab starts the login shell, or PowerShell on Windows. For a tab of an agent, the engine then
 types one word, chosen by the kind of the tab: `claude` or `opencode`, and on Windows possibly
-`claude.cmd` or `opencode.cmd` instead. These four constants are the whole list.
+`claude.cmd` or `opencode.cmd` instead. These four constants are the whole list of words. When the
+engine restores a tab, the word is chosen by the program that was in front of it, and may be
+followed by `--continue`, `--resume`, or `--resume` and a conversation identifier that is a strict
+UUID (`kept::resume_words`). Nothing else is typed.
 
 `windows_text::word_past_scripts` chooses between the two words of a kind. It looks at `PATH`,
 `PATHEXT`, the files they lead to, the text of the `.cmd` file beside the agent's script
@@ -164,6 +221,50 @@ request waits half a second at most for the window's answer.
 | `windows_cli::NEEDED` | a Windows engine |
 | `engine_cli::CONVERSING` | this computer, on Linux |
 | `engine_cli::REPORTING` | the update offered with the hooks (`engine_update`) |
+
+### The list of tabs
+
+`crates/drover-engine/src/kept.rs` is the file: a header `drover-tabs 1 <starts>` and one
+tab-separated line per tab. Every field is read through the validators of the protocol, a bad line
+is skipped, and a file that is not a regular file of the account, is over 1 MiB or has another
+header is refused and never overwritten. A line that is not text is a bad line like another. It is
+written beside under another name, synced, then renamed. While a write fails, or the file is
+refused, the listing carries `//unsaved|1` and `kill` answers `list_not_saved` once the tab is
+closed; a `rename` that was done is answered as done. A test runtime (`DROVER_ENGINE_RUNTIME_DIR` or `DROVER_ENGINE_NAMESPACE`) has its own.
+
+`keeper.rs` decides what is in it, and only the daemon writes it:
+
+- `new`, `kill`, `rename`, `title` and `order` write before the reply;
+- the folder and the program in front are refreshed by one thread that output wakes, at most every
+  5 seconds, and that writes only on a change. An idle tab wakes nothing;
+- a shell that ends by itself removes its tab after a grace (2 seconds on Linux, 10 on Windows) if
+  the engine is still there. A shell that is killed is opened again, once a minute. On Windows,
+  nothing is removed or written while the session is shutting down;
+- `claude agents --json` (`claude.rs`) is run, with the program already in the tab, at most every 30
+  seconds and only after a Claude Code tab wrote something. It gives each conversation its process.
+  It runs in its own process group (a job on Windows), ended with its answer or after 3 seconds;
+- a program in front of a tab counts as an agent, and may be run, only when it is of the engine's
+  account (its real, effective, saved and file system users alike), in the engine's mount, process
+  and user namespaces (on Windows, of the same account and integrity level or higher), and this is
+  looked at again just before it is run.
+
+A daemon that starts opens every tab of the list before it accepts a connection, then types the
+words one second apart, under the same lock as a client's input: a tab a client typed in gets none
+(a terminal's own replies do not count), and on Linux the word waits, 5 seconds at most, for the
+shell to be in front with no other process of its group whose standard input is the terminal or
+cannot be read: a shell runs its startup files without job control, so what they start shares its
+group. A tab waiting for its word keeps what is written of it until the word is typed or given up;
+a typed agent then has 30 seconds to appear, one given up stays until its tab changes folder or
+runs an agent. `starts` counts the restores that did not last a minute (`kept::may_start`).
+Without a daemon, any request but `stop` and `report` starts one when the list is not empty; after
+three short lives, `list` and `has` are answered from the file for ten minutes, and no word is typed
+until a restore lasts a minute.
+
+The listing ends with `//kept|1`. A listing without that line comes from a daemon that keeps no
+list, left running by an update: the new client then writes its rows into the list
+(`keeper::adopt`). It adds and changes entries and never removes one for being absent, so that a
+daemon listed while it ends does not shorten the list; `kill` and `rename` sent through the client
+are what remove and rename.
 
 ### The console host of Microsoft
 

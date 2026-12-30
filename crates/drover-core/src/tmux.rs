@@ -2,7 +2,7 @@ use crate::engine_cli;
 use crate::error::CoreError;
 use crate::names::{
     automatic_name, automatic_number, parse_tmux_name, quote_directory, sh_quote, tmux_name,
-    valid_title, validate_tmux_name, TabKind, AGENT_COMMANDS,
+    typed_name, valid_title, validate_tmux_name, TabKind, AGENT_COMMANDS,
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -176,6 +176,7 @@ pub struct Listing {
     pub sessions: Vec<Session>,
     pub engine: Option<CoreError>,
     pub outdated: bool,
+    pub unsaved: bool,
     #[serde(rename = "windowsBuild")]
     pub windows_build: Option<u32>,
 }
@@ -186,6 +187,7 @@ impl Listing {
             sessions: Vec::new(),
             engine: Some(engine),
             outdated: false,
+            unsaved: false,
             windows_build: None,
         }
     }
@@ -283,28 +285,39 @@ fn folder_name(directory: &str) -> &str {
 }
 
 fn label_sessions(sessions: &mut [Session]) {
-    let mut taken: HashSet<String> = sessions
-        .iter()
-        .filter(|session| automatic_number(&session.name).is_none())
-        .map(|session| session.name.clone())
-        .collect();
-    for session in sessions {
+    let mut taken = HashSet::new();
+    for session in sessions.iter_mut() {
         if automatic_number(&session.name).is_none() {
-            session.label = session.name.clone();
-            continue;
+            session.label = typed_name(&session.name).unwrap_or_else(|| session.name.clone());
+            taken.insert(session.label.clone());
         }
-        let folder = session
-            .tabs
-            .first()
-            .map_or("/", |tab| folder_name(&tab.directory))
-            .to_string();
-        let mut label = folder.clone();
-        let mut suffix = 1;
-        while !taken.insert(label.clone()) {
-            suffix += 1;
-            label = format!("{folder}-{suffix}");
+    }
+    for session in sessions {
+        if automatic_number(&session.name).is_some() {
+            session.label = free_label(session, &mut taken);
         }
-        session.label = label;
+    }
+}
+
+fn free_label(session: &Session, taken: &mut HashSet<String>) -> String {
+    let folder = session
+        .tabs
+        .first()
+        .map_or("/", |tab| folder_name(&tab.directory))
+        .to_string();
+    let mut label = folder.clone();
+    let mut suffix = 1;
+    while !taken.insert(label.clone()) {
+        suffix += 1;
+        label = format!("{folder}-{suffix}");
+    }
+    label
+}
+
+fn place_by_name(session: &Session) -> String {
+    match automatic_number(&session.name) {
+        Some(_) => session.name.clone(),
+        None => session.label.to_lowercase(),
     }
 }
 
@@ -395,6 +408,7 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
     }
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
     label_sessions(&mut sessions);
+    sessions.sort_by_cached_key(place_by_name);
     for session in &mut sessions {
         session
             .tabs
@@ -402,10 +416,14 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
     }
     sessions.sort_by_key(|session| session.order.unwrap_or(u32::MAX));
     let outdated = engine.is_none() && engine_cli::outdated(output);
+    let unsaved = output
+        .lines()
+        .any(|line| line.trim() == engine_cli::UNSAVED_ROW);
     let listing = Listing {
         sessions,
         engine,
         outdated,
+        unsaved,
         windows_build: None,
     };
     let answered = marks(output, ANSWERED_MARKER);
@@ -606,6 +624,21 @@ pub fn kill_command(tmux_name: &str) -> Result<String, CoreError> {
     ))
 }
 
+pub fn session_kill_command(tabs: &[Tab]) -> Result<String, CoreError> {
+    let mut kills = Vec::new();
+    for tab in tabs {
+        let name = &tab.tmux_name;
+        kills.push(format!(
+            "{{ {}; case $? in 0) m=\"$({} 2>&1)\" || {{ printf '%s\\n' \"$m\" >&2; case \"$m\" in *'{}') ;; *) false;; esac; }};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) {};; esac; }}",
+            engine_cli::owns(name)?,
+            engine_cli::kill_command(name)?,
+            engine_cli::UNSAVED_LIST,
+            engine_cli::LOST
+        ));
+    }
+    Ok(format!("{}; {}", guard(), kills.join(" && ")))
+}
+
 pub fn attach_command(tmux_name: &str, history: u32) -> Result<String, CoreError> {
     let engine = engine_cli::attach_command(tmux_name, history)?;
     let tmux = format!(
@@ -621,6 +654,7 @@ pub fn attach_command(tmux_name: &str, history: u32) -> Result<String, CoreError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::names::session_name_for;
     use crate::ssh::ExecOutput;
 
     fn row(name: &str, created: u64, tty: u32, current: &str, directory: &str) -> String {
@@ -637,6 +671,15 @@ mod tests {
         parse_list(&format!("{rows}__drover_now|1000\n"))
             .unwrap()
             .sessions
+    }
+
+    #[test]
+    fn a_list_the_engine_could_not_save_is_said_beside_its_sessions() {
+        let row = "//|drv_api_bash_1|0|5|1|/dev/pts/1||||/srv";
+        let listing = parse_list(&format!("{row}\n//unsaved|1\n")).unwrap();
+        assert!(listing.unsaved && listing.engine.is_none());
+        assert_eq!(listing.sessions.len(), 1);
+        assert!(!parse_list(row).unwrap().unsaved);
     }
 
     #[test]
@@ -997,6 +1040,45 @@ mod tests {
     }
 
     #[test]
+    fn a_renamed_session_is_shown_and_placed_as_it_was_typed() {
+        let written = |typed: &str| session_name_for(typed).unwrap();
+        let rows: String = [written("Zed"), written("Api"), "beta".into()]
+            .iter()
+            .map(|session| row(&format!("drv_{session}_bash_1"), 1, 1, "bash", "/srv/x"))
+            .chain([row("drv_auto--1_bash_1", 1, 1, "bash", "/srv/Api")])
+            .collect();
+        let sessions = listing(&rows);
+        let shown: Vec<&str> = sessions
+            .iter()
+            .map(|session| session.label.as_str())
+            .collect();
+        assert_eq!(shown, ["Api", "Api-2", "beta", "Zed"]);
+        let name = written("e-xode.Audio Synth");
+        let command = rename_command(&name, &sessions[0].tabs).unwrap();
+        assert!(command.contains(&format!("drv_{name}_bash_1")));
+        assert!(!command.contains("Audio") && !command.contains("e-xode"));
+    }
+
+    #[test]
+    fn every_tab_of_a_deleted_session_is_stopped_where_it_lives() {
+        let tabs = listing(&format!(
+            "{}{}",
+            ordered("drv_api_claude_1", "", "/srv"),
+            ordered("drv_api_bash_2", "", "/srv")
+        ));
+        let command = session_kill_command(&tabs[0].tabs).unwrap();
+        assert!(command.starts_with(&guard()));
+        for name in ["drv_api_claude_1", "drv_api_bash_2"] {
+            assert!(command.contains(&format!(
+                "{{ own {name}; case $? in 0) m=\"$(\"$e\" kill {name} 2>&1)\" || {{ printf '%s\\n' \"$m\" >&2; case \"$m\" in *'drover-engine: list_not_saved') ;; *) false;; esac; }};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux kill-session -t '={name}';; *) "
+            )));
+        }
+        let mut hostile = tabs[0].tabs.clone();
+        hostile[1].tmux_name = "drv_api_bash_2; id".to_string();
+        assert!(session_kill_command(&hostile).is_err());
+    }
+
+    #[test]
     fn a_tab_is_reached_where_it_lives() {
         let attach = attach_command("drv_api_bash_1", 5000).unwrap();
         assert!(attach.ends_with(
@@ -1130,7 +1212,7 @@ mod tests {
 
     #[test]
     fn a_state_is_read_for_a_tab_the_engine_listed_and_for_no_other() {
-        let output = "__drover_engine|drover-engine 0.9.0 contract 1\n\
+        let output = "__drover_engine|drover-engine 0.24.0 contract 1\n\
             //|drv_api_claude_1|1|990|100|/dev/pts/3|claude|2||/srv/a|b\n\
             //state|drv_api_claude_1|waiting|permission|1767000000123\n\
             //|drv_api_bash_2|0|1000|998|/dev/pts/4||2||/srv/api\n\
@@ -1209,7 +1291,7 @@ mod tests {
         assert_eq!(listed["outdated"], true);
         assert!(listed["engine"].is_null());
         let needed = parse_list(&format!(
-            "__drover_engine|drover-engine 0.9.0 contract 1\n{rows}"
+            "__drover_engine|drover-engine 0.24.0 contract 1\n{rows}"
         ))
         .unwrap();
         assert!(!needed.outdated);
@@ -1517,6 +1599,39 @@ mod tests {
             );
             let kill = kill_command("drv_y_bash_1").unwrap();
             assert_eq!(machine.runs(&kill), (true, "killed-in-tmux\n".to_string()));
+            let whole = session_kill_command(&tabs[0].tabs).unwrap();
+            assert_eq!(machine.runs(&whole), (true, String::new()));
+            assert_eq!(machine.runs(&create), (true, "__drover_tmux\n".to_string()));
+            assert_eq!(machine.runs(&whole), (true, "killed-in-tmux\n".to_string()));
+            assert_eq!(machine.tmux_tabs(), ["drv_old_bash_1"]);
+        }
+
+        #[test]
+        fn every_tab_of_a_session_is_closed_when_the_list_cannot_be_saved() {
+            let body = |refusal: &str| {
+                format!(
+                    "case \"$1\" in version) echo 'drover-engine 0.24.0 contract 1';; has) exit 0;; kill) echo \"$2\" >> \"$HOME/asked\"; echo 'drover-engine: No space left on device (os error 28)' >&2; echo 'drover-engine: {refusal}' >&2; exit 1;; esac"
+                )
+            };
+            let rows = format!(
+                "{}{}",
+                row("drv_api_bash_1", 1, 1, "bash", "/srv"),
+                row("drv_api_bash_2", 1, 1, "bash", "/srv")
+            );
+            let command = session_kill_command(&listing(&rows)[0].tabs).unwrap();
+            for (refusal, code, asked) in [
+                (
+                    "list_not_saved",
+                    Err("engine_list_unsaved"),
+                    "drv_api_bash_1\ndrv_api_bash_2\n",
+                ),
+                ("unreachable", Err("engine_unreachable"), "drv_api_bash_1\n"),
+            ] {
+                let machine = Machine::new(Some(&body(refusal)), false);
+                assert_eq!(machine.answers(&command).map(drop), code);
+                let kills = fs::read_to_string(machine.0.path().join("asked")).unwrap();
+                assert_eq!(kills, asked, "{refusal}");
+            }
         }
 
         #[test]

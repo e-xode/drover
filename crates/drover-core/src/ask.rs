@@ -179,6 +179,7 @@ pub fn refusal(code: &str) -> CoreError {
         "unsafe_runtime" => CoreError::EngineUnsafe,
         "unreachable" => CoreError::EngineUnreachable,
         "confined" => CoreError::EngineConfined,
+        "list_not_saved" => CoreError::EngineListUnsaved,
         "invalid_name" => CoreError::InvalidName(String::new()),
         "invalid_input" => CoreError::InvalidInput("request".to_string()),
         other => CoreError::RemoteCommand(format!("the session engine answered {other}")),
@@ -343,7 +344,7 @@ mod tests {
             "//|drv_api_claude_1|1|95|10|||2|Deploy|/srv/api\n//state|drv_api_claude_1|waiting|permission|77\n__drover_now|100\n";
         let version = |text: &str| Ok(format!("{text}\n"));
         let listed = listing(
-            version("drover-engine 0.9.0 contract 1"),
+            version("drover-engine 0.24.0 contract 1"),
             Ok(rows.to_string()),
             engine_cli::NEEDED,
         )
@@ -354,7 +355,7 @@ mod tests {
         assert!(listed.engine.is_none() && !listed.outdated);
         assert_eq!(listed.windows_build, None);
         let windows = listing(
-            version("drover-engine 0.9.0 contract 1 build 26100"),
+            version("drover-engine 0.24.0 contract 1 build 26100"),
             Ok(rows.to_string()),
             engine_cli::NEEDED,
         );
@@ -374,10 +375,10 @@ mod tests {
             .unwrap()
             .outdated
         };
-        assert!(on_windows("0.10.1") && on_windows("0.10.2") && on_windows("0.10.3"));
-        assert!(!on_windows("0.10.4") && !on_windows("0.11.0"));
+        assert!(on_windows("0.10.4") && on_windows("0.22.0") && on_windows("0.23.9"));
+        assert!(!on_windows("0.24.0") && !on_windows("0.25.0"));
         let over_ssh = listing(
-            version("drover-engine 0.10.0 contract 1"),
+            version("drover-engine 0.24.0 contract 1"),
             Ok(rows.to_string()),
             engine_cli::NEEDED,
         );
@@ -397,6 +398,7 @@ mod tests {
         );
         assert_eq!(unsafe_folder.unwrap_err().code(), "engine_unsafe");
         assert_eq!(refusal("confined").code(), "engine_confined");
+        assert_eq!(refusal("list_not_saved").code(), "engine_list_unsaved");
         assert_eq!(refusal("name_taken").code(), "session_exists");
         assert_eq!(refusal("anything").code(), "remote_command");
     }

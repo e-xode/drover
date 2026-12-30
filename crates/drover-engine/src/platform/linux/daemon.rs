@@ -1,6 +1,13 @@
+use crate::claude::{self, Conversation};
 use crate::failure::{report, report_unless_closed, Failure};
+use crate::keeper::{
+    folders_there, keep_up_to_date, type_in_turn, Asking, Ending, Keeper, Planned, Stir, Typing,
+    PRESENCE_PATIENCE, SURVIVAL,
+};
+use crate::kept::{Entry, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::names::tab_kind;
 use crate::outbox::{locked, Batch, Outbox, Pace};
+use crate::procfs::{group_of, ours, program_of};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
 use crate::runtime::{same_user, Identity, Runtime};
 use crate::status::Reported;
@@ -10,7 +17,7 @@ use rustix::io::read;
 use rustix::net::shutdown;
 use rustix::process::setsid;
 use rustix::stdio::dup2_stdout;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, Write};
@@ -18,8 +25,9 @@ use std::mem;
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -34,6 +42,9 @@ const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 const STARTUP_GRACE: Duration = Duration::from_secs(10);
 const REQUEST_PATIENCE: Duration = Duration::from_secs(5);
 const WRITE_SIZE: usize = 64 * 1024;
+const RESTORED_SIZE: Size = Size { cols: 80, rows: 24 };
+const ENDING_GRACE: Duration = Duration::from_secs(2);
+const STATUS_PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 struct State {
@@ -53,6 +64,8 @@ pub struct Engine {
     state: Mutex<State>,
     listening: Mutex<Listening>,
     watcher: Option<OwnedFd>,
+    keeper: Mutex<Keeper>,
+    stirred: Arc<Stir>,
 }
 
 struct Connection<'a>(&'a Engine);
@@ -94,6 +107,58 @@ fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
+fn never_frozen() -> bool {
+    false
+}
+
+fn there(folders: impl IntoIterator<Item = String>) -> BTreeSet<String> {
+    folders_there(folders, PRESENCE_PATIENCE, |folder| {
+        Path::new(folder).is_dir()
+    })
+}
+
+fn home_text() -> String {
+    home().to_string_lossy().into_owned()
+}
+
+fn type_word(tab: &Tab, word: &str) -> io::Result<()> {
+    tab.write(format!("{word}\r").as_bytes())
+}
+
+struct Seen {
+    tab: Arc<Tab>,
+    facts: crate::keeper::Facts,
+    wrote: bool,
+}
+
+fn conversations_of(seen: &[Seen]) -> Vec<(String, u32, Conversation)> {
+    let claude = || {
+        seen.iter()
+            .filter(|seen| seen.facts.agent == Some(Word::Claude))
+    };
+    let Some((asked, (program, leading))) = claude().find_map(|seen| {
+        let process = i32::try_from(seen.facts.process).ok()?;
+        Some((process, program_of(process)?))
+    }) else {
+        return Vec::new();
+    };
+    claude::ask(&program, &leading, || ours(asked))
+        .into_iter()
+        .filter_map(|conversation| {
+            let process = i32::try_from(conversation.process).ok()?;
+            let group = group_of(process).map(i32::unsigned_abs);
+            let seen = claude().find(|seen| {
+                seen.facts.process == conversation.process || Some(seen.facts.process) == group
+            })?;
+            Some((
+                seen.tab.token().to_string(),
+                seen.facts.process,
+                conversation,
+            ))
+        })
+        .collect()
+}
+
 fn deliver(tab: &Tab, outbox: &Outbox, mut stream: &UnixStream) {
     let mut pace = Pace::new(Instant::now());
     loop {
@@ -122,7 +187,7 @@ fn close(stream: &UnixStream) {
 fn receive(tab: &Tab, reader: &mut BufReader<UnixStream>) -> Result<(), Failure> {
     while let Some(frame) = read_frame(reader)? {
         match frame {
-            Frame::Input(bytes) => tab.write(&bytes)?,
+            Frame::Input(bytes) => tab.input(&bytes)?,
             Frame::Resize(size) => tab.resize(size)?,
         }
     }
@@ -130,10 +195,34 @@ fn receive(tab: &Tab, reader: &mut BufReader<UnixStream>) -> Result<(), Failure>
 }
 
 impl Engine {
+    fn holding(
+        runtime: Runtime,
+        listener: Arc<UnixListener>,
+        identity: Identity,
+        lock: File,
+    ) -> Self {
+        let kept = runtime.kept().map(Path::to_path_buf);
+        Self {
+            runtime,
+            state: Mutex::new(State::default()),
+            listening: Mutex::new(Listening {
+                listener,
+                identity,
+                lock,
+            }),
+            watcher: inotify::init(inotify::CreateFlags::CLOEXEC)
+                .map_err(report)
+                .ok(),
+            keeper: Mutex::new(Keeper::open(kept, never_frozen)),
+            stirred: Arc::default(),
+        }
+    }
+
     fn leave_if_idle(&self) {
         let state = locked(&self.state);
         if state.tabs.is_empty() && state.connections == 0 && state.watches == 0 {
             let listening = locked(&self.listening);
+            let _written = locked(&self.keeper);
             self.runtime.remove_socket(listening.identity);
             process::exit(0)
         }
@@ -165,7 +254,27 @@ impl Engine {
 
     fn list(&self) -> String {
         let tabs = locked(&self.state).tabs.clone();
-        tabs.iter().map(|(name, tab)| tab.row(name)).collect()
+        let rows: String = tabs.iter().map(|(name, tab)| tab.row(name)).collect();
+        let unsaved = if locked(&self.keeper).unsaved() {
+            format!("{UNSAVED_ROW}\n")
+        } else {
+            String::new()
+        };
+        format!("{rows}{unsaved}{KEPT_ROW}\n")
+    }
+
+    fn type_words(&self, typing: Vec<(Arc<Tab>, String)>) {
+        type_in_turn(
+            typing,
+            |tab, word| {
+                let typing = tab.type_unless_touched(word);
+                if matches!(typing, Ok(Typing::Done)) {
+                    locked(&self.keeper).typed(tab.token());
+                }
+                typing
+            },
+            |tab| locked(&self.keeper).skipped(tab.token()),
+        );
     }
 
     fn admit(&self, name: &str) -> Result<MutexGuard<'_, State>, Failure> {
@@ -183,11 +292,14 @@ impl Engine {
         let watch = Watch::new(self, tab);
         let (exited, exit) = UnixStream::pair()?;
         if let Some(word) = word {
-            tab.write(format!("{word}\r").as_bytes())?;
+            type_word(tab, word)?;
         }
         let awaited = tab.clone();
+        let (ended, ending) = channel();
         thread::Builder::new().spawn(move || {
-            awaited.await_shell();
+            if ended.send(awaited.await_shell()).is_err() {
+                report("nothing waited for the end of a shell");
+            }
             drop(exit);
         })?;
         thread::Builder::new().spawn(move || {
@@ -195,8 +307,149 @@ impl Engine {
             watch.tab.relay(&exited);
             watch.engine.forget(&watch.tab);
             watch.tab.end_shell(&exited);
+            watch.engine.let_go(&watch.tab, &ending);
         })?;
         Ok(())
+    }
+
+    fn let_go(self: &Arc<Self>, tab: &Tab, ending: &Receiver<Ending>) {
+        if !locked(&self.keeper).holds(tab.token()) {
+            return;
+        }
+        let ending = ending
+            .recv_timeout(STATUS_PATIENCE)
+            .unwrap_or(Ending::Killed);
+        {
+            let mut keeper = locked(&self.keeper);
+            if ending == Ending::ByItself && keeper.brief(tab.token()) {
+                return keeper.unbind(tab.token());
+            }
+        }
+        thread::sleep(ENDING_GRACE);
+        match ending {
+            Ending::ByItself => locked(&self.keeper).ended(tab.token()),
+            Ending::Killed => self.reopen(tab.token()),
+        }
+    }
+
+    fn reopen(self: &Arc<Self>, token: &str) {
+        let Some((folder, name)) = ({
+            let mut keeper = locked(&self.keeper);
+            keeper
+                .reopening(token)
+                .map(|name| (keeper.folder_of(&name), name))
+        }) else {
+            return;
+        };
+        let there = there(folder);
+        let planned = locked(&self.keeper).again(
+            &name,
+            &home_text(),
+            |directory| there.contains(directory),
+            claude::has_transcript,
+        );
+        let Some(planned) = planned else {
+            return;
+        };
+        match self.bring_back(&planned) {
+            Ok(tab) => self.type_words(planned.word.map(|word| (tab, word)).into_iter().collect()),
+            Err(failure) => report(failure),
+        }
+    }
+
+    fn bring_back(self: &Arc<Self>, planned: &Planned) -> Result<Arc<Tab>, Failure> {
+        drop(self.admit(&planned.name)?);
+        let directory = Path::new(&planned.open_at);
+        let tab = Tab::start(directory, RESTORED_SIZE, planned.order, &self.stirred)?;
+        tab.set_title(planned.title.clone());
+        let admitted = self.admit(&planned.name).and_then(|mut state| {
+            let bound = locked(&self.keeper).bind(&planned.name, tab.token(), planned.hold.clone());
+            if !bound {
+                return Err(Failure::UnknownTab);
+            }
+            state.tabs.insert(planned.name.clone(), tab.clone());
+            Ok(())
+        });
+        let launched = admitted.and_then(|()| self.launch(&tab, None));
+        if let Err(failure) = launched {
+            locked(&self.keeper).unbind(tab.token());
+            tab.abandon();
+            tab.await_shell();
+            return Err(failure);
+        }
+        Ok(tab)
+    }
+
+    fn restore(self: &Arc<Self>) -> io::Result<()> {
+        let folders = locked(&self.keeper).folders();
+        let there = there(folders);
+        let planned = locked(&self.keeper).restoring(
+            &home_text(),
+            |directory| there.contains(directory),
+            claude::has_transcript,
+        );
+        if planned.is_empty() {
+            return Ok(());
+        }
+        let mut typing = Vec::new();
+        for planned in planned {
+            match self.bring_back(&planned) {
+                Ok(tab) => typing.extend(planned.word.map(|word| (tab, word))),
+                Err(failure) => report(failure),
+            }
+        }
+        let engine = self.clone();
+        thread::Builder::new().spawn(move || engine.type_words(typing))?;
+        let engine = self.clone();
+        thread::Builder::new()
+            .spawn(move || {
+                thread::sleep(SURVIVAL);
+                locked(&engine.keeper).survived();
+            })
+            .map(drop)
+    }
+
+    fn refresh(&self, asking: &mut Asking) {
+        let tabs: Vec<Arc<Tab>> = locked(&self.state).tabs.values().cloned().collect();
+        let seen: Vec<Seen> = tabs
+            .into_iter()
+            .filter_map(|tab| {
+                let wrote = tab.wrote();
+                let facts = tab.kept_facts()?;
+                Some(Seen { tab, facts, wrote })
+            })
+            .collect();
+        let claude = |seen: &&Seen| seen.facts.agent == Some(Word::Claude);
+        let wrote = seen.iter().filter(claude).any(|seen| seen.wrote);
+        let told = if asking.now(wrote, seen.iter().any(|seen| claude(&seen))) {
+            conversations_of(&seen)
+        } else {
+            Vec::new()
+        };
+        let now = Instant::now();
+        let mut keeper = locked(&self.keeper);
+        for seen in &seen {
+            keeper.observe(seen.tab.token(), &seen.facts, now);
+        }
+        for (token, front, conversation) in told {
+            keeper.told(&token, front, &conversation.id, None);
+        }
+        keeper.settle(now);
+        keeper.arrange();
+        keeper.save();
+    }
+
+    fn keep_the_list(self: &Arc<Self>) -> io::Result<()> {
+        let engine = self.clone();
+        thread::Builder::new()
+            .spawn(move || {
+                keep_up_to_date(
+                    &engine.stirred,
+                    || locked(&engine.keeper).deadline(),
+                    |asking| engine.refresh(asking),
+                )
+            })
+            .map(drop)
     }
 
     fn create(
@@ -212,12 +465,25 @@ impl Engine {
             return Err(Failure::NoDirectory);
         }
         drop(self.admit(&name)?);
-        let tab = Tab::start(&directory, size, order)?;
-        let admitted = self
-            .admit(&name)
-            .map(|mut state| drop(state.tabs.insert(name, tab.clone())));
-        let launched = admitted.and_then(|()| self.launch(&tab, kind.launch_word()));
+        let tab = Tab::start(&directory, size, order, &self.stirred)?;
+        let entry = Entry {
+            name: name.clone(),
+            order,
+            title: String::new(),
+            directory: directory.to_string_lossy().into_owned(),
+            agent: Word::of(kind),
+            conversation: None,
+        };
+        let admitted = self.admit(&name).map(|mut state| {
+            state.tabs.insert(name, tab.clone());
+            locked(&self.keeper).opened(tab.token(), entry);
+        });
+        let launched = admitted.and_then(|()| {
+            self.stirred.stir();
+            self.launch(&tab, kind.launch_word())
+        });
         if launched.is_err() {
+            locked(&self.keeper).ended(tab.token());
             tab.abandon();
             tab.await_shell();
         }
@@ -225,19 +491,38 @@ impl Engine {
     }
 
     fn kill(&self, name: &str) -> Result<(), Failure> {
-        let tab = locked(&self.state)
-            .tabs
-            .remove(name)
-            .ok_or(Failure::UnknownTab)?;
-        tab.close();
+        let (tab, kept, unsaved) = {
+            let mut state = locked(&self.state);
+            let tab = state.tabs.remove(name);
+            let mut keeper = locked(&self.keeper);
+            let kept = keeper.killed(name);
+            (tab, kept, keeper.unsaved())
+        };
+        match tab {
+            Some(tab) => tab.close(),
+            None if kept => {}
+            None => return Err(Failure::UnknownTab),
+        }
+        if kept && unsaved {
+            return Err(Failure::ListNotSaved);
+        }
+        Ok(())
+    }
+
+    fn title(&self, name: &str, title: String) -> Result<(), Failure> {
+        self.find(name)?.set_title(title.clone());
+        locked(&self.keeper).titled(name, &title);
         Ok(())
     }
 
     fn order(&self, position: u32, names: &[String]) {
-        let state = locked(&self.state);
-        for tab in names.iter().filter_map(|name| state.tabs.get(name)) {
-            tab.set_order(position);
+        {
+            let state = locked(&self.state);
+            for tab in names.iter().filter_map(|name| state.tabs.get(name)) {
+                tab.set_order(position);
+            }
         }
+        locked(&self.keeper).ordered(position, names);
     }
 
     fn rename(&self, pairs: &[(String, String)]) -> Result<(), Failure> {
@@ -255,10 +540,12 @@ impl Engine {
                 state.tabs.insert(new.clone(), tab);
             }
         }
+        locked(&self.keeper).renamed(pairs);
         Ok(())
     }
 
     fn stop(&self) {
+        locked(&self.keeper).stopped();
         let tabs = mem::take(&mut locked(&self.state).tabs);
         for tab in tabs.values() {
             tab.close();
@@ -276,7 +563,7 @@ impl Engine {
                 size,
             } => self.create(name, directory, order, size)?,
             Request::Kill(name) => self.kill(&name)?,
-            Request::Title { name, title } => self.find(&name)?.set_title(title),
+            Request::Title { name, title } => self.title(&name, title)?,
             Request::Order { position, names } => self.order(position, &names),
             Request::Rename(pairs) => self.rename(&pairs)?,
             Request::Stop => self.stop(),
@@ -500,25 +787,91 @@ pub fn serve() -> Result<(), Failure> {
     };
     let (listener, identity) = runtime.listen()?;
     let listener = Arc::new(listener);
-    let engine = Arc::new(Engine {
-        runtime,
-        state: Mutex::new(State::default()),
-        listening: Mutex::new(Listening {
-            listener: listener.clone(),
-            identity,
-            lock,
-        }),
-        watcher: inotify::init(inotify::CreateFlags::CLOEXEC)
-            .map_err(report)
-            .ok(),
-    });
+    let engine = Arc::new(Engine::holding(runtime, listener.clone(), identity, lock));
+    locked(&engine.state).connections += 1;
     let started = engine
-        .start_accepting(listener)
+        .restore()
+        .and_then(|()| engine.keep_the_list())
+        .and_then(|()| engine.start_accepting(listener))
         .and_then(|()| leave_if_unused(engine.clone()));
+    locked(&engine.state).connections -= 1;
     if let Err(error) = started {
         engine.runtime.remove_socket(identity);
         return Err(error.into());
     }
     announce()?;
     engine.keep_reachable()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine(base: &Path) -> Arc<Engine> {
+        let runtime = Runtime::under(base);
+        runtime.create().unwrap();
+        let lock = hold_the_lock(&runtime).unwrap().unwrap();
+        let (listener, identity) = runtime.listen().unwrap();
+        let engine = Arc::new(Engine::holding(runtime, Arc::new(listener), identity, lock));
+        locked(&engine.state).connections += 1;
+        engine
+    }
+
+    fn changes_the_tabs_with_the_list_in_hand(
+        engine: &Arc<Engine>,
+        name: &str,
+        change: impl FnOnce(&Arc<Engine>) + Send + 'static,
+    ) {
+        let list = locked(&engine.keeper);
+        let changing = {
+            let engine = engine.clone();
+            thread::spawn(move || change(&engine))
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut refused = 0;
+        while refused < 50 {
+            match engine.state.try_lock() {
+                Ok(state) => {
+                    assert!(
+                        !state.tabs.contains_key(name),
+                        "{name} is ahead of the list"
+                    );
+                    refused = 0;
+                }
+                Err(_) => refused += 1,
+            }
+            assert!(Instant::now() < deadline, "{name} never reached the tabs");
+            thread::sleep(Duration::from_millis(10));
+        }
+        drop(list);
+        changing.join().unwrap();
+    }
+
+    #[test]
+    fn a_tab_and_its_entry_change_together() {
+        let base = tempfile::tempdir().unwrap();
+        let engine = engine(base.path());
+        changes_the_tabs_with_the_list_in_hand(&engine, "drv_a_bash_1", |engine| {
+            let size = Size { cols: 80, rows: 24 };
+            engine
+                .create(
+                    "drv_a_bash_1".to_string(),
+                    Some("/".to_string()),
+                    None,
+                    size,
+                )
+                .unwrap();
+        });
+        changes_the_tabs_with_the_list_in_hand(&engine, "drv_b_bash_1", |engine| {
+            let pairs = [("drv_a_bash_1".to_string(), "drv_b_bash_1".to_string())];
+            engine.rename(&pairs).unwrap();
+        });
+        let names: Vec<String> = locked(&engine.keeper)
+            .entries()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(names, ["drv_b_bash_1"]);
+        engine.stop();
+    }
 }

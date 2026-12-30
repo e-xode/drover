@@ -85,6 +85,33 @@ async fn tabs_of(drover: &Drover, machine: &str, session: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+const TYPED: &str = "e-xode.Audio Synth";
+const WRITTEN: &str = "t--e--xode-0-audio-1-synth";
+
+async fn keeps_the_name_as_typed(writer: &Drover, reader: &Drover, machine: &str, session: &str) {
+    let written = writer
+        .session_rename(machine, session, TYPED)
+        .await
+        .unwrap();
+    assert_eq!(written, WRITTEN);
+    let shown = |sessions: Vec<Session>| {
+        let found = sessions.into_iter().find(|found| found.name == WRITTEN);
+        found.map(|found| (found.label, found.tabs[0].tmux_name.clone()))
+    };
+    let (label, first) = shown(sessions_of(reader, machine).await).unwrap();
+    assert_eq!(label, TYPED);
+    let added = writer
+        .tab_create(machine, WRITTEN, TabKind::Bash, None, 80, 24)
+        .await
+        .unwrap();
+    assert!(added.tmux_name.starts_with(&format!("drv_{WRITTEN}_bash_")));
+    writer.tab_kill(machine, &first).await.unwrap();
+    let (label, _) = shown(sessions_of(reader, machine).await).unwrap();
+    assert_eq!(label, TYPED);
+    writer.session_delete(machine, WRITTEN).await.unwrap();
+    assert_eq!(shown(sessions_of(reader, machine).await), None);
+}
+
 async fn a_tab_is_moved_and_read_back(
     writer: &Drover,
     reader: &Drover,
@@ -670,6 +697,8 @@ async fn a_login_shell_that_is_not_sh_gets_the_same_commands(target: &Target) {
         .sessions_order(machine, &["pond".to_string()])
         .await
         .unwrap();
+    let reader = fishy.reopened().offering_engine_for(None);
+    keeps_the_name_as_typed(drover, &reader, machine, "pond").await;
     fishy.close_every_tab().await;
 }
 
@@ -942,6 +971,7 @@ async fn an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(
     assert_eq!(tab_state(drover, machine, StateName::Done).await, done);
     drover.terminal_close(terminal).await.unwrap();
 
+    keeps_the_name_as_typed(drover, &bare.reopened(), machine, &created.name).await;
     bare.close_every_tab().await;
     bare.remove_the_engine().await;
     assert_eq!(bare.says(FOOTPRINT).await, untouched);
@@ -1309,9 +1339,32 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
         .collect();
     assert_eq!(titles, ["l'été; $(id)", "l'été; $(id)"]);
     a_tab_is_moved_and_read_back(drover, &dev.reopened(), machine, "mixed").await;
+    let written = drover
+        .session_rename(machine, "mixed", TYPED)
+        .await
+        .unwrap();
+    assert_eq!(written, WRITTEN);
+    let tabs = [1, 2].map(|index| format!("drv_{WRITTEN}_bash_{index}"));
+    assert_eq!(dev.says(&in_tmux(&tabs[0])).await, "tmux\n");
+    assert_eq!(dev.says(&in_engine(&tabs[1])).await, "engine\n");
+    let listed = sessions_of(&dev.reopened(), machine).await;
+    assert!(listed
+        .iter()
+        .any(|session| session.label == TYPED && session.tabs.len() == 2));
+    drover
+        .session_rename(machine, WRITTEN, "mixed")
+        .await
+        .unwrap();
 
     an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothing(&dev).await;
 
+    drover.session_delete(machine, "mixed").await.unwrap();
+    let left = dev.tabs().await;
+    assert!(
+        !left.iter().any(|tab| tab.starts_with("drv_mixed_")),
+        "{left:?}"
+    );
+    drover.session_delete(machine, "mixed").await.unwrap();
     dev.close_every_tab().await;
     assert_eq!(dev.says(&in_tmux("drv_mixed_bash_1")).await, "");
     let removal = r#"rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" && echo removed"#;

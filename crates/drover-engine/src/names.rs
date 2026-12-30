@@ -162,6 +162,13 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_of_a_session_with_a_typed_name_is_accepted() {
+        let session = core::session_name_for("e-xode.Audio Synth").unwrap();
+        let name = format!("drv_{session}_claude_1");
+        assert_eq!(tab_kind(&name).map(TabKind::as_str), Some("claude"));
+    }
+
+    #[test]
     fn titles_follow_the_rules_of_the_core() {
         let long = "é".repeat(65);
         let full = "é".repeat(64);

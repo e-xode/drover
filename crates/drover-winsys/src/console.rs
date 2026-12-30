@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io;
 use std::mem::{size_of, transmute, zeroed};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::OwnedHandle;
+use std::os::windows::io::{AsRawHandle, BorrowedHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
@@ -24,11 +24,11 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList, ResumeThread,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED,
-    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
-    LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute,
+    WaitForSingleObject, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
+    EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
+    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
 const MEMBERS_MAX: usize = 1024;
@@ -118,27 +118,16 @@ impl Shell {
         unsafe { WaitForSingleObject(raw(&self.process), limit) == WAIT_OBJECT_0 }
     }
 
-    pub fn members(&self) -> io::Result<Vec<u32>> {
-        let mut storage = vec![0usize; MEMBERS_MAX + 2];
-        let list = storage
-            .as_mut_ptr()
-            .cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
-        let read = unsafe {
-            QueryInformationJobObject(
-                raw(&self.job),
-                JobObjectBasicProcessIdList,
-                list.cast(),
-                (storage.len() * size_of::<usize>()) as u32,
-                null_mut(),
-            )
-        };
-        let listed = unsafe { (*list).NumberOfProcessIdsInList } as usize;
-        if read == 0 && listed == 0 {
+    pub fn exit_code(&self) -> io::Result<u32> {
+        let mut code = 0;
+        if unsafe { GetExitCodeProcess(raw(&self.process), &mut code) } == 0 {
             return Err(last());
         }
-        let first = unsafe { (&raw const (*list).ProcessIdList).cast::<usize>() };
-        let members = (0..listed.min(MEMBERS_MAX)).map(|index| unsafe { *first.add(index) });
-        Ok(members.map(|member| member as u32).collect())
+        Ok(code)
+    }
+
+    pub fn members(&self) -> io::Result<Vec<u32>> {
+        members_of(&self.job)
     }
 
     pub fn end(&self) -> io::Result<()> {
@@ -147,6 +136,29 @@ impl Shell {
         }
         Ok(())
     }
+}
+
+fn members_of(job: &OwnedHandle) -> io::Result<Vec<u32>> {
+    let mut storage = vec![0usize; MEMBERS_MAX + 2];
+    let list = storage
+        .as_mut_ptr()
+        .cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+    let read = unsafe {
+        QueryInformationJobObject(
+            raw(job),
+            JobObjectBasicProcessIdList,
+            list.cast(),
+            (storage.len() * size_of::<usize>()) as u32,
+            null_mut(),
+        )
+    };
+    let listed = unsafe { (*list).NumberOfProcessIdsInList } as usize;
+    if read == 0 && listed == 0 {
+        return Err(last());
+    }
+    let first = unsafe { (&raw const (*list).ProcessIdList).cast::<usize>() };
+    let members = (0..listed.min(MEMBERS_MAX)).map(|index| unsafe { *first.add(index) });
+    Ok(members.map(|member| member as u32).collect())
 }
 
 pub struct Terminal {
@@ -206,6 +218,22 @@ fn job() -> io::Result<OwnedHandle> {
         return Err(last());
     }
     Ok(job)
+}
+
+pub struct Job(OwnedHandle);
+
+impl Job {
+    pub fn around(process: BorrowedHandle<'_>) -> io::Result<Self> {
+        let job = job()?;
+        if unsafe { AssignProcessToJobObject(raw(&job), process.as_raw_handle()) } == 0 {
+            return Err(last());
+        }
+        Ok(Self(job))
+    }
+
+    pub fn members(&self) -> io::Result<Vec<u32>> {
+        members_of(&self.0)
+    }
 }
 
 fn block(environment: &[(OsString, OsString)]) -> io::Result<Vec<u16>> {
@@ -370,6 +398,25 @@ mod tests {
     }
 
     #[test]
+    fn what_a_program_starts_ends_with_the_job_around_it() {
+        use std::os::windows::io::AsHandle;
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/c", "ping -n 2 127.0.0.1 >nul & ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .unwrap();
+        let job = Job::around(child.as_handle()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while job.members().unwrap().len() < 2 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(job.members().unwrap().len() >= 2);
+        let started = Instant::now();
+        drop(job);
+        child.wait().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
     fn an_environment_block_ends_each_entry_and_itself() {
         let entries = [(OsString::from("A"), OsString::from("1"))];
         let expected: Vec<u16> = "A=1\0\0".encode_utf16().collect();
@@ -453,6 +500,7 @@ mod tests {
         assert!(!terminal.shell.wait(Some(Duration::from_millis(50))));
         terminal.shell.end().unwrap();
         assert!(terminal.shell.wait(Some(Duration::from_secs(20))));
+        assert_eq!(terminal.shell.exit_code().unwrap(), ENDED);
         let Terminal {
             console,
             mut output,

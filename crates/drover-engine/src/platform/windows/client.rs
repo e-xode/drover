@@ -1,6 +1,8 @@
 use crate::conversation;
 use crate::daemon::{Stream, READY};
-use crate::failure::{past_a_leaving_daemon, report_unless_closed, Failure};
+use crate::failure::{past_a_leaving_daemon, report, report_unless_closed, Failure};
+use crate::keeper;
+use crate::kept::{self, KEPT_ROW, UNSAVED_ROW};
 use crate::protocol::{read_reply, Request, Size};
 use crate::runtime::{Runtime, GENERATION};
 use crate::windows_text::command_line;
@@ -75,6 +77,26 @@ fn reach_starting(runtime: &Runtime) -> Result<Pipe, Failure> {
     }
 }
 
+fn reach_kept(runtime: &Runtime) -> Result<Pipe, Failure> {
+    match reach(runtime) {
+        Err(Failure::NotRunning) if runtime.kept().and_then(kept::waiting).is_some() => {
+            reach_starting(runtime)
+        }
+        reached => reached,
+    }
+}
+
+fn at_rest(runtime: &Runtime, request: &Request) -> Option<Result<String, Failure>> {
+    let answer = kept::answer_at_rest(runtime.kept()?, request)?;
+    matches!(reach(runtime), Err(Failure::NotRunning)).then_some(answer)
+}
+
+fn without_the_marker(body: &str) -> String {
+    body.split_inclusive('\n')
+        .filter(|line| line.trim_end() != KEPT_ROW)
+        .collect()
+}
+
 pub fn ensure_running() -> Result<String, Failure> {
     let runtime = Runtime::locate()?;
     reach_starting(&runtime).map(|_| format!("{READY}\n"))
@@ -99,10 +121,55 @@ impl Daemons {
     }
 
     fn stop(&self) -> Result<String, Failure> {
-        match exchange(reach(&self.runtime)?, &Request::Stop) {
-            Err(Failure::Protocol | Failure::Io(_)) => Ok(String::new()),
-            reply => reply,
+        let reply = match reach(&self.runtime) {
+            Ok(pipe) => match exchange(pipe, &Request::Stop) {
+                Err(Failure::Protocol | Failure::Io(_)) => Ok(String::new()),
+                reply => reply,
+            },
+            Err(failure) => Err(failure),
+        };
+        if matches!(reply, Ok(_) | Err(Failure::NotRunning)) {
+            self.runtime.kept().into_iter().for_each(kept::delete);
         }
+        reply
+    }
+
+    fn ask_the_daemon(&self, request: &Request) -> Result<String, Failure> {
+        at_rest(&self.runtime, request).unwrap_or_else(|| {
+            past_a_leaving_daemon(|| exchange(reach_kept(&self.runtime)?, request))
+        })
+    }
+
+    fn list(&self) -> Result<String, Failure> {
+        let body = self.ask_the_daemon(&Request::List)?;
+        if body.lines().any(|line| line == KEPT_ROW) {
+            return Ok(without_the_marker(&body));
+        }
+        match self.runtime.kept() {
+            Some(path) if !keeper::adopt(path, &body, |_, _| true, |_| Vec::new()) => {
+                Ok(format!("{body}{UNSAVED_ROW}\n"))
+            }
+            _ => Ok(body),
+        }
+    }
+
+    fn still_listed(&self) -> Option<String> {
+        match past_a_leaving_daemon(|| exchange(reach(&self.runtime)?, &Request::List)) {
+            Ok(rows) => Some(rows),
+            Err(Failure::NotRunning) => Some(String::new()),
+            Err(failure) => {
+                report(failure);
+                None
+            }
+        }
+    }
+
+    fn rename(&self, request: &Request, pairs: &[(String, String)]) -> Result<String, Failure> {
+        let renamed = self.ask_the_daemon(request)?;
+        if let Some(path) = self.runtime.kept() {
+            keeper::follow_renamed(path, pairs);
+        }
+        Ok(renamed)
     }
 
     pub fn ask(&self, request: &Request) -> Result<String, Failure> {
@@ -110,7 +177,20 @@ impl Daemons {
             Request::Attach { .. } => Err(Failure::Protocol),
             Request::New { .. } => self.create(request),
             Request::Stop => self.stop(),
-            request => past_a_leaving_daemon(|| exchange(reach(&self.runtime)?, request)),
+            Request::Report { .. } => {
+                past_a_leaving_daemon(|| exchange(reach(&self.runtime)?, request))
+            }
+            Request::List => self.list(),
+            Request::Kill(name) => {
+                let killed = self.ask_the_daemon(request)?;
+                let saved = self
+                    .runtime
+                    .kept()
+                    .is_none_or(|path| keeper::forget_killed(path, name, || self.still_listed()));
+                saved.then_some(killed).ok_or(Failure::ListNotSaved)
+            }
+            Request::Rename(pairs) => self.rename(request, pairs),
+            request => self.ask_the_daemon(request),
         }
     }
 }
@@ -127,7 +207,7 @@ fn forward_input(mut input: File, pipe: &Pipe) {
 }
 
 fn join(runtime: &Runtime, request: &Request) -> Result<(Arc<Pipe>, BufReader<Stream>), Failure> {
-    let pipe = Arc::new(reach(runtime)?);
+    let pipe = Arc::new(reach_kept(runtime)?);
     Stream(pipe.clone()).write_all(request.encode().as_bytes())?;
     let mut downstream = BufReader::new(Stream(pipe.clone()));
     read_reply(&mut downstream)?;

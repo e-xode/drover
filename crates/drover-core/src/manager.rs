@@ -17,7 +17,8 @@ use crate::machines::{
     MachineTest, NewMachine, LABEL_MAX,
 };
 use crate::names::{
-    automatic_number, through_sh, tmux_name, validate_session_name, validate_tmux_name, TabKind,
+    automatic_number, session_name_for, through_sh, tmux_name, validate_session_name,
+    validate_tmux_name, TabKind,
 };
 use crate::settings::{Language, Settings};
 use crate::shelf::{key_name, KeyShelf};
@@ -1201,14 +1202,15 @@ impl Drover {
         &self,
         machine_id: &str,
         session: &str,
-        name: &str,
-    ) -> Result<(), CoreError> {
-        validate_session_name(name)?;
-        if session == name {
-            return Ok(());
+        typed: &str,
+    ) -> Result<String, CoreError> {
+        if automatic_number(typed.trim()).is_some() {
+            return Err(CoreError::InvalidName(typed.to_string()));
         }
-        if automatic_number(name).is_some() {
-            return Err(CoreError::InvalidName(name.to_string()));
+        let written = session_name_for(typed)?;
+        let name = written.as_str();
+        if session == name {
+            return Ok(written);
         }
         let sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
         if sessions.iter().any(|known| known.name == name) {
@@ -1225,7 +1227,8 @@ impl Drover {
                 pairs.push((tab.tmux_name.clone(), renamed));
             }
             let _held = asker.hold();
-            return asker.done(ask::rename(&pairs)?).await;
+            asker.done(ask::rename(&pairs)?).await?;
+            return Ok(written);
         }
         let command = tmux::rename_command(name, &current.tabs)?;
         let output = self.change(machine_id, &command).await?;
@@ -1235,7 +1238,33 @@ impl Drover {
         {
             return Err(CoreError::SessionExists);
         }
-        tmux::refusal(&output)
+        tmux::refusal(&output)?;
+        Ok(written)
+    }
+
+    pub async fn session_delete(&self, machine_id: &str, session: &str) -> Result<(), CoreError> {
+        validate_session_name(session)?;
+        let sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
+        let Some(deleted) = sessions.iter().find(|known| known.name == session) else {
+            return Ok(());
+        };
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            let _held = asker.hold();
+            let mut saved = Ok(());
+            for tab in &deleted.tabs {
+                match asker.one(ask::kill(&tab.tmux_name)?).await? {
+                    Err(code) if code == ask::UNKNOWN_TAB => {}
+                    reply => match ask::accepted(reply) {
+                        Ok(_) => {}
+                        Err(unsaved @ CoreError::EngineListUnsaved) => saved = Err(unsaved),
+                        Err(refused) => return Err(refused),
+                    },
+                }
+            }
+            return saved;
+        }
+        let command = tmux::session_kill_command(&deleted.tabs)?;
+        tmux::refusal(&self.change(machine_id, &command).await?)
     }
 
     pub async fn sessions_order(
@@ -1675,7 +1704,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_windows_engine_over_ssh_is_to_update_below_the_one_that_brings_its_console() {
+    async fn a_windows_engine_over_ssh_is_to_update_below_the_one_that_keeps_the_tabs() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
         let stub = StubMachine::start().await;
@@ -1691,21 +1720,21 @@ mod tests {
                 .listed(Ok(format!("{}\n", said(version))), Ok(rows.to_string()))
                 .unwrap()
         };
-        assert!(listed("0.10.2").outdated && listed("0.10.3").outdated);
-        assert!(!listed("0.10.4").outdated);
-        for (installed, version) in [("0.10.2", (0, 10, 2)), ("0.10.3", (0, 10, 3))] {
+        assert!(listed("0.10.4").outdated && listed("0.23.0").outdated);
+        assert!(!listed("0.24.0").outdated);
+        for (installed, version) in [("0.10.4", (0, 10, 4)), ("0.23.0", (0, 23, 0))] {
             assert_eq!(
                 asker
-                    .judged(Some(&said(installed)), "0.10.4", NO_FLOOR)
+                    .judged(Some(&said(installed)), "0.24.0", NO_FLOOR)
                     .unwrap(),
                 Survey::Replaceable(version)
             );
         }
         for (installed, offered) in [
+            ("0.24.0", "0.24.0"),
+            ("0.24.0", "0.23.0"),
+            ("0.23.0", "0.23.0"),
             ("0.10.4", "0.10.4"),
-            ("0.10.4", "0.10.3"),
-            ("0.10.3", "0.10.3"),
-            ("0.10.2", "0.10.2"),
         ] {
             assert_eq!(
                 asker
@@ -1716,7 +1745,7 @@ mod tests {
             );
         }
         assert_eq!(
-            asker.judged(None, "0.10.4", NO_FLOOR).unwrap(),
+            asker.judged(None, "0.24.0", NO_FLOOR).unwrap(),
             Survey::Absent
         );
     }
@@ -1851,11 +1880,12 @@ mod tests {
         TabsOrder,
         TabRename,
         TabKill,
+        SessionDelete,
     }
 
     const READS: [(Asked, u16); 2] = [(Asked::List, 0), (Asked::HookStates, 0)];
 
-    const CHANGES: [(Asked, u16); 8] = [
+    const CHANGES: [(Asked, u16); 9] = [
         (Asked::HookChange, 0),
         (Asked::SessionCreate, 1),
         (Asked::TabCreate, 1),
@@ -1864,6 +1894,7 @@ mod tests {
         (Asked::TabsOrder, 1),
         (Asked::TabRename, 0),
         (Asked::TabKill, 0),
+        (Asked::SessionDelete, 1),
     ];
 
     async fn asked(drover: &Drover, id: &str, what: Asked) -> Result<(), CoreError> {
@@ -1878,11 +1909,12 @@ mod tests {
                 .tab_create(id, "a", TabKind::Bash, None, 80, 24)
                 .await
                 .map(drop),
-            Asked::SessionRename => drover.session_rename(id, "a", "b").await,
+            Asked::SessionRename => drover.session_rename(id, "a", "b").await.map(drop),
             Asked::SessionsOrder => drover.sessions_order(id, &["a".to_string()]).await,
             Asked::TabsOrder => drover.tabs_order(id, "a", &tabs).await,
             Asked::TabRename => drover.tab_rename(id, "drv_a_bash_1", "title").await,
             Asked::TabKill => drover.tab_kill(id, "drv_a_bash_1").await,
+            Asked::SessionDelete => drover.session_delete(id, "a").await,
         }
     }
 
@@ -2160,6 +2192,29 @@ mod tests {
         assert!(renamed.local && renamed.label == "Laptop");
         drover.machine_remove(&added.id).await.unwrap();
         assert!(drover.local_available().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_list_that_cannot_be_saved_does_not_stop_a_session_from_being_deleted() {
+        use std::os::unix::fs::PermissionsExt;
+        const UNSAVING: &str = "#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.24.0 contract 1'; exit 0; }\nwhile read -r line; do printf '%s\\n' \"$line\" >> \"$0.asked\"; case \"$line\" in version) printf 'ok\\ndrover-engine 0.24.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n//|drv_a_bash_2|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; kill*) printf 'no list_not_saved\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("drover-engine");
+        std::fs::write(&file, UNSAVING).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = LocalEngine::at(crate::local::LINUX, file, dir.path().join("images"));
+        let drover = plain_drover(dir.path()).0.with_local_engine(engine);
+        let computer = drover.machine_add_local("Desk").unwrap();
+
+        let deleted = drover.session_delete(&computer.id, "a").await;
+        assert_eq!(deleted.unwrap_err().code(), "engine_list_unsaved");
+        let asked = std::fs::read_to_string(dir.path().join("drover-engine.asked")).unwrap();
+        let killed: Vec<&str> = asked
+            .lines()
+            .filter_map(|line| line.strip_prefix("kill\t"))
+            .collect();
+        assert_eq!(killed, ["drv_a_bash_1", "drv_a_bash_2"]);
     }
 
     #[derive(Default, Clone)]

@@ -182,7 +182,15 @@ sees the same sessions.
 The order of sessions is a tmux user option, `@drover_order`, written on every tab of each session
 of the machine; sessions without it follow, by name, and a new tab takes its session's. A name
 given to a tab is the option `@drover_title` of that tab (at most 64 characters, no control
-character, no `|`). The order of machines is the order of the `machines` array of `config.json`.
+character, no `|`).
+
+`<session>` holds lowercase letters, digits and dashes, 32 characters at most. A renamed session
+shows what was typed: a name that needs more than that is written in `<session>` itself, after
+`t--` (`names::session_name_for`, read back by `typed_name`), so nothing else is stored and every
+device reads the same name. There `a-z` and `0-9` stand for themselves, `-` is `--`, `A-Z` are `-a`
+to `-z`, `.` is `-0`, a space is `-1` and any other character is `-9<hex code point>-`. A plain name
+is written as it is. A name too long once written is refused, never cut. Commands carry only the
+written name. The order of machines is the order of the `machines` array of `config.json`.
 
 - Create: `tmux new-session -d`, then, for an agent, its command is typed into the shell with
   `send-keys`, as a user would. Leaving the agent returns to the shell.
@@ -240,9 +248,10 @@ refused the key or whose host key changed, and this computer, are left alone.
 the local application data on Windows), checks the file before it takes its place, and drives it
 as a child process. One conversation (`drover-engine ask`) stays open and answers the listing and
 every action; a terminal is a second process, `attach --frames`, whose input carries keys and
-sizes in frames. This needs the engine of 0.10.0 (`engine_cli::CONVERSING`): an older file is
-listed as to update, and each listing starts it once to ask its version. A Windows engine, on this
-computer or over SSH, is to update below 0.10.4 (`windows_cli::NEEDED`); 0.10.3 brought
+sizes in frames. This needs the engine of 0.24.0 (`engine_cli::CONVERSING`, the one that keeps
+its tabs; conversations came with 0.10.0): an older file is listed as to update, and each listing
+starts it once to ask its version. A Windows engine, on this computer or over SSH, is to update
+below 0.24.0 (`windows_cli::NEEDED`); 0.10.3 brought
 its console host (see The session engine on a machine). Since 0.10.2 a
 PowerShell tab runs a typed `claude` where its script would be refused: the shell is started with
 `-NoExit -Command` and the fixed text of `windows_text::session_aliases` when
@@ -314,6 +323,8 @@ On a Linux machine it lives in one file,
 `~/.local/share/drover/engine/drover-engine`, and holds tabs in a daemon reached through a socket
 in `/tmp/drover-<uid>/2/`. It relays the bytes of a program as they come and adds none to that live stream;
 on attach it first sends a reset, the history it holds and a redraw. Scrolling belongs to xterm.js.
+It keeps the list of its tabs on the machine and opens them again after a restart
+([session-engine.md](session-engine.md#the-list-of-tabs)).
 
 ### States
 

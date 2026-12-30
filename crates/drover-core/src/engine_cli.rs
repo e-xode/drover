@@ -4,8 +4,8 @@ use crate::names::{sh_quote, valid_title, validate_tmux_name};
 use crate::ssh::ExecOutput;
 
 pub const CONTRACT: u32 = 1;
-pub const NEEDED: Version = (0, 9, 0);
-pub const CONVERSING: Version = (0, 10, 0);
+pub const NEEDED: Version = (0, 24, 0);
+pub const CONVERSING: Version = (0, 24, 0);
 pub const REPORTING: Version = (0, 13, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
@@ -20,6 +20,8 @@ pub const PATH: &str = r#""$HOME/.local/share/drover/engine/drover-engine""#;
 pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ -z "$e" ] || if l="$("$e" list 2>&1)"; then printf '%s\n' "$l"; else case "$l" in *unsafe_runtime*) echo __drover_engine_unsafe;; *) echo __drover_engine_failed;; esac; fi"#;
 const UNREACHABLE: &str = "drover-engine: unreachable";
 const UNSAFE_RUNTIME: &str = "drover-engine: unsafe_runtime";
+pub const UNSAVED_LIST: &str = "drover-engine: list_not_saved";
+pub const UNSAVED_ROW: &str = "//unsaved|1";
 const SUPPORTED_SYSTEMS: [&str; 1] = ["Linux x86_64"];
 const SYSTEM_MARKER: &str = "__drover_system";
 const PRESENT_MARKER: &str = "__drover_engine_present";
@@ -169,6 +171,9 @@ pub fn refused(output: &ExecOutput) -> Result<(), CoreError> {
     }
     if output.stderr.contains(UNREACHABLE) {
         return Err(CoreError::EngineUnreachable);
+    }
+    if output.stderr.contains(UNSAVED_LIST) {
+        return Err(CoreError::EngineListUnsaved);
     }
     Ok(())
 }
@@ -582,15 +587,15 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(surveyed("0.7.0", "0.9.0"), Survey::Replaceable((0, 7, 0)));
-        assert_eq!(surveyed("0.8.0", "0.10.2"), Survey::Replaceable((0, 8, 0)));
+        assert_eq!(surveyed("0.7.0", "0.24.0"), Survey::Replaceable((0, 7, 0)));
+        assert_eq!(surveyed("0.8.0", "0.25.2"), Survey::Replaceable((0, 8, 0)));
         assert_eq!(surveyed("0.8.0", "0.8.1"), Survey::Replaceable((0, 8, 0)));
         for (installed, offered) in [
-            ("0.9.0", "0.9.0"),
-            ("0.9.0", "0.9.4"),
-            ("0.9.4", "0.9.0"),
-            ("0.10.0", "0.9.0"),
-            ("1.0.0", "0.9.0"),
+            ("0.24.0", "0.24.0"),
+            ("0.24.0", "0.24.4"),
+            ("0.24.4", "0.24.0"),
+            ("0.25.0", "0.24.0"),
+            ("1.0.0", "0.24.0"),
             ("0.8.0", "0.8.0"),
             ("0.8.0", "0.7.0"),
         ] {
@@ -630,10 +635,10 @@ mod tests {
     fn a_listed_engine_older_than_the_needed_one_is_outdated() {
         let listed =
             |version: &str| format!("__drover_engine|drover-engine {version} contract 1\n");
-        for older in ["0.7.0", "0.8.0", "0.8.99"] {
+        for older in ["0.7.0", "0.10.4", "0.23.9"] {
             assert!(outdated(&listed(older)), "{older}");
         }
-        for recent in ["0.9.0", "0.9.1", "0.10.0", "1.0.0"] {
+        for recent in ["0.24.0", "0.24.1", "0.25.0", "1.0.0"] {
             assert!(!outdated(&listed(recent)), "{recent}");
         }
         assert!(!outdated("__drover_now|5\n"));
@@ -714,6 +719,7 @@ mod tests {
         for (said, code) in [
             ("drover-engine: unreachable\n", "engine_unreachable"),
             ("drover-engine: unsafe_runtime\n", "engine_unsafe"),
+            ("drover-engine: list_not_saved\n", "engine_list_unsaved"),
         ] {
             let answer = ExecOutput {
                 status: Some(1),

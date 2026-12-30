@@ -1,12 +1,15 @@
 #![cfg(any(target_os = "linux", windows))]
 #![forbid(unsafe_code)]
 
+pub mod claude;
 pub mod cli;
 pub mod conversation;
 pub mod emulator;
 pub mod failure;
 pub mod history;
 pub mod hooks;
+pub mod keeper;
+pub mod kept;
 pub mod mirror;
 pub mod names;
 pub mod outbox;

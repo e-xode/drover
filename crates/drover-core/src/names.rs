@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 pub const TMUX_PREFIX: &str = "drv";
 const SESSION_NAME_MAX: usize = 32;
 const AUTOMATIC_PREFIX: &str = "auto--";
+const TYPED_PREFIX: &str = "t--";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -145,6 +146,58 @@ pub fn validate_session_name(name: &str) -> Result<(), CoreError> {
     }
 }
 
+fn written(typed: &str) -> String {
+    if validate_session_name(typed).is_ok() && !typed.contains("--") {
+        return typed.to_string();
+    }
+    let mut name = TYPED_PREFIX.to_string();
+    for character in typed.chars() {
+        match character {
+            'a'..='z' | '0'..='9' => name.push(character),
+            'A'..='Z' => name.extend(['-', character.to_ascii_lowercase()]),
+            '-' => name.push_str("--"),
+            '.' => name.push_str("-0"),
+            ' ' => name.push_str("-1"),
+            other => name.push_str(&format!("-9{:x}-", u32::from(other))),
+        }
+    }
+    name
+}
+
+pub fn session_name_for(typed: &str) -> Result<String, CoreError> {
+    let refused = || CoreError::InvalidName(typed.to_string());
+    let typed = valid_title(typed).map_err(|_| refused())?;
+    if typed.is_empty() {
+        return Err(refused());
+    }
+    let name = written(&typed);
+    validate_session_name(&name).map_err(|_| refused())?;
+    Ok(name)
+}
+
+pub fn typed_name(name: &str) -> Option<String> {
+    let mut rest = name.strip_prefix(TYPED_PREFIX)?.chars();
+    let mut typed = String::new();
+    while let Some(character) = rest.next() {
+        if character != '-' {
+            typed.push(character);
+            continue;
+        }
+        typed.push(match rest.next()? {
+            '-' => '-',
+            '0' => '.',
+            '1' => ' ',
+            '9' => {
+                let code: String = rest.by_ref().take_while(|digit| *digit != '-').collect();
+                char::from_u32(u32::from_str_radix(&code, 16).ok()?)?
+            }
+            letter @ 'a'..='z' => letter.to_ascii_uppercase(),
+            _ => return None,
+        });
+    }
+    (session_name_for(&typed).ok()? == name).then_some(typed)
+}
+
 pub fn automatic_name(number: u32) -> String {
     format!("{AUTOMATIC_PREFIX}{number}")
 }
@@ -283,6 +336,67 @@ mod tests {
             assert!(validate_session_name(bad).is_err(), "{bad}");
         }
         assert!(validate_session_name(&"a".repeat(33)).is_err());
+    }
+
+    #[test]
+    fn a_typed_name_is_written_in_a_session_name_and_read_back() {
+        assert_eq!(
+            session_name_for("e-xode.audio-synth").unwrap(),
+            "t--e--xode-0audio--synth"
+        );
+        for typed in [
+            "e-xode.audio-synth",
+            "E-xode.Audio Synth",
+            "été",
+            "🐑",
+            "'; $(id)",
+            ".hidden",
+            "a--b",
+            "t--x",
+            "-a",
+            "a_b",
+        ] {
+            let name = session_name_for(typed).unwrap();
+            assert!(validate_session_name(&name).is_ok(), "{typed:?} {name}");
+            assert!(tmux_name(&name, TabKind::Claude, 1).is_ok());
+            assert_eq!(typed_name(&name).as_deref(), Some(typed), "{name}");
+        }
+        assert_eq!(session_name_for("  Api ").unwrap(), "t---api");
+    }
+
+    #[test]
+    fn a_plain_name_stays_as_it_is() {
+        for plain in ["web-front", "api", "9lives", "a-", "t-x"] {
+            assert_eq!(session_name_for(plain).unwrap(), plain);
+            assert_eq!(typed_name(plain), None);
+        }
+        assert_eq!(typed_name("auto--3"), None);
+    }
+
+    #[test]
+    fn a_name_too_long_once_written_or_unreadable_is_refused_not_shortened() {
+        assert_eq!(session_name_for(&"a".repeat(32)).unwrap(), "a".repeat(32));
+        assert!(session_name_for(&"a".repeat(33)).is_err());
+        let full = format!("A{}", "b".repeat(27));
+        assert_eq!(session_name_for(&full).unwrap().len(), 32);
+        assert!(session_name_for(&format!("{full}b")).is_err());
+        for refused in ["", "  ", "a|b", "a\nb", "a\u{7}b"] {
+            assert_eq!(
+                session_name_for(refused).unwrap_err().code(),
+                "invalid_name",
+                "{refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_drover_did_not_write_is_not_decoded() {
+        for other in [
+            "t--", "t--api", "t---9zz-", "t---9a-", "t---97c-", "t---9-", "t---941-", "t---a-9",
+            "t--a-", "t--a-2", "t---1a", "t---941",
+        ] {
+            assert_eq!(typed_name(other), None, "{other}");
+        }
     }
 
     #[test]

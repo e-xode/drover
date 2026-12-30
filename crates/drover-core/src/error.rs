@@ -77,6 +77,8 @@ pub enum CoreError {
     EngineUnsafe,
     #[error("the session engine on the machine does not answer")]
     EngineUnreachable,
+    #[error("the session engine could not save the list of sessions")]
+    EngineListUnsaved,
     #[error("the session engine is not installed on the machine")]
     EngineRequired,
     #[error("the session engine runs on the machine but its file is gone")]
@@ -139,6 +141,7 @@ impl CoreError {
             CoreError::EngineUnusable => "engine_unusable",
             CoreError::EngineUnsafe => "engine_unsafe",
             CoreError::EngineUnreachable => "engine_unreachable",
+            CoreError::EngineListUnsaved => "engine_list_unsaved",
             CoreError::EngineRequired => "engine_required",
             CoreError::EngineLost => "engine_lost",
             CoreError::EngineConfined => "engine_confined",

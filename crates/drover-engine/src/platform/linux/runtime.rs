@@ -31,6 +31,12 @@ const REPLACED: &str = " (deleted)";
 const PROCESS_NAMESPACE: &str = "ns/pid";
 const CURRENT: [&str; 2] = [SERVE_COMMAND, GENERATION];
 const EARLIER: [&str; 1] = [SERVE_COMMAND];
+const KEPT_FOLDER: &str = "sessions";
+const KEPT_UNDER_HOME: &str = ".local/share/drover";
+const KEPT_SUFFIX: &str = "tabs";
+const MACHINE_FILE: &str = "/etc/machine-id";
+const UNNAMED_MACHINE: &str = "default";
+const MACHINE_LENGTH: usize = 32;
 
 pub type Identity = (u64, u64);
 
@@ -38,6 +44,7 @@ pub struct Runtime {
     home: PathBuf,
     directory: PathBuf,
     serving: &'static [&'static str],
+    kept: Option<PathBuf>,
 }
 
 pub fn own_uid() -> u32 {
@@ -95,6 +102,30 @@ fn base_of(environment: &[u8]) -> PathBuf {
         )
 }
 
+fn machine(text: &str) -> &str {
+    let id = text.trim_end();
+    let valid = id.len() == MACHINE_LENGTH && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if valid {
+        id
+    } else {
+        UNNAMED_MACHINE
+    }
+}
+
+fn kept_in(folder: &Path) -> PathBuf {
+    let written = fs::read_to_string(MACHINE_FILE).unwrap_or_default();
+    folder
+        .join(KEPT_FOLDER)
+        .join(format!("{}.{KEPT_SUFFIX}", machine(&written)))
+}
+
+fn kept_of_the_account() -> Option<PathBuf> {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+        .map(|home| kept_in(&home.join(KEPT_UNDER_HOME)))
+}
+
 fn identity(metadata: &Metadata) -> Identity {
     (metadata.dev(), metadata.ino())
 }
@@ -145,6 +176,7 @@ impl Runtime {
         let home = directory_under(base);
         Self {
             directory: home.join(GENERATION),
+            kept: Some(kept_in(&home)),
             home,
             serving: &CURRENT,
         }
@@ -156,15 +188,24 @@ impl Runtime {
             directory: home.clone(),
             home,
             serving: &EARLIER,
+            kept: None,
         }
     }
 
     pub fn locate() -> Result<Self, Failure> {
-        base().map(|base| Self::under(&base))
+        let mut runtime = base().map(|base| Self::under(&base))?;
+        if env::var_os(BASE_VARIABLE).is_none() {
+            runtime.kept = kept_of_the_account();
+        }
+        Ok(runtime)
     }
 
     pub fn earlier() -> Result<Self, Failure> {
         base().map(|base| Self::earlier_under(&base))
+    }
+
+    pub fn kept(&self) -> Option<&Path> {
+        self.kept.as_deref()
     }
 
     pub fn serving(&self) -> &'static [&'static str] {
@@ -346,6 +387,24 @@ mod tests {
             directory_under(&base_of(b"HOME=/home/dev\0")),
             PathBuf::from(format!("/tmp/drover-{uid}"))
         );
+    }
+
+    #[test]
+    fn the_list_of_a_test_stays_in_its_own_folder() {
+        let base = tempfile::tempdir().unwrap();
+        let runtime = Runtime::under(base.path());
+        let kept = runtime.kept().unwrap();
+        let folder = base
+            .path()
+            .join(format!("drover-{}", own_uid()))
+            .join(KEPT_FOLDER);
+        assert_eq!(kept.parent(), Some(folder.as_path()));
+        assert!(Runtime::earlier_under(base.path()).kept().is_none());
+        let id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(machine(&format!("{id}\n")), id);
+        for other in ["", "../../x", "0123", &"g".repeat(32)] {
+            assert_eq!(machine(other), UNNAMED_MACHINE, "{other:?}");
+        }
     }
 
     fn default_runtime() -> Runtime {

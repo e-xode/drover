@@ -5,6 +5,7 @@ import { errorKey, normalizeError } from '../../src/shared/errors'
 import { readHidden } from '../../src/shared/hidden'
 import { IMPORT_KEY } from '../../src/shared/keys'
 import { DEFAULT_NOTICES } from '../../src/shared/notices'
+import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
 import { actions as windowActions, createFleetActions, fleet, startPolling, stopPolling } from '../../src/stores/fleet'
 
 function memory() {
@@ -401,6 +402,91 @@ describe('fleet store', () => {
     await actions.renameSession('m1', 'api', 'backend')
     expect(state.selection).toEqual({ machineId: 'm1', session: 'backend' })
     expect(state.activeTab['m1/backend']).toBe('drv_backend_bash_2')
+  })
+
+  it('keeps a session name as typed and follows the name the machine gives it', async () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    actions.hide('m1', 'api')
+    await actions.renameSession('m1', 'api', 'E-xode.Back End')
+    const written = 'e-xode-back-end'
+    expect(state.sessions.m1.map((session) => [session.name, session.label])).toContainEqual([written, 'E-xode.Back End'])
+    expect(state.selection).toEqual({ machineId: 'm1', session: written })
+    expect(state.activeTab[`m1/${written}`]).toBe(`drv_${written}_bash_2`)
+    expect(readHidden(storage)).toEqual([`m1/${written}`])
+  })
+
+  it('keeps everything in place when only the shown name of a session changes', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    await actions.renameSession('m1', 'api', 'API')
+    expect(state.sessions.m1.map((session) => [session.name, session.label])).toContainEqual(['api', 'API'])
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
+    expect(state.activeTab['m1/api']).toBe('drv_api_bash_2')
+  })
+
+  it('deletes a session with its tabs, its hidden mark and the selection', async () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.hide('m1', 'api')
+    await actions.deleteSession('m1', 'api')
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['web-front'])
+    expect(readHidden(storage)).toEqual([])
+    expect(state.selection).toBeNull()
+    expect(state.activeTab['m1/api']).toBeUndefined()
+  })
+
+  it('drops the text kept for the tabs of a deleted session, and no other', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const [deleted, other] = ['api', 'web-front'].map((name) => draftId('m1', state.sessions.m1.find((session) => session.name === name).tabs[0].tmuxName))
+    keepDraft(deleted, 'said to the deleted one')
+    keepDraft(other, 'said to the other one')
+    await actions.deleteSession('m1', 'api')
+    expect([draftOf(deleted), draftOf(other)]).toEqual(['', 'said to the other one'])
+    keepDraft(other, '')
+  })
+
+  it('forgets a session that was deleted although the list was not saved, as any deleted one', async () => {
+    const storage = memory()
+    const { state, actions, api } = setup('', storage)
+    await actions.start()
+    actions.select('m1', 'api')
+    actions.selectTab('m1', 'api', 'drv_api_bash_2')
+    actions.hide('m1', 'api')
+    state.notices.push({ machineId: 'm1', session: 'api', tmuxName: 'drv_api_bash_2', name: 'done', since: 1 })
+    const draft = draftId('m1', state.sessions.m1.find((session) => session.name === 'api').tabs[0].tmuxName)
+    keepDraft(draft, 'said to the deleted one')
+    const remove = api.sessionDelete
+    api.sessionDelete = async (...words) => {
+      await remove(...words)
+      api.sessionsList = () => Promise.reject({ code: 'unreachable' })
+      return Promise.reject({ code: 'engine_list_unsaved' })
+    }
+    await expect(actions.deleteSession('m1', 'api')).rejects.toMatchObject({ code: 'engine_list_unsaved' })
+    expect(draftOf(draft)).toBe('')
+    expect(readHidden(storage)).toEqual([])
+    expect(state.notices.filter((item) => item.session === 'api')).toEqual([])
+    expect(state.activeTab['m1/api']).toBeUndefined()
+    expect(state.selection).toBeNull()
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['web-front'])
+  })
+
+  it('keeps a session that could not be deleted, and says why', async () => {
+    const { state, actions, api } = setup()
+    await actions.start()
+    actions.select('m1', 'api')
+    api.sessionDelete = () => Promise.reject({ code: 'engine_unreachable' })
+    await expect(actions.deleteSession('m1', 'api')).rejects.toMatchObject({ code: 'engine_unreachable' })
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
+    expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
   })
 
   it('creates a session at once, selects its tab and clears the selection when it ends', async () => {
@@ -1042,6 +1128,15 @@ describe('link of a machine', () => {
     expect(state.status.m11.state).toBe('error')
     await pollAt(13000)
     expect(asked('m11')).toBe(5)
+  })
+
+  it('says of a machine that its engine could not save the list', async () => {
+    const { state, actions, pollAt } = timed('?unsaved=1')
+    await actions.start()
+    await pollAt(0)
+    const unsaved = Object.values(state.status).filter((status) => status.unsaved)
+    expect(unsaved.length).toBeGreaterThan(0)
+    expect(Object.values(state.status).some((status) => status.state === 'ok' && !status.unsaved)).toBe(true)
   })
 
   it('shows a machine that is only slow as busy, with nothing lost and nothing red', async () => {

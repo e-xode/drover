@@ -1,8 +1,10 @@
 use crate::failure::{report, report_unless_closed, Failure};
+use crate::keeper::{typed_by_a_person, Ending, Facts as KeptFacts, Stir, Typing};
+use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
-use crate::procfs::{agent_of, directory_of, group_lives_in, printable};
+use crate::procfs::{agent_of, directory_of, group_lives_in, input_is_taken, ours, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
@@ -19,13 +21,14 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const ROW_MARKER: &str = "//";
 const NOBODY: i32 = 0;
+const REMOVED_FOLDER: &str = " (deleted)";
 const SETTLE_MAX: Duration = Duration::from_millis(100);
 const READ_SIZE: usize = 64 * 1024;
 const LAST_WORDS_MAX: usize = 1 << 20;
@@ -75,9 +78,12 @@ pub struct Tab {
     settled: Condvar,
     facts: Mutex<Facts>,
     status: Mutex<Records>,
+    typing: Mutex<bool>,
     answered: AtomicI32,
     activity: AtomicU64,
     attached: AtomicUsize,
+    wrote: AtomicBool,
+    stirred: Arc<Stir>,
 }
 
 fn expected(result: rustix::io::Result<()>) {
@@ -105,7 +111,12 @@ pub fn ready(sources: &mut [PollFd<'_>]) -> io::Result<()> {
 }
 
 impl Tab {
-    pub fn start(directory: &Path, size: Size, order: Option<u32>) -> Result<Arc<Self>, Failure> {
+    pub fn start(
+        directory: &Path,
+        size: Size,
+        order: Option<u32>,
+        stirred: &Arc<Stir>,
+    ) -> Result<Arc<Self>, Failure> {
         let (closing, close) = UnixStream::pair()?;
         let token = new_token();
         let terminal = start_shell(directory, size, &token)?;
@@ -127,9 +138,12 @@ impl Tab {
                 order,
             }),
             status: Mutex::new(Records::default()),
+            typing: Mutex::new(false),
             answered: AtomicI32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
+            wrote: AtomicBool::new(false),
+            stirred: stirred.clone(),
         };
         let tab = Arc::new(tab);
         if let Err(error) = tab
@@ -151,9 +165,9 @@ impl Tab {
         *locked(&self.shell)
     }
 
-    pub fn await_shell(&self) {
+    pub fn await_shell(&self) -> Ending {
         let Some(shell) = self.shell() else {
-            return;
+            return Ending::ByItself;
         };
         loop {
             match waitid(
@@ -162,12 +176,21 @@ impl Tab {
             ) {
                 Ok(_) | Err(Errno::CHILD) => break,
                 Err(Errno::INTR) => {}
-                Err(error) => return report(error),
+                Err(error) => {
+                    report(error);
+                    return Ending::ByItself;
+                }
             }
         }
-        if let Some(ended) = locked(&self.shell).take() {
-            if let Err(error) = waitpid(Some(ended), WaitOptions::NOHANG) {
+        let Some(ended) = locked(&self.shell).take() else {
+            return Ending::ByItself;
+        };
+        match waitpid(Some(ended), WaitOptions::NOHANG) {
+            Ok(Some((_, status))) if status.signaled() => Ending::Killed,
+            Ok(_) => Ending::ByItself,
+            Err(error) => {
                 report(error);
+                Ending::ByItself
             }
         }
     }
@@ -241,6 +264,30 @@ impl Tab {
             rest = &rest[used..];
         }
         self.activity.store(now(), Ordering::Relaxed);
+        self.wrote.store(true, Ordering::Relaxed);
+        self.stirred.stir();
+    }
+
+    pub fn wrote(&self) -> bool {
+        self.wrote.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn kept_facts(&self) -> Option<KeptFacts> {
+        let front = tcgetpgrp(&*self.master()?).ok()?.as_raw_nonzero().get();
+        let directory = self.current_directory(Some(front));
+        let directory = directory
+            .strip_suffix(REMOVED_FOLDER)
+            .unwrap_or(&directory)
+            .to_string();
+        Some(KeptFacts {
+            directory,
+            agent: Some(front)
+                .filter(|front| ours(*front))
+                .and_then(agent_of)
+                .and_then(Word::parse),
+            process: front.unsigned_abs(),
+            activity: self.activity.load(Ordering::Relaxed),
+        })
     }
 
     fn take_note(&self, news: News) {
@@ -295,6 +342,26 @@ impl Tab {
         } else {
             Err(ErrorKind::BrokenPipe.into())
         }
+    }
+
+    pub fn input(&self, bytes: &[u8]) -> io::Result<()> {
+        let mut touched = locked(&self.typing);
+        *touched |= typed_by_a_person(bytes);
+        self.write(bytes)
+    }
+
+    pub fn type_unless_touched(&self, word: &str) -> io::Result<Typing> {
+        let touched = locked(&self.typing);
+        if *touched {
+            return Ok(Typing::Touched);
+        }
+        let master = self.master().ok_or(ErrorKind::BrokenPipe)?;
+        let front = tcgetpgrp(&*master).map(|group| group.as_raw_nonzero().get());
+        if front != Ok(self.session) || input_is_taken(self.session, &self.tty) {
+            return Ok(Typing::Busy);
+        }
+        self.write(format!("{word}\r").as_bytes())?;
+        Ok(Typing::Done)
     }
 
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from './backend'
 import BaseDialog from './components/BaseDialog.vue'
+import DeleteSessionDialog from './components/DeleteSessionDialog.vue'
 import DemoBanner from './components/DemoBanner.vue'
 import DeviceKeyDialog from './components/DeviceKeyDialog.vue'
 import GateCard from './components/GateCard.vue'
@@ -172,6 +173,7 @@ onBeforeUnmount(() => {
       @review-host-key="(machine) => openDialog('host-key', machine)"
       @edit-machine="(machine) => openDialog('machine', machine)"
       @set-up-key="openDialog('device-key')"
+      @delete-session="(session) => (dialog = { name: 'delete-session', session })"
       @navigate="menuOpen = false"
     />
     <main class="app__main">
@@ -206,6 +208,7 @@ onBeforeUnmount(() => {
       </template>
     </BaseDialog>
     <HostKeyDialog v-if="dialog?.name === 'host-key'" :machine="dialog.machine" @close="dialog = null" />
+    <DeleteSessionDialog v-if="dialog?.name === 'delete-session'" :session="dialog.session" @close="dialog = null" />
   </div>
 </template>
 

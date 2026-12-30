@@ -10,6 +10,7 @@ import { GRACE_MS, mayPass, retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
 import { arrivals, currentNotice, isSameTab, readNoticeSettings, standing, tabStamps, writeNoticeSettings } from '../shared/notices'
 import { inOrder } from '../shared/order'
+import { draftId, keepDraft } from '../shared/prompt'
 import { readQuiet, writeQuiet } from '../shared/quiet'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { listsEngineTabs, withKnownEngineTabs } from '../shared/sessions'
@@ -199,13 +200,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
-  function showListing(machineId, { sessions, engine, outdated, windowsBuild }) {
+  function showListing(machineId, { sessions, engine, outdated, unsaved, windowsBuild }) {
     const refusal = engine && normalizeError(engine)
     const shown = listsEngineTabs(refusal) ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
     noteReporting(machineId, sessions)
     endGrace(machineId)
-    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated) }
+    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated), unsaved: Boolean(unsaved) }
     if (!refusal) {
       state.windows[machineId] = Number.isInteger(windowsBuild)
       if (!outdated) {
@@ -893,16 +894,25 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
-  async function renameSession(machineId, session, name) {
-    if (name === session) {
-      return
-    }
+  async function renameSession(machineId, session, text) {
+    let name
     renaming = true
     try {
-      await api.sessionRename(machineId, session, name)
+      name = await api.sessionRename(machineId, session, text)
     } finally {
       renaming = false
     }
+    const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
+    if (listed) {
+      listed.label = text
+    }
+    if (name !== session) {
+      followRename(machineId, session, name, listed)
+    }
+    await refreshSessions(machineId)
+  }
+
+  function followRename(machineId, session, name, listed) {
     renameSeen(machineId, session, name)
     renameHidden(machineId, session, name)
     renameStamps(machineId, session, name)
@@ -913,16 +923,39 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       state.activeTab[selectionKey(machineId, name)] = activeTab.replace(`drv_${session}_`, `drv_${name}_`)
       delete state.activeTab[previousKey]
     }
-    const listed = (state.sessions[machineId] || []).find((item) => item.name === session)
     if (listed) {
       listed.name = name
-      listed.label = name
       listed.tabs = listed.tabs.map((tab) => ({ ...tab, tmuxName: tab.tmuxName.replace(`drv_${session}_`, `drv_${name}_`) }))
     }
     if (state.selection?.machineId === machineId && state.selection.session === session) {
       state.selection = { machineId, session: name }
     }
+  }
+
+  async function deleteSession(machineId, session) {
+    const tabs = (state.sessions[machineId] || []).find((item) => item.name === session)?.tabs || []
+    try {
+      await api.sessionDelete(machineId, session)
+    } catch (error) {
+      if (normalizeError(error).code === 'engine_list_unsaved') {
+        forgetSession(machineId, session, tabs)
+      }
+      await refreshSessions(machineId)
+      throw error
+    }
+    forgetSession(machineId, session, tabs)
     await refreshSessions(machineId)
+  }
+
+  function forgetSession(machineId, session, tabs) {
+    unhide(machineId, session)
+    dropNotices(machineId, session)
+    tabs.forEach((tab) => keepDraft(draftId(machineId, tab.tmuxName), ''))
+    state.sessions[machineId] = (state.sessions[machineId] || []).filter((item) => item.name !== session)
+    delete state.activeTab[selectionKey(machineId, session)]
+    if (state.selection?.machineId === machineId && state.selection.session === session) {
+      state.selection = null
+    }
   }
 
   function select(machineId, session) {
@@ -1002,6 +1035,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     removeMachine,
     renameMachine,
     renameSession,
+    deleteSession,
     orderMachines,
     orderSessions,
     orderTabs,

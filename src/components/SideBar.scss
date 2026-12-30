@@ -340,6 +340,7 @@
     &:hover .session__count,
     &:focus-within .session__count {
       visibility: hidden;
+      min-width: calc($space-6 * 2 - $space-3);
     }
 
     &[data-drag-lifted] {
@@ -363,13 +364,14 @@
     opacity: 1;
   }
 
-  .machine__session .session--aside + .session__aside {
+  .machine__session .session--aside ~ .session__aside {
     color: $color-text-muted;
   }
 
   .machine__session:hover .session__count,
   .machine__session:focus-within .session__count {
     visibility: visible;
+    min-width: $badge-size;
   }
 
   .machine__session .shelf {
@@ -450,6 +452,10 @@
     right: calc($space-2 + ($badge-size - $space-6) / 2);
     opacity: 0;
     transition: opacity $transition-fast;
+  }
+
+  &__delete {
+    right: calc($space-2 + ($badge-size - $space-6) / 2 + $space-6);
   }
 }
 
