@@ -112,8 +112,11 @@ What does not come back:
 - a tab whose folder is gone, or does not answer within 2 seconds (a network folder), opens in your
   home folder, without its agent;
 - the agent of a tab you already typed in before its turn came;
-- on Linux, the agent of a tab whose shell is not in front, because something your profile started
-  holds the terminal for more than 5 seconds;
+- on Linux, the agent of a tab where a program your profile started still reads the terminal when
+  its turn comes and 5 seconds later (a question it asks, a `tmux attach`). It stays on the list and
+  is tried again the next time the engine starts, unless you move to another folder or start another
+  agent in that tab. A question your profile asks with the shell's own `read`, or a program it
+  replaces the shell with (`exec`), is not seen: the words go to it;
 - an agent run by another account (`sudo`, `su`) or inside a container: the engine only runs, and
   only brings back, programs of your account that see the same files and processes as itself;
 - tabs kept by `tmux`.
@@ -247,9 +250,12 @@ closed; a `rename` that was done is answered as done. A test runtime (`DROVER_EN
 
 A daemon that starts opens every tab of the list before it accepts a connection, then types the
 words one second apart, under the same lock as a client's input: a tab a client typed in gets none
-(a terminal's own replies do not count), and on Linux the word waits for the shell to be in front,
-5 seconds at most. A tab waiting for its word keeps what is written of it until the word is typed
-or given up; its agent then has 30 seconds to appear. `starts` counts the restores that did not last a minute (`kept::may_start`).
+(a terminal's own replies do not count), and on Linux the word waits, 5 seconds at most, for the
+shell to be in front with no other process of its group whose standard input is the terminal or
+cannot be read: a shell runs its startup files without job control, so what they start shares its
+group. A tab waiting for its word keeps what is written of it until the word is typed or given up;
+a typed agent then has 30 seconds to appear, one given up stays until its tab changes folder or
+runs an agent. `starts` counts the restores that did not last a minute (`kept::may_start`).
 Without a daemon, any request but `stop` and `report` starts one when the list is not empty; after
 three short lives, `list` and `has` are answered from the file for ten minutes, and no word is typed
 until a restore lasts a minute.

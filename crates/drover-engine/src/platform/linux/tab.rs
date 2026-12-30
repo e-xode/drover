@@ -4,7 +4,7 @@ use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
-use crate::procfs::{agent_of, directory_of, group_lives_in, ours, printable};
+use crate::procfs::{agent_of, directory_of, group_lives_in, input_is_taken, ours, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
@@ -357,7 +357,7 @@ impl Tab {
         }
         let master = self.master().ok_or(ErrorKind::BrokenPipe)?;
         let front = tcgetpgrp(&*master).map(|group| group.as_raw_nonzero().get());
-        if front != Ok(self.session) {
+        if front != Ok(self.session) || input_is_taken(self.session, &self.tty) {
             return Ok(Typing::Busy);
         }
         self.write(format!("{word}\r").as_bytes())?;

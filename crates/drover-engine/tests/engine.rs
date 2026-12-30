@@ -2047,15 +2047,43 @@ fn nothing_is_typed_into_a_program_that_holds_the_front_of_a_restored_shell() {
         (engine.typed().len() == 1).then_some(())
     });
     let profile = engine.home.path().join(".profile");
-    let mut asking = fs::read_to_string(&profile).unwrap();
-    asking.push_str("set -m\ncat > \"$HOME/swallowed\"\n");
-    fs::write(&profile, asking).unwrap();
+    let usual = fs::read_to_string(&profile).unwrap();
+    fs::write(&profile, format!("{usual}cat > \"$HOME/swallowed\"\n")).unwrap();
+    engine.forget_typed();
     engine.cut_off();
     engine.ok(&["list"]);
     thread::sleep(Duration::from_secs(8));
     let swallowed = fs::read_to_string(engine.home.path().join("swallowed")).unwrap();
     assert_eq!(swallowed, "");
     assert!(engine.kept().contains("\topencode\t"), "{}", engine.kept());
+    fs::write(&profile, usual).unwrap();
+    engine.cut_off();
+    engine.ok(&["list"]);
+    wait_for("the agent kept for the next restore to be typed", || {
+        (engine.typed().len() == 1).then_some(())
+    });
+}
+
+#[test]
+fn a_program_the_profile_left_in_the_background_does_not_hold_the_restore() {
+    if !disposable_account() {
+        eprintln!("skipped: an agent is only started in a container or on a CI runner");
+        return;
+    }
+    let engine = Engine::with_agents();
+    engine.ok(&["new", "drv_a_opencode_1"]);
+    wait_for("the agent to be typed", || {
+        (engine.typed().len() == 1).then_some(())
+    });
+    let profile = engine.home.path().join(".profile");
+    let usual = fs::read_to_string(&profile).unwrap();
+    fs::write(&profile, format!("{usual}sleep 60 &\n")).unwrap();
+    engine.forget_typed();
+    engine.cut_off();
+    engine.ok(&["list"]);
+    wait_for("the agent to be typed", || {
+        (engine.typed().len() == 1).then_some(())
+    });
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use crate::names::agent_named;
 use crate::runtime::own_uid;
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
@@ -8,6 +9,7 @@ const INTERPRETERS: [&str; 6] = ["node", "bun", "sh", "bash", "python", "python3
 const VERSIONED_INTERPRETER: &str = "python3.";
 const SCRIPT_WORDS: usize = 3;
 const REPLACED: &str = " (deleted)";
+const CONTROLLING_TERMINAL: &str = "/dev/tty";
 const OTHER_SHELLS: [&str; 2] = ["dash", "zsh"];
 const NAMESPACES: [&str; 3] = ["mnt", "pid", "user"];
 
@@ -129,6 +131,7 @@ pub fn directory_of(process: i32) -> Option<String> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
+    pub ended: bool,
     pub group: i32,
     pub session: i32,
     pub terminal: u64,
@@ -137,11 +140,14 @@ pub struct Place {
 
 pub fn place_of(process: i32) -> Option<Place> {
     let stat = fs::read_to_string(format!("/proc/{process}/stat")).ok()?;
-    let mut fields = stat.rsplit(')').next()?.split_whitespace().skip(2);
+    let mut fields = stat.rsplit(')').next()?.split_whitespace();
+    let ended = matches!(fields.next()?, "Z" | "X");
+    let mut fields = fields.skip(1);
     let group = fields.next()?.parse().ok()?;
     let session = fields.next()?.parse().ok()?;
     let terminal = fields.next()?.parse::<i32>().ok()?;
     Some(Place {
+        ended,
         group,
         session,
         terminal: u64::from(terminal.cast_unsigned()),
@@ -157,6 +163,24 @@ pub fn group_lives_in(session: i32, group: i32) -> bool {
     processes().any(|process| {
         place_of(process).is_some_and(|place| (place.group, place.session) == (group, session))
     })
+}
+
+fn reads(process: i32, terminals: [Option<u64>; 2]) -> bool {
+    match fs::metadata(format!("/proc/{process}/fd/0")) {
+        Ok(input) => terminals.contains(&Some(input.rdev())),
+        Err(error) => error.kind() != ErrorKind::NotFound,
+    }
+}
+
+pub fn input_is_taken(shell: i32, terminal: &str) -> bool {
+    let terminals = [device_of(terminal), device_of(CONTROLLING_TERMINAL)];
+    processes()
+        .filter(|process| *process != shell)
+        .any(|process| {
+            place_of(process)
+                .is_some_and(|place| !place.ended && (place.group, place.session) == (shell, shell))
+                && reads(process, terminals)
+        })
 }
 
 pub fn printable(text: &str) -> &str {
