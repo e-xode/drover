@@ -5,7 +5,7 @@ use std::env;
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
@@ -206,8 +206,18 @@ fn command(program: &Path, leading: &[String]) -> Command {
     if leading.is_empty() {
         command.arg0("claude");
     }
-    command.current_dir("/");
+    command.current_dir("/").process_group(0);
     command
+}
+
+#[cfg(target_os = "linux")]
+fn end_with_its_own(child: &Child) {
+    use rustix::io::Errno;
+    use rustix::process::{kill_process_group, Pid, Signal};
+    match kill_process_group(Pid::from_child(child), Signal::KILL) {
+        Ok(()) | Err(Errno::SRCH) => {}
+        Err(error) => report(error),
+    }
 }
 
 #[cfg(windows)]
@@ -220,6 +230,14 @@ fn command(program: &Path, _leading: &[String]) -> Command {
         command.current_dir(folder);
     }
     command
+}
+
+#[cfg(windows)]
+fn gathered(child: &Child) -> Option<drover_winsys::Job> {
+    use std::os::windows::io::AsHandle;
+    drover_winsys::Job::around(child.as_handle())
+        .map_err(report)
+        .ok()
 }
 
 fn answer_of(mut command: Command) -> Option<String> {
@@ -235,6 +253,8 @@ fn answer_of(mut command: Command) -> Option<String> {
             return None;
         }
     };
+    #[cfg(windows)]
+    let _ending = gathered(&child);
     let output = child.stdout.take();
     let (said, heard) = channel();
     let reading = thread::Builder::new().spawn(move || {
@@ -250,6 +270,8 @@ fn answer_of(mut command: Command) -> Option<String> {
         report(error);
     }
     let answer = heard.recv_timeout(ANSWER_PATIENCE).ok();
+    #[cfg(target_os = "linux")]
+    end_with_its_own(&child);
     if let Err(error) = child.kill() {
         if error.kind() != ErrorKind::InvalidInput {
             report(error);
@@ -319,6 +341,33 @@ mod tests {
             conversations(&answer),
             [read(41, Some("/srv/été/a \"b\" é😀")), read(44, None)]
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_claude_started_ends_with_its_answer() {
+        let folder = tempfile::tempdir().unwrap();
+        for (name, end) in [("late", "sleep 31"), ("quick", "echo '[]'")] {
+            let started = folder.path().join(name);
+            let mut command = command(Path::new("/bin/sh"), &[name.to_string()]);
+            command
+                .args(["-c", &format!("sleep 31 >&2 & echo $! > \"$0\"; {end}")])
+                .arg(&started);
+            answer_of(command);
+            let grandchild = fs::read_to_string(&started).unwrap();
+            let status = format!("/proc/{}/stat", grandchild.trim());
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            let gone = || {
+                fs::read_to_string(&status)
+                    .map_or(true, |stat| stat.contains(") Z ") || stat.contains(") X "))
+            };
+            let mut ended = gone();
+            while !ended && std::time::Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+                ended = gone();
+            }
+            assert!(ended, "{name}");
+        }
     }
 
     #[test]
