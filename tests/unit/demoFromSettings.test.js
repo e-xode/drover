@@ -148,6 +148,55 @@ describe('the demonstration opened with machines added', () => {
     expect(machine.asked.at(-1)[1]).toEqual({ id: 7 })
   })
 
+  it('closes the open terminals even when an opening never answers', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const first = await page()
+    await first.backend.terminalOpen('m1', 'drv_api_claude_1', 80, 24, HANDLERS)
+    machine.answers.terminal_open = () => new Promise(() => {})
+    first.backend.terminalOpen('m2', 'drv_api_claude_1', 80, 24, HANDLERS)
+    await vi.waitFor(() => expect(machine.commands().filter((command) => command === 'terminal_open')).toHaveLength(2))
+    machine.asked.length = 0
+    vi.useFakeTimers()
+    const left = first.enterDemo(first.backend, first.fleet.settings)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(machine.commands()).toEqual(['dictation_cancel', 'terminal_close'])
+    expect(machine.asked.at(-1)[1]).toEqual({ id: 1 })
+    expect(reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await left).toBe(true)
+    expect(reload).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+    logged.mockRestore()
+  })
+
+  it('closes a late terminal as soon as it answers, whatever another one does', async () => {
+    const first = await page()
+    const answers = []
+    machine.answers.terminal_open = () => new Promise((resolve) => answers.push(resolve))
+    first.backend.terminalOpen('m1', 'drv_api_claude_1', 80, 24, HANDLERS)
+    first.backend.terminalOpen('m2', 'drv_api_claude_1', 80, 24, HANDLERS)
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    machine.asked.length = 0
+    first.backend.closeTerminals()
+    answers[1](5)
+    await vi.waitFor(() => expect(machine.asked).toEqual([['terminal_close', { id: 5 }]]))
+  })
+
+  it('keeps no output of a terminal that no opening is waiting for', async () => {
+    const callbacks = []
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke: machine.invoke, transformCallback: (callback) => callbacks.push(callback) })
+    const first = await page()
+    await first.backend.terminalOpen('m1', 'drv_api_claude_1', 80, 24, HANDLERS)
+    const listened = machine.asked.find(([command, args]) => command === 'plugin:event|listen' && args.event === 'terminal:data')
+    const emit = (id) => callbacks[listened[1].handler - 1]({ payload: { id, data: 'aGk=' } })
+    emit(2)
+    const onData = vi.fn()
+    await first.backend.terminalOpen('m1', 'drv_api_claude_1', 80, 24, { ...HANDLERS, onData })
+    expect(onData).not.toHaveBeenCalled()
+    emit(2)
+    expect(onData).toHaveBeenCalledTimes(1)
+  })
+
   it('stays where it is when the page cannot hold the demonstration', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const first = await page()

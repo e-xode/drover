@@ -22,6 +22,9 @@ export function createTauriBackend() {
       listener[kind](payload)
       return
     }
+    if (!opening.size) {
+      return
+    }
     if (!pending.has(id)) {
       pending.set(id, [])
     }
@@ -115,12 +118,19 @@ export function createTauriBackend() {
       }
       const attempt = attach(...asked)
       opening.add(attempt)
-      return attempt.finally(() => opening.delete(attempt))
+      return attempt.finally(() => {
+        opening.delete(attempt)
+        if (!opening.size) {
+          pending.clear()
+        }
+      })
     },
     async closeTerminals() {
       closing = true
-      await Promise.allSettled([...opening])
-      await Promise.all([...listeners.keys()].map(closeTerminal))
+      const known = [...listeners.keys()].map(closeTerminal)
+      const late = [...opening].map((attempt) => attempt.then((terminal) => terminal.close()))
+      const results = await Promise.allSettled([...known, ...late])
+      results.filter((result) => result.status === 'rejected').forEach((result) => console.error(result.reason))
     }
   }
 }

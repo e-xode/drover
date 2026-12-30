@@ -624,6 +624,16 @@ describe('the words shown while they are spoken', () => {
     expect(draftOf(ID)).toBe('yes')
   })
 
+  it('go when the tab starts waiting, even if nothing more is said', async () => {
+    const { session, heard, shown, done } = talking()
+    heard.say('run the')
+    session.tabs[0].state = { name: 'waiting' }
+    await nextTick()
+    expect(shown).toEqual(['run the', ''])
+    heard.end(null)
+    await done
+  })
+
   it('stay until the states are read and the text is pasted', async () => {
     let answer = null
     const { heard, shown, inserted, done } = talking({ readHold: () => new Promise((resolve) => (answer = resolve)) })

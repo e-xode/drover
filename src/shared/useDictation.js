@@ -170,6 +170,11 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
 
   watch(() => `${shown()} ${tabs().map((tab) => tab.tmuxName).join(' ')}`, follow)
 
+  watch(
+    () => listening.value && tabNamed(target.tmuxName)?.state?.name === 'waiting',
+    (waits) => waits && preview(target.tmuxName, '')
+  )
+
   onScopeDispose(() => {
     disposed = true
     stop()

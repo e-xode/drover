@@ -765,15 +765,17 @@ its engine installed or updated), `?latency=<ms>`. A new machine whose host star
 While no machine is added, the first screen and the empty list offer a demonstration, and the
 settings offer it at any time (General), in the built application as in a browser.
 `src/shared/demo.js` writes a flag, with a copy of the settings, to `sessionStorage`, cancels a
-recording, closes the open terminals (`closeTerminals`, three seconds at most) and reloads the
-page. A terminal closed that way is only detached: the session and what runs in it go on. The core
-stays as it was, with its connections and the key it has opened, and the page asks it nothing until
-the demonstration ends; `src/backend/index.js` then loads `src/backend/demo.js`
-instead of the core, so no state of the real application is carried over and the demonstration
-ends with the window. It is the preview backend with invented machines in `*.example.test`, no
-public key, no link opened and a canned terminal: what is typed gets a prepared answer, and no
-command is run. Its prompts are drawn as the boxes of Claude Code and OpenCode, so that the send
-arrow appears as it does in a real session.
+recording, closes the terminals (`closeTerminals`: the open ones at once, one still opening as soon
+as it answers, three seconds at most) and reloads the page. A terminal closed that way is only
+detached: the session and what runs in it go on. An opening that answers after the reload has no
+page left to take it: that terminal stays attached until Drover is closed, as nothing closes it at
+start-up, and the interface keeps none of what it writes. The core stays as it was, with its
+connections and the key it has opened, and the page asks it nothing until the demonstration ends;
+`src/backend/index.js` then loads `src/backend/demo.js` instead of the core, so no state of the real
+application is carried over and the demonstration ends with the window. It is the preview backend
+with invented machines in `*.example.test`, no public key, no link opened and a canned terminal:
+what is typed gets a prepared answer, and no command is run. Its prompts are drawn as the boxes of
+Claude Code and OpenCode, so that the send arrow appears as it does in a real session.
 
 The microphone is the one exception to the invented backend: `src/backend/index.js` hands it the
 four dictation calls of the backend it would have used (`dictates`, `dictate`, `dictationStop`,
