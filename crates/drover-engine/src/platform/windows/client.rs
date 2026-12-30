@@ -6,11 +6,12 @@ use crate::kept::{self, KEPT_ROW, UNSAVED_ROW};
 use crate::protocol::{read_reply, Request, Size};
 use crate::runtime::{Runtime, GENERATION};
 use crate::windows_text::command_line;
-use drover_winsys::{confinement, start_detached, Confinement, Pipe};
+use drover_winsys::{confinement, start_detached, Confinement, Identity, Pipe};
 use std::env;
 use std::fs::File;
 use std::io::{self, BufReader, ErrorKind, Read, Write};
 use std::os::windows::io::AsHandle;
+use std::path::Path;
 use std::process;
 use std::sync::Arc;
 use std::thread;
@@ -42,6 +43,9 @@ fn reach(runtime: &Runtime) -> Result<Pipe, Failure> {
 }
 
 fn start_daemon() -> Result<(), Failure> {
+    if Identity::current()?.steps_down()? {
+        return Err(Failure::NotLowered);
+    }
     let breakaway = match confinement()? {
         Confinement::Fatal => return Err(Failure::Confined),
         Confinement::Escapable => true,
@@ -77,9 +81,13 @@ fn reach_starting(runtime: &Runtime) -> Result<Pipe, Failure> {
     }
 }
 
+fn lists(runtime: &Runtime) -> impl Iterator<Item = &Path> {
+    [runtime.kept(), runtime.left_above()].into_iter().flatten()
+}
+
 fn reach_kept(runtime: &Runtime) -> Result<Pipe, Failure> {
     match reach(runtime) {
-        Err(Failure::NotRunning) if runtime.kept().and_then(kept::waiting).is_some() => {
+        Err(Failure::NotRunning) if lists(runtime).any(|list| kept::waiting(list).is_some()) => {
             reach_starting(runtime)
         }
         reached => reached,
@@ -87,7 +95,7 @@ fn reach_kept(runtime: &Runtime) -> Result<Pipe, Failure> {
 }
 
 fn at_rest(runtime: &Runtime, request: &Request) -> Option<Result<String, Failure>> {
-    let answer = kept::answer_at_rest(runtime.kept()?, request)?;
+    let answer = kept::answer_at_rest(runtime.kept()?, runtime.left_above(), request)?;
     matches!(reach(runtime), Err(Failure::NotRunning)).then_some(answer)
 }
 
@@ -111,6 +119,10 @@ impl Daemons {
         Runtime::locate().map(|runtime| Self { runtime })
     }
 
+    pub fn running(&self) -> Result<bool, Failure> {
+        Ok(self.runtime.connect()?.is_some())
+    }
+
     fn create(&self, request: &Request) -> Result<String, Failure> {
         match exchange(reach_starting(&self.runtime)?, request) {
             Err(Failure::Protocol | Failure::Io(_)) => {
@@ -129,7 +141,7 @@ impl Daemons {
             Err(failure) => Err(failure),
         };
         if matches!(reply, Ok(_) | Err(Failure::NotRunning)) {
-            self.runtime.kept().into_iter().for_each(kept::delete);
+            lists(&self.runtime).for_each(kept::delete);
         }
         reply
     }

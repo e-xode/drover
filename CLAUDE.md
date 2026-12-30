@@ -90,6 +90,12 @@ interface sends names and choices, never shell text.
   Code tabs, or one wrote and the list is 30 seconds old.
 - It adds nothing to the live stream of a program; on attach it sends a reset, the history it
   holds and a redraw.
+- On a Windows account where Windows separates administrator rights, an engine started elevated
+  restarts itself at the medium level with the same input and output before it asks, attaches,
+  serves or writes a hook; on any failure it answers an error and never goes on elevated. It never
+  starts an elevated daemon; an elevated engine already running is still used until it ends. A
+  medium daemon takes over the elevated list, through the same validators, only when no elevated
+  engine runs.
 
 Two exceptions, and no other:
 

@@ -384,6 +384,7 @@ export function createMockBackend(search, world = {}) {
   }
 
   const engines = new Set(params.has('windows') ? ['windows.example.test'] : [])
+  const staleWindows = new Set(params.has('windows') && params.has('outdated') ? ['windows.example.test'] : [])
 
   function isWindows(host) {
     return host.startsWith('windows')
@@ -423,6 +424,9 @@ export function createMockBackend(search, world = {}) {
   function isOutdated(host) {
     if (host === '') {
       return params.get('local') === 'outdated' && !engines.has(host)
+    }
+    if (isWindows(host)) {
+      return staleWindows.has(host)
     }
     return host.startsWith('staging') && (params.has('states') || params.has('outdated')) && !engines.has(host)
   }
@@ -713,6 +717,7 @@ export function createMockBackend(search, world = {}) {
         return fail('engine_install_failed')
       }
       engines.add(host)
+      staleWindows.delete(host)
     },
     async engineUpdate() {
       await wait()

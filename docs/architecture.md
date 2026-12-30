@@ -251,7 +251,8 @@ every action; a terminal is a second process, `attach --frames`, whose input car
 sizes in frames. This needs the engine of 0.24.0 (`engine_cli::CONVERSING`, the one that keeps
 its tabs; conversations came with 0.10.0): an older file is listed as to update, and each listing
 starts it once to ask its version. A Windows engine, on this computer or over SSH, is to update
-below 0.24.0 (`windows_cli::NEEDED`); 0.10.3 brought
+below 0.26.0 (`windows_cli::NEEDED`, the engine that keeps one list for an administrator
+account); 0.10.3 brought
 its console host (see The session engine on a machine). Since 0.10.2 a
 PowerShell tab runs a typed `claude` where its script would be refused: the shell is started with
 `-NoExit -Command` and the fixed text of `windows_text::session_aliases` when
@@ -325,6 +326,13 @@ in `/tmp/drover-<uid>/2/`. It relays the bytes of a program as they come and add
 on attach it first sends a reset, the history it holds and a redraw. Scrolling belongs to xterm.js.
 It keeps the list of its tabs on the machine and opens them again after a restart
 ([session-engine.md](session-engine.md#the-list-of-tabs)).
+
+### One list on a Windows administrator account
+
+The level of a process is part of its pipe name and of its list of tabs, and neither side trusts a
+lower one. An administrator gets the high level over SSH and the medium one at the PC, so both use
+the medium one: an elevated engine starts itself again at that level and passes it the request
+([session-engine.md](session-engine.md#an-elevated-engine-on-windows)).
 
 ### States
 
@@ -793,4 +801,8 @@ editing a machine, and the device key, are not shown.
   wrong host key refused before anything is sent, a listing that writes nothing, creation
   refused without the engine, an older engine replaced at the request and never by an older one,
   the three files and their SHA-256, a session, typed text and its output, a resize, states
-  reported by a program, and a session found again with its history by a new process.
+  reported by a program, and a session found again with its history by a new process. The script
+  then sets `EnableLUA` to 1, the value the runners used already have, so that Windows is told to
+  separate the two levels, runs the administrator cases again with an engine that steps down, and has a session created by an elevated task listed and
+  used over SSH, and the reverse. `drover-winsys` checks that a lowered child is at the medium
+  level, without administrator rights, and is given its three standard streams only.

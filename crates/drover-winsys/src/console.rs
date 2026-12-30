@@ -17,7 +17,7 @@ use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicProcessIdList,
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
     TerminateJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
@@ -202,10 +202,10 @@ fn console(cols: u16, rows: u16, host: Option<Host>) -> io::Result<(Console, Fee
     ))
 }
 
-fn job() -> io::Result<OwnedHandle> {
+fn job(beside_the_end: u32) -> io::Result<OwnedHandle> {
     let job = owned(unsafe { CreateJobObjectW(null(), null()) })?;
     let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | beside_the_end;
     let limited = unsafe {
         SetInformationJobObject(
             raw(&job),
@@ -224,7 +224,15 @@ pub struct Job(OwnedHandle);
 
 impl Job {
     pub fn around(process: BorrowedHandle<'_>) -> io::Result<Self> {
-        let job = job()?;
+        Self::holding(process, 0)
+    }
+
+    pub(crate) fn letting_go(process: BorrowedHandle<'_>) -> io::Result<Self> {
+        Self::holding(process, JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+    }
+
+    fn holding(process: BorrowedHandle<'_>, beside_the_end: u32) -> io::Result<Self> {
+        let job = job(beside_the_end)?;
         if unsafe { AssignProcessToJobObject(raw(&job), process.as_raw_handle()) } == 0 {
             return Err(last());
         }
@@ -257,16 +265,16 @@ fn block(environment: &[(OsString, OsString)]) -> io::Result<Vec<u16>> {
     Ok(block)
 }
 
-struct Attributes {
+pub(crate) struct Attributes {
     storage: Vec<usize>,
 }
 
 impl Attributes {
-    fn list(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
+    pub(crate) fn list(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
         self.storage.as_mut_ptr().cast()
     }
 
-    fn with(console: &Console) -> io::Result<Self> {
+    pub(crate) fn holding(attribute: u32, value: *const c_void, size: usize) -> io::Result<Self> {
         let mut bytes = 0usize;
         unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut bytes) };
         if bytes == 0 {
@@ -284,9 +292,9 @@ impl Attributes {
             UpdateProcThreadAttribute(
                 attributes.list(),
                 0,
-                PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
-                console.handle as *const c_void,
-                size_of::<HPCON>(),
+                attribute as usize,
+                value,
+                size,
                 null_mut(),
                 null(),
             )
@@ -312,8 +320,12 @@ fn start(
     directory: &Path,
     environment: &[(OsString, OsString)],
 ) -> io::Result<Shell> {
-    let job = job()?;
-    let mut attributes = Attributes::with(console)?;
+    let job = job(0)?;
+    let mut attributes = Attributes::holding(
+        PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+        console.handle as *const c_void,
+        size_of::<HPCON>(),
+    )?;
     let mut line = wide(command)?;
     let directory = wide(directory)?;
     let environment = block(environment)?;

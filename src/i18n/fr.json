@@ -166,6 +166,7 @@
     "engineIntroLocal": "Drover a maintenant besoin de son moteur de sessions sur cet ordinateur : il garde vos sessions en marche quand vous fermez Drover. C’est un seul fichier dans votre dossier personnel, sans droits d’administrateur, qui ne tourne que tant que des sessions sont ouvertes.",
     "engineUpdate": "Mettre à jour pour garder les sessions",
     "engineUpdating": "Mise à jour…",
+    "engineUpdateWindows": "Si votre compte est administrateur de ce PC, redémarrez-le après la mise à jour : les sessions ouvertes à distance n’y auront plus les droits administrateur.",
     "edit": "Modifier {label}",
     "fix": "Corriger la connexion",
     "offline": "hors ligne",
@@ -194,6 +195,7 @@
       "hook_taken": "Les réglages de l'agent contiennent quelque chose que Drover n'a pas écrit ou ne sait pas lire. Rien n'a été modifié.",
       "no_agent": "Cet agent est introuvable sur cette machine. Rien n'a été modifié.",
       "hook_unsupported": "Un hook ne peut pas être écrit pour cet agent sur cette machine. Rien n'a été modifié.",
+      "not_lowered": "Le moteur Drover de cette machine n'a pas pu abandonner ses droits d'administrateur : il n'a touché à aucun hook. Redémarrez cette machine, puis réessayez.",
       "failed": "La machine n'a pas pu modifier le hook. Rien d'autre n'a été touché."
     }
   },
@@ -547,6 +549,7 @@
     "engine_outdated_local": "Le moteur Drover de cet ordinateur est plus ancien que ce dont cette version de Drover a besoin. Mettez-le à jour pour ouvrir des sessions ici.",
     "engine_unusable_local": "Le fichier du moteur Drover sur cet ordinateur ne peut pas s’exécuter : aucune session ne peut être ouverte. Drover ne remplace jamais ce fichier : supprimez-le comme l’indique docs/session-engine.md, puis installez le moteur.",
     "engine_confined": "Le moteur Drover ne peut pas rester en marche ici : le programme qui le lance fermerait ses sessions en se terminant. Aucune session n’a été ouverte.",
+    "engine_not_lowered": "Le moteur Drover de cette machine n’a pas pu abandonner ses droits d’administrateur. Cette demande n’a pas été exécutée. Redémarrez cette machine, puis réessayez.",
     "engine_lost": "Le moteur Drover tourne encore sur cette machine, mais son fichier a disparu. Réinstallez-le pour retrouver ses sessions.",
     "windows_machine": "Cette construction de Drover n’embarque pas le moteur pour Windows : elle n’ouvre aucune session sur une machine Windows. Pour utiliser ce PC depuis cet appareil, installez-y Linux (WSL) avec un serveur SSH, puis ajoutez ce Linux avec son propre port.",
     "keys_erased": "Les clés de Drover ont été effacées avec le verrouillage de ce téléphone.",

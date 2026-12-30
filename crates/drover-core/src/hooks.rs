@@ -5,7 +5,7 @@ pub const MARKER: &str = "//hook";
 pub const NO_ENGINE_MARKER: &str = "__drover_hooks_no_engine";
 pub const REFUSAL: &str = "drover-engine: ";
 const UNKNOWN_WORDS: [&str; 2] = ["usage", "protocol"];
-const REFUSALS: [&str; 3] = ["hook_taken", "no_agent", "hook_unsupported"];
+const REFUSALS: [&str; 4] = ["hook_taken", "no_agent", "hook_unsupported", "not_lowered"];
 const FAILED: &str = "failed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,6 +197,11 @@ mod tests {
         assert_eq!(odd.refused, Some("failed"));
         let replies = [Err("no_agent".to_string()), Ok(LISTED.to_string())];
         assert_eq!(read(&told(&replies)).refused, Some("no_agent"));
+        let elevated = [
+            Err("not_lowered".to_string()),
+            Err("not_lowered".to_string()),
+        ];
+        assert_eq!(read(&told(&elevated)).refused, Some("not_lowered"));
     }
 
     #[test]

@@ -300,14 +300,112 @@ pub fn waiting(path: &Path) -> Option<Kept> {
     read(path).ok()?.filter(|kept| !kept.entries.is_empty())
 }
 
-fn at_rest(path: &Path) -> Option<Kept> {
-    waiting(path).filter(|kept| !may_start(kept.starts, age(path)))
+fn at_rest(own: &Path, above: Option<&Path>) -> Option<Kept> {
+    let lists = [Some(own), above].into_iter().flatten();
+    let (kept, youngest) = lists
+        .filter_map(|path| waiting(path).map(|kept| (kept, age(path))))
+        .reduce(|(own, young), (above, age)| (merged(own, &above), young.min(age)))?;
+    (!may_start(kept.starts, youngest)).then_some(kept)
 }
 
-pub fn answer_at_rest(path: &Path, request: &Request) -> Option<Result<String, Failure>> {
+fn numbered(name: &str) -> Option<&str> {
+    name.rsplit_once('_').map(|(stem, _)| stem)
+}
+
+fn same_but_the_number(one: &Entry, other: &Entry) -> bool {
+    numbered(&one.name) == numbered(&other.name)
+        && Entry {
+            name: other.name.clone(),
+            ..one.clone()
+        } == *other
+}
+
+fn claim(own: &[Entry], claimed: &mut [bool], matches: impl Fn(&Entry) -> bool) -> bool {
+    let found = own
+        .iter()
+        .zip(claimed.iter_mut())
+        .find(|(held, claimed)| !**claimed && matches(held));
+    found.map(|(_, claimed)| *claimed = true).is_some()
+}
+
+fn renamed_before(entry: &Entry, own: &[Entry], claimed: &mut [bool]) -> bool {
+    let another_under_its_name = own
+        .iter()
+        .any(|held| held.name == entry.name && held != entry);
+    another_under_its_name && claim(own, claimed, |held| same_but_the_number(held, entry))
+}
+
+fn free_name(name: &str, taken: &[&[Entry]]) -> Option<String> {
+    let free = |candidate: &str| {
+        !taken
+            .iter()
+            .any(|entries| entries.iter().any(|entry| entry.name == candidate))
+    };
+    if free(name) {
+        return Some(name.to_string());
+    }
+    let stem = numbered(name)?;
+    (1..=u32::MAX)
+        .map(|number| format!("{stem}_{number}"))
+        .find(|candidate| free(candidate))
+}
+
+pub fn merged(mut own: Kept, above: &Kept) -> Kept {
+    let before = own.entries.clone();
+    let mut claimed = vec![false; before.len()];
+    let unchanged: Vec<bool> = above
+        .entries
+        .iter()
+        .map(|entry| claim(&before, &mut claimed, |held| held == entry))
+        .collect();
+    for (entry, unchanged) in above.entries.iter().zip(unchanged) {
+        if unchanged || renamed_before(entry, &before, &mut claimed) {
+            continue;
+        }
+        let taken = own.entries.iter().any(|held| held.name == entry.name);
+        let name = if taken {
+            free_name(&entry.name, &[&own.entries, &above.entries])
+        } else {
+            Some(entry.name.clone())
+        };
+        if let Some(name) = name {
+            own.entries.push(Entry {
+                name,
+                ..entry.clone()
+            });
+        }
+    }
+    own.starts = own.starts.max(above.starts);
+    own
+}
+
+pub fn absorb(own: &Path, above: &Path) -> Result<(), Failure> {
+    let Some(left) = read(above)? else {
+        return Ok(());
+    };
+    let held = read(own)?.unwrap_or_default();
+    let all = merged(held.clone(), &left);
+    if all != held {
+        let text = all.encode();
+        let whole =
+            text.len() as u64 <= SIZE_MAX && Kept::parse(text.as_bytes()).as_ref() == Some(&all);
+        if !whole {
+            return Err(Failure::TooManyTabs);
+        }
+        write(own, &text)?;
+    }
+    delete(above);
+    Ok(())
+}
+
+pub fn answer_at_rest(
+    own: &Path,
+    above: Option<&Path>,
+    request: &Request,
+) -> Option<Result<String, Failure>> {
     match request {
-        Request::List => at_rest(path).map(|kept| Ok(kept.rows())),
-        Request::Has(name) => at_rest(path).map(|kept| {
+        Request::List => at_rest(own, above).map(|kept| Ok(kept.rows())),
+        Request::Has(name) => at_rest(own, above).map(|kept| {
             let held = kept.entries.iter().any(|entry| entry.name == *name);
             held.then(String::new).ok_or(Failure::UnknownTab)
         }),
@@ -529,6 +627,175 @@ mod tests {
         assert!(!may_start(3, soon) && !may_start(40, soon));
         assert!(may_start(3, RESTORE_PAUSE));
         assert!(types_agents(2) && !types_agents(3));
+    }
+
+    fn kept_of(entries: &[Entry]) -> Kept {
+        Kept {
+            starts: 0,
+            entries: entries.to_vec(),
+        }
+    }
+
+    fn names(kept: &Kept) -> Vec<&str> {
+        kept.entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect()
+    }
+
+    fn saved(path: &Path, kept: &Kept) {
+        write(path, &kept.encode()).unwrap();
+    }
+
+    fn two_lists() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let place = tempfile::tempdir().unwrap();
+        let folder = place.path().join("sessions");
+        let (own, above) = (folder.join("own.tabs"), folder.join("above.tabs"));
+        (place, own, above)
+    }
+
+    #[test]
+    fn a_tab_of_the_other_list_takes_the_next_free_number_when_its_name_is_held() {
+        let own = kept_of(&[
+            entry("drv_a_bash_1", ELSEWHERE, None, None),
+            entry("drv_a_bash_3", ELSEWHERE, None, None),
+        ]);
+        let mut above = kept_of(&[
+            entry("drv_a_bash_1", FOLDER, None, None),
+            entry("drv_a_bash_2", FOLDER, None, None),
+            entry("drv_b_claude_1", ELSEWHERE, Some(Word::Claude), Some(ID)),
+        ]);
+        above.starts = 2;
+        let all = merged(own.clone(), &above);
+        let expected = [
+            "drv_a_bash_1",
+            "drv_a_bash_3",
+            "drv_a_bash_4",
+            "drv_a_bash_2",
+            "drv_b_claude_1",
+        ];
+        assert_eq!(names(&all), expected);
+        assert_eq!(all.entries[..2], own.entries);
+        assert_eq!(all.entries[2].directory, FOLDER);
+        assert_eq!(all.starts, 2);
+    }
+
+    #[test]
+    fn two_alike_tabs_of_the_other_list_both_come() {
+        let above = kept_of(&[
+            entry("drv_a_bash_1", ELSEWHERE, None, None),
+            entry("drv_a_bash_2", ELSEWHERE, None, None),
+        ]);
+        assert_eq!(merged(Kept::default(), &above), above);
+    }
+
+    #[test]
+    fn the_other_list_is_taken_in_and_removed() {
+        let (_place, own, above) = two_lists();
+        let held = kept_of(&[entry("drv_a_bash_1", ELSEWHERE, None, None)]);
+        let left = kept_of(&[
+            entry("drv_a_bash_1", FOLDER, None, None),
+            entry("drv_b_bash_1", FOLDER, None, None),
+        ]);
+        saved(&above, &left);
+        absorb(&own, &above).unwrap();
+        assert_eq!(read(&own), Ok(Some(left.clone())));
+        assert_eq!(read(&above), Ok(None));
+        absorb(&own, &above).unwrap();
+        assert_eq!(read(&own), Ok(Some(left.clone())));
+
+        saved(&own, &held);
+        saved(&above, &left);
+        absorb(&own, &above).unwrap();
+        let taken = read(&own).unwrap().unwrap();
+        assert_eq!(
+            names(&taken),
+            ["drv_a_bash_1", "drv_a_bash_2", "drv_b_bash_1"]
+        );
+    }
+
+    #[test]
+    fn a_stop_between_writing_one_list_and_removing_the_other_brings_nothing_twice() {
+        let (_place, own, above) = two_lists();
+        let held = kept_of(&[entry("drv_a_bash_1", ELSEWHERE, None, None)]);
+        let left = kept_of(&[
+            entry("drv_a_bash_1", FOLDER, None, None),
+            entry("drv_a_bash_2", FOLDER, None, None),
+            entry("drv_b_bash_1", ELSEWHERE, None, None),
+        ]);
+        saved(&own, &held);
+        saved(&above, &left);
+        absorb(&own, &above).unwrap();
+        let once = read(&own).unwrap().unwrap();
+        saved(&above, &left);
+        absorb(&own, &above).unwrap();
+        assert_eq!(read(&own), Ok(Some(once.clone())));
+        assert_eq!(once.entries.len(), 4);
+        assert_eq!(read(&above), Ok(None));
+
+        let mut turned = once.clone();
+        turned.entries.reverse();
+        saved(&own, &turned);
+        saved(&above, &left);
+        absorb(&own, &above).unwrap();
+        assert_eq!(read(&own), Ok(Some(turned)));
+    }
+
+    #[test]
+    fn a_damaged_or_overfull_list_is_left_as_it_is() {
+        let (_place, own, above) = two_lists();
+        let held = kept_of(&[entry("drv_a_bash_1", ELSEWHERE, None, None)]);
+        saved(&own, &held);
+        fs::write(&above, "something else\n").unwrap();
+        assert_eq!(absorb(&own, &above), Err(Failure::UnsafeRuntime));
+        assert_eq!(read(&own), Ok(Some(held.clone())));
+        assert!(above.exists());
+
+        saved(&above, &held);
+        fs::write(&own, "something else\n").unwrap();
+        assert_eq!(absorb(&own, &above), Err(Failure::UnsafeRuntime));
+        assert_eq!(fs::read_to_string(&own).unwrap(), "something else\n");
+        assert_eq!(read(&above), Ok(Some(held)));
+
+        let many: Vec<Entry> = (1..=NAMES_MAX)
+            .map(|number| entry(&format!("drv_a_bash_{number}"), ELSEWHERE, None, None))
+            .collect();
+        saved(&own, &kept_of(&many));
+        saved(
+            &above,
+            &kept_of(&[entry("drv_b_bash_1", FOLDER, None, None)]),
+        );
+        assert_eq!(absorb(&own, &above), Err(Failure::TooManyTabs));
+        assert_eq!(read(&own).unwrap().unwrap().entries.len(), NAMES_MAX);
+        assert!(above.exists());
+    }
+
+    #[test]
+    fn a_list_at_rest_answers_for_both_files() {
+        let (_place, own, above) = two_lists();
+        let mut held = kept_of(&[entry("drv_a_bash_1", ELSEWHERE, None, None)]);
+        saved(&own, &held);
+        let left = kept_of(&[entry("drv_a_bash_1", FOLDER, None, None)]);
+        saved(&above, &left);
+        assert_eq!(answer_at_rest(&own, Some(&above), &Request::List), None);
+        held.starts = RESTORES_WITH_AGENTS;
+        saved(&own, &held);
+        let listed = answer_at_rest(&own, Some(&above), &Request::List)
+            .unwrap()
+            .unwrap();
+        assert!(listed.contains("drv_a_bash_1") && listed.contains("drv_a_bash_2"));
+        let has = Request::Has("drv_a_bash_2".to_string());
+        assert_eq!(
+            answer_at_rest(&own, Some(&above), &has),
+            Some(Ok(String::new()))
+        );
+        assert_eq!(
+            answer_at_rest(&own, None, &has),
+            Some(Err(Failure::UnknownTab))
+        );
+        fs::remove_file(&own).unwrap();
+        saved(&above, &held);
+        assert!(answer_at_rest(&own, Some(&above), &Request::List).is_some());
     }
 
     #[cfg(target_os = "linux")]

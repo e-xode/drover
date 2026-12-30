@@ -70,7 +70,7 @@ fn reach_kept(runtime: &Runtime) -> Result<UnixStream, Failure> {
 }
 
 fn at_rest(runtime: &Runtime, request: &Request) -> Option<Result<String, Failure>> {
-    let answer = kept::answer_at_rest(runtime.kept()?, request)?;
+    let answer = kept::answer_at_rest(runtime.kept()?, None, request)?;
     matches!(reach(runtime), Err(Failure::NotRunning)).then_some(answer)
 }
 

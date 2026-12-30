@@ -40,18 +40,23 @@ pub fn converse(
 ) -> Result<(), Failure> {
     while let Some(line) = next_line(&mut input) {
         let unreadable = line.is_err();
+        let mut listing = false;
         let reply = match line {
             Ok(line) if line == VERSION_REQUEST => Ok(version.to_string()),
             Ok(line) => match Request::parse(&line) {
                 Ok(Request::Attach { .. }) => Err(Failure::Protocol),
-                Ok(request) => ask(request),
+                Ok(request) => {
+                    listing = request == Request::List;
+                    ask(request)
+                }
                 Err(failure) => Err(failure),
             },
             Err(failure) => Err(failure),
         };
+        let left_elevated = listing && reply == Err(Failure::NotLowered);
         output.write_all(answered(reply).as_bytes())?;
         output.flush()?;
-        if unreadable {
+        if unreadable || left_elevated {
             break;
         }
     }
@@ -73,6 +78,22 @@ mod tests {
         assert_eq!(
             answered(Err(Failure::UnknownTab)),
             "no unknown_tab\n//end\n"
+        );
+    }
+
+    #[test]
+    fn a_listing_refused_for_want_of_a_lower_level_ends_the_conversation() {
+        let mut said = Vec::new();
+        converse(
+            io::Cursor::new(&b"stop\nlist\nlist\n"[..]),
+            &mut said,
+            |_| Err(Failure::NotLowered),
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(said).unwrap(),
+            "no not_lowered\n//end\nno not_lowered\n//end\n"
         );
     }
 

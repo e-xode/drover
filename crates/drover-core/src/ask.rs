@@ -7,6 +7,7 @@ use crate::tmux::{self, Listing};
 pub const WORD: &str = "ask";
 pub const DIRECTORY_MISSING: &str = "no_directory";
 pub const UNKNOWN_TAB: &str = "unknown_tab";
+pub const NOT_LOWERED: &str = "not_lowered";
 const END: &str = "//end";
 const ACCEPTED: &str = "ok";
 const REFUSED: &str = "no ";
@@ -173,8 +174,18 @@ pub fn replies(output: &str) -> Vec<Reply> {
     read
 }
 
+pub fn not_lowered(reply: &Reply) -> bool {
+    reply.as_ref().is_err_and(|code| code == NOT_LOWERED)
+}
+
+pub fn only_reads(requests: &[String]) -> bool {
+    let reading: Vec<String> = [version(), list()].into_iter().chain(hooks(None)).collect();
+    requests.iter().all(|request| reading.contains(request))
+}
+
 pub fn refusal(code: &str) -> CoreError {
     match code {
+        NOT_LOWERED => CoreError::EngineNotLowered,
         "name_taken" => CoreError::SessionExists,
         "unsafe_runtime" => CoreError::EngineUnsafe,
         "unreachable" => CoreError::EngineUnreachable,
@@ -339,6 +350,26 @@ mod tests {
     }
 
     #[test]
+    fn an_engine_left_elevated_is_asked_again_for_what_only_reads() {
+        assert_eq!(refusal("not_lowered").code(), "engine_not_lowered");
+        assert!(only_reads(&[version(), list()]));
+        assert!(only_reads(&hooks(None)));
+        let pair = ("drv_a_bash_1".to_string(), "drv_b_bash_1".to_string());
+        let changes = [
+            kill("drv_a_bash_1").unwrap(),
+            title("drv_a_bash_1", "Deploy").unwrap(),
+            rename(&[pair]).unwrap(),
+            order(1, &["drv_a_bash_1"]).unwrap(),
+            new_tab("drv_a_bash_1", None, None, 80, 24).unwrap(),
+            hooks(Some((HookAction::Install, HookAgent::Grok))).remove(0),
+        ];
+        for change in changes {
+            assert!(!only_reads(std::slice::from_ref(&change)), "{change:?}");
+            assert!(!only_reads(&[version(), change, list()]));
+        }
+    }
+
+    #[test]
     fn a_listing_carries_the_tabs_the_age_of_the_engine_and_the_system_build() {
         let rows =
             "//|drv_api_claude_1|1|95|10|||2|Deploy|/srv/api\n//state|drv_api_claude_1|waiting|permission|77\n__drover_now|100\n";
@@ -375,8 +406,8 @@ mod tests {
             .unwrap()
             .outdated
         };
-        assert!(on_windows("0.10.4") && on_windows("0.22.0") && on_windows("0.23.9"));
-        assert!(!on_windows("0.24.0") && !on_windows("0.25.0"));
+        assert!(on_windows("0.10.4") && on_windows("0.24.0") && on_windows("0.25.9"));
+        assert!(!on_windows("0.26.0") && !on_windows("0.27.0"));
         let over_ssh = listing(
             version("drover-engine 0.24.0 contract 1"),
             Ok(rows.to_string()),

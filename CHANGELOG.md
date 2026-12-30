@@ -6,6 +6,44 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-30
+
+### Fixed
+
+- **One list of sessions on a Windows administrator account.** Sessions opened at the PC were not
+  listed from your phone or another computer over SSH, and the reverse. Both now use the same list.
+  The engine reached over SSH gives up its administrator rights to do so.
+
+### Changed
+
+- **Tabs opened on a Windows PC over SSH no longer have administrator rights** (once the engine
+  is updated and the PC restarted, see below), nor do those of Drover for Windows run as
+  administrator. Do not type an administrator password into a tab: a
+  malicious program already running under your account, without administrator rights, could read
+  or alter what you do from the phone, as it already can with the sessions of the PC.
+- Windows engines below this version are listed as to update. **Update, then restart the PC
+  once.** Until the PC restarts, an earlier engine that still runs with all the rights keeps being
+  used over SSH: **new tabs opened over SSH keep full administrator rights**, you see only the
+  sessions of that engine, and the hooks of Copilot and Grok cannot be read or changed. After the
+  restart the two lists become one.
+- Also until that restart, the earlier engine ends when its last tab is closed, and a list shown
+  from it can outlive it. Closing, renaming or moving a tab or a session from a list not yet
+  refreshed, on your phone or another computer, can then reach the tab of the PC that has the same
+  name.
+- Where the rights cannot be lowered, the request is refused and Drover says so.
+
+The Windows tests of the repository ran on Windows Server 2022 and 2025 runners, where User
+Account Control is on. On both, a tab was opened the way a program at the PC opens one, then used
+over SSH: it had no administrator rights. Nothing was tried on a real PC: no Windows 10 or 11, so
+neither the real pair of rights of a desktop session and an SSH one, nor PowerShell, the console
+host or the sign-in of Claude Code in a lowered SSH session, nor a session surviving the end of the
+connection that started it, nor the merge of the lists after a real restart, nor Windows 11's
+Administrator protection, nor a PC with User Account Control turned off.
+
+Claude Code 2.1.358 and OpenCode 2.7.0 started in tabs of a lowered session, over SSH, on a
+Windows Server 2025 runner: each drew its first screen and reacted to a key, without administrator
+rights. No account was used there, so signing in and a real request were not tried.
+
 ## [0.25.0] - 2026-12-30
 
 ### Added

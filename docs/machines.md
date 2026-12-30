@@ -68,7 +68,7 @@ home folder, installed by the same click; `tmux` is not used. It can be added on
 engine of version 0.24.0 or later: if an older one is already there, Drover says so and your click
 updates it. Drover for Windows offers the same choice, with the Windows engine it carries (see
 [A Windows PC](#a-windows-pc)): there the engine file goes into your local application data and
-a tab runs PowerShell. On Windows it needs the engine of version 0.24.0 or later, updated by the
+a tab runs PowerShell. On Windows it needs the engine of version 0.26.0 or later, updated by the
 same click. The Android application does not offer this choice.
 
 What to know before you add it:
@@ -196,11 +196,8 @@ that PC:
 - **Where the key goes.** OpenSSH for Windows reads the keys of an administrator account in
   `C:\ProgramData\ssh\administrators_authorized_keys`, and those of a standard account in
   `%USERPROFILE%\.ssh\authorized_keys`. Drover shows both.
-- **An administrator account has two lists of sessions.** Over SSH an administrator gets its
-  full rights, while a program started at the PC runs with fewer. The engine keeps the two
-  apart, as it refuses any program of another level: sessions opened at the PC in Drover for
-  Windows are not listed over SSH, and those opened over SSH are not listed at the PC. A
-  standard account has one list.
+- **An administrator account has one list of sessions, without administrator rights**, since
+  0.26.0 ([below](#an-administrator-account)).
 - **An image cannot be pasted** into a tab of a Windows machine yet.
 - **The first install sends about 1.8 MB**, the larger file 1.1 MB in one piece that must
   arrive within 90 seconds: a connection slower than about 100 kbit/s upwards cannot install
@@ -218,3 +215,35 @@ administrator and for a standard account: the list of what this covers is in
 real network, Windows on ARM, a PC without `scp.exe`; the Android package was only checked to
 carry the files.
 A build of Drover that does not carry the Windows engine says so and refuses a Windows machine.
+
+### An administrator account
+
+Windows gives an administrator two levels of rights: all of them over SSH, fewer for a program
+started at the PC. The engine refuses any program of another level, so until 0.25 sessions opened
+at the PC were not listed over SSH, and the reverse. Since 0.26.0 an engine started with all the
+rights steps down: it starts itself again with the rights of a program opened at the PC, and waits
+for it.
+
+- Sessions opened at the PC and over SSH are one list.
+- **A tab opened from another device has no administrator rights**, and neither has one opened
+  from Drover for Windows run as administrator. A command that needs them is refused there.
+- **Do not type an administrator password into a Drover tab.** A malicious program already running
+  under your account, without administrator rights, could read or alter what you do from your
+  phone, as it already can with the sessions of the PC.
+- Where the rights cannot be lowered, the request fails: nothing is run with all of them instead.
+- A session belongs to the side that started the engine. Where that was a connection over SSH, a
+  window opened from a tab may not appear on the screen of the PC, and a network share may refuse
+  it.
+- **After you update the engine, restart the PC once.** Until the PC restarts, an earlier engine
+  that still runs keeps being used over SSH, apart and with all the rights: **new tabs opened over
+  SSH keep full administrator rights**, you see and create tabs in that engine only, and no hook
+  can be read or changed. At the first connection after the restart, the two kept lists become one:
+  a tab whose number is taken gets the next free one.
+- Also until that restart, the earlier engine ends when its last tab is closed, and a list shown
+  from it can outlive it: closing, renaming or moving a tab or a session from a list not yet
+  refreshed, over SSH, can then reach the tab of the PC that has the same name. Look at a fresh
+  list first.
+- This applies where Windows separates the two levels: User Account Control on. A standard account
+  always had one list. The account named Administrator that Windows creates is left as it was.
+
+Not tried on a Windows 10 or 11 PC.

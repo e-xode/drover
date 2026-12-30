@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -326,6 +327,7 @@ pub struct LocalEngine {
     runtime: Option<PathBuf>,
     helper: Mutex<Option<Helper>>,
     running: Mutex<Option<Child>>,
+    lowering_fails: AtomicBool,
 }
 
 fn written_whole(incoming: &Path, binary: &[u8]) -> Result<(), CoreError> {
@@ -345,6 +347,7 @@ impl LocalEngine {
             runtime: None,
             helper: Mutex::new(None),
             running: Mutex::new(None),
+            lowering_fails: AtomicBool::new(false),
         }
     }
 
@@ -419,17 +422,56 @@ impl LocalEngine {
     }
 
     pub fn ask(&self, requests: &[String]) -> Result<Vec<Reply>, CoreError> {
+        self.asked(requests, ask::only_reads(requests))
+    }
+
+    pub fn ask_once(&self, requests: &[String]) -> Result<Vec<Reply>, CoreError> {
+        self.asked(requests, false)
+    }
+
+    fn asked(&self, requests: &[String], repeatable: bool) -> Result<Vec<Reply>, CoreError> {
         let mut slot = locked(&self.helper);
-        let helper = match slot.as_mut() {
+        let replies = self.ask_the_helper(&mut slot, requests)?;
+        if !self.released_if_elevated(&mut slot, &replies) {
+            self.lowering_fails.store(false, Ordering::Relaxed);
+            return Ok(replies);
+        }
+        if !repeatable || self.lowering_fails.load(Ordering::Relaxed) {
+            return Ok(replies);
+        }
+        let again = self.ask_the_helper(&mut slot, requests)?;
+        let still_elevated = self.released_if_elevated(&mut slot, &again);
+        self.lowering_fails.store(still_elevated, Ordering::Relaxed);
+        Ok(again)
+    }
+
+    fn ask_the_helper(
+        &self,
+        slot: &mut Option<Helper>,
+        requests: &[String],
+    ) -> Result<Vec<Reply>, CoreError> {
+        let helper = match slot {
             Some(helper) => helper,
             None => slot.insert(self.start()?),
         };
         let outcome = helper.exchange(requests);
         if outcome.is_err() {
-            *slot = None;
-            self.stop();
+            self.release(slot);
         }
         outcome
+    }
+
+    fn released_if_elevated(&self, slot: &mut Option<Helper>, replies: &[Reply]) -> bool {
+        let elevated = replies.iter().any(ask::not_lowered);
+        if elevated {
+            self.release(slot);
+        }
+        elevated
+    }
+
+    fn release(&self, slot: &mut Option<Helper>) {
+        *slot = None;
+        self.stop();
     }
 
     pub fn open_terminal(
@@ -804,8 +846,8 @@ mod tests {
         }
 
         #[test]
-        fn the_engine_of_a_windows_computer_is_updated_to_one_that_keeps_the_tabs() {
-            let keeping: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.24.0 contract 1'\n";
+        fn the_engine_of_a_windows_computer_is_updated_to_one_with_one_list_of_tabs() {
+            let keeping: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.26.0 contract 1'\n";
             let on_windows = |computer: Computer| Computer {
                 engine: LocalEngine::at(
                     WINDOWS,
@@ -818,14 +860,14 @@ mod tests {
             assert_eq!(linux.engine.needed(), (0, 24, 0));
             assert!(!linux.engine.needs_update());
             let kept = linux.identity();
-            linux.engine.install(&carried(keeping, "0.24.0")).unwrap();
+            linux.engine.install(&carried(keeping, "0.26.0")).unwrap();
             assert_eq!(linux.identity(), kept);
             let windows = on_windows(Computer::holding(NEWER));
-            assert_eq!(windows.engine.needed(), (0, 24, 0));
+            assert_eq!(windows.engine.needed(), (0, 26, 0));
             assert!(windows.engine.needs_update());
             let bundled = BundledEngine {
                 system: WINDOWS,
-                ..carried(keeping, "0.24.0")
+                ..carried(keeping, "0.26.0")
             };
             windows.engine.install(&bundled).unwrap();
             assert_eq!(fs::read(&windows.engine.file).unwrap(), keeping);
@@ -937,6 +979,58 @@ mod tests {
             }
             assert_eq!(fs::read(&computer.engine.file).unwrap(), LATEST);
             assert_eq!(sorted(computer.folder()), whole);
+        }
+
+        const LEFT_ELEVATED: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || exit 0\necho started >> \"$0.starts\"\nif [ -e \"$0.lowered\" ]; then said=ok; else said='no not_lowered'; [ -e \"$0.stuck\" ] || : > \"$0.lowered\"; fi\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.26.0 contract 1\\n//end\\n';; list) printf '%s\\n//end\\n' \"$said\"; [ \"$said\" = ok ] || exit 0;; *) printf '%s\\n//end\\n' \"$said\";; esac; done\n";
+
+        fn starts(computer: &Computer) -> usize {
+            let written = computer.engine.file.with_file_name("drover-engine.starts");
+            fs::read_to_string(written).unwrap().lines().count()
+        }
+
+        #[test]
+        fn a_helper_left_elevated_is_replaced_and_asked_again_for_a_listing() {
+            let computer = Computer::holding(LEFT_ELEVATED);
+            let listed = computer.engine.ask(&[ask::version(), ask::list()]).unwrap();
+            assert_eq!(listed[1], Ok(String::new()));
+            assert_eq!(starts(&computer), 2);
+            computer.engine.ask(&[ask::list()]).unwrap();
+            assert_eq!(starts(&computer), 2);
+        }
+
+        #[test]
+        fn a_change_refused_by_a_helper_left_elevated_is_never_sent_again() {
+            let computer = Computer::holding(LEFT_ELEVATED);
+            let kill = ask::kill("drv_a_bash_1").unwrap();
+            let replies = computer.engine.ask(&[kill]).unwrap();
+            assert_eq!(replies, [Err("not_lowered".to_string())]);
+            assert_eq!(starts(&computer), 1);
+            let listed = computer.engine.ask(&[ask::list()]).unwrap();
+            assert_eq!(listed, [Ok(String::new())]);
+            assert_eq!(starts(&computer), 2);
+        }
+
+        #[test]
+        fn an_engine_that_never_lowers_itself_is_started_once_for_each_listing() {
+            let computer = Computer::holding(LEFT_ELEVATED);
+            let beside = |name: &str| computer.engine.file.with_file_name(name);
+            let refused = [Err("not_lowered".to_string())];
+            fs::write(beside("drover-engine.stuck"), "").unwrap();
+            for expected in [2, 3, 4] {
+                assert_eq!(computer.engine.ask(&[ask::list()]).unwrap(), refused);
+                assert_eq!(starts(&computer), expected);
+            }
+            fs::remove_file(beside("drover-engine.stuck")).unwrap();
+            assert_eq!(computer.engine.ask(&[ask::list()]).unwrap(), refused);
+            let listed = [Ok(String::new())];
+            assert_eq!(computer.engine.ask(&[ask::list()]).unwrap(), listed);
+            assert_eq!(starts(&computer), 6);
+
+            fs::remove_file(beside("drover-engine.lowered")).unwrap();
+            computer.engine.stop();
+            assert!(computer.engine.ask(&[ask::list()]).is_err());
+            assert_eq!(computer.engine.ask(&[ask::list()]).unwrap(), listed);
+            assert_eq!(starts(&computer), 8);
         }
 
         #[test]

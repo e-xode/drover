@@ -2,6 +2,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Test,
   [string]$OlderEngine = '',
   [string]$RootFileSystem = '',
+  [string]$Engine = '',
   [int]$Rounds = 1
 )
 
@@ -26,7 +27,15 @@ $Services = @()
 $Results = @()
 $Imported = $false
 $Watch = $null
+$Secrets = @{}
+$TaskNames = @()
+$SignedIn = @()
+$UacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$UacBefore = $null
+$UacChanged = $false
 $Code = 1
+
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'this script creates local accounts and changes a system setting: it runs on a GitHub Actions runner only' }
 
 function Say($Text) {
   Write-Host ''
@@ -56,7 +65,8 @@ function New-Secret {
 }
 
 function New-TestUser($Name, $GroupSid) {
-  $Password = ConvertTo-SecureString (New-Secret) -AsPlainText -Force
+  $script:Secrets[$Name] = New-Secret
+  $Password = ConvertTo-SecureString $script:Secrets[$Name] -AsPlainText -Force
   New-LocalUser -Name $Name -Password $Password -AccountNeverExpires -PasswordNeverExpires | Out-Null
   Add-LocalGroupMember -SID $GroupSid -Member $Name
 }
@@ -192,7 +202,7 @@ function Show-WhatWasSeen {
 }
 
 function Stop-Engines {
-  Get-TestProcesses | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Get-TestProcesses | ForEach-Object { & cmd.exe /d /c "taskkill.exe /F /PID $($_.ProcessId) >nul 2>&1" }
 }
 
 function Remove-Engine($User) {
@@ -210,7 +220,7 @@ function Convert-ToLinuxPath($Path) {
   '/mnt/' + $Path.Substring(0, 1).ToLower() + ($Path.Substring(2) -replace '\\', '/')
 }
 
-function Invoke-Test($Port, $User) {
+function Invoke-Test($Port, $User, $PcTab = '') {
   $Variables = [ordered]@{
     DROVER_TEST_REQUIRED = '1'
     DROVER_TEST_WINDOWS_SSH_HOST = '127.0.0.1'
@@ -220,6 +230,12 @@ function Invoke-Test($Port, $User) {
     DROVER_TEST_WINDOWS_ENGINE_FOLDER = "C:\Users\$User\AppData\Local\drover-engine"
   }
   if ($OlderEngine -ne '') { $Variables['DROVER_TEST_WINDOWS_OLDER_ENGINE'] = $script:OlderPlaced }
+  if ($PcTab -ne '') { $Variables['DROVER_TEST_WINDOWS_PC_TAB'] = $PcTab }
+  if ($script:SignedIn -notcontains $User) {
+    $Variables['DROVER_TEST_WINDOWS_FIRST_LOGON'] = '1'
+    $script:SignedIn += $User
+  }
+  $Only = @(if ($PcTab -ne '') { 'a_tab_opened_at_the_pc_is_used_over_ssh'; '--exact' })
   if ($FromLinux) {
     $Pairs = @()
     foreach ($Name in $Variables.Keys) {
@@ -227,12 +243,224 @@ function Invoke-Test($Port, $User) {
       if ($Value -match '^[A-Za-z]:\\') { $Value = Convert-ToLinuxPath $Value }
       $Pairs += "$Name=$Value"
     }
-    & wsl.exe -d $Distribution -- env @Pairs /root/windows-ssh-test --nocapture --test-threads=1 | Out-Host
-    return $LASTEXITCODE
+    & wsl.exe -d $Distribution -- env @Pairs /root/windows-ssh-test @Only --nocapture --test-threads=1 | Tee-Object -Variable Said | Out-Host
+    $Exit = $LASTEXITCODE
+  } else {
+    foreach ($Name in $Variables.Keys) { Set-Item -Path "Env:$Name" -Value $Variables[$Name] }
+    & $script:TestPlaced @Only --nocapture --test-threads=1 | Tee-Object -Variable Said | Out-Host
+    $Exit = $LASTEXITCODE
+    Remove-Item -Path Env:DROVER_TEST_WINDOWS_PC_TAB, Env:DROVER_TEST_WINDOWS_FIRST_LOGON -ErrorAction SilentlyContinue
   }
-  foreach ($Name in $Variables.Keys) { Set-Item -Path "Env:$Name" -Value $Variables[$Name] }
-  & $script:TestPlaced --nocapture --test-threads=1 | Out-Host
-  $LASTEXITCODE
+  if ($PcTab -ne '' -and $Exit -eq 0 -and "$Said" -notlike '*a tab opened at the PC was used over SSH*') {
+    Write-Host 'the test of the tab of the PC ended well without having used it'
+    return 1
+  }
+  $Exit
+}
+
+function Invoke-Case($Round, $Server, $Shell, $User, $Kind) {
+  Set-DefaultShell $Shell.Path
+  Say "Round $Round, $Client client, sshd $($Server.Label), default shell $($Shell.Label), $Kind"
+  Remove-Engine $User.Name
+  $Started = Get-Date
+  $Exit = Invoke-Test $Server.Port $User.Name
+  $Seconds = [int]((Get-Date) - $Started).TotalSeconds
+  Start-Sleep -Milliseconds 500
+  $Copies = @(Get-Event -SourceIdentifier DroverScp -ErrorAction SilentlyContinue)
+  $Copies | Remove-Event
+  $Outcome = if ($Exit -eq 0) { 'passed' } else { $script:Failures++; "FAILED ($Exit)" }
+  if ($Exit -ne 0) { Show-WhatWasSeen; Show-ServerLog }
+  Remove-Item -LiteralPath $WatchLog -Force -ErrorAction SilentlyContinue
+  Write-Host "$Outcome in $Seconds s"
+  $script:Results += "| $Round | $Client | $($Server.Label) | $($Shell.Label) | $Kind | $Outcome | $Seconds s | $($Copies.Count) |"
+}
+
+function Expect($Label, $Holds, $Seen) {
+  if ($Holds) {
+    Write-Host "ok: $Label"
+    return
+  }
+  Write-Host "FAILED: $Label. Seen: $Seen"
+  $script:Failures++
+  $script:Results += "| - | $Client | one list | cmd | administrator, two levels | FAILED: $Label | - | - |"
+}
+
+function Invoke-Phone($Command) {
+  $ErrorActionPreference = 'Continue'
+  $Lines = & $script:Ssh -n -p $script:PhonePort -i $script:PhoneKey -o BatchMode=yes -o StrictHostKeyChecking=no `
+    -o UserKnownHostsFile=NUL -o LogLevel=ERROR "$Admin@127.0.0.1" $Command 2>&1
+  "$LASTEXITCODE`n$($Lines -join "`n")"
+}
+
+function Start-AtThePc($Name, $Body) {
+  $Prelude = @"
+`$ErrorActionPreference = 'Continue'
+`$ProgressPreference = 'SilentlyContinue'
+`$Engine = Join-Path `$env:LOCALAPPDATA 'drover-engine\drover-engine.exe'
+function Note(`$File, `$Value) {
+  Set-Content -LiteralPath "$Notes\`$File.tmp" -Value `$Value -Encoding utf8
+  Move-Item -LiteralPath "$Notes\`$File.tmp" -Destination "$Notes\`$File" -Force
+}
+function Run(`$File, `$Words) {
+  `$Said = & `$Engine @Words 2>&1
+  Note `$File "`$LASTEXITCODE``n`$(`$Said -join "``n")"
+}
+"@
+  $Encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("$Prelude`n$Body"))
+  $Action = New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument "-NoProfile -NonInteractive -EncodedCommand $Encoded"
+  $Task = "drover-one-list-$Name-$PID"
+  Register-ScheduledTask -TaskName $Task -Action $Action -User $Admin -Password $Secrets[$Admin] -RunLevel Highest | Out-Null
+  $script:TaskNames += $Task
+  Start-ScheduledTask -TaskName $Task
+}
+
+function Wait-Note($File) {
+  $Path = Join-Path $Notes $File
+  for ($Try = 0; $Try -lt 120 -and -not (Test-Path -LiteralPath $Path); $Try++) { Start-Sleep -Seconds 1 }
+  if (Test-Path -LiteralPath $Path) { Get-Content -Raw -LiteralPath $Path } else { 'nothing was written' }
+}
+
+function Get-EnginePipes($Level) {
+  $Sid = (Get-LocalUser -Name $Admin).SID.Value
+  @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_.EndsWith("drover-engine-$Sid-$Level-2") })
+}
+
+function Wait-NoEngine($Level) {
+  for ($Try = 0; $Try -lt 60 -and (Get-EnginePipes $Level).Count -gt 0; $Try++) { Start-Sleep -Milliseconds 500 }
+}
+
+function Open-Conversation {
+  $Start = New-Object Diagnostics.ProcessStartInfo
+  $Start.FileName = $script:Ssh
+  $Start.Arguments = "-p $script:PhonePort -i `"$script:PhoneKey`" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR $Admin@127.0.0.1 `"$script:Run ask`""
+  $Start.UseShellExecute = $false
+  $Start.RedirectStandardInput = $true
+  $Start.RedirectStandardOutput = $true
+  [Diagnostics.Process]::Start($Start)
+}
+
+function Send-ToEngine($Conversation, $Line) {
+  $Bytes = [Text.Encoding]::UTF8.GetBytes("$Line`n")
+  $Conversation.StandardInput.BaseStream.Write($Bytes, 0, $Bytes.Length)
+  $Conversation.StandardInput.BaseStream.Flush()
+  $Reply = @()
+  do {
+    $Reading = $Conversation.StandardOutput.ReadLineAsync()
+    if (-not $Reading.Wait(30000) -or $null -eq $Reading.Result) { break }
+    $Reply += $Reading.Result
+  } while ($Reading.Result -ne '//end')
+  $Reply -join "`n"
+}
+
+function Test-OneList {
+  Say 'One list: an SSH session and an elevated task of the same administrator, two logons'
+  Set-DefaultShell ''
+  Remove-Engine $Admin
+  $Folder = "C:\Users\$Admin\AppData\Local\drover-engine"
+  New-Folder $Folder
+  Copy-Item -LiteralPath $Engine -Destination (Join-Path $Folder 'drover-engine.exe')
+  $Above = Join-Path $Folder 'sessions-high.tabs'
+  [IO.File]::WriteAllText($Above, "drover-tabs 1 0`ndrv_above_bash_1`t`t`tC:\Windows`t`t`n")
+
+  $script:Notes = Join-Path $Root 'one-list'
+  New-Folder $Notes
+  Invoke-Tool icacls.exe $Notes /grant "${Admin}:(OI)(CI)M"
+
+  $ClientFolder = Join-Path $Root 'phone'
+  New-Folder $ClientFolder
+  $script:PhoneKey = Join-Path $ClientFolder 'id_ed25519'
+  New-HostKey $Keygen $PhoneKey
+  Invoke-Tool icacls.exe $PhoneKey /inheritance:r /grant:r "${env:USERNAME}:F"
+  Copy-Item -LiteralPath "$PhoneKey.pub" -Destination (Join-Path $Root "keys\$Admin") -Force
+
+  $script:Run = 'AppData\Local\drover-engine\drover-engine.exe'
+  $Level = Invoke-Phone 'whoami /groups'
+  Expect 'the SSH session is elevated' ($Level -like '*S-1-16-12288*') $Level
+
+  Start-AtThePc 'first' @"
+Note 'level' "`$(whoami /groups)"
+Run 'created' @('new', 'drv_desk_bash_1')
+for (`$Try = 0; `$Try -lt 600 -and -not (Test-Path -LiteralPath '$Notes\go'); `$Try++) { Start-Sleep -Milliseconds 500 }
+Run 'listed' @('list')
+"@
+  $Level = Wait-Note 'level'
+  Expect 'the task is elevated' ($Level -like '*S-1-16-12288*') $Level
+  $Created = Wait-Note 'created'
+  Expect 'a tab is created at the PC' ($Created -match '^0') $Created
+  Expect 'its engine runs at the medium level' ((Get-EnginePipes 'medium').Count -eq 1) "$(Get-EnginePipes 'medium')"
+  Expect 'no engine runs at the high level' ((Get-EnginePipes 'high').Count -eq 0) "$(Get-EnginePipes 'high')"
+
+  $Listed = Invoke-Phone "$script:Run list"
+  Expect 'the tab of the PC is listed over SSH' ($Listed -like '*//|drv_desk_bash_1|*') $Listed
+  Expect 'the tab of the elevated list was taken in' ($Listed -like '*//|drv_above_bash_1|*') $Listed
+  Expect 'the elevated list is gone' (-not (Test-Path -LiteralPath $Above)) 'still there'
+
+  $Used = Invoke-Test $script:PhonePort $Admin 'drv_desk_bash_1'
+  Expect 'the tab of the PC is used over SSH and has no administrator level' ($Used -eq 0) "the client of Drover ended with $Used, what it saw is above"
+
+  $Made = Invoke-Phone "$script:Run new drv_phone_bash_1"
+  Expect 'a tab is created over SSH' ($Made -match '^0') $Made
+  Set-Content -LiteralPath (Join-Path $Notes 'go') -Value 'go'
+  $Seen = Wait-Note 'listed'
+  Expect 'the tab of the phone is listed at the PC' ($Seen -like '*//|drv_phone_bash_1|*') $Seen
+
+  $Stopped = Invoke-Phone "$script:Run stop"
+  Expect 'the engine started at the PC is stopped over SSH' ($Stopped -match '^0') $Stopped
+  Wait-NoEngine 'medium'
+  $Made = Invoke-Phone "$script:Run new drv_phone_bash_2"
+  Expect 'an engine is started over SSH' ($Made -match '^0') $Made
+  Expect 'it runs at the medium level' ((Get-EnginePipes 'medium').Count -eq 1) "$(Get-EnginePipes 'medium')"
+
+  Start-AtThePc 'second' @"
+Run 'found' @('list')
+Run 'added' @('new', 'drv_desk_bash_2')
+"@
+  $Seen = Wait-Note 'found'
+  Expect 'the tab of an engine started over SSH is listed at the PC' ($Seen -like '*//|drv_phone_bash_2|*') $Seen
+  $Added = Wait-Note 'added'
+  Expect 'the PC creates a tab in that engine' ($Added -match '^0') $Added
+  $Listed = Invoke-Phone "$script:Run list"
+  Expect 'both tabs are listed over SSH' ($Listed -like '*//|drv_phone_bash_2|*' -and $Listed -like '*//|drv_desk_bash_2|*') $Listed
+  $Stopped = Invoke-Phone "$script:Run stop"
+  Expect 'the engine is stopped' ($Stopped -match '^0') $Stopped
+}
+
+function Test-ElevatedEngine {
+  Say 'What an elevated engine still does, and refuses, on an account with two levels'
+  Wait-NoEngine 'medium'
+  $Served = Invoke-Phone "$script:Run serve 2"
+  Expect 'an elevated engine is refused as a daemon' ($Served -match '^1' -and $Served -like '*not_lowered*') $Served
+  Expect 'it opened no pipe' ((Get-EnginePipes 'high').Count -eq 0) "$(Get-EnginePipes 'high')"
+
+  $Filed = Invoke-Phone "$script:Run new drv_file_bash_1 > drover-refused.txt"
+  Expect 'an answer meant for a file is refused' ($Filed -match '^1' -and $Filed -like '*not_lowered*') $Filed
+  $Listed = Invoke-Phone "$script:Run list"
+  Expect 'and nothing was done for it' ($Listed -match '^0' -and $Listed -notlike '*drv_file_bash_1*') $Listed
+  $Stopped = Invoke-Phone "$script:Run stop"
+  Expect 'the engine is stopped before the elevated one' ($Stopped -match '^0') $Stopped
+  Wait-NoEngine 'medium'
+
+  Set-ItemProperty -Path $UacKey -Name EnableLUA -Value 0 -Type DWord
+  $Made = Invoke-Phone "$script:Run new drv_old_bash_1"
+  Set-ItemProperty -Path $UacKey -Name EnableLUA -Value 1 -Type DWord
+  Expect 'an engine runs elevated, as an earlier version left it' ($Made -match '^0' -and (Get-EnginePipes 'high').Count -eq 1) "$Made $(Get-EnginePipes 'high')"
+
+  $Conversation = Open-Conversation
+  $Said = Send-ToEngine $Conversation 'list'
+  Expect 'the elevated engine that runs is still listed' ($Said -like '*//|drv_old_bash_1|*') $Said
+  Expect 'no second engine is started beside it' ((Get-EnginePipes 'medium').Count -eq 0) "$(Get-EnginePipes 'medium')"
+  $Said = Send-ToEngine $Conversation "hooks`tstatus`t"
+  Expect 'no hook is read or written by an elevated conversation' ($Said -like 'no not_lowered*') $Said
+  $Stopped = Invoke-Phone "$script:Run stop"
+  Expect 'the elevated engine is stopped' ($Stopped -match '^0') $Stopped
+  Wait-NoEngine 'high'
+  $Said = Send-ToEngine $Conversation 'list'
+  Expect 'a conversation left elevated does not list nothing' ($Said -like 'no not_lowered*') $Said
+  $Ended = $Conversation.WaitForExit(30000)
+  if (-not $Ended) { $Conversation.Kill() }
+  Expect 'and it ends' $Ended 'still running'
+  $Listed = Invoke-Phone "$script:Run list"
+  Expect 'the next one is lowered and answers' ($Listed -match '^0') $Listed
 }
 
 try {
@@ -242,6 +470,10 @@ try {
   Write-Host "Windows PowerShell $($PSVersionTable.PSVersion)"
   $Protection = Get-MpComputerStatus -ErrorAction SilentlyContinue
   if ($Protection) { Write-Host "Defender real-time protection: $($Protection.RealTimeProtectionEnabled), behaviour monitoring: $($Protection.BehaviorMonitorEnabled), script scanning: $($Protection.AMServiceEnabled)" } else { Write-Host 'Defender status: not readable' }
+
+  $Typing = [Console]::InputEncoding
+  Write-Host "Console input code page $($Typing.CodePage), $($Typing.GetPreamble().Length) bytes written before what this script types into a program"
+  if ($Typing.GetPreamble().Length -gt 0) { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false }
 
   Say 'Folders'
   New-Folder $Root
@@ -347,24 +579,30 @@ try {
   foreach ($Round in 1..$Rounds) {
     foreach ($Server in $Servers) {
       foreach ($Shell in $Shells) {
-        Set-DefaultShell $Shell.Path
         foreach ($User in $Users) {
-          Say "Round $Round, $Client client, sshd $($Server.Label), default shell $($Shell.Label), $($User.Kind)"
-          Remove-Engine $User.Name
-          $Started = Get-Date
-          $Exit = Invoke-Test $Server.Port $User.Name
-          $Seconds = [int]((Get-Date) - $Started).TotalSeconds
-          Start-Sleep -Milliseconds 500
-        $Copies = @(Get-Event -SourceIdentifier DroverScp -ErrorAction SilentlyContinue)
-        $Copies | Remove-Event
-        $Outcome = if ($Exit -eq 0) { 'passed' } else { $Failures++; "FAILED ($Exit)" }
-          if ($Exit -ne 0) { Show-WhatWasSeen; Show-ServerLog }
-          Remove-Item -LiteralPath $WatchLog -Force -ErrorAction SilentlyContinue
-          Write-Host "$Outcome in $Seconds s"
-          $Results += "| $Round | $Client | $($Server.Label) | $($Shell.Label) | $($User.Kind) | $Outcome | $Seconds s | $($Copies.Count) |"
+          Invoke-Case $Round $Server $Shell $User $User.Kind
         }
       }
     }
+  }
+
+  Say 'Windows told to separate two levels, as on a PC: from here an elevated engine steps down'
+  $UacBefore = (Get-ItemProperty -Path $UacKey -Name EnableLUA).EnableLUA
+  Write-Host "EnableLUA of this runner: $UacBefore"
+  Set-ItemProperty -Path $UacKey -Name EnableLUA -Value 1 -Type DWord
+  $UacChanged = $true
+  $Administrator = $Users[0]
+  $Admin = $Administrator.Name
+  foreach ($Server in $Servers) {
+    foreach ($Shell in $Shells) {
+      Invoke-Case 'two levels' $Server $Shell $Administrator 'administrator, two levels'
+    }
+  }
+  if ($Engine -ne '') {
+    $script:Ssh = Join-Path (Split-Path $PinnedDaemon) 'ssh.exe'
+    $script:PhonePort = $Servers[-1].Port
+    Test-OneList
+    Test-ElevatedEngine
   }
   if ($Failures -eq 0) { $Code = 0 }
 } finally {
@@ -376,6 +614,8 @@ try {
     if ($env:GITHUB_STEP_SUMMARY) { $Table + '' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
   }
   Say 'Cleaning'
+  if ($UacChanged) { Set-ItemProperty -Path $UacKey -Name EnableLUA -Value $UacBefore -Type DWord }
+  foreach ($Task in $TaskNames) { Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue }
   Unregister-Event -SourceIdentifier DroverScp -ErrorAction SilentlyContinue
   if ($Watch) { Stop-Job $Watch -ErrorAction SilentlyContinue; Remove-Job $Watch -Force -ErrorAction SilentlyContinue }
   Set-DefaultShell ''

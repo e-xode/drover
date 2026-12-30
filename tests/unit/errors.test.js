@@ -13,7 +13,7 @@ const STOPS = [
   'engine_version'
 ]
 
-const RETRIES = ['unreachable', 'ssh', 'io', 'engine_unreachable', 'engine_lost', 'engine_required', 'remote_command', 'unknown']
+const RETRIES = ['unreachable', 'ssh', 'io', 'engine_unreachable', 'engine_lost', 'engine_required', 'engine_not_lowered', 'remote_command', 'unknown']
 
 describe('errors', () => {
   it('stops a pane from reconnecting on what another attempt cannot change', () => {
@@ -39,6 +39,10 @@ describe('errors', () => {
       expect(stopsTab({ code }, { engine: false }), code).toBe(true)
     }
     expect(stopsTab(null, { engine: false })).toBe(false)
+  })
+
+  it('keeps the code of an engine that could not give up its rights', () => {
+    expect(normalizeError({ code: 'engine_not_lowered' }).code).toBe('engine_not_lowered')
   })
 
   it('knows every code that stops a pane', () => {

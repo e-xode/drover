@@ -74,10 +74,14 @@ fn rules(identity: &Identity) -> String {
     )
 }
 
-struct Descriptor(PSECURITY_DESCRIPTOR);
+pub(crate) struct Descriptor(PSECURITY_DESCRIPTOR);
 
 impl Descriptor {
-    fn written(rules: &str) -> io::Result<Self> {
+    pub(crate) fn pointer(&self) -> PSECURITY_DESCRIPTOR {
+        self.0
+    }
+
+    pub(crate) fn written(rules: &str) -> io::Result<Self> {
         let text = wide(rules)?;
         let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
         let converted = unsafe {

@@ -85,6 +85,8 @@ pub enum CoreError {
     EngineLost,
     #[error("the session engine cannot outlive the program that starts it on this machine")]
     EngineConfined,
+    #[error("the session engine could not give up its administrator rights")]
+    EngineNotLowered,
     #[error("this device has no speech service")]
     DictationUnavailable,
     #[error("the speech service did not answer")]
@@ -145,6 +147,7 @@ impl CoreError {
             CoreError::EngineRequired => "engine_required",
             CoreError::EngineLost => "engine_lost",
             CoreError::EngineConfined => "engine_confined",
+            CoreError::EngineNotLowered => "engine_not_lowered",
             CoreError::DictationUnavailable => "dictation_unavailable",
             CoreError::DictationFailed => "dictation_failed",
             CoreError::DictationNothing => "dictation_nothing",

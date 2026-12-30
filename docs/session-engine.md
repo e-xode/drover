@@ -222,6 +222,48 @@ request waits half a second at most for the window's answer.
 | `engine_cli::CONVERSING` | this computer, on Linux |
 | `engine_cli::REPORTING` | the update offered with the hooks (`engine_update`) |
 
+### An elevated engine on Windows
+
+On an account where Windows separates two levels (`Identity::steps_down`: the process is at the
+high level, `EnableLUA` is not 0 and the account is not the built-in Administrator), an engine
+command of a client (`ask`, `attach`, `serve`, `hooks` and the direct requests; not `version`,
+`report` or the daemon) is not carried out by the elevated process. `drover_winsys::run_lowered`
+starts the same program with the same command line, waits, and ends with its exit status. The
+child ends with it, through a job that a daemon can leave; where the elevated process is itself in
+a job nothing leaves, no job is added and no daemon starts, as before:
+
+- the token is a restricted copy of the elevated one (`LUA_TOKEN` and no privilege but the one
+  every process has), at the medium level, owned by the user, whose new objects the user and the
+  system alone may open. That is what lets a program of another logon of the same user identify the
+  daemon it starts. It is checked before the child runs: medium level, Administrators for denial
+  only;
+- the child gets no console and three handles. A standard stream reaches it only when it is a
+  pipe; a console never does, and a request whose answer would go to a console or a file is
+  refused. The elevated process reads nothing from the child but its exit status;
+- where any of this fails, the request is refused (`not_lowered`) and nothing is carried out at the
+  high level. An elevated process starts no daemon, and a daemon refuses to start elevated.
+
+The trust rules between a client, the pipe and the daemon are unchanged. The child stays in the
+logon of the elevated process, so this is not the separation Windows makes between two logons.
+
+While an engine started elevated by an earlier version still runs, elevated clients keep using it,
+so that its sessions do not vanish; it ends with its last tab or with the PC. Hooks are the
+exception: a direct `hooks` command is lowered all the same, and `hooks` asked in an elevated
+`ask` conversation is refused (`not_lowered`). Once that engine has ended, an elevated
+conversation that was using it answers `not_lowered` rather than an empty list and ends after a
+listing; the desktop application then starts another one, which steps down, and sends again only
+what reads (`version`, `list`, `hooks status`): the two engines have their own tabs, and a change
+meant for one must not reach a tab of the same name in the other. For the same reason the listing
+made at a click, before a session or a tab is created, renamed, moved or deleted, is not sent
+again: the refusal reaches the user. Over SSH every request starts
+its own conversation, so nothing tells a change made from a list of the ended engine apart: until
+the PC is restarted, it reaches the tab of that name in the medium one. A daemon at the
+medium level that starts while no such engine holds the elevated pipe takes the elevated list
+into its own (`kept::absorb`): entries go through the same validators, one already there is
+skipped, one whose name is taken gets the next free number, the medium list is written before the
+elevated one is removed, and a list that cannot be read or would not fit is left as it is. A
+listing that starts no daemon reads both.
+
 ### The list of tabs
 
 `crates/drover-engine/src/kept.rs` is the file: a header `drover-tabs 1 <starts>` and one

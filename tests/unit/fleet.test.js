@@ -119,6 +119,16 @@ describe('fleet store', () => {
     expect(state.windows.m1).toBe(false)
   })
 
+  it('offers to update an older engine on a Windows machine until it is installed', async () => {
+    const { state, actions } = setup('?windows&outdated')
+    await actions.start()
+    await actions.refreshSessions('m5')
+    expect(state.windows.m5).toBe(true)
+    expect(state.status.m5.outdated).toBe(true)
+    await actions.installEngine('m5')
+    expect(state.status.m5.outdated).toBe(false)
+  })
+
   it('tells a Windows server from what it announces, and assumes nothing when it does not answer', async () => {
     const { actions } = setup()
     expect(await actions.announcesWindows('windows.example.test', 22)).toBe(true)
@@ -487,6 +497,19 @@ describe('fleet store', () => {
     await expect(actions.deleteSession('m1', 'api')).rejects.toMatchObject({ code: 'engine_unreachable' })
     expect(state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
     expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
+  })
+
+  it('lists the machine again when a tab could not be closed or renamed', async () => {
+    const { actions, api } = setup()
+    await actions.start()
+    const refuse = () => Promise.reject({ code: 'engine_not_lowered' })
+    api.tabKill = refuse
+    api.tabRename = refuse
+    const listed = counted(api, 'sessionsList')
+    await expect(actions.killTab('m1', 'drv_api_bash_2')).rejects.toMatchObject({ code: 'engine_not_lowered' })
+    expect(listed).toEqual([['m1']])
+    await expect(actions.renameTab('m1', 'drv_api_claude_1', 'Deploy')).rejects.toMatchObject({ code: 'engine_not_lowered' })
+    expect(listed).toEqual([['m1'], ['m1']])
   })
 
   it('creates a session at once, selects its tab and clears the selection when it ends', async () => {

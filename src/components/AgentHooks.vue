@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
-import { actions } from '../stores/fleet'
+import { actions, fleet } from '../stores/fleet'
 
 const props = defineProps({
   machineId: { type: String, required: true }
@@ -55,6 +55,7 @@ async function update() {
     <p v-else-if="listed?.engine === 'absent'" class="muted">{{ t('hooks.engineAbsent') }}</p>
     <template v-else-if="listed?.engine === 'outdated'">
       <p class="muted">{{ t('hooks.engineOutdated') }}</p>
+      <p v-if="fleet.windows[machineId]" class="muted">{{ t('machines.engineUpdateWindows') }}</p>
       <button class="button" type="button" :disabled="busy" @click="update">
         {{ busy ? t('machines.engineUpdating') : t('machines.engineUpdate') }}
       </button>
