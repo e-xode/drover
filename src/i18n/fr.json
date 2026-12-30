@@ -300,7 +300,15 @@
     "stop": "Arrêter la dictée",
     "send": "Envoyer",
     "unsent": "Pas envoyé : l’état de l’agent n’a pas pu être lu. Réessayez.",
-    "kept": "Dictée gardée : elle ira dans le terminal dès que l’onglet pourra la recevoir."
+    "discard": "Abandonner la dictée",
+    "kept": {
+      "waiting": "Dictée gardée : l’agent attend votre réponse.",
+      "unread": "Dictée gardée : l’état de l’agent n’a pas pu être lu.",
+      "terminal": "Dictée gardée : le terminal n’est pas encore rattaché.",
+      "prompt": "Dictée gardée : l’invite de l’agent n’est pas à l’écran.",
+      "screen": "Dictée gardée : le terminal montre un programme en plein écran ou son historique.",
+      "agent": "Dictée gardée : elle était pour un agent qui n’est plus dans cet onglet."
+    }
   },
   "fullscreen": {
     "enter": "Plein écran (F11)",

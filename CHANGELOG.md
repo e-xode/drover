@@ -14,9 +14,13 @@ All notable changes to Drover are documented here. The format follows
   same on every tab and keeps its height: the button that opens the keys is at its left, the mic and
   the arrow at its right, drawn larger. The answers to an agent's question show in it, and nothing is
   drawn over the agent's prompt any more. The terminal is 3 to 4 rows shorter. The mic stays there
-  over a menu of an agent or a history scrolled back, but nothing dictated is pasted there: in a tab
-  of Claude Code or OpenCode whose prompt is not on screen, the text is kept, with a notice, and goes
-  in once the prompt is back. The arrow shows only when the prompt is on screen.
+  over a menu, a full-screen program or a history scrolled back, but nothing dictated is pasted
+  there: the text is kept and goes in once the prompt of Claude Code or OpenCode is back or, in any
+  other tab, once the full-screen program or the history is left. In a tab kept by tmux that is not
+  an agent's, a full-screen program cannot be told from the shell, as before. A text dictated for
+  Claude Code or OpenCode never goes into anything else: if the agent leaves the tab, it stays kept,
+  until it is closed or other words are dictated there. The notice of a kept text now says why it
+  waits, and closing it drops the text. The arrow shows only when the prompt is on screen.
 - **Tabs on a phone: the ones out of sight show.** The close button is on the open tab only, a side
   of the tab bar that holds more tabs fades, and the number of tabs at the right opens their list,
   with the state of each, its close button and a new tab. An amber dot on the number says that a tab

@@ -584,10 +584,12 @@ or `!`) row between two rules, whichever its renderer, and OpenCode, the block o
 of the terminal; no timer runs. A menu, a permission question, a full-screen program or a history
 scrolled back has no prompt, and so no arrow.
 
-Nothing dictated is pasted there either: before a paste into a tab of Claude Code or OpenCode, the
-screen is read once (`createPasteGate`), and without the prompt the text is kept like one for a tab
-that waits. Only while a text is kept that way is the screen read again, after each batch of output
-or drawing, until the prompt is back. A shell tab or another agent takes the text on any screen.
+Nothing dictated is pasted there either: before a paste the screen is read once (`createPasteGate`).
+A tab of Claude Code or OpenCode takes the text only where its prompt is; a shell tab or another
+agent refuses it over a history scrolled back and, for a tab of the engine, over a full-screen
+program (`tmux` always draws one, so its tabs are not told apart there); no tab takes it before it
+has drawn anything. A refused text is kept like one for a tab that waits, and only while one is kept
+is the screen read again, after each batch of output or drawing.
 
 `src/shared/press.js` makes the mic and the arrow act when the finger lifts over them, and cancels
 the touch events, so that the browser makes no click, long press or keyboard out of them; a click
@@ -624,8 +626,11 @@ tabs, a dialog, the settings: `src/shared/overlays.js`) stop the recording; the 
 tab cancel it. The
 text is pasted once, when the recording is over, into the terminal of the tab where the mic was
 tapped, never followed by Enter: only the arrow or the keyboard sends it. While that tab waits for
-an answer (its states are read again just before), its terminal is not attached or the prompt of its
-agent is not on screen, the text is kept in memory and pasted afterwards. A speech service that heard nothing is an error of its own; one
+an answer (its states are read again just before), its terminal is not attached or its screen
+refuses it, the text is kept in memory and pasted afterwards. A text dictated for Claude Code or
+OpenCode is marked with that agent (`src/shared/prompt.js`) and is never pasted while the tab runs
+anything else; words dictated afterwards for what the tab runs then replace it. `KeptNotice.vue` says
+why a text waits, and closing it drops the text. A speech service that heard nothing is an error of its own; one
 that closes within a second without a result is reported as not answering, since nobody closes it
 that fast.
 

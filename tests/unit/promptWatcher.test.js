@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { claudeBox, createPasteGate, createPromptWatcher, opencodeBox, promptOnScreen } from '../../src/panes/promptWatcher'
+import { claudeBox, createPasteGate, createPromptWatcher, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
 
 const COLS = 46
 const RULE = '─'.repeat(COLS)
@@ -218,34 +218,47 @@ function dialogTerminal(screen) {
 const MENU = [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No']
 
 describe('where dictated text may be pasted', () => {
+  const block = (screen, kind, { engine = true, drawn = true, alternate = false, scrolled = false } = {}) => {
+    const fake = dialogTerminal(screen)
+    fake.buffer.type = alternate ? 'alternate' : 'normal'
+    if (scrolled) {
+      fake.buffer.baseY = 4
+      fake.buffer.viewportY = 2
+    }
+    return pasteBlock(fake.terminal, { kind, engine, drawn })
+  }
+
   it('is the prompt of the agent, not a menu, a full-screen program nor a history scrolled back', () => {
-    for (const [screen, kind] of [
-      [claude('❯ '), 'claude'],
-      [OPENCODE_HOME, 'opencode']
-    ]) {
-      expect(promptOnScreen(dialogTerminal(screen).terminal, kind)).toBe(true)
-    }
+    expect(block(claude('❯ '), 'claude')).toBe('')
+    expect(block(OPENCODE_HOME, 'opencode', { alternate: true })).toBe('')
     for (const kind of ['claude', 'opencode']) {
-      expect(promptOnScreen(dialogTerminal(MENU).terminal, kind)).toBe(false)
-      expect(promptOnScreen(dialogTerminal(['~', '~', '-- INSERT --']).terminal, kind)).toBe(false)
+      expect(block(MENU, kind)).toBe('prompt')
+      expect(block(['~', '~', '-- INSERT --'], kind)).toBe('prompt')
     }
-    const scrolled = dialogTerminal(claude('❯ '))
-    scrolled.buffer.baseY = 4
-    scrolled.buffer.viewportY = 2
-    expect(promptOnScreen(scrolled.terminal, 'claude')).toBe(false)
+    expect(block(claude('❯ '), 'claude', { scrolled: true })).toBe('prompt')
   })
 
-  it('is any screen of a shell or of another agent, as before', () => {
+  it('is not, in a shell or another agent, a full-screen program of an engine tab nor a history scrolled back', () => {
     for (const kind of ['bash', 'codex']) {
-      expect(promptOnScreen(dialogTerminal(MENU).terminal, kind)).toBe(true)
+      expect(block(MENU, kind)).toBe('')
+      expect(block(['~', '~'], kind, { alternate: true })).toBe('screen')
+      expect(block(['$ '], kind, { scrolled: true })).toBe('screen')
     }
+  })
+
+  it('is any screen but a scrolled one where tmux keeps the tab, as before', () => {
+    expect(block(['$ '], 'bash', { engine: false, alternate: true })).toBe('')
+  })
+
+  it('is nowhere while the tab has drawn nothing yet', () => {
+    expect(block([''], 'bash', { drawn: false })).toBe('terminal')
   })
 
   function gated(screen, kind = 'claude') {
     const fake = dialogTerminal(screen)
     const said = []
-    const tab = { kind }
-    const gate = createPasteGate(fake.terminal, { kind: () => tab.kind, awaits: (value) => said.push(value) })
+    const tab = { kind, engine: true, drawn: true }
+    const gate = createPasteGate(fake.terminal, { screen: () => tab, blocked: (reason) => said.push(reason) })
     return { ...fake, gate, said, tab }
   }
 
@@ -265,29 +278,41 @@ describe('where dictated text may be pasted', () => {
     const { gate, said, parsed, write, read } = gated(screen)
     expect(gate.lets()).toBe(false)
     write()
-    expect(said).toEqual([true])
+    expect(said).toEqual(['prompt', 'prompt'])
     screen.splice(0, screen.length, ...claude('❯ '))
     write()
-    expect(said).toEqual([true, false])
+    expect(said.at(-1)).toBe('')
     expect(parsed).toHaveLength(0)
     const once = read.length
     write()
     expect(read).toHaveLength(once)
   })
 
-  it('lets the text go to the shell the agent left the tab to', () => {
-    const { gate, said, tab } = gated([...MENU])
+  it('opens for a shell once its full-screen program is left', () => {
+    const { gate, said, parsed, buffer, write } = gated(['~', '~'], 'bash')
+    buffer.type = 'alternate'
+    expect(gate.lets()).toBe(false)
+    buffer.type = 'normal'
+    write()
+    expect(said).toEqual(['screen', ''])
+    expect(parsed).toHaveLength(0)
+  })
+
+  it('stops looking once the text is dropped', () => {
+    const { gate, parsed, read, write } = gated([...MENU])
     gate.lets()
-    tab.kind = 'bash'
-    gate.look()
-    expect(said).toEqual([true, false])
+    gate.release()
+    expect(parsed).toHaveLength(0)
+    const once = read.length
+    write()
+    expect(read).toHaveLength(once)
   })
 
   it('is asked by the terminal pane before it pastes, and told to the dictation', () => {
     const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     expect(pane).toMatch(/function insert\(text\) \{\s*if \(disposed \|\| !isAttached\(\) \|\| !pasteGate\.lets\(\)\) \{\s*return false/)
-    expect(pane).toMatch(/kind: \(\) => props\.tab\.kind, awaits: \(value\) => \(awaitsPrompt\.value = value\)/)
-    expect(pane).toMatch(/insert,\s*awaitsPrompt,/)
+    expect(pane).toMatch(/screen: \(\) => \(\{ kind: props\.tab\.kind, engine: props\.tab\.engine, drawn: received\.value \}\)/)
+    expect(pane).toMatch(/insert,\s*pasteBlocked,\s*releasePaste:/)
   })
 })
 

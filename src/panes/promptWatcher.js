@@ -53,30 +53,40 @@ function scrolledBack(buffer) {
   return buffer.viewportY !== buffer.baseY
 }
 
-export function promptOnScreen(terminal, kind) {
-  const matcher = BOXES[kind]
-  if (!matcher) {
-    return true
-  }
+function screenRows(terminal) {
   const buffer = terminal.buffer.active
-  if (scrolledBack(buffer)) {
-    return false
-  }
-  const rows = Array.from({ length: terminal.rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? '')
-  return Boolean(matcher(rows, terminal.cols))
+  return Array.from({ length: terminal.rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? '')
 }
 
-export function createPasteGate(terminal, { kind, awaits }) {
+export function pasteBlock(terminal, { kind, engine, drawn }) {
+  if (!drawn) {
+    return 'terminal'
+  }
+  const matcher = BOXES[kind]
+  const buffer = terminal.buffer.active
+  if (matcher) {
+    return !scrolledBack(buffer) && matcher(screenRows(terminal), terminal.cols) ? '' : 'prompt'
+  }
+  return scrolledBack(buffer) || (engine && buffer.type === 'alternate') ? 'screen' : ''
+}
+
+export function createPasteGate(terminal, { screen, blocked }) {
   let watching = []
 
   function open() {
     watching.forEach((listener) => listener.dispose())
     watching = []
-    awaits(false)
+    blocked('')
   }
 
   function look() {
-    if (watching.length && promptOnScreen(terminal, kind())) {
+    if (!watching.length) {
+      return
+    }
+    const reason = pasteBlock(terminal, screen())
+    if (reason) {
+      blocked(reason)
+    } else {
       open()
     }
   }
@@ -84,17 +94,18 @@ export function createPasteGate(terminal, { kind, awaits }) {
   return {
     look,
     lets() {
-      if (promptOnScreen(terminal, kind())) {
+      const reason = pasteBlock(terminal, screen())
+      if (!reason) {
         open()
         return true
       }
       if (!watching.length) {
         watching = [terminal.onRender(look), terminal.onWriteParsed(look)]
-        awaits(true)
       }
+      blocked(reason)
       return false
     },
-    dispose: open
+    release: open
   }
 }
 

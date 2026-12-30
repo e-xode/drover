@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { errorKey } from './errors'
-import { draftOf, keepDraft, typedText, withSpoken } from './prompt'
+import { dictatedFor, draftOf, keepDraft, spokenText, strayed, typedText, withSpoken } from './prompt'
+import { offersSend } from './promptControl'
 
 export const CLOSED_AT_ONCE_MS = 1000
 
@@ -17,7 +18,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
   function takes(tab) {
     const stale = Boolean(tab.state) && status()?.state !== 'ok'
     const pane = panes()[tab.tmuxName]
-    return Boolean(pane?.attached) && !pane.awaitsPrompt && tab.state?.name !== 'waiting' && !stale
+    return Boolean(pane?.attached) && !pane.pasteBlocked && tab.state?.name !== 'waiting' && !stale && !strayed(idOf(tab.tmuxName), tab.kind)
   }
 
   const ready = computed(() =>
@@ -26,10 +27,33 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
       .map((tab) => tab.tmuxName)
   )
 
-  function keeps(tmuxName) {
-    const tab = tabs().find((item) => item.tmuxName === tmuxName)
+  const tabNamed = (tmuxName) => tabs().find((item) => item.tmuxName === tmuxName)
+
+  function reasonOf(tab, id) {
+    if (strayed(id, tab.kind)) {
+      return 'agent'
+    }
+    if (tab.state?.name === 'waiting') {
+      return 'waiting'
+    }
+    if (takes(tab)) {
+      return unread.has(id) ? 'unread' : ''
+    }
+    const pane = panes()[tab.tmuxName]
+    return pane?.attached ? pane.pasteBlocked || 'unread' : 'terminal'
+  }
+
+  function keptFor(tmuxName) {
+    const tab = tabNamed(tmuxName)
     const id = idOf(tmuxName)
-    return Boolean(tab && draftOf(id)) && (!takes(tab) || unread.has(id))
+    return tab && draftOf(id) ? reasonOf(tab, id) : ''
+  }
+
+  function discard(tmuxName) {
+    const id = idOf(tmuxName)
+    keepDraft(id, '')
+    unread.delete(id)
+    panes()[tmuxName]?.releasePaste?.()
   }
 
   function delivers(tmuxName) {
@@ -50,7 +74,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     const text = typedText(draftOf(id))
     if (held === 'unread' && reported) {
       unread.add(id)
-    } else if (held !== 'waiting' && text && pane?.insert?.(text)) {
+    } else if (held !== 'waiting' && text && !strayed(id, tabNamed(tmuxName)?.kind) && pane?.insert?.(text)) {
       keepDraft(id, '')
     }
   }
@@ -87,6 +111,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
       return
     }
     const id = idOf(tmuxName)
+    const kind = tabNamed(tmuxName)?.kind
     target = { tmuxName, id, scope: scope() }
     panes()[tmuxName]?.hush?.()
     phase.value = 'starting'
@@ -106,7 +131,13 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
       if (heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS) {
         report('errors.dictation_failed')
       }
+      if (spokenText(heard) && strayed(id, kind)) {
+        keepDraft(id, '')
+      }
       keepDraft(id, withSpoken(draftOf(id), heard))
+      if (offersSend(kind)) {
+        dictatedFor(id, kind)
+      }
     } catch (err) {
       console.error(err)
       report(errorKey(err))
@@ -138,5 +169,5 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     }
   )
 
-  return { listening, recording, ending, listen, stop, cancel, keeps, delivers }
+  return { listening, recording, ending, listen, stop, cancel, keptFor, discard, delivers }
 }

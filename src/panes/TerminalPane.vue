@@ -65,7 +65,7 @@ const statusError = ref('')
 const offered = ref(null)
 const received = ref(false)
 const prompted = ref(false)
-const awaitsPrompt = ref(false)
+const pasteBlocked = ref('')
 const sendControl = createSendControl({
   kind: () => props.tab.kind,
   attached: () => state.value === 'attached',
@@ -566,7 +566,10 @@ onMounted(() => {
   touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
   links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
   composition = createComposition(terminal, { coarse, intercept: takeControl })
-  pasteGate = createPasteGate(terminal, { kind: () => props.tab.kind, awaits: (value) => (awaitsPrompt.value = value) })
+  pasteGate = createPasteGate(terminal, {
+    screen: () => ({ kind: props.tab.kind, engine: props.tab.engine, drawn: received.value }),
+    blocked: (reason) => (pasteBlocked.value = reason)
+  })
   if (coarse && dictates) {
     promptWatcher = watchPrompt()
   }
@@ -617,13 +620,10 @@ watch(
   }
 )
 
-watch(
-  () => props.tab.kind,
-  () => {
-    promptWatcher?.refresh()
-    pasteGate?.look()
-  }
-)
+watch([() => props.tab.kind, () => props.tab.engine], () => {
+  promptWatcher?.refresh()
+  pasteGate?.look()
+})
 
 watch(asked, boundAsked)
 
@@ -695,7 +695,7 @@ onBeforeUnmount(() => {
   gpu?.release()
   composition?.dispose()
   promptWatcher?.dispose()
-  pasteGate?.dispose()
+  pasteGate?.release()
   links?.dispose()
   touchScroll?.dispose()
   terminal?.dispose()
@@ -722,7 +722,8 @@ defineExpose({
     ctrlArmed.value = false
   },
   insert,
-  awaitsPrompt,
+  pasteBlocked,
+  releasePaste: () => pasteGate?.release(),
   submit: sendControl.submit,
   sendable: computed(() => sendControl.sendable.value && prompted.value),
   offering: sendControl.pending,

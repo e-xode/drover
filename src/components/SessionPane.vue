@@ -28,6 +28,7 @@ import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import ControlBar from './ControlBar.vue'
 import InlineRename from './InlineRename.vue'
+import KeptNotice from './KeptNotice.vue'
 import KeyBar from './KeyBar.vue'
 import SessionNotice from './SessionNotice.vue'
 import StateMark from './StateMark.vue'
@@ -220,7 +221,8 @@ const {
   listen,
   stop: stopDictation,
   cancel: cancelDictation,
-  keeps,
+  keptFor,
+  discard,
   delivers
 } = useDictation({
   dictate: (events) => backend.dictate(spokenLanguage(fleet.dictationLanguage, fleet.settings.language), events),
@@ -252,7 +254,7 @@ const { sending, submit } = useSend({
 const sendable = computed(() => Boolean(activePane.value?.sendable))
 const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
 const frozen = computed(() => asks.value || paneCovered.value || !activePane.value?.ready)
-const kept = computed(() => keeps(props.activeTab))
+const keptReason = computed(() => keptFor(props.activeTab))
 
 const listed = ref(false)
 const listShown = () => listed.value && props.visible
@@ -394,7 +396,7 @@ async function stop(tab) {
       <SessionNotice v-if="visible" line />
 
       <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
-      <p v-if="kept" class="session-pane__notice muted" role="status">{{ t('prompt.kept') }}</p>
+      <KeptNotice v-if="keptReason" :key="activeTab" class="session-pane__notice" :reason="keptReason" @discard="discard(activeTab)" />
 
       <div class="session-pane__body">
         <div v-for="tab in opened" v-show="tab.tmuxName === activeTab" :key="tab.tmuxName" class="session-pane__view" role="tabpanel">

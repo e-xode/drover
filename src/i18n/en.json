@@ -300,7 +300,15 @@
     "stop": "Stop dictating",
     "send": "Send",
     "unsent": "Not sent: the state of the agent could not be read. Try again.",
-    "kept": "Dictation kept: it goes into the terminal as soon as the tab can take it."
+    "discard": "Discard the dictation",
+    "kept": {
+      "waiting": "Dictation kept: the agent waits for your answer.",
+      "unread": "Dictation kept: the state of the agent could not be read.",
+      "terminal": "Dictation kept: the terminal is not attached yet.",
+      "prompt": "Dictation kept: the agent’s prompt is not on screen.",
+      "screen": "Dictation kept: the terminal shows a full-screen program or its history.",
+      "agent": "Dictation kept: it was for an agent that is no longer in this tab."
+    }
   },
   "fullscreen": {
     "enter": "Full screen (F11)",
