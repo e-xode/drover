@@ -1,8 +1,8 @@
 use crate::claude::{self, Conversation};
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::keeper::{
-    folders_there, keep_up_to_date, type_in_turn, Asking, Ending, Keeper, Planned, Stir, Typing,
-    PRESENCE_PATIENCE, SURVIVAL,
+    folders_there, keep_up_to_date, type_in_turn, typed_by_a_person, Asking, Ending, Keeper,
+    Planned, Stir, Typing, PRESENCE_PATIENCE, SURVIVAL,
 };
 use crate::kept::{Entry, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::names::tab_kind;
@@ -184,11 +184,16 @@ fn close(stream: &UnixStream) {
     }
 }
 
-fn receive(tab: &Tab, reader: &mut BufReader<UnixStream>) -> Result<(), Failure> {
+fn receive(tab: &Tab, outbox: &Outbox, reader: &mut BufReader<UnixStream>) -> Result<(), Failure> {
     while let Some(frame) = read_frame(reader)? {
         match frame {
-            Frame::Input(bytes) => tab.input(&bytes)?,
-            Frame::Resize(size) => tab.resize(size)?,
+            Frame::Input(bytes) => {
+                if typed_by_a_person(&bytes) {
+                    tab.latest(outbox, None);
+                }
+                tab.input(&bytes)?
+            }
+            Frame::Resize(size) => tab.latest(outbox, Some(size)),
         }
     }
     Ok(())
@@ -582,8 +587,9 @@ impl Engine {
         history: u32,
     ) -> Result<(), Failure> {
         let tab = self.find(name)?;
-        tab.resize(size)?;
-        let outbox = tab.subscribe(history as usize).ok_or(Failure::UnknownTab)?;
+        let outbox = tab
+            .subscribe(history as usize, size)
+            .ok_or(Failure::UnknownTab)?;
         let greeted = stream
             .set_read_timeout(None)
             .and_then(|()| write_reply(&mut &*stream, &Ok(String::new())));
@@ -733,7 +739,7 @@ fn follow(
 ) -> Result<(), Failure> {
     thread::scope(|scope| {
         thread::Builder::new().spawn_scoped(scope, || deliver(tab, outbox, stream))?;
-        let received = receive(tab, reader);
+        let received = receive(tab, outbox, reader);
         outbox.close();
         received
     })

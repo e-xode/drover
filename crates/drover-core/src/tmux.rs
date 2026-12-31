@@ -1212,7 +1212,7 @@ mod tests {
 
     #[test]
     fn a_state_is_read_for_a_tab_the_engine_listed_and_for_no_other() {
-        let output = "__drover_engine|drover-engine 0.24.0 contract 1\n\
+        let output = "__drover_engine|drover-engine 0.29.0 contract 1\n\
             //|drv_api_claude_1|1|990|100|/dev/pts/3|claude|2||/srv/a|b\n\
             //state|drv_api_claude_1|waiting|permission|1767000000123\n\
             //|drv_api_bash_2|0|1000|998|/dev/pts/4||2||/srv/api\n\
@@ -1291,7 +1291,7 @@ mod tests {
         assert_eq!(listed["outdated"], true);
         assert!(listed["engine"].is_null());
         let needed = parse_list(&format!(
-            "__drover_engine|drover-engine 0.24.0 contract 1\n{rows}"
+            "__drover_engine|drover-engine 0.29.0 contract 1\n{rows}"
         ))
         .unwrap();
         assert!(!needed.outdated);
@@ -1610,7 +1610,7 @@ mod tests {
         fn every_tab_of_a_session_is_closed_when_the_list_cannot_be_saved() {
             let body = |refusal: &str| {
                 format!(
-                    "case \"$1\" in version) echo 'drover-engine 0.24.0 contract 1';; has) exit 0;; kill) echo \"$2\" >> \"$HOME/asked\"; echo 'drover-engine: No space left on device (os error 28)' >&2; echo 'drover-engine: {refusal}' >&2; exit 1;; esac"
+                    "case \"$1\" in version) echo 'drover-engine 0.29.0 contract 1';; has) exit 0;; kill) echo \"$2\" >> \"$HOME/asked\"; echo 'drover-engine: No space left on device (os error 28)' >&2; echo 'drover-engine: {refusal}' >&2; exit 1;; esac"
                 )
             };
             let rows = format!(

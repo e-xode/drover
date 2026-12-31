@@ -175,8 +175,12 @@ impl Identity {
 
     pub fn of_process(id: u32) -> io::Result<Self> {
         let process = owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id) })?;
+        Self::of_handle(&process)
+    }
+
+    pub(crate) fn of_handle(process: &OwnedHandle) -> io::Result<Self> {
         let mut token: HANDLE = null_mut();
-        if unsafe { OpenProcessToken(raw(&process), TOKEN_QUERY, &mut token) } == 0 {
+        if unsafe { OpenProcessToken(raw(process), TOKEN_QUERY, &mut token) } == 0 {
             return Err(last());
         }
         Self::of_token(&owned(token)?)

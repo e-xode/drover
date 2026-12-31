@@ -4,8 +4,8 @@ use crate::names::{sh_quote, valid_title, validate_tmux_name};
 use crate::ssh::ExecOutput;
 
 pub const CONTRACT: u32 = 1;
-pub const NEEDED: Version = (0, 24, 0);
-pub const CONVERSING: Version = (0, 24, 0);
+pub const NEEDED: Version = (0, 29, 0);
+pub const CONVERSING: Version = (0, 29, 0);
 pub const REPORTING: Version = (0, 13, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
@@ -587,15 +587,15 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(surveyed("0.7.0", "0.24.0"), Survey::Replaceable((0, 7, 0)));
-        assert_eq!(surveyed("0.8.0", "0.25.2"), Survey::Replaceable((0, 8, 0)));
+        assert_eq!(surveyed("0.7.0", "0.29.0"), Survey::Replaceable((0, 7, 0)));
+        assert_eq!(surveyed("0.8.0", "0.30.2"), Survey::Replaceable((0, 8, 0)));
         assert_eq!(surveyed("0.8.0", "0.8.1"), Survey::Replaceable((0, 8, 0)));
         for (installed, offered) in [
-            ("0.24.0", "0.24.0"),
-            ("0.24.0", "0.24.4"),
-            ("0.24.4", "0.24.0"),
-            ("0.25.0", "0.24.0"),
-            ("1.0.0", "0.24.0"),
+            ("0.29.0", "0.29.0"),
+            ("0.29.0", "0.29.4"),
+            ("0.29.4", "0.29.0"),
+            ("0.30.0", "0.29.0"),
+            ("1.0.0", "0.29.0"),
             ("0.8.0", "0.8.0"),
             ("0.8.0", "0.7.0"),
         ] {
@@ -635,10 +635,10 @@ mod tests {
     fn a_listed_engine_older_than_the_needed_one_is_outdated() {
         let listed =
             |version: &str| format!("__drover_engine|drover-engine {version} contract 1\n");
-        for older in ["0.7.0", "0.10.4", "0.23.9"] {
+        for older in ["0.7.0", "0.10.4", "0.28.9"] {
             assert!(outdated(&listed(older)), "{older}");
         }
-        for recent in ["0.24.0", "0.24.1", "0.25.0", "1.0.0"] {
+        for recent in ["0.29.0", "0.29.1", "0.30.0", "1.0.0"] {
             assert!(!outdated(&listed(recent)), "{recent}");
         }
         assert!(!outdated("__drover_now|5\n"));

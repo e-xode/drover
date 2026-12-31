@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-31
+
 ### Added
 
 - **Select, copy and paste with your finger, on a touch screen**: press and hold a word in a terminal to
@@ -17,7 +19,7 @@ All notable changes to Drover are documented here. The format follows
   receive its line breaks as Enter, as with a paste on a computer. While output is held, the send
   arrow, Enter (on the answers or on the on-screen keyboard) and the digits of the answers only close
   the selection: do it again to send. A copy asked by a program in the held output does not replace
-  what you copied. Not tried on a phone.
+  what you copied.
 - **Voice to text, on the computer and on the phone**: Settings has a « Voice to text » page.
   Who transcribes is « Off », « This phone » (a phone's own speech service) or « My server », a
   transcription service of yours, reached over HTTPS at the address you type with your key. It is
@@ -46,8 +48,30 @@ All notable changes to Drover are documented here. The format follows
   again.
 - **A new application icon**, a pair of horns over a prompt, also on the key screen and in the loading mark of a terminal.
 
-Not tried on a phone, on Windows or on Linux with a real microphone: the recognition of the
-keyword, the microphone, the sounds and the stop on minimising.
+The voice and the selection were tried on one Android phone with a test build. Not tried: a real
+microphone on Windows or on Linux, stopping hands-free when the window is minimised, and the two
+fixes below on a real Windows PC.
+
+### Fixed
+
+- **Windows: after a restart of the PC, a tab comes back in the folder you worked in**, no longer
+  in your home folder. A new session starts in the home folder and you move with `cd`: the engine
+  now takes the folder of the program you start there (Claude Code, OpenCode or any other), and
+  keeps it once that program has ended. « + » opens in it too. A `cd` followed by no program is
+  still not seen: PowerShell keeps that folder to itself. A 32-bit program is not read.
+- To read that folder, the engine now reads, in the memory of a program of your account that runs
+  in one of its tabs, the folder that program is in, and nothing else.
+- **A terminal no longer stays at the width of a phone once the phone has left.** A tab takes the
+  size of the device used last: when the phone leaves it, the tab takes back the size of the
+  computer, and typing on the computer takes it back while the phone is still there. Opening a tab
+  on a device gives it that device's size; watching it afterwards does not.
+
+Each machine needs one click to update its engine. Both fixes are done by the engine, and an
+engine already running keeps the old behaviour, for new tabs too, until its last tab is closed or
+the machine restarts. Until then, on a Linux machine reached over SSH, typing already brings the
+size of your terminal back; leaving the phone does not. The folder fix works from the second
+restart after the update: the first one still uses the old list. Not tried on a real phone and PC,
+nor on a real Windows PC.
 
 ## [0.28.0] - 2026-12-30
 
