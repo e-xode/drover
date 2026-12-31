@@ -29,7 +29,8 @@ code, tests, docs or commits. Examples use `*.example.test`.
 
 **No secret in clear, ever** — the device key exists unencrypted only in memory and in the system
 keychain. Nothing writes it, a passphrase or a password to a file, a log, an event or an error
-message. The interface never receives the private key.
+message. The interface never receives the private key. The key of the user's transcription service
+follows the same rule: typed once, handed to the core, never shown again.
 
 **The host key is checked before anything is sent** — no connection path skips
 `ssh::Connection::open`'s comparison, and no code accepts a new or changed host key without the
@@ -133,12 +134,27 @@ nothing else; a program's own OSC 7501 reports win over it.
   missing or differs.
 - The engine uses them only when both have the pinned SHA-256, and loads the library by an absolute
   path with its imports from `System32`; otherwise the tab runs in the console of the system,
-  without states. Unsafe code stays in `drover-winsys`.
+  without states. Unsafe code stays in `drover-winsys`; the one other place is `vosk.rs` of
+  `drover-voice`, which loads the keyword library after checking its SHA-256.
 - A file goes to a Windows machine over SSH through that machine's own `scp.exe`, started by the
   script of `windows_cli.rs` that then checks and places it; where there is none, as lines to
   PowerShell.
 
-**Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
+**Voice goes only where the user chose** (`crates/drover-voice`, `src-tauri/android`)
+
+- With « My server », Drover sends the sound over HTTPS to the address the user saved, and nowhere
+  else; no redirection is followed and the key goes to that address only. With « This phone », the
+  phone's own speech service listens and Drover receives the text only. Neither sound nor words are
+  logged or written to disk.
+- The keyword is recognised on the device. The detector and its model are fetched at build time,
+  pinned by SHA-256, never committed.
+- A dictated text is pasted once, without Enter. Only the user sends it, except in hands-free, turned
+  on for one tab after a confirmation: then never to an agent that waits or whose state could not be
+  read, nor words that start with `!` or `/`.
+- With voice to text off, there is no microphone anywhere.
+
+**Core without Tauri** — `crates/drover-core` and `crates/drover-voice` must build and be tested
+without Tauri or a display.
 `src-tauri` only adapts it to commands and events.
 
 **The interface talks through `src/backend/`** — components never import `@tauri-apps/api`. Every
@@ -153,7 +169,7 @@ always reports: `console.error(err)` in the interface, a `CoreError` in Rust.
 
 **SCSS externalized** — each component with styles has its own `.scss`, referenced with
 `<style lang="scss" scoped src="./Name.scss"></style>`; colours, spacings and sizes come from
-`src/styles/variables.scss`.
+`src/styles/variables.scss`; the value of a colour is written only in `themes/`.
 
 **Composition API only**, `<script setup>`.
 
