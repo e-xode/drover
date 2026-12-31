@@ -6,6 +6,13 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The stop button breathes while you are being recorded**: a soft disc grows and shrinks behind
+  the square. Under reduced motion it stays still.
+- **A moving line while your words are transcribed**: a thin line glides along the top of the bottom
+  bar until the text arrives. It stays off when the device asks for less motion.
+
 ### Fixed
 
 - **The send arrow stays while you correct a dictated message.** Typing a correction used to take it

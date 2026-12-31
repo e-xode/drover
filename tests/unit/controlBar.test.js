@@ -35,6 +35,13 @@ describe('the bar under the terminal', () => {
     expect(html).not.toContain('disabled')
   })
 
+  it('runs a line along its top edge while the words are on their way, and at no other time', async () => {
+    expect(await bar({ transcribing: true })).toContain('control-bar__glide')
+    for (const still of [{}, { listening: true, recording: true }, { sendable: true }]) {
+      expect(await bar(still)).not.toContain('control-bar__glide')
+    }
+  })
+
   it('holds the mic and the arrow still while the agent asks or the tab is not there', async () => {
     const html = await bar({ frozen: true, sendable: true })
     expect(html).toMatch(/disabled[^>]*aria-label="Dictate"/)
