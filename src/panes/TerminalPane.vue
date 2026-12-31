@@ -866,6 +866,7 @@ defineExpose({
   },
   sendable: computed(() => sendControl.sendable.value && prompted.value),
   offering: sendControl.pending,
+  noticed: computed(() => statusError.value !== ''),
   edits: sendControl.edits,
   settle() {
     if (shown() && sendControl.sendable.value && prompted.value) {

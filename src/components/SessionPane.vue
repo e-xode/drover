@@ -493,6 +493,7 @@ async function stop(tab) {
         :answering="coarse && answering"
         :marked="marked"
         :keys-open="keysOpen"
+        :noticed="Boolean(activePane?.noticed)"
         :awake="awake !== '' && awake === activeTab"
         :holds="holds"
         @hold="asking = activeTab"
