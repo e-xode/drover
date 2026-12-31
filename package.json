@@ -1,6 +1,6 @@
 {
   "name": "drover",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "private": true,
   "license": "MIT",
   "description": "Desktop and mobile client for agents running on remote machines",
@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:desktop": "node scripts/fetch-voice.mjs && vite build",
     "lint:check": "eslint .",
     "test:run": "vitest run",
     "validate": "npm run lint:check && npm run test:run && npm run build",

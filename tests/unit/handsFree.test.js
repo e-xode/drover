@@ -49,7 +49,7 @@ function fakePane(events) {
   return pane
 }
 
-function setup({ lateReady = false, lateRecording = false } = {}) {
+function setup({ lateReady = false, lateRecording = false, refused = '' } = {}) {
   const events = []
   const page = fakePage()
   vi.stubGlobal('document', page)
@@ -58,6 +58,7 @@ function setup({ lateReady = false, lateRecording = false } = {}) {
   const session = reactive({ name: 'api', tabs: [{ tmuxName: 'tab-1', kind: 'claude', state: null }, { tmuxName: 'tab-2', kind: 'claude', state: null }] })
   const panes = ref({ 'tab-1': fakePane(events), 'tab-2': fakePane(events) })
   const watchers = []
+  const away = []
   const spoken = []
   const reports = []
   const starting = []
@@ -73,6 +74,9 @@ function setup({ lateReady = false, lateRecording = false } = {}) {
     return scope.run(() => {
       const dictation = useDictation({
         dictate: (events) => {
+          if (refused) {
+            return Promise.reject({ code: refused })
+          }
           const heard = new Promise((resolve) => spoken.push(resolve))
           live = false
           const begin = () => {
@@ -113,6 +117,10 @@ function setup({ lateReady = false, lateRecording = false } = {}) {
           events.push(['stop', forget])
           watchers.at(-1)?.resolve(false)
         },
+        watchAway: (left) => {
+          away.push(left)
+          return () => away.splice(away.indexOf(left), 1)
+        },
         keyword: () => 'ok majordome',
         play: async (name) => events.push(['play', name]),
         rest: async () => events.push(['rest']),
@@ -148,7 +156,7 @@ function setup({ lateReady = false, lateRecording = false } = {}) {
   const stops = () => events.filter(([name]) => name === 'stop').length
   const rests = () => events.filter(([name]) => name === 'rest').length
   const inserts = () => events.filter(([name]) => name === 'insert').map(([, text]) => text)
-  return { events, page, onScreen, listing, session, panes, watchers, spoken, reports, starting, holds, handsFree, dictation, make, hear, say, played, enters, stops, rests, inserts }
+  return { events, page, onScreen, listing, session, panes, watchers, away, spoken, reports, starting, holds, handsFree, dictation, make, hear, say, played, enters, stops, rests, inserts }
 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -291,6 +299,25 @@ describe('hands-free on a tab', () => {
     await flush()
     run.page.hide()
     expect([run.handsFree.awake.value, run.reports.at(-1)]).toEqual(['', 'handsFree.left'])
+  })
+
+  it('stops when the window is minimised, and watches it only while on', async () => {
+    const run = setup()
+    expect(run.away).toHaveLength(0)
+    run.handsFree.start('tab-1')
+    await flush()
+    expect(run.away).toHaveLength(1)
+    run.away[0]()
+    expect([run.handsFree.awake.value, run.reports.at(-1), run.away.length]).toEqual(['', 'handsFree.left', 0])
+  })
+
+  it.each(['voice_key_refused', 'voice_paused', 'voice_key_missing'])('ends at once, with the reason, on %s', async (code) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const run = setup({ refused: code })
+    run.handsFree.start('tab-1')
+    await flush()
+    await run.hear()
+    expect([run.handsFree.awake.value, run.reports.at(-1), run.played(), run.watchers.length]).toEqual(['', `errors.${code}`, ['ended'], 1])
   })
 
   it('stops when the tab runs something else than an agent Drover starts', async () => {
@@ -589,9 +616,13 @@ describe('words that cannot be pasted', () => {
     expect(run.inserts()).toEqual([])
   })
 
-  it('include those that would start a shell command', async () => {
+  it.each([
+    ['a shell command', '! rm the build folder'],
+    ['a command of the agent', '/clear'],
+    ['a command hidden behind invisible characters', '\u200b\u2066/clear']
+  ])('include those that would start %s', async (_, words) => {
     const run = await dictating()
-    await run.say('! rm the build folder')
+    await run.say(words)
     expect([run.inserts(), run.enters(), run.played().at(-1), run.dictation.keptFor('tab-1')]).toEqual([[], 0, 'unsent', 'unsent'])
   })
 

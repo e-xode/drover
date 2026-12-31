@@ -1,6 +1,6 @@
 # Drover privacy policy
 
-Last updated: 2026-12-30. [Version française](#politique-de-confidentialité-de-drover) below.
+Last updated: 2026-12-31. [Version française](#politique-de-confidentialité-de-drover) below.
 
 Drover is published by **E-XODE**, which you can reach through <https://www.e-xode.net>. This policy
 covers the Drover application on Android (`net.e_xode.drover`), Windows and Linux. It describes what
@@ -10,7 +10,8 @@ the code of the application does; the code is public, in this repository.
 
 Drover has no account, no advertising and no analytics. E-XODE runs no server for Drover and
 receives no data from the application. The application connects directly, over SSH, to the machines
-you add.
+you add and, only if you choose « My server » for voice to text, over HTTPS to the address you
+type.
 
 ## What is kept on your device
 
@@ -30,7 +31,12 @@ you add.
   a machine uses.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
   last theme is also kept in the local storage of the application, to show it from start-up, and so
-  are the dictation language (`drover.dictation`) and the hands-free keyword (`drover.keyword`).
+  are the dictation language (`drover.dictation`), the hands-free keyword (`drover.keyword`) and the
+  keyboard shortcut that dictates (`drover.shortcuts`).
+- The voice to text settings: who transcribes and the address of your server, in the file
+  `voice.json` of the application data folder. The key of that server is kept in the system keychain
+  on a computer, and on Android in the application's private storage, encrypted with a key of the
+  Android Keystore that does not ask for your fingerprint. Drover never shows it again.
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
   the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`), the width you gave the column (`drover.columnWidth`) and the names of the sessions you hid from the
   column, in the local storage of the application (`drover.hidden`). The states you want a notice
@@ -45,7 +51,7 @@ Drover keeps all of this out of the system backup and out of a transfer to anoth
 
 ## What is sent, and to whom
 
-Only to the machines you have added, over an encrypted SSH connection:
+To the machines you have added, over an encrypted SSH connection:
 
 - your user name on the machine, the public key and a signature; never the private key;
 - what you type or paste into a terminal;
@@ -85,36 +91,58 @@ margin or a frame is not recognised as one: the part you touch opens as written.
 own computer or network open like any other. Drover itself requests nothing from
 that address.
 
-On Android, when you tap the microphone under the terminal, Drover asks the phone's speech
-service to listen, until you tap the red square, leave Drover or stay silent, and for five minutes at
-most. That service may send the audio to its publisher, under its own rules and your settings. From
-Android 14, when Drover's language and the dictation language are both automatic, the speech service
-also receives the phone's preferred languages plus French and English, to tell which one is spoken.
-Drover receives the text only: it neither receives nor keeps the audio. While you speak, what is
-understood so far is shown in grey at the input, on the phone only: it is not kept and not sent to
-your machine. It puts the text in the terminal of
-the tab where you tapped, so the text reaches that machine as soon as it is inserted. For a dictation,
-Drover presses no Enter by itself: the program there acts on it when you confirm, with the arrow that appears
-under the terminal of Claude Code or OpenCode, or with your keyboard. A program that does not take
-pasted text as one block (a pager, a yes or no question in one key) acts on it as on typing.
+Voice to text is off on a computer until you choose it; a phone starts with its own speech service.
+Off, Drover shows no microphone and opens none.
 
-Hands-free, on Android, is turned on by holding the mic on a tab of Claude Code or OpenCode and
-confirming. While it is on and that tab is on screen, Drover reads the microphone itself to
-recognise your keyword, with a detector that runs on the phone (Vosk and its French model, carried
-by the application). That sound stays in memory, and is neither kept nor sent. After the keyword,
-the phone's speech service listens, as for a dictation, and the rules above apply to it. After a few
-seconds of silence Drover sends the words to the agent of that tab and presses Enter by itself,
-unless you end with « annule »; it sends nothing while the agent waits for an answer, when its
-state cannot be read or when its input is in shell mode. It only sends words said after that
-keyword: it does not listen while the agent's input already holds text or the tab keeps a dictation
-it did not make, its own words that were not pasted are dropped at the next keyword, and words cut
-by an error of the speech service or by leaving Drover are dropped. A recording in which nothing is
-recognised ends after a minute. Drover does not recognise your voice: anyone near the phone who says
-the keyword can send words to that agent. The mode stops when you leave Drover, or after 30 minutes
-without the keyword.
+With « This phone », on Android, when you tap the microphone under the terminal, Drover asks the
+phone's speech service to listen, until you tap the red square, leave Drover or stay silent, and for
+five minutes at most. That service may send the audio to its publisher, under its own rules and your
+settings. From Android 14, when Drover's language and the dictation language are both automatic, the
+speech service also receives the phone's preferred languages plus French and English, to tell which
+one is spoken. Drover receives the text only: it neither receives nor keeps the audio. While you
+speak, what is understood so far is shown in grey at the input, on the phone only: it is not kept
+and not sent to your machine.
 
-In the demonstration, the microphone and the speech service work the same way, but the text stays in
-Drover and reaches no machine.
+With « My server », on a computer or a phone, Drover reads the microphone itself, after you tap it,
+press the dictation shortcut or, in hands-free, say the keyword, and until you stop, you stay silent
+or two minutes have passed. The sound is kept in memory, never written to disk, and sent over HTTPS
+to the address you typed, with your key and, when you chose French or English, that language. The
+text comes back. A recording where no speech is heard is not sent, Drover follows no redirection,
+and « Test » sends one second of silence. Who runs that server, and what it keeps, is between you
+and them.
+
+An HTTP proxy of the system, named by its environment variables (`ALL_PROXY`, `HTTPS_PROXY`,
+`HTTP_PROXY`, with `NO_PROXY` for the exceptions), is used for this call: it learns the host and
+port of your server, while the sound and the key stay encrypted between Drover and the server. A
+proxy set only in the settings of Windows or of the phone is not read. A SOCKS proxy is not
+supported: where those variables name one, Drover sends nothing and says the server cannot be
+reached.
+
+Either way, Drover puts the text in the terminal of the tab where you dictated, so the text reaches
+that machine as soon as it is inserted. For a dictation, Drover presses no Enter by itself: the
+program there acts on it when you confirm, with the arrow that appears under the terminal of Claude
+Code or OpenCode, or with your keyboard. A program that does not take pasted text as one block (a
+pager, a yes or no question in one key) acts on it as on typing.
+
+Hands-free is turned on by holding the mic on a tab of Claude Code or OpenCode and confirming. While
+it is on and that tab is on screen, Drover reads the microphone itself to recognise your keyword,
+with a detector that runs on your device (Vosk and its French model, carried by the application).
+That sound stays in memory, and is neither kept nor sent. After the keyword, the transcription you
+chose listens, as for a dictation, and the rules above apply to it. After a few seconds of silence
+Drover sends the words to the agent of that tab and presses Enter by itself, unless you end with
+« annule »; it sends nothing while the agent waits for an answer, when its state cannot be read or
+when its input is in shell mode, nor words that start with « ! » or « / ». It only sends words said after that keyword: it does not listen
+while the agent's input already holds text or the tab keeps a dictation it did not make, its own
+words that were not pasted are dropped at the next keyword, and words cut by an error of the
+transcription or by hiding or minimising Drover are dropped. With « This phone », a recording in which nothing is
+recognised ends after a minute. Drover does not recognise your voice: anyone near
+the device who says the keyword can send words to that agent. The mode stops when Drover is hidden
+or, on a computer, minimised, or after 30 minutes without the keyword. On a computer, switching to
+another window does not stop it: while Drover is neither hidden nor minimised, even behind another
+window, the microphone keeps listening for the keyword.
+
+In the demonstration, on Android, the microphone and the transcription work as you set them, but the
+text stays in Drover and reaches no machine. A computer has no microphone there.
 
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
 publishers.
@@ -132,7 +160,8 @@ Internet access, to reach your machines, and the use of the fingerprint reader
 (`USE_BIOMETRIC`, and its older name `USE_FINGERPRINT`), to show the system sheet that asks for your fingerprint or the phone's code. No
 storage permission: only the file you choose in the phone's file picker is read. The microphone
 (`RECORD_AUDIO`), for dictation and hands-free only, asked the first time you tap the mic. You can
-refuse: dictation then uses the phone's own speech window, and hands-free does not start.
+refuse: with « This phone », dictation then uses the phone's own speech window; with « My server »
+there is no dictation; hands-free does not start.
 
 ## Retention and deletion
 
@@ -144,7 +173,9 @@ machines and the settings are in the file `~/.drover/config.json`, the keys in t
 where the key is protected by a passphrase, in the application data folder:
 `~/.local/share/net.e-xode.drover` on Linux, `%APPDATA%\net.e-xode.drover` on Windows. What the
 interface remembers (folded machines, hidden sessions) is in that folder on Linux and in
-`%LOCALAPPDATA%\net.e-xode.drover` on Windows. Delete them to remove everything.
+`%LOCALAPPDATA%\net.e-xode.drover` on Windows. The voice to text settings are in `voice.json` of the
+application data folder, and the key of your voice server in the system keychain, under
+`net.e-xode.drover`. Delete them to remove everything.
 
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
 folder `~/.cache/drover`, the hooks you asked for (« Remove » in the window of the machine, or
@@ -172,7 +203,7 @@ public.
 
 # Politique de confidentialité de Drover
 
-Dernière mise à jour : 2026-12-30.
+Dernière mise à jour : 2026-12-31.
 
 Drover est édité par **E-XODE**, que vous pouvez joindre par <https://www.e-xode.net>. Cette
 politique porte sur l'application Drover pour Android (`net.e_xode.drover`), Windows et Linux. Elle
@@ -182,7 +213,8 @@ décrit ce que fait le code de l'application ; ce code est public, dans ce dép�
 
 Drover n'a ni compte, ni publicité, ni mesure d'audience. E-XODE n'exploite aucun serveur pour
 Drover et ne reçoit aucune donnée de l'application. L'application se connecte directement, en SSH,
-aux machines que vous ajoutez.
+aux machines que vous ajoutez et, seulement si vous choisissez « Mon serveur » pour la dictée, en
+HTTPS à l'adresse que vous saisissez.
 
 ## Ce qui est gardé sur votre appareil
 
@@ -204,8 +236,13 @@ aux machines que vous ajoutez.
   clé qu'une machine utilise.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
-  démarrage, de même que la langue de dictée (`drover.dictation`) et le mot-clé du mode mains libres
-  (`drover.keyword`).
+  démarrage, de même que la langue de dictée (`drover.dictation`), le mot-clé du mode mains libres
+  (`drover.keyword`) et le raccourci clavier qui dicte (`drover.shortcuts`).
+- Les réglages de la dictée vocale : qui transcrit et l'adresse de votre serveur, dans le fichier
+  `voice.json` du dossier de données de l'application. La clé de ce serveur est gardée dans le
+  trousseau du système sur un ordinateur, et sur Android dans le stockage privé de l'application,
+  chiffrée par une clé du Keystore d'Android qui ne demande pas votre empreinte. Drover ne la
+  réaffiche jamais.
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
   sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
   dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
@@ -220,7 +257,7 @@ tient tout cela hors de la sauvegarde du système et hors d'un transfert vers un
 
 ## Ce qui est envoyé, et à qui
 
-Uniquement aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
+Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
 
 - votre nom d'utilisateur sur la machine, la clé publique et une signature ; jamais la clé privée ;
 - ce que vous tapez ou collez dans un terminal ;
@@ -265,38 +302,65 @@ tenant : la partie que vous touchez s'ouvre telle qu'elle est écrite. Les adres
 ordinateur ou réseau s'ouvrent comme les autres.
 Drover lui-même ne demande rien à cette adresse.
 
-Sur Android, quand vous touchez le micro affiché sous le terminal, Drover demande au service
-vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez
-le silence, et cinq minutes au plus. Ce service peut envoyer le son à son éditeur, selon ses propres
-règles et vos réglages. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont
-toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour
-reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son.
-Pendant que vous parlez, ce qui est compris jusque-là s’affiche en gris à l’endroit de la saisie, sur
-le téléphone seulement : ce n’est ni conservé ni envoyé à votre machine. Il
-place le texte dans le terminal de l'onglet où vous avez touché le micro : le texte atteint donc
-cette machine dès qu'il est inséré. Pour une dictée, Drover n'appuie pas sur Entrée de lui-même : le programme agit
-quand vous validez, avec la flèche affichée sous le terminal de Claude Code ou d'OpenCode, ou avec votre
-clavier. Un programme qui ne reçoit pas un texte collé d'un seul bloc (un pageur, une question à une
-touche) agit dessus comme sur une frappe.
+La dictée vocale est désactivée sur un ordinateur tant que vous ne la choisissez pas ; un téléphone
+commence avec son propre service vocal. Désactivée, Drover n'affiche aucun micro et n'en ouvre
+aucun.
 
-Le mode mains libres, sur Android, s'active par un appui long sur le micro d'un onglet de Claude Code
-ou d'OpenCode, puis une confirmation. Tant qu'il est actif et que cet onglet est à l'écran, Drover
-lit lui-même le micro pour reconnaître votre mot-clé, avec un détecteur qui fonctionne sur le
-téléphone (Vosk et son modèle français, embarqués dans l'application). Ce son reste en mémoire, il
-n'est ni gardé ni envoyé. Après le mot-clé, le service vocal du téléphone écoute, comme pour une
-dictée, et les règles ci-dessus s'y appliquent. Après quelques secondes de silence, Drover envoie les
-mots à l'agent de cet onglet et appuie de lui-même sur Entrée, sauf si vous terminez par « annule » ;
-il n'envoie rien tant que l'agent attend une réponse, quand son état ne peut pas être lu ou quand sa
-saisie est en mode shell. Il n'envoie que les mots dits après ce mot-clé : il n'écoute pas tant que
-la zone de saisie de l'agent contient déjà du texte ou que l'onglet garde une dictée qu'il n'a pas
-faite, ses propres mots non collés sont abandonnés au mot-clé suivant, et les mots coupés par une
-erreur du service vocal ou parce que vous quittez Drover sont abandonnés. Un enregistrement où rien
-n'est reconnu s'arrête au bout d'une minute. Drover ne reconnaît pas votre voix : toute personne
-près du téléphone qui dit le mot-clé peut envoyer des mots à cet agent. Le mode s'arrête quand vous
-quittez Drover, ou après 30 minutes sans le mot-clé.
+Avec « Ce téléphone », sur Android, quand vous touchez le micro affiché sous le terminal, Drover
+demande au service vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge,
+quittiez Drover ou gardiez le silence, et cinq minutes au plus. Ce service peut envoyer le son à son
+éditeur, selon ses propres règles et vos réglages. À partir d'Android 14, quand la langue de Drover
+et la langue de dictée sont toutes deux automatiques, le service vocal reçoit aussi les langues
+préférées du téléphone, ainsi que le français et l'anglais, pour reconnaître celle qui est parlée.
+Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Pendant que vous parlez, ce qui est
+compris jusque-là s’affiche en gris à l’endroit de la saisie, sur le téléphone seulement : ce n’est
+ni conservé ni envoyé à votre machine.
 
-Dans la démonstration, le micro et le service vocal fonctionnent de même, mais le texte reste dans
-Drover et n'atteint aucune machine.
+Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que
+vous l'avez touché, fait le raccourci de dictée ou, en mains libres, dit le mot-clé, et jusqu'à ce
+que vous l'arrêtiez, que vous gardiez le silence ou que deux minutes soient passées. Le son est
+gardé en mémoire, jamais écrit sur le disque, et envoyé en HTTPS à l'adresse que vous avez saisie,
+avec votre clé et, si vous avez choisi le français ou l'anglais, cette langue. Le texte revient. Un
+enregistrement où aucune parole n'est entendue n'est pas envoyé, Drover ne suit aucune redirection,
+et « Tester » envoie une seconde de silence. Qui exploite ce serveur, et ce qu'il en garde, se
+décide entre vous et lui.
+
+Un proxy HTTP du système, désigné par ses variables d'environnement (`ALL_PROXY`, `HTTPS_PROXY`,
+`HTTP_PROXY`, avec `NO_PROXY` pour les exceptions), est utilisé pour cet appel : il apprend le nom
+d'hôte et le port de votre serveur, tandis que le son et la clé restent chiffrés entre Drover et le
+serveur. Un proxy réglé seulement dans les paramètres de Windows ou du téléphone n'est pas lu. Un
+proxy SOCKS n'est pas pris en charge : quand ces variables en désignent un, Drover n'envoie rien et
+indique que le serveur est injoignable.
+
+Dans les deux cas, Drover place le texte dans le terminal de l'onglet où vous avez dicté : le texte
+atteint donc cette machine dès qu'il est inséré. Pour une dictée, Drover n'appuie pas sur Entrée de
+lui-même : le programme agit quand vous validez, avec la flèche affichée sous le terminal de Claude
+Code ou d'OpenCode, ou avec votre clavier. Un programme qui ne reçoit pas un texte collé d'un seul
+bloc (un pageur, une question à une touche) agit dessus comme sur une frappe.
+
+Le mode mains libres s'active par un appui long sur le micro d'un onglet de Claude Code ou
+d'OpenCode, puis une confirmation. Tant qu'il est actif et que cet onglet est à l'écran, Drover lit
+lui-même le micro pour reconnaître votre mot-clé, avec un détecteur qui fonctionne sur votre
+appareil (Vosk et son modèle français, embarqués dans l'application). Ce son reste en mémoire, il
+n'est ni gardé ni envoyé. Après le mot-clé, la transcription que vous avez choisie écoute, comme
+pour une dictée, et les règles ci-dessus s'y appliquent. Après quelques secondes de silence, Drover
+envoie les mots à l'agent de cet onglet et appuie de lui-même sur Entrée, sauf si vous terminez par
+« annule » ; il n'envoie rien tant que l'agent attend une réponse, quand son état ne peut pas être
+lu ou quand sa saisie est en mode shell, ni des mots qui commencent par « ! » ou « / ». Il n'envoie que les mots dits après ce mot-clé : il n'écoute
+pas tant que la zone de saisie de l'agent contient déjà du texte ou que l'onglet garde une dictée
+qu'il n'a pas faite, ses propres mots non collés sont abandonnés au mot-clé suivant, et les mots
+coupés par une erreur de la transcription ou parce que vous masquez ou réduisez Drover sont
+abandonnés. Avec
+« Ce téléphone », un enregistrement où rien n'est reconnu s'arrête au bout d'une minute. Drover ne
+reconnaît pas votre voix : toute personne près de l'appareil qui dit le mot-clé peut envoyer des
+mots à cet agent. Le mode s'arrête quand Drover est masqué ou,
+sur un ordinateur, réduit, ou après 30 minutes sans le mot-clé. Sur un ordinateur, passer à une
+autre fenêtre ne l'arrête pas : tant que Drover n'est ni masqué ni réduit, même derrière une autre
+fenêtre, le micro continue d'écouter le mot-clé.
+
+Dans la démonstration, sur Android, le micro et la transcription fonctionnent comme vous les avez
+réglés, mais le texte reste dans Drover et n'atteint aucune machine. Un ordinateur n'y a pas de
+micro.
 
 Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
 de leurs propres éditeurs.
@@ -314,8 +378,9 @@ L'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'emprein
 (`USE_BIOMETRIC`, et son ancien nom `USE_FINGERPRINT`), pour afficher la fenêtre du système qui demande votre empreinte ou le code du
 téléphone. Aucune autorisation de stockage : seul le fichier que vous choisissez dans le sélecteur
 du téléphone est lu. L'accès au micro (`RECORD_AUDIO`), pour la dictée et le mode mains libres
-seulement, demandé la première fois que vous touchez le micro. Vous pouvez refuser : la dictée passe
-alors par la fenêtre vocale du téléphone, et le mode mains libres ne démarre pas.
+seulement, demandé la première fois que vous touchez le micro. Vous pouvez refuser : avec « Ce
+téléphone », la dictée passe alors par la fenêtre vocale du téléphone ; avec « Mon serveur », il n'y a
+pas de dictée ; le mode mains libres ne démarre pas.
 
 ## Conservation et suppression
 
@@ -328,7 +393,9 @@ nom que Drover y garde depuis ses premières versions) et, quand la clé est pro
 de passe, dans le dossier de données de l'application : `~/.local/share/net.e-xode.drover` sous
 Linux, `%APPDATA%\net.e-xode.drover` sous Windows. Ce que l'interface retient (machines repliées,
 sessions masquées) est dans ce dossier sous Linux et dans `%LOCALAPPDATA%\net.e-xode.drover` sous
-Windows. Supprimez-les pour tout retirer.
+Windows. Les réglages de la dictée vocale sont dans `voice.json` du dossier de données de
+l'application, et la clé de votre serveur de dictée dans le trousseau du système, sous
+`net.e-xode.drover`. Supprimez-les pour tout retirer.
 
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
 `~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, les hooks que vous avez demandés

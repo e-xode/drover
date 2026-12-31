@@ -1,0 +1,74 @@
+@use '../styles/variables' as *;
+
+.voice {
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-1 $space-3;
+    min-height: $touch-target + $space-2;
+    padding: $space-1 0;
+    border-bottom: 1px solid $color-border;
+
+    &:last-of-type {
+      border-bottom: 0;
+    }
+  }
+
+  &__label {
+    flex: 0 0 $voice-label-width;
+    margin-right: auto;
+  }
+
+  &__input {
+    flex: 1 1 0;
+    width: 100%;
+    min-width: 0;
+  }
+
+  &__input:read-only {
+    opacity: $opacity-lost;
+  }
+
+  &__row > &__input,
+  &__pair {
+    flex: 1 1 $voice-field-width;
+  }
+
+  &__pair {
+    display: flex;
+    gap: $space-2;
+  }
+
+  &__remove {
+    flex: none;
+  }
+
+  &__message {
+    flex: 1 1 0;
+
+    &--quiet {
+      color: $color-text-muted;
+    }
+
+    &--failed {
+      color: $color-danger;
+    }
+  }
+
+  &__hint {
+    margin: $space-2 0 0;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+  }
+
+  &__row + &__hint {
+    margin-top: $space-3;
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .voice__label {
+    flex: 0 0 auto;
+  }
+}

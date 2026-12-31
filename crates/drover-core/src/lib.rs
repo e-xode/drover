@@ -22,6 +22,7 @@ pub mod ssh;
 mod stub_machine;
 pub mod theme;
 pub mod tmux;
+pub mod trial;
 mod watch;
 pub mod windows_cli;
 

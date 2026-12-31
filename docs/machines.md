@@ -65,10 +65,10 @@ On an x86_64 Linux desktop, the dialog that adds a machine starts with a choice:
 or **This computer**. This computer needs a name only: no address, no key, no host key, and nothing
 goes through SSH or the network. Its sessions are kept by the same engine, in the same file of your
 home folder, installed by the same click; `tmux` is not used. It can be added once. It needs the
-engine of version 0.24.0 or later: if an older one is already there, Drover says so and your click
+engine of version 0.29.0 or later: if an older one is already there, Drover says so and your click
 updates it. Drover for Windows offers the same choice, with the Windows engine it carries (see
 [A Windows PC](#a-windows-pc)): there the engine file goes into your local application data and
-a tab runs PowerShell. On Windows it needs the engine of version 0.26.0 or later, updated by the
+a tab runs PowerShell. On Windows it needs the engine of version 0.29.0 or later, updated by the
 same click. The Android application does not offer this choice.
 
 What to know before you add it:

@@ -15,8 +15,8 @@ async function usualBackend() {
 
 async function demoBackend(usual) {
   const { createDemoBackend } = await import('./demo')
-  const { dictates, dictate, dictationStop, dictationCancel, keywordWatch, keywordStop } = usual
-  return createDemoBackend(demo, { dictates, dictate, dictationStop, dictationCancel, keywordWatch, keywordStop })
+  const { voiceGet, dictate, dictationStop, dictationCancel, keywordWatch, keywordStop } = usual
+  return createDemoBackend(demo, { voiceGet, dictate, dictationStop, dictationCancel, keywordWatch, keywordStop })
 }
 
 async function chosenBackend() {

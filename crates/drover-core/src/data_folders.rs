@@ -1,3 +1,4 @@
+use crate::trial;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -119,7 +120,7 @@ fn settle_with(
     mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
 ) -> Settled {
     let mut remarks = Vec::new();
-    if identifier == EARLIER_IDENTIFIER {
+    if identifier == EARLIER_IDENTIFIER || identifier == trial::IDENTIFIER {
         return Settled {
             home: Home::Current,
             remarks,
@@ -197,6 +198,17 @@ mod tests {
 
     fn settle_in(root: &Path) -> Settled {
         settle([root.to_path_buf()], CURRENT, AT_ONCE)
+    }
+
+    #[test]
+    fn the_test_application_takes_nothing_from_an_earlier_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let earlier = earlier_with(root.path(), &[("device_key", "kept")]);
+        let settled = settle([root.path().to_path_buf()], trial::IDENTIFIER, AT_ONCE);
+        assert_eq!(settled.home, Home::Current);
+        assert!(settled.remarks.is_empty());
+        assert_eq!(fs::read(earlier.join("device_key")).unwrap(), b"kept");
+        assert!(!root.path().join(trial::IDENTIFIER).exists());
     }
 
     fn text(file: PathBuf) -> String {

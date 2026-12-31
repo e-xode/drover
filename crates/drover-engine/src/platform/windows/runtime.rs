@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 pub const BASE_VARIABLE: &str = "DROVER_ENGINE_NAMESPACE";
 pub const GENERATION: &str = "2";
 const DATA_VARIABLE: &str = "LOCALAPPDATA";
-const ENGINE_FOLDER: &str = "drover-engine";
+const ENGINE_FOLDER: &str = "drover-engine-trial";
+const OWN_NAMESPACE: &str = "trial";
 
 pub struct Runtime {
     identity: Identity,
@@ -22,7 +23,7 @@ pub fn system_build() -> u32 {
 
 fn own_namespace() -> Result<Option<String>, Failure> {
     let Some(value) = env::var_os(BASE_VARIABLE) else {
-        return Ok(None);
+        return Ok(Some(OWN_NAMESPACE.to_string()));
     };
     let word = value.to_str().and_then(namespace);
     word.map(|word| Some(word.to_string()))

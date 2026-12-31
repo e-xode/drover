@@ -1,27 +1,28 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from '../backend'
 import { resolveLocale } from '../i18n'
 import { demo } from '../shared/demo'
 import { PROJECT_LINKS, PUBLISHER_LINK, SHOWN_VERSION, addressOf } from '../shared/about'
 import { errorKey } from '../shared/errors'
-import { KEYWORDS } from '../shared/keyword'
 import { everyMachineHasItsKey, keyStanding } from '../shared/keys'
 import { NOTICE_STATES } from '../shared/notices'
 import { useCover } from '../shared/overlays'
 import { neighbour } from '../shared/roving'
-import { NAMED_KEYS, shortcutsFor } from '../shared/shortcuts'
+import { DEFAULT_DICTATE, NAMED_KEYS, comboOf, isDefaultShortcut, isModifierKey, refusalOf, shortcutsFor } from '../shared/shortcuts'
 import { useBackLayer } from '../shared/useBackLayer'
 import { useNarrow } from '../shared/useNarrow'
+import { dictatesWith } from '../shared/voice'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
 import LicencesDialog from './LicencesDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ThemeChooser from './ThemeChooser.vue'
+import VoiceSettings from './VoiceSettings.vue'
 
-const FAMILIES = ['general', 'appearance', 'notifications', 'keyboard', 'deviceKey', 'about'].filter((name) => !demo || name !== 'deviceKey')
+const FAMILIES = ['general', 'appearance', 'notifications', 'keyboard', 'voice', 'deviceKey', 'about']
 const LINK_GROUPS = [
   { name: 'project', links: PROJECT_LINKS },
   { name: 'publisher', links: [PUBLISHER_LINK] }
@@ -39,11 +40,15 @@ const emit = defineEmits(['close', 'edit-colours', 'try-demo'])
 
 useCover()
 const { t, locale } = useI18n()
+const families = computed(() => FAMILIES.filter((name) => !demo || (name !== 'deviceKey' && (name !== 'voice' || dictatesWith(fleet.voice)))))
 const family = ref(FAMILIES[0])
 const paged = ref(false)
 const familyTabs = []
 const backButton = ref(null)
-const dictates = backend.dictates()
+const coarse = Boolean(globalThis.window?.matchMedia?.('(pointer: coarse)').matches)
+const dictateListed = computed(() => !coarse && dictatesWith(fleet.voice))
+const capturing = ref(false)
+const refused = ref(null)
 const busy = ref(false)
 const error = ref('')
 const shortcuts = computed(() => shortcutsFor({ fullscreen: props.canFullscreen }))
@@ -76,6 +81,7 @@ const summaries = computed(() => ({
   appearance: t(`settings.theme.names.${fleet.appearance.name}`),
   notifications: '',
   keyboard: '',
+  voice: t(`settings.voice.choices.${fleet.voice.transcriber}`),
   deviceKey: KEY_SUMMARIES[standing.value] ? t(KEY_SUMMARIES[standing.value]) : '',
   about: SHOWN_VERSION
 }))
@@ -84,12 +90,65 @@ function keyLabel(key) {
   return NAMED_KEYS.includes(key) ? t(`settings.key.${key}`) : key
 }
 
+function spelled(combo) {
+  return combo.map(keyLabel).join(' ')
+}
+
+function stopCapture() {
+  capturing.value = false
+  refused.value = null
+}
+
+function startCapture() {
+  refused.value = null
+  capturing.value = true
+}
+
+function resetShortcut() {
+  stopCapture()
+  actions.setShortcut([...DEFAULT_DICTATE])
+}
+
+function onCapture(event) {
+  if (!capturing.value) {
+    return
+  }
+  const bare = !event.ctrlKey && !event.altKey && !event.metaKey
+  if (event.key === 'Tab' && bare) {
+    stopCapture()
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.repeat || isModifierKey(event.key)) {
+    return
+  }
+  if (event.key === 'Escape' && bare && !event.shiftKey) {
+    stopCapture()
+    return
+  }
+  const refusal = refusalOf(event)
+  if (refusal) {
+    refused.value = { ...refusal, combo: comboOf(event) }
+    return
+  }
+  actions.setShortcut(comboOf(event))
+  stopCapture()
+}
+
+function refusalText({ reason, name, combo }) {
+  const why = reason === 'taken' ? `taken.${name}` : reason
+  return t(`settings.capture.${why}`, { keys: spelled(combo) })
+}
+
+watch(family, stopCapture)
+
 function isShown(element) {
   return Boolean(element?.getClientRects().length)
 }
 
 function focusFamily() {
-  const tab = familyTabs[FAMILIES.indexOf(family.value)]
+  const tab = familyTabs[families.value.indexOf(family.value)]
   const held = isShown(tab) ? tab : backButton.value
   held?.focus()
 }
@@ -110,7 +169,7 @@ async function backToFamilies() {
 }
 
 async function onRailKeydown(event) {
-  const next = neighbour(FAMILIES, family.value, event.key)
+  const next = neighbour(families.value, family.value, event.key)
   if (!next) {
     return
   }
@@ -195,9 +254,13 @@ async function choose(language) {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('keydown', onCapture, true)
   focusFamily()
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('keydown', onCapture, true)
+})
 </script>
 
 <template>
@@ -217,7 +280,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div class="settings__columns">
         <div class="settings__rail" role="tablist" aria-orientation="vertical" :aria-label="t('settings.title')" @keydown="onRailKeydown">
           <button
-            v-for="(name, index) in FAMILIES"
+            v-for="(name, index) in families"
             :id="`settings-family-${name}`"
             :key="name"
             :ref="(element) => (familyTabs[index] = element)"
@@ -252,24 +315,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               </div>
               <p v-if="fleet.settings.language === 'auto'" class="settings__hint">{{ t('settings.autoHint', { language: systemLanguage }) }}</p>
               <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-            </section>
-            <section v-if="dictates" class="settings__field">
-              <h3 class="settings__label">{{ t('settings.dictationLanguage') }}</h3>
-              <div class="choices" role="group" :aria-label="t('settings.dictationLanguage')">
-                <button v-for="language in LANGUAGES" :key="language" class="choice" type="button" :aria-pressed="language === fleet.dictationLanguage" @click="actions.setDictationLanguage(language)">
-                  {{ t(`settings.languages.${language}`) }}
-                </button>
-              </div>
-              <p v-if="fleet.dictationLanguage === 'auto'" class="settings__hint">{{ t('settings.dictationAutoHint') }}</p>
-            </section>
-
-            <section v-if="dictates" class="settings__field">
-              <h3 class="settings__label">{{ t('settings.keyword') }}</h3>
-              <div class="choices" role="group" :aria-label="t('settings.keyword')">
-                <button v-for="keyword in KEYWORDS" :key="keyword" class="choice" type="button" :aria-pressed="keyword === fleet.keyword" @click="actions.setKeyword(keyword)">
-                  {{ keyword }}
-                </button>
-              </div>
             </section>
             <section v-if="!demo" class="settings__field">
               <h3 class="settings__label">{{ t('settings.demo.label') }}</h3>
@@ -312,6 +357,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <section v-else-if="family === 'keyboard'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.shortcuts') }}</h3>
             <ul class="settings__keys">
+              <li v-if="dictateListed" class="settings__shortcut settings__shortcut--editable">
+                <span>{{ t('settings.shortcut.dictate') }}</span>
+                <span class="settings__combos">
+                  <template v-if="capturing">
+                    <span class="settings__ask" role="status">{{ t('settings.capture.ask') }}</span>
+                    <button class="button button--ghost button--icon" type="button" :title="t('common.cancel')" :aria-label="t('common.cancel')" @click="stopCapture"><AppIcon name="close" /></button>
+                  </template>
+                  <template v-else>
+                    <button v-if="!isDefaultShortcut(fleet.shortcut)" class="button button--link" type="button" @click="resetShortcut">{{ t('settings.capture.reset') }}</button>
+                    <span class="settings__combo">
+                      <kbd v-for="key in fleet.shortcut" :key="key" class="settings__key">{{ keyLabel(key) }}</kbd>
+                    </span>
+                    <button class="button button--ghost button--icon" type="button" :title="t('settings.capture.change')" :aria-label="t('settings.capture.change')" @click="startCapture"><AppIcon name="edit" /></button>
+                  </template>
+                </span>
+                <p v-if="refused" class="settings__refused" role="alert">{{ refusalText(refused) }}</p>
+              </li>
               <li v-for="shortcut in shortcuts" :key="shortcut.name" class="settings__shortcut">
                 <span>{{ t(`settings.shortcut.${shortcut.name}`) }}</span>
                 <span class="settings__combos">
@@ -326,6 +388,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </ul>
             <p class="settings__hint">{{ t('settings.shortcutsHint') }}</p>
           </section>
+          <VoiceSettings v-else-if="family === 'voice'" :demo="Boolean(demo)" />
           <section v-else-if="family === 'deviceKey'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.deviceKey.label') }}</h3>
             <div class="settings__line">

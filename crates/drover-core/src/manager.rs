@@ -1047,6 +1047,9 @@ impl Drover {
     }
 
     pub async fn hooks(&self, machine_id: &str, change: HookChange) -> Result<Hooks, CoreError> {
+        if change.is_some() {
+            return Err(CoreError::EngineUnsupported);
+        }
         let told = match self.way(machine_id).await? {
             Way::Sh => {
                 let command = engine_cli::hooks_command(change);
@@ -1739,20 +1742,20 @@ mod tests {
                 .listed(Ok(format!("{}\n", said(version))), Ok(rows.to_string()))
                 .unwrap()
         };
-        assert!(listed("0.10.4").outdated && listed("0.25.0").outdated);
-        assert!(!listed("0.26.0").outdated);
-        for (installed, version) in [("0.10.4", (0, 10, 4)), ("0.25.0", (0, 25, 0))] {
+        assert!(listed("0.10.4").outdated && listed("0.28.0").outdated);
+        assert!(!listed("0.29.0").outdated);
+        for (installed, version) in [("0.10.4", (0, 10, 4)), ("0.28.0", (0, 28, 0))] {
             assert_eq!(
                 asker
-                    .judged(Some(&said(installed)), "0.26.0", NO_FLOOR)
+                    .judged(Some(&said(installed)), "0.29.0", NO_FLOOR)
                     .unwrap(),
                 Survey::Replaceable(version)
             );
         }
         for (installed, offered) in [
-            ("0.26.0", "0.26.0"),
-            ("0.26.0", "0.25.0"),
-            ("0.25.0", "0.25.0"),
+            ("0.29.0", "0.29.0"),
+            ("0.29.0", "0.28.0"),
+            ("0.28.0", "0.28.0"),
             ("0.10.4", "0.10.4"),
         ] {
             assert_eq!(
@@ -1764,7 +1767,7 @@ mod tests {
             );
         }
         assert_eq!(
-            asker.judged(None, "0.26.0", NO_FLOOR).unwrap(),
+            asker.judged(None, "0.29.0", NO_FLOOR).unwrap(),
             Survey::Absent
         );
     }
@@ -1891,7 +1894,6 @@ mod tests {
     enum Asked {
         List,
         HookStates,
-        HookChange,
         SessionCreate,
         TabCreate,
         SessionRename,
@@ -1904,8 +1906,7 @@ mod tests {
 
     const READS: [(Asked, u16); 2] = [(Asked::List, 0), (Asked::HookStates, 0)];
 
-    const CHANGES: [(Asked, u16); 9] = [
-        (Asked::HookChange, 0),
+    const CHANGES: [(Asked, u16); 8] = [
         (Asked::SessionCreate, 1),
         (Asked::TabCreate, 1),
         (Asked::SessionRename, 1),
@@ -1918,11 +1919,9 @@ mod tests {
 
     async fn asked(drover: &Drover, id: &str, what: Asked) -> Result<(), CoreError> {
         let tabs = ["drv_a_bash_1".to_string()];
-        let install = Some((HookAction::Install, HookAgent::Copilot));
         match what {
             Asked::List => drover.sessions_list(id).await.map(drop),
             Asked::HookStates => drover.hooks(id, None).await.map(drop),
-            Asked::HookChange => drover.hooks(id, install).await.map(drop),
             Asked::SessionCreate => drover.session_create(id, 80, 24).await.map(drop),
             Asked::TabCreate => drover
                 .tab_create(id, "a", TabKind::Bash, None, 80, 24)
@@ -1995,6 +1994,22 @@ mod tests {
             let held = holds_while_waiting(stub, what, before + probe).await;
             assert_eq!(held, changes, "{what:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_test_application_writes_no_hook_and_asks_no_machine_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        for action in [HookAction::Install, HookAction::Remove] {
+            let change = Some((action, HookAgent::Copilot));
+            let refused = drover.hooks(&machine.id, change).await.unwrap_err();
+            assert_eq!(refused.code(), "engine_unsupported");
+        }
+        assert_eq!(stub.commands(), 0);
     }
 
     #[tokio::test]
@@ -2217,7 +2232,7 @@ mod tests {
     #[tokio::test]
     async fn a_list_that_cannot_be_saved_does_not_stop_a_session_from_being_deleted() {
         use std::os::unix::fs::PermissionsExt;
-        const UNSAVING: &str = "#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.24.0 contract 1'; exit 0; }\nwhile read -r line; do printf '%s\\n' \"$line\" >> \"$0.asked\"; case \"$line\" in version) printf 'ok\\ndrover-engine 0.24.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n//|drv_a_bash_2|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; kill*) printf 'no list_not_saved\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
+        const UNSAVING: &str = "#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.29.0 contract 1'; exit 0; }\nwhile read -r line; do printf '%s\\n' \"$line\" >> \"$0.asked\"; case \"$line\" in version) printf 'ok\\ndrover-engine 0.29.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n//|drv_a_bash_2|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; kill*) printf 'no list_not_saved\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("drover-engine");
         std::fs::write(&file, UNSAVING).unwrap();

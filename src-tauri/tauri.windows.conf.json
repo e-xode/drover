@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Drover Essai",
+  "mainBinaryName": "drover-essai",
+  "identifier": "net.e-xode.drover.test",
+  "build": {
+    "beforeBuildCommand": "npm run build:desktop"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Drover Essai",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 360,
+        "minHeight": 480
+      }
+    ]
+  },
+  "bundle": {
+    "resources": {
+      "voice/": "voice/"
+    }
+  }
+}

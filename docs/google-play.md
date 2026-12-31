@@ -212,5 +212,6 @@ cannot publish an application the first time. The address to give for the privac
 is the public page of `docs/privacy.md`, or the same text on the publisher's website.
 
 Since 0.19.0 Drover asks for the microphone, for dictation, and lets the phone's speech service take
-the audio, which that service may send to its publisher (`docs/privacy.md`). Revisit the data safety
-answers for it before a submission.
+the audio, which that service may send to its publisher (`docs/privacy.md`). Voice to text can also
+send the audio, over HTTPS, to a server the user names. Revisit the data safety answers for both
+before a submission.

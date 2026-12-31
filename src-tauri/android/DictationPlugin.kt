@@ -47,6 +47,11 @@ class KeywordAsked {
 }
 
 @InvokeArg
+class MicrophoneAsked {
+  var live: Channel? = null
+}
+
+@InvokeArg
 class KeywordLeft {
   var forget: Boolean = false
 }
@@ -58,6 +63,8 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private var waiting: Invoke? = null
   private var windowDetects = false
   private var watcher: KeywordWatcher? = null
+  private var microphone: MicrophoneStream? = null
+  private var microphoneWanted = false
 
   @Command
   fun dictate(invoke: Invoke) {
@@ -123,6 +130,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun startRecording(invoke: Invoke) {
+    stopStream("stopped")
     recording?.giveWay()
     outcome = null
     if (!SpeechRecognizer.isRecognitionAvailable(activity)) return state(invoke, "sheet")
@@ -168,6 +176,38 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun startMicrophone(invoke: Invoke) {
+    stopStream("stopped")
+    recording?.giveWay()
+    watcher?.stop("stopped")
+    microphoneWanted = true
+    when (getPermissionState(MICROPHONE)) {
+      PermissionState.GRANTED -> stream(invoke)
+      PermissionState.PROMPT, PermissionState.PROMPT_WITH_RATIONALE ->
+        requestPermissionForAlias(MICROPHONE, invoke, "allowedMicrophone")
+      else -> refuseMicrophone(invoke)
+    }
+  }
+
+  @PermissionCallback
+  private fun allowedMicrophone(invoke: Invoke) {
+    when {
+      getPermissionState(MICROPHONE) != PermissionState.GRANTED -> refuseMicrophone(invoke)
+      microphoneWanted -> stream(invoke)
+      else -> {
+        invoke.resolve()
+        tellEnd(invoke.parseArgs(MicrophoneAsked::class.java).live, "stopped")
+      }
+    }
+  }
+
+  @Command
+  fun stopMicrophone(invoke: Invoke) {
+    stopStream("stopped")
+    invoke.resolve()
+  }
+
+  @Command
   fun startKeyword(invoke: Invoke) {
     when (getPermissionState(MICROPHONE)) {
       PermissionState.GRANTED -> watchFor(invoke)
@@ -192,11 +232,13 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
 
   override fun onPause(activity: AppCompatActivity) {
     recording?.leave()
+    microphone?.stop("left")
     watcher?.stop("left")
   }
 
   override fun onDestroy(activity: AppCompatActivity) {
     recording?.cancel()
+    stopStream("left")
     watcher?.stop("left")
     KeywordModel.forget()
   }
@@ -205,8 +247,47 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.reject("the microphone was refused", "keyword_denied")
   }
 
+  private fun refuseMicrophone(invoke: Invoke) {
+    invoke.reject("the microphone was refused", "denied")
+  }
+
+  private fun stopStream(reason: String) {
+    microphoneWanted = false
+    microphone?.stop(reason)
+  }
+
+  private fun tellEnd(live: Channel?, event: String) {
+    live?.send(JSObject().apply { put("event", event) })
+  }
+
+  private fun stream(invoke: Invoke) {
+    var answered = false
+    var own: MicrophoneStream? = null
+    val live = invoke.parseArgs(MicrophoneAsked::class.java).live
+    val next = MicrophoneStream({
+      answered = true
+      invoke.resolve()
+    }, { pcm ->
+      live?.send(JSObject().apply { put("pcm", pcm) })
+    }, { ending ->
+      if (microphone === own) microphone = null
+      holdScreen()
+      if (!answered && ending == "microphone_unavailable") {
+        invoke.reject("the microphone did not open", ending)
+      } else {
+        if (!answered) invoke.resolve()
+        tellEnd(live, ending)
+      }
+    })
+    own = next
+    microphone = next
+    holdScreen()
+    next.start()
+  }
+
   private fun watchFor(invoke: Invoke) {
     val asked = invoke.parseArgs(KeywordAsked::class.java)
+    stopStream("stopped")
     watcher?.stop("stopped")
     var answered = false
     var own: KeywordWatcher? = null
@@ -231,7 +312,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
 
   private fun holdScreen() {
     val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-    if (recording != null || watcher != null) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+    if (recording != null || watcher != null || microphone != null) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
   }
 
   private fun record(invoke: Invoke) {

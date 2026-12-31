@@ -4,6 +4,7 @@ use crate::engine_cli::{self, Survey, Version, CONVERSING};
 use crate::error::CoreError;
 use crate::images;
 use crate::keys::write_private;
+use crate::trial;
 use crate::windows_cli;
 use std::ffi::OsString;
 use std::fs;
@@ -35,6 +36,7 @@ const ASIDE: &str = ".aside";
 const PASTED: &str = "paste-";
 const IMAGE_AGE: Duration = Duration::from_secs(24 * 3600);
 const RUNTIME_VARIABLE: &str = "DROVER_ENGINE_RUNTIME_DIR";
+const NAMESPACE_VARIABLE: &str = "DROVER_ENGINE_NAMESPACE";
 const VERSION_MAX: u64 = 256;
 const VERSION_PATIENCE: Duration = Duration::from_secs(10);
 const BUSY_ATTEMPTS: u32 = 50;
@@ -361,21 +363,23 @@ impl LocalEngine {
         if let Some(folder) = &self.runtime {
             command.env(RUNTIME_VARIABLE, folder);
         }
+        if self.system == WINDOWS {
+            command.env(NAMESPACE_VARIABLE, trial::ENGINE_NAMESPACE);
+        }
         command
     }
 
     pub fn of_this_computer(home: &Path, local_data: &Path) -> Option<Self> {
         let system = system()?;
-        let (file, images) = if system == LINUX {
-            (
-                home.join(".local/share/drover/engine/drover-engine"),
-                home.join(".cache/drover/images"),
-            )
-        } else {
-            let folder = local_data.join("drover-engine");
-            (folder.join("drover-engine.exe"), folder.join("images"))
-        };
-        Some(Self::at(system, file, images))
+        if system == LINUX {
+            let own = home.join(".local/share/drover-engine-trial");
+            let file = own.join("engine/drover-engine");
+            let images = home.join(".cache/drover/images");
+            return Some(Self::at(system, file, images).keeping_its_runtime_in(&own.join("run")));
+        }
+        let folder = local_data.join("drover-engine-trial");
+        let file = folder.join("drover-engine.exe");
+        Some(Self::at(system, file, folder.join("images")))
     }
 
     pub fn system(&self) -> &'static str {
@@ -401,6 +405,9 @@ impl LocalEngine {
         self.stop();
         if !self.present()? {
             return Err(CoreError::EngineRequired);
+        }
+        if let Some(folder) = &self.runtime {
+            fs::create_dir_all(folder).and_then(|()| reserve(folder, 0o700))?;
         }
         let mut command = self.command(&self.file, &[ask::WORD.to_string()]);
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -726,13 +733,35 @@ mod tests {
             return assert_eq!(system(), None);
         };
         if engine.system() == LINUX {
-            assert_eq!(
-                engine.file,
-                home.join(".local/share/drover/engine/drover-engine")
-            );
+            let own = home.join(".local/share/drover-engine-trial");
+            assert_eq!(engine.file, own.join("engine/drover-engine"));
+            assert_eq!(engine.runtime, Some(own.join("run")));
         } else {
-            assert!(engine.file.ends_with("drover-engine/drover-engine.exe"));
+            assert!(engine
+                .file
+                .ends_with("drover-engine-trial/drover-engine.exe"));
         }
+    }
+
+    #[test]
+    fn the_engine_of_the_test_application_is_told_where_to_run() {
+        let engine = |system| {
+            LocalEngine::at(system, PathBuf::from("engine"), PathBuf::from("images"))
+                .keeping_its_runtime_in(Path::new("/own/run"))
+        };
+        let told = |system, name: &str| {
+            let command = engine(system).command(Path::new("engine"), &[]);
+            let found = command.get_envs().find(|(set, _)| *set == name);
+            found.and_then(|(_, value)| value.map(OsString::from))
+        };
+        assert_eq!(
+            told(LINUX, RUNTIME_VARIABLE),
+            Some(OsString::from("/own/run"))
+        );
+        assert_eq!(
+            told(WINDOWS, NAMESPACE_VARIABLE),
+            Some(OsString::from("trial"))
+        );
     }
 
     #[cfg(unix)]
@@ -744,7 +773,7 @@ mod tests {
         const NEWER: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.9.0 contract 1'\n";
         const CONVERSING: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.9.0 contract 1'; exit 0; }\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.9.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
 
-        const LATEST: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.24.0 contract 1'; exit 0; }\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.24.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
+        const LATEST: &[u8] = b"#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.29.0 contract 1'; exit 0; }\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.29.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
 
         struct Computer {
             home: tempfile::TempDir,
@@ -847,7 +876,7 @@ mod tests {
 
         #[test]
         fn the_engine_of_a_windows_computer_is_updated_to_one_with_one_list_of_tabs() {
-            let keeping: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.26.0 contract 1'\n";
+            let keeping: &[u8] = b"#!/bin/sh\necho 'drover-engine 0.29.0 contract 1'\n";
             let on_windows = |computer: Computer| Computer {
                 engine: LocalEngine::at(
                     WINDOWS,
@@ -857,17 +886,17 @@ mod tests {
                 home: computer.home,
             };
             let linux = Computer::holding(LATEST);
-            assert_eq!(linux.engine.needed(), (0, 24, 0));
+            assert_eq!(linux.engine.needed(), (0, 29, 0));
             assert!(!linux.engine.needs_update());
             let kept = linux.identity();
-            linux.engine.install(&carried(keeping, "0.26.0")).unwrap();
+            linux.engine.install(&carried(keeping, "0.29.0")).unwrap();
             assert_eq!(linux.identity(), kept);
             let windows = on_windows(Computer::holding(NEWER));
-            assert_eq!(windows.engine.needed(), (0, 26, 0));
+            assert_eq!(windows.engine.needed(), (0, 29, 0));
             assert!(windows.engine.needs_update());
             let bundled = BundledEngine {
                 system: WINDOWS,
-                ..carried(keeping, "0.26.0")
+                ..carried(keeping, "0.29.0")
             };
             windows.engine.install(&bundled).unwrap();
             assert_eq!(fs::read(&windows.engine.file).unwrap(), keeping);
@@ -907,7 +936,7 @@ mod tests {
             let folder = computer.engine.file.parent().unwrap().to_path_buf();
             computer
                 .engine
-                .install(&with_its_console(LATEST, "0.24.0"))
+                .install(&with_its_console(LATEST, "0.29.0"))
                 .unwrap();
             assert_eq!(sorted(computer.folder()), whole);
             for file in CONSOLE {
@@ -920,7 +949,7 @@ mod tests {
             fs::write(folder.join("conpty.dll"), b"another library").unwrap();
             other
                 .engine
-                .install(&with_its_console(LATEST, "0.24.0"))
+                .install(&with_its_console(LATEST, "0.29.0"))
                 .unwrap();
             assert_eq!(sorted(other.folder()), whole);
             assert_eq!(
@@ -943,7 +972,7 @@ mod tests {
             let kept = fs::symlink_metadata(folder.join("OpenConsole.exe")).unwrap();
             computer
                 .engine
-                .install(&with_its_console(LATEST, "0.24.0"))
+                .install(&with_its_console(LATEST, "0.29.0"))
                 .unwrap();
             assert_eq!(fs::read(&computer.engine.file).unwrap(), LATEST);
             for file in CONSOLE {
@@ -969,7 +998,7 @@ mod tests {
             let whole = ["OpenConsole.exe", "conpty.dll", "drover-engine"];
             let computer = empty();
             let folder = computer.engine.file.parent().unwrap().to_path_buf();
-            let engine = with_its_console(LATEST, "0.24.0");
+            let engine = with_its_console(LATEST, "0.29.0");
             computer.engine.install(&engine).unwrap();
             fs::write(folder.join("conpty.dll"), b"cut sho").unwrap();
             fs::remove_file(folder.join("OpenConsole.exe")).unwrap();
@@ -1042,7 +1071,7 @@ mod tests {
             let same = carried(CONVERSING, "0.9.0");
             computer.engine.install(&same).unwrap();
             assert_eq!(fs::read(&computer.engine.file).unwrap(), NEWER);
-            computer.engine.install(&carried(LATEST, "0.24.0")).unwrap();
+            computer.engine.install(&carried(LATEST, "0.29.0")).unwrap();
             assert_eq!(fs::read(&computer.engine.file).unwrap(), LATEST);
             assert!(!computer.engine.needs_update());
             let listed = computer.engine.ask(&[ask::list()]).unwrap();

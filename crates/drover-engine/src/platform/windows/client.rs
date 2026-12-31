@@ -1,5 +1,5 @@
 use crate::conversation;
-use crate::daemon::{Stream, READY};
+use crate::daemon::{home_text, Stream, READY};
 use crate::failure::{past_a_leaving_daemon, report, report_unless_closed, Failure};
 use crate::keeper;
 use crate::kept::{self, KEPT_ROW, UNSAVED_ROW};
@@ -157,10 +157,11 @@ impl Daemons {
         if body.lines().any(|line| line == KEPT_ROW) {
             return Ok(without_the_marker(&body));
         }
+        let home = home_text().map_err(report).ok();
+        let adopted =
+            |path| keeper::adopt(path, &body, home.as_deref(), |_, _| true, |_| Vec::new());
         match self.runtime.kept() {
-            Some(path) if !keeper::adopt(path, &body, |_, _| true, |_| Vec::new()) => {
-                Ok(format!("{body}{UNSAVED_ROW}\n"))
-            }
+            Some(path) if !adopted(path) => Ok(format!("{body}{UNSAVED_ROW}\n")),
             _ => Ok(body),
         }
     }

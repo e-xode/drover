@@ -5,11 +5,11 @@ use crate::names::through_sh;
 use crate::ssh::ExecOutput;
 
 pub const SYSTEM: &str = "Windows x86_64";
-pub const NEEDED: Version = (0, 26, 0);
+pub const NEEDED: Version = (0, 29, 0);
 pub const COMMAND_MAX: usize = 8000;
 const PROBE_MARKER: &str = "__drover_system";
 const HOME_SYSTEMS: [&str; 3] = ["MINGW", "MSYS", "CYGWIN"];
-const FOLDER: [&str; 3] = ["AppData", "Local", "drover-engine"];
+const FOLDER: [&str; 3] = ["AppData", "Local", "drover-engine-trial"];
 const FILE: &str = "drover-engine.exe";
 const POWERSHELL: &str =
     "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand";
@@ -183,7 +183,7 @@ pub fn install_script(
     };
     let steps = [
         "$ErrorActionPreference='Stop'".to_string(),
-        "$d=Join-Path $env:LOCALAPPDATA 'drover-engine'".to_string(),
+        "$d=Join-Path $env:LOCALAPPDATA 'drover-engine-trial'".to_string(),
         "$f=Join-Path $d 'drover-engine.exe'".to_string(),
         "$t=Join-Path $d \".incoming.$PID.exe\"".to_string(),
         "function Refuse($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
@@ -226,7 +226,7 @@ pub fn console_script(
     };
     let steps = [
         "$ErrorActionPreference='Stop'".to_string(),
-        "$d=Join-Path $env:LOCALAPPDATA 'drover-engine'".to_string(),
+        "$d=Join-Path $env:LOCALAPPDATA 'drover-engine-trial'".to_string(),
         format!("$f=Join-Path $d '{name}'"),
         format!("$t=Join-Path $d \".incoming.$PID.{name}\""),
         "function Refuse($r){if(Test-Path -LiteralPath $t){Remove-Item -LiteralPath $t -Force};[Console]::Out.WriteLine('__drover_engine_refused|'+$r);exit 1}".to_string(),
@@ -348,15 +348,15 @@ mod tests {
     fn the_command_is_constant_and_carries_plain_words_only() {
         assert_eq!(
             ask_command(Shell::Backslash),
-            r"AppData\Local\drover-engine\drover-engine.exe ask"
+            r"AppData\Local\drover-engine-trial\drover-engine.exe ask"
         );
         assert_eq!(
             ask_command(Shell::Slash),
-            "AppData/Local/drover-engine/drover-engine.exe ask"
+            "AppData/Local/drover-engine-trial/drover-engine.exe ask"
         );
         assert_eq!(
             attach_command(Shell::Backslash, "drv_api_bash_1", 120, 40, 5000).unwrap(),
-            r"AppData\Local\drover-engine\drover-engine.exe attach drv_api_bash_1 --frames --cols 120 --rows 40 --history 5000"
+            r"AppData\Local\drover-engine-trial\drover-engine.exe attach drv_api_bash_1 --frames --cols 120 --rows 40 --history 5000"
         );
         for name in [
             "main",
@@ -400,7 +400,7 @@ mod tests {
         let script = install_script(DIGEST, "0.10.0", None, Copy::Lines).unwrap();
         let order = [
             "$ErrorActionPreference='Stop'",
-            "$env:LOCALAPPDATA 'drover-engine'",
+            "$env:LOCALAPPDATA 'drover-engine-trial'",
             "[IO.File]::Open($t,'CreateNew')",
             "[Convert]::FromBase64String($l)",
             "Get-FileHash -LiteralPath $t -Algorithm SHA256",

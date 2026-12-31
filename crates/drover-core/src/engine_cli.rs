@@ -4,8 +4,8 @@ use crate::names::{sh_quote, valid_title, validate_tmux_name};
 use crate::ssh::ExecOutput;
 
 pub const CONTRACT: u32 = 1;
-pub const NEEDED: Version = (0, 24, 0);
-pub const CONVERSING: Version = (0, 24, 0);
+pub const NEEDED: Version = (0, 29, 0);
+pub const CONVERSING: Version = (0, 29, 0);
 pub const REPORTING: Version = (0, 13, 0);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
@@ -16,7 +16,8 @@ pub const UNSAFE_MARKER: &str = "__drover_engine_unsafe";
 pub const REQUIRED_MARKER: &str = "__drover_engine_required";
 pub const LOST_MARKER: &str = "__drover_engine_lost";
 pub const OTHER_MARKER: &str = "__drover_engine_other";
-pub const PATH: &str = r#""$HOME/.local/share/drover/engine/drover-engine""#;
+pub const PATH: &str = r#""$HOME/.local/share/drover-engine-trial/engine/drover-engine""#;
+pub const RUNTIME: &str = r#""$HOME/.local/share/drover-engine-trial/run""#;
 pub const LIST: &str = r#"[ -z "$v" ] || echo "__drover_engine|$v"; [ -z "$e" ] || if l="$("$e" list 2>&1)"; then printf '%s\n' "$l"; else case "$l" in *unsafe_runtime*) echo __drover_engine_unsafe;; *) echo __drover_engine_failed;; esac; fi"#;
 const UNREACHABLE: &str = "drover-engine: unreachable";
 const UNSAFE_RUNTIME: &str = "drover-engine: unsafe_runtime";
@@ -29,11 +30,11 @@ const INSTALLED_MARKER: &str = "__drover_engine_installed";
 const REFUSED_MARKER: &str = "__drover_engine_refused";
 const DIGEST_LENGTH: usize = 64;
 const GENERATION: &str = "2";
-const PLACE: &str = r#"d="$HOME/.local/share/drover/engine"; f="$d/drover-engine""#;
+const PLACE: &str = r#"d="$HOME/.local/share/drover-engine-trial/engine"; f="$d/drover-engine""#;
 
 pub fn locate() -> String {
     format!(
-        r#"e={PATH}; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e "$e" ]; then x=unusable; e=; else e=; fi; held() {{ _s="${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}"; _s="${{_s%/}}/drover-$(id -u)"; [ -d "$_s" ] && [ -O "$_s" ] && [ -r /proc/net/unix ] || return 1; for _k in "$_s/engine.sock" "$_s/{GENERATION}/engine.sock"; do [ -S "$_k" ] && [ -O "$_k" ] || continue; while read -r _a _b _c _f _t _g _i _p; do [ "$_f" != 00010000 ] || [ "$_p" != "$_k" ] || return 0; done < /proc/net/unix; done; return 1; }}; [ -n "$e" ] || [ "$x" = other ] || ! held || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
+        r#"export DROVER_ENGINE_RUNTIME_DIR={RUNTIME}; e={PATH}; x=; v=; if [ -x "$e" ]; then v="$("$e" version 2>/dev/null)"; case "$v" in *" contract {CONTRACT}") ;; "") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e "$e" ]; then x=unusable; e=; else e=; fi; [ -z "$e" ] || mkdir -p -m 700 "$DROVER_ENGINE_RUNTIME_DIR"; held() {{ _s="${{DROVER_ENGINE_RUNTIME_DIR:-/tmp}}"; _s="${{_s%/}}/drover-$(id -u)"; [ -d "$_s" ] && [ -O "$_s" ] && [ -r /proc/net/unix ] || return 1; for _k in "$_s/engine.sock" "$_s/{GENERATION}/engine.sock"; do [ -S "$_k" ] && [ -O "$_k" ] || continue; while read -r _a _b _c _f _t _g _i _p; do [ "$_f" != 00010000 ] || [ "$_p" != "$_k" ] || return 0; done < /proc/net/unix; done; return 1; }}; [ -n "$e" ] || [ "$x" = other ] || ! held || x=lost; own() {{ [ "$x" != lost ] || return 2; [ -n "$e" ] || return 1; "$e" has "$1" >/dev/null 2>&1; case $? in 0) return 0;; 3) return 1;; *) return 2;; esac; }}"#
     )
 }
 
@@ -486,7 +487,7 @@ mod tests {
         let command = install_command(DIGEST).unwrap();
         let order = [
             "umask 077",
-            r#"d="$HOME/.local/share/drover/engine""#,
+            r#"d="$HOME/.local/share/drover-engine-trial/engine""#,
             "command -v sha256sum",
             r#"trap 'rm -f "$t"; rmdir "$d" "${d%/*}" 2>/dev/null' EXIT"#,
             r#"chmod 700 "$d""#,
@@ -587,15 +588,15 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(surveyed("0.7.0", "0.24.0"), Survey::Replaceable((0, 7, 0)));
-        assert_eq!(surveyed("0.8.0", "0.25.2"), Survey::Replaceable((0, 8, 0)));
+        assert_eq!(surveyed("0.7.0", "0.29.0"), Survey::Replaceable((0, 7, 0)));
+        assert_eq!(surveyed("0.8.0", "0.30.2"), Survey::Replaceable((0, 8, 0)));
         assert_eq!(surveyed("0.8.0", "0.8.1"), Survey::Replaceable((0, 8, 0)));
         for (installed, offered) in [
-            ("0.24.0", "0.24.0"),
-            ("0.24.0", "0.24.4"),
-            ("0.24.4", "0.24.0"),
-            ("0.25.0", "0.24.0"),
-            ("1.0.0", "0.24.0"),
+            ("0.29.0", "0.29.0"),
+            ("0.29.0", "0.29.4"),
+            ("0.29.4", "0.29.0"),
+            ("0.30.0", "0.29.0"),
+            ("1.0.0", "0.29.0"),
             ("0.8.0", "0.8.0"),
             ("0.8.0", "0.7.0"),
         ] {
@@ -635,10 +636,10 @@ mod tests {
     fn a_listed_engine_older_than_the_needed_one_is_outdated() {
         let listed =
             |version: &str| format!("__drover_engine|drover-engine {version} contract 1\n");
-        for older in ["0.7.0", "0.10.4", "0.23.9"] {
+        for older in ["0.7.0", "0.10.4", "0.28.9"] {
             assert!(outdated(&listed(older)), "{older}");
         }
-        for recent in ["0.24.0", "0.24.1", "0.25.0", "1.0.0"] {
+        for recent in ["0.29.0", "0.29.1", "0.30.0", "1.0.0"] {
             assert!(!outdated(&listed(recent)), "{recent}");
         }
         assert!(!outdated("__drover_now|5\n"));
@@ -653,7 +654,7 @@ mod tests {
         let command = replace_command(DIGEST, (0, 8, 0), "0.9.0").unwrap();
         let order = [
             "umask 077",
-            r#"d="$HOME/.local/share/drover/engine""#,
+            r#"d="$HOME/.local/share/drover-engine-trial/engine""#,
             "command -v sha256sum",
             r#"trap 'rm -f "$t"' EXIT"#,
             r#"[ -f "$f" ] && [ ! -L "$f" ] || { echo '__drover_engine_refused|absent'; exit 1; }"#,
@@ -793,7 +794,7 @@ mod tests {
             fn file(&self) -> PathBuf {
                 self.0
                     .path()
-                    .join(".local/share/drover/engine/drover-engine")
+                    .join(".local/share/drover-engine-trial/engine/drover-engine")
             }
 
             fn receives(&self, script: &str, upload: &[u8]) -> ExecOutput {

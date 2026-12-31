@@ -6,7 +6,9 @@ const SHOP = 'drv_boutique_claude_1'
 const SHELL = 'drv_boutique_bash_2'
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; wv)'
 const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64)'
+const PHONE_VOICE = { transcriber: 'device', choices: ['off', 'device', 'server'] }
 const DICTATION = {
+  voiceGet: ['voice_get'],
   dictate: ['dictation_start'],
   dictationStop: ['dictation_stop'],
   dictationCancel: ['dictation_cancel'],
@@ -44,7 +46,12 @@ const CALLS = {
   machineRemove: ['m3'],
   machineTrustHostKey: ['m1'],
   imageUpload: ['m1', new Uint8Array([1])],
-  dictates: [],
+  voiceGet: [],
+  voiceChoose: ['off'],
+  voiceAddress: ['https://voice.example.test/v1'],
+  voiceKey: ['example-key'],
+  voiceTest: [],
+  watchMinimised: [() => {}],
   dictate: ['en'],
   dictationStop: [],
   dictationCancel: [],
@@ -152,7 +159,7 @@ describe('the demonstration stays on the device', () => {
 
   it('reaches neither the network nor the core, whatever is called, but for dictation on Android', async () => {
     vi.useFakeTimers()
-    const { backend, reached } = await opened(true)
+    const { backend, reached } = await opened(true, { invoked: { voice_get: PHONE_VOICE } })
     expect(Object.keys(CALLS).sort()).toEqual(Object.keys(backend).sort())
     for (const [name, args] of Object.entries(CALLS)) {
       const before = reached.length
@@ -167,7 +174,7 @@ describe('the demonstration stays on the device', () => {
       const commands = reached.slice(before).map(([, command]) => command)
       expect([name, commands]).toEqual([name, DICTATION[name] ?? []])
     }
-    expect(backend.dictates()).toBe(true)
+    expect((await backend.voiceGet()).transcriber).toBe('device')
   })
 
   it.each([
@@ -181,10 +188,10 @@ describe('the demonstration stays on the device', () => {
     expect(Object.keys(reached[1][2] ?? {}).filter((key) => key !== 'language')).toEqual([])
   })
 
-  it('has no microphone on a computer', async () => {
-    const { backend, reached } = await opened(true, { userAgent: DESKTOP })
-    expect(backend.dictates()).toBe(false)
-    expect(reached).toEqual([])
+  it('has no microphone on a computer, even with a voice service set up', async () => {
+    const { backend, reached } = await opened(true, { userAgent: DESKTOP, invoked: { voice_get: { transcriber: 'server', choices: ['off', 'server'] } } })
+    expect((await backend.voiceGet()).transcriber).toBe('off')
+    expect(reached.map(([, command]) => command)).toEqual(['voice_get'])
   })
 
   it('would be seen calling the core without the demonstration', async () => {

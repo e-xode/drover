@@ -13,7 +13,7 @@ const HEARING = ['waiting', 'dictating', 'sending']
 const owner = shallowRef(null)
 let watching = null
 
-export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, listen, cancel, submit, discard, abandon, typed, panes, shown, idOf, kindOf, waits, keptFor, report }) {
+export function useHandsFree({ watchKeyword, stopKeyword, watchAway = () => () => {}, keyword, play, rest, listen, cancel, submit, discard, abandon, typed, panes, shown, idOf, kindOf, waits, keptFor, report }) {
   const self = Symbol('hands-free')
   const target = shallowRef(null)
   const phase = ref('off')
@@ -22,6 +22,7 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
   let idle = null
   let failures = 0
   let halted = Promise.resolve()
+  let unwatch = null
 
   const awake = computed(() => target.value?.tmuxName ?? '')
   const hearing = computed(() => HEARING.includes(phase.value))
@@ -35,10 +36,12 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
     idle = setTimeout(() => end('handsFree.idle'), IDLE_MS)
   }
 
-  function end(reason = '', { resting = true } = {}) {
+  function end(reason = '', { resting = true, sound = Boolean(reason) } = {}) {
     if (!target.value) {
       return
     }
+    unwatch?.()
+    unwatch = null
     const dictating = phase.value === 'dictating'
     if (phase.value === 'sending') {
       abandon(target.value.tmuxName)
@@ -53,6 +56,8 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
     }
     if (reason) {
       report(reason)
+    }
+    if (sound) {
       play('ended')
     }
     if (resting && owner.value === self) {
@@ -67,6 +72,7 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
     failures = 0
     phase.value = 'paused'
     report('')
+    unwatch = watchAway(() => end('handsFree.left'))
     rearm()
     follow()
   }
@@ -173,6 +179,10 @@ export function useHandsFree({ watchKeyword, stopKeyword, keyword, play, rest, l
     }
     if (!current()) {
       abandon(tmuxName)
+      return
+    }
+    if (outcome === 'refused') {
+      end('', { sound: true })
       return
     }
     if (outcome === 'failed') {

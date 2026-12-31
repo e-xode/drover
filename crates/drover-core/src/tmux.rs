@@ -990,7 +990,7 @@ mod tests {
             engine_cli::locate()
         );
         assert!(guard.starts_with(
-            "e=\"$HOME/.local/share/drover/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e \"$e\" ]; then x=unusable; e=; else e=; fi; held() { _s=\"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}\"; _s=\"${_s%/}/drover-$(id -u)\"; [ -d \"$_s\" ] && [ -O \"$_s\" ] && [ -r /proc/net/unix ] || return 1; for _k in \"$_s/engine.sock\" \"$_s/2/engine.sock\"; do [ -S \"$_k\" ] && [ -O \"$_k\" ] || continue; while read -r _a _b _c _f _t _g _i _p; do [ \"$_f\" != 00010000 ] || [ \"$_p\" != \"$_k\" ] || return 0; done < /proc/net/unix; done; return 1; }; [ -n \"$e\" ] || [ \"$x\" = other ] || ! held || x=lost; own() {"
+            "export DROVER_ENGINE_RUNTIME_DIR=\"$HOME/.local/share/drover-engine-trial/run\"; e=\"$HOME/.local/share/drover-engine-trial/engine/drover-engine\"; x=; v=; if [ -x \"$e\" ]; then v=\"$(\"$e\" version 2>/dev/null)\"; case \"$v\" in *\" contract 1\") ;; \"\") x=unusable; e=;; *) x=other; e=;; esac; elif [ -e \"$e\" ]; then x=unusable; e=; else e=; fi; [ -z \"$e\" ] || mkdir -p -m 700 \"$DROVER_ENGINE_RUNTIME_DIR\"; held() { _s=\"${DROVER_ENGINE_RUNTIME_DIR:-/tmp}\"; _s=\"${_s%/}/drover-$(id -u)\"; [ -d \"$_s\" ] && [ -O \"$_s\" ] && [ -r /proc/net/unix ] || return 1; for _k in \"$_s/engine.sock\" \"$_s/2/engine.sock\"; do [ -S \"$_k\" ] && [ -O \"$_k\" ] || continue; while read -r _a _b _c _f _t _g _i _p; do [ \"$_f\" != 00010000 ] || [ \"$_p\" != \"$_k\" ] || return 0; done < /proc/net/unix; done; return 1; }; [ -n \"$e\" ] || [ \"$x\" = other ] || ! held || x=lost; own() {"
         ));
         let commands = [
             title_command("drv_api_bash_1", "a").unwrap(),
@@ -1212,7 +1212,7 @@ mod tests {
 
     #[test]
     fn a_state_is_read_for_a_tab_the_engine_listed_and_for_no_other() {
-        let output = "__drover_engine|drover-engine 0.24.0 contract 1\n\
+        let output = "__drover_engine|drover-engine 0.29.0 contract 1\n\
             //|drv_api_claude_1|1|990|100|/dev/pts/3|claude|2||/srv/a|b\n\
             //state|drv_api_claude_1|waiting|permission|1767000000123\n\
             //|drv_api_bash_2|0|1000|998|/dev/pts/4||2||/srv/api\n\
@@ -1291,7 +1291,7 @@ mod tests {
         assert_eq!(listed["outdated"], true);
         assert!(listed["engine"].is_null());
         let needed = parse_list(&format!(
-            "__drover_engine|drover-engine 0.24.0 contract 1\n{rows}"
+            "__drover_engine|drover-engine 0.29.0 contract 1\n{rows}"
         ))
         .unwrap();
         assert!(!needed.outdated);
@@ -1418,7 +1418,9 @@ mod tests {
                 program(&home.path().join("bin/tmux"), TMUX);
                 if let Some(body) = engine {
                     program(
-                        &home.path().join(".local/share/drover/engine/drover-engine"),
+                        &home
+                            .path()
+                            .join(".local/share/drover-engine-trial/engine/drover-engine"),
                         body,
                     );
                 }
@@ -1459,12 +1461,13 @@ mod tests {
             fn runtime_folder(&self) -> PathBuf {
                 self.0
                     .path()
+                    .join(".local/share/drover-engine-trial/run")
                     .join(format!("drover-{}", self.runs("id -u").1.trim()))
             }
 
             fn with_a_daemon_socket(self) -> (Self, UnixListener) {
                 let folder = self.runtime_folder();
-                fs::create_dir(&folder).unwrap();
+                fs::create_dir_all(&folder).unwrap();
                 let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
                 (self, socket)
             }
@@ -1487,6 +1490,7 @@ mod tests {
                 self,
             ) -> (Self, UnixListener, Option<PathBuf>) {
                 let folder = self.runtime_folder();
+                fs::create_dir_all(folder.parent().unwrap()).unwrap();
                 if self.runs("id -u").1.trim() == "0" {
                     fs::create_dir(&folder).unwrap();
                     let socket = UnixListener::bind(folder.join("engine.sock")).unwrap();
@@ -1610,7 +1614,7 @@ mod tests {
         fn every_tab_of_a_session_is_closed_when_the_list_cannot_be_saved() {
             let body = |refusal: &str| {
                 format!(
-                    "case \"$1\" in version) echo 'drover-engine 0.24.0 contract 1';; has) exit 0;; kill) echo \"$2\" >> \"$HOME/asked\"; echo 'drover-engine: No space left on device (os error 28)' >&2; echo 'drover-engine: {refusal}' >&2; exit 1;; esac"
+                    "case \"$1\" in version) echo 'drover-engine 0.29.0 contract 1';; has) exit 0;; kill) echo \"$2\" >> \"$HOME/asked\"; echo 'drover-engine: No space left on device (os error 28)' >&2; echo 'drover-engine: {refusal}' >&2; exit 1;; esac"
                 )
             };
             let rows = format!(
@@ -1740,7 +1744,7 @@ mod tests {
             let file = forbidden
                 .0
                 .path()
-                .join(".local/share/drover/engine/drover-engine");
+                .join(".local/share/drover-engine-trial/engine/drover-engine");
             fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
             for machine in [&foreign, &forbidden] {
                 assert_eq!(
@@ -1890,13 +1894,24 @@ mod tests {
         }
 
         #[test]
-        fn a_runtime_folder_written_with_a_closing_slash_is_the_same_folder() {
-            let (machine, _socket) = Machine::new(None, true).with_a_daemon_socket();
-            let closed = format!("{}/", machine.0.path().display());
-            let (done, said) = machine.runs_with_runtime_in(&list_command(OFFERED), &closed);
-            assert!(done, "{said}");
-            let state = parse_list(&said).unwrap().engine.unwrap();
-            assert_eq!(state.code(), "engine_lost");
+        fn the_engine_of_the_official_application_is_never_seen_as_that_of_the_test_one() {
+            let machine = Machine::new(None, true);
+            let official = machine
+                .0
+                .path()
+                .join(format!("drover-{}", machine.runs("id -u").1.trim()));
+            fs::create_dir_all(official.join("2")).unwrap();
+            let _socket = UnixListener::bind(official.join("2/engine.sock")).unwrap();
+            program(
+                &machine
+                    .0
+                    .path()
+                    .join(".local/share/drover/engine/drover-engine"),
+                "echo asked >> \"$HOME/official\"",
+            );
+            let state = machine.shows(OFFERED).1;
+            assert_eq!(state, Some("engine_required"));
+            assert!(!machine.0.path().join("official").exists());
         }
 
         #[test]

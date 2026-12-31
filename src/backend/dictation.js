@@ -12,12 +12,13 @@ export function createDictation(invoke, openChannel) {
   }
 
   return {
-    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {} } = {}, { handsFree = false } = {}) {
+    forgetSheet: () => (sheetNext = false),
+    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, { handsFree = false } = {}) {
       if (sheetNext && !handsFree) {
         sheetNext = false
         return sheet(language)
       }
-      const live = openChannel((message) => partial(message.text))
+      const live = openChannel((message) => (message.ending ? ending() : partial(message.text)))
       const deafen = () => (live.onmessage = () => {})
       const state = await invoke('dictation_start', handsFree ? { language, live, handsFree } : { language, live })
       if (state === 'recording') {

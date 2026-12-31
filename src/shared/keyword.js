@@ -1,19 +1,20 @@
 import { defaultStorage } from './storage'
 
 const KEY = 'drover.keyword'
-export const KEYWORDS = ['ok majordome', 'ok capitaine']
+export const KEYWORDS = ['majordome', 'ok majordome', 'ok capitaine']
+export const DEFAULT_KEYWORD = 'ok majordome'
 
 export function readKeyword(storage) {
   const store = storage ?? defaultStorage()
   if (!store) {
-    return KEYWORDS[0]
+    return DEFAULT_KEYWORD
   }
   try {
     const kept = store.getItem(KEY)
-    return KEYWORDS.includes(kept) ? kept : KEYWORDS[0]
+    return KEYWORDS.includes(kept) ? kept : DEFAULT_KEYWORD
   } catch (err) {
     console.error(err)
-    return KEYWORDS[0]
+    return DEFAULT_KEYWORD
   }
 }
 

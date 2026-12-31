@@ -7,7 +7,6 @@ import { IMPORT_KEY, isKeySelectionComplete, isLastUseOfKey, keyStanding, needsD
 import { isQuiet } from '../shared/quiet'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
-import AgentHooks from './AgentHooks.vue'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
@@ -326,7 +325,6 @@ function remove() {
         </div>
         <span v-if="quiet" class="field__hint">{{ t('machines.quietHint') }}</span>
       </div>
-      <AgentHooks v-if="editing && status?.state === 'ok'" :machine-id="current.id" />
       <p v-if="windows" class="machine-dialog__notice" role="alert">
         {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
       </p>

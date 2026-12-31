@@ -704,8 +704,11 @@ async fn a_login_shell_that_is_not_sh_gets_the_same_commands(target: &Target) {
 
 const NO_TMUX_USER: &str = "bare";
 const ENGINE_PASSPHRASE: &str = "engine passphrase";
-const ENGINE_FILE: &str = r#""$HOME/.local/share/drover/engine/drover-engine""#;
-const FOOTPRINT: &str = r#"find "$HOME" -type f ! -name .bash_history | sort; ls -d "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" 2>/dev/null; echo end"#;
+const ENGINE_FILE: &str = r#""$HOME/.local/share/drover-engine-trial/engine/drover-engine""#;
+const ENGINE: &str = r#"DROVER_ENGINE_RUNTIME_DIR="$HOME/.local/share/drover-engine-trial/run" "$HOME/.local/share/drover-engine-trial/engine/drover-engine""#;
+const FOOTPRINT: &str = r#"find "$HOME" -type f ! -name .bash_history | sort; ls -d "$HOME/.local/share/drover-engine-trial" "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" 2>/dev/null; echo end"#;
+const OFFICIAL: &str =
+    r#"ls -d "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" 2>/dev/null; echo end"#;
 const FLOOD_SECONDS: u64 = 2;
 const ENGINE_RATE: usize = 4 << 20;
 
@@ -758,7 +761,7 @@ impl Bench {
 
     async fn remove_the_engine(&self) {
         let removal = format!(
-            r#"{ENGINE_FILE} stop && rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" && echo removed"#
+            r#"{ENGINE} stop && rm -rf "$HOME/.local/share/drover-engine-trial" && echo removed"#
         );
         assert!(self.says(&removal).await.ends_with("removed\n"));
     }
@@ -859,7 +862,7 @@ async fn the_engine_is_installed_on_request_and_keeps_sessions(target: &Target) 
     a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target).await;
 }
 
-const EARLIER_ENGINE: &str = r#"d="$HOME/.local/share/drover/engine"; mkdir -p "$d" && chmod 700 "$d" && printf '%s\n' '#!/bin/sh' 'case "$1" in version) echo "drover-engine 0.7.0 contract 1";; has|kill|title) exit 3;; esac' > "$d/drover-engine" && chmod 700 "$d/drover-engine" && echo placed"#;
+const EARLIER_ENGINE: &str = r#"d="$HOME/.local/share/drover-engine-trial/engine"; mkdir -p "$d" && chmod 700 "$d" && printf '%s\n' '#!/bin/sh' 'case "$1" in version) echo "drover-engine 0.7.0 contract 1";; has|kill|title) exit 3;; esac' > "$d/drover-engine" && chmod 700 "$d/drover-engine" && echo placed"#;
 
 async fn tab_state(drover: &Drover, machine: &str, name: StateName) -> TabState {
     let told = |session: &Session| {
@@ -881,7 +884,7 @@ async fn an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(
     let untouched = bare.says(FOOTPRINT).await;
     assert_eq!(bare.says(EARLIER_ENGINE).await, "placed\n");
     let identity = format!(
-        r#"stat -c '%i' {ENGINE_FILE}; sha256sum < {ENGINE_FILE}; ls -A "$HOME/.local/share/drover/engine""#
+        r#"stat -c '%i' {ENGINE_FILE}; sha256sum < {ENGINE_FILE}; ls -A "$HOME/.local/share/drover-engine-trial/engine""#
     );
     let earlier = bare.says(&identity).await;
 
@@ -936,7 +939,7 @@ async fn an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(
 
     drover.engine_install_from(machine, engine).await.unwrap();
     let placed = format!(
-        r#"sha256sum < {ENGINE_FILE}; stat -c '%a' {ENGINE_FILE}; ls -A "$HOME/.local/share/drover/engine""#
+        r#"sha256sum < {ENGINE_FILE}; stat -c '%a' {ENGINE_FILE}; ls -A "$HOME/.local/share/drover-engine-trial/engine""#
     );
     assert_eq!(
         bare.says(&placed).await,
@@ -963,7 +966,7 @@ async fn an_older_engine_is_replaced_on_request_and_a_tab_tells_its_state(
     assert!(wait_for(&bytes, "told-42").await);
     let waiting = tab_state(drover, machine, StateName::Waiting).await;
     assert_eq!(waiting.kind, Some(StateKind::Question));
-    let listing = bare.says(&format!("{ENGINE_FILE} list")).await;
+    let listing = bare.says(&format!("{ENGINE} list")).await;
     assert!(listing.contains("|waiting|question|") && !listing.contains("c2VjcmV0"));
     type_in(drover, terminal, "printf '\\033]7501;state=done\\007'\n").await;
     let done = tab_state(drover, machine, StateName::Done).await;
@@ -1085,7 +1088,7 @@ async fn a_machine_without_tmux_gets_the_engine_only_when_asked(
     assert_eq!(engine_state(drover, machine).await, Some("engine_required"));
 
     drover.engine_install_from(machine, engine).await.unwrap();
-    let placed = r#"d="$HOME/.local/share/drover/engine"; stat -c '%a' "$d" "$d/drover-engine"; ls -A "$d"; sha256sum < "$d/drover-engine""#;
+    let placed = r#"d="$HOME/.local/share/drover-engine-trial/engine"; stat -c '%a' "$d" "$d/drover-engine"; ls -A "$d"; sha256sum < "$d/drover-engine""#;
     assert_eq!(
         bare.says(placed).await,
         format!("700\n700\ndrover-engine\n{}  -\n", engine.sha256)
@@ -1255,13 +1258,13 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
     let drover = &dev.drover;
     let machine = dev.machine.as_str();
     let in_tmux = |tab: &str| format!("tmux has-session -t '={tab}' 2>/dev/null && echo tmux");
-    let in_engine = |tab: &str| format!("{ENGINE_FILE} has {tab} 2>/dev/null && echo engine");
+    let in_engine = |tab: &str| format!("{ENGINE} has {tab} 2>/dev/null && echo engine");
 
     let old_name = "auto--1";
     let old_tab = "drv_auto--1_bash_1";
     let seeded = format!("tmux new-session -d -s {old_tab} && echo seeded");
     assert_eq!(dev.says(&seeded).await, "seeded\n");
-    let engine_folder = r#"ls -d "$HOME/.local/share/drover" 2>/dev/null; echo end"#;
+    let engine_folder = r#"ls -d "$HOME/.local/share/drover-engine-trial" 2>/dev/null; echo end"#;
 
     let listed = drover.sessions_list(machine).await.unwrap();
     assert!(matches!(listed.engine, Some(CoreError::EngineRequired)));
@@ -1367,7 +1370,8 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
     drover.session_delete(machine, "mixed").await.unwrap();
     dev.close_every_tab().await;
     assert_eq!(dev.says(&in_tmux("drv_mixed_bash_1")).await, "");
-    let removal = r#"rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" && echo removed"#;
+    assert_eq!(dev.says(OFFICIAL).await, "end\n");
+    let removal = r#"rm -rf "$HOME/.local/share/drover-engine-trial" && echo removed"#;
     assert_eq!(dev.says(removal).await, "removed\n");
     assert_eq!(dev.says(engine_folder).await, "end\n");
     assert!(sessions_of(drover, machine).await.is_empty());
@@ -1376,7 +1380,7 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
 async fn an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothing(dev: &Bench) {
     let drover = &dev.drover;
     let machine = dev.machine.as_str();
-    let listening = r#"grep -c " 00010000 .* /tmp/drover-$(id -u)/2/engine.sock$" /proc/net/unix"#;
+    let listening = r#"grep -c " 00010000 .* $HOME/.local/share/drover-engine-trial/run/drover-$(id -u)/2/engine.sock$" /proc/net/unix"#;
     assert_eq!(dev.says(listening).await, "1\n");
     let every_tab = dev.tabs().await;
     let gone = format!("rm {ENGINE_FILE} && echo gone");
@@ -1408,7 +1412,7 @@ async fn an_engine_whose_file_is_gone_hides_nothing_and_a_dead_one_blocks_nothin
     assert_eq!(dev.tabs().await, every_tab);
     assert_eq!(dev.says(&gone).await, "gone\n");
 
-    let killed = r#"pkill -9 -u "$(id -u)" -f '^/proc/self/exe serve 2$'; sleep 1; [ -S "/tmp/drover-$(id -u)/2/engine.sock" ] && echo stale; grep -c " /tmp/drover-$(id -u)/2/engine.sock$" /proc/net/unix"#;
+    let killed = r#"pkill -9 -u "$(id -u)" -f '^/proc/self/exe serve 2$'; sleep 1; [ -S "$HOME/.local/share/drover-engine-trial/run/drover-$(id -u)/2/engine.sock" ] && echo stale; grep -c " $HOME/.local/share/drover-engine-trial/run/drover-$(id -u)/2/engine.sock$" /proc/net/unix"#;
     assert_eq!(dev.says(killed).await, "stale\n0\n");
     assert_eq!(engine_state(drover, machine).await, Some("engine_required"));
     assert_eq!(dev.tabs().await, ["drv_mixed_bash_1"]);

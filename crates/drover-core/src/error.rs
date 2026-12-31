@@ -101,6 +101,20 @@ pub enum CoreError {
     KeywordMicrophone,
     #[error("the microphone was refused to the keyword detector")]
     KeywordDenied,
+    #[error("this is not the address of a voice service")]
+    VoiceAddress,
+    #[error("no key has been saved for the voice service")]
+    VoiceKeyMissing,
+    #[error("the voice service refused the key")]
+    VoiceKeyRefused,
+    #[error("the voice service is not called for now: it refused the key several times")]
+    VoicePaused,
+    #[error("the voice service cannot be reached")]
+    VoiceUnreachable,
+    #[error("the voice service gave no text")]
+    VoiceFailed,
+    #[error("the microphone cannot be used")]
+    MicrophoneUnavailable,
     #[error("unknown terminal")]
     TerminalNotFound,
     #[error("storage error: {0}")]
@@ -161,6 +175,13 @@ impl CoreError {
             CoreError::KeywordModel => "keyword_model",
             CoreError::KeywordMicrophone => "keyword_microphone",
             CoreError::KeywordDenied => "keyword_denied",
+            CoreError::VoiceAddress => "voice_address",
+            CoreError::VoiceKeyMissing => "voice_key_missing",
+            CoreError::VoiceKeyRefused => "voice_key_refused",
+            CoreError::VoicePaused => "voice_paused",
+            CoreError::VoiceUnreachable => "voice_unreachable",
+            CoreError::VoiceFailed => "voice_failed",
+            CoreError::MicrophoneUnavailable => "microphone_unavailable",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
             CoreError::Ssh(_) => "ssh",

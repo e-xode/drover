@@ -36,7 +36,7 @@ export function typedText(text) {
 }
 
 export function spokenText(heard) {
-  return String(heard ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim()
+  return String(heard ?? '').replace(/\p{Cf}+/gu, '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim()
 }
 
 export function withSpoken(draft, heard) {

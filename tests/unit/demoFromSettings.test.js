@@ -30,6 +30,7 @@ async function core() {
     settings_get: () => ({ ...DEFAULT_SETTINGS, language: 'fr' }),
     theme_get: () => shippedAppearance(DEFAULT_THEME),
     key_status: () => KEY,
+    voice_get: () => ({ transcriber: 'device', choices: ['off', 'device', 'server'], address: '', hasKey: false, refused: false, keyword: true }),
     machines_list: () => MACHINES,
     sessions_list: () => ({ sessions: [{ name: 'api', label: 'api', tabs: [{ tmuxName: 'drv_api_claude_1', kind: 'claude', index: 1, state: null }] }] }),
     terminal_open: () => (terminals += 1)
@@ -105,7 +106,7 @@ describe('the demonstration opened with machines added', () => {
     machine.asked.length = 0
 
     expect(await first.enterDemo(first.backend, first.fleet.settings)).toBe(true)
-    expect(machine.commands()).toEqual(['dictation_cancel', 'terminal_close', 'terminal_close'])
+    expect(machine.commands()).toEqual(['voice_get', 'dictation_cancel', 'terminal_close', 'terminal_close'])
     expect(machine.asked.filter(([command]) => command === 'terminal_close').map(([, args]) => args.id)).toEqual([1, 2])
     expect(reload).toHaveBeenCalledTimes(1)
 
@@ -117,11 +118,12 @@ describe('the demonstration opened with machines added', () => {
     invented.actions.setQuiet('m2', true)
     await invented.actions.pollOnce()
     await invented.actions.resumed()
-    expect(machine.commands()).toEqual([])
+    expect(machine.commands()).toEqual(['voice_get'])
     expect([...local.kept]).toEqual(kept)
 
+    machine.asked.length = 0
     await invented.quitDemo(invented.backend)
-    expect(machine.commands()).toEqual(['dictation_cancel'])
+    expect(machine.commands()).toEqual(['voice_get', 'dictation_cancel'])
     expect(reload).toHaveBeenCalledTimes(2)
 
     machine.asked.length = 0
@@ -144,7 +146,7 @@ describe('the demonstration opened with machines added', () => {
     first.backend.terminalOpen('m2', 'drv_api_claude_1', 80, 24, HANDLERS)
     arrive(7)
     await left
-    expect(machine.commands()).toEqual(['dictation_cancel', 'terminal_close'])
+    expect(machine.commands()).toEqual(['voice_get', 'dictation_cancel', 'terminal_close'])
     expect(machine.asked.at(-1)[1]).toEqual({ id: 7 })
   })
 
@@ -159,7 +161,7 @@ describe('the demonstration opened with machines added', () => {
     vi.useFakeTimers()
     const left = first.enterDemo(first.backend, first.fleet.settings)
     await vi.advanceTimersByTimeAsync(100)
-    expect(machine.commands()).toEqual(['dictation_cancel', 'terminal_close'])
+    expect(machine.commands()).toEqual(['voice_get', 'dictation_cancel', 'terminal_close'])
     expect(machine.asked.at(-1)[1]).toEqual({ id: 1 })
     expect(reload).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(3000)
@@ -217,6 +219,13 @@ describe('the settings', () => {
     const html = await renderToString(createSSRApp(SettingsDialog).use(i18n))
     return { ...current, html }
   }
+
+  it('keep what concerns the voice on its own page, not in General', async () => {
+    const { html } = await general()
+    expect(html).toContain('Dictée vocale')
+    expect(html).not.toContain('Mot-clé')
+    expect(html).not.toContain('ok majordome')
+  })
 
   it('offer the demonstration', async () => {
     expect((await general()).html).toContain('Ouvrir la démonstration')

@@ -255,6 +255,7 @@ pub struct Facts {
     pub agent: Option<Word>,
     pub process: u32,
     pub activity: u64,
+    pub hidden: bool,
 }
 
 #[derive(Debug)]
@@ -319,13 +320,20 @@ impl Held {
         let elsewhere = matches!(self.hold, Hold::Staying(_));
         self.hold = Hold::Free;
         let replaced = self.owner.is_some_and(|owner| owner != facts.process);
-        if facts.agent != self.entry.agent || replaced || elsewhere {
+        let another = !facts.hidden && (facts.agent != self.entry.agent || replaced);
+        if another || elsewhere {
             self.entry.conversation = None;
             self.told = None;
         }
-        self.entry.agent = facts.agent;
-        self.owner = facts.agent.map(|_| facts.process);
-        if let Ok(place) = directory(self.told.as_deref().unwrap_or(&facts.directory)) {
+        if !facts.hidden || elsewhere {
+            self.entry.agent = facts.agent;
+            self.owner = facts.agent.map(|_| facts.process);
+        }
+        if facts.hidden && self.entry.conversation.is_some() {
+            return;
+        }
+        let told = self.told.as_deref().filter(|_| !facts.hidden);
+        if let Ok(place) = directory(told.unwrap_or(&facts.directory)) {
             self.entry.directory = place;
         }
     }
@@ -724,6 +732,7 @@ fn written_at(path: &Path) -> u64 {
 pub fn adopt(
     path: &Path,
     rows: &str,
+    unmoved: Option<&str>,
     runs: impl Fn(&Listed, Word) -> bool,
     ask: impl FnOnce(&[Listed]) -> Vec<(String, String)>,
 ) -> bool {
@@ -757,7 +766,12 @@ pub fn adopt(
             conversing.push(tab);
         }
         match known {
-            Some(index) => entries[index] = entry,
+            Some(index) => {
+                if unmoved == Some(entry.directory.as_str()) {
+                    entry.directory.clone_from(&entries[index].directory);
+                }
+                entries[index] = entry;
+            }
             None => entries.push(entry),
         }
     }
@@ -874,6 +888,7 @@ mod tests {
             agent,
             process,
             activity: 0,
+            hidden: false,
         }
     }
 
@@ -932,6 +947,104 @@ mod tests {
                 ..entry("drv_a_claude_1", None)
             }]
         );
+    }
+
+    #[test]
+    fn a_folder_claude_told_outlives_one_look_that_misses_it() {
+        let place = tempfile::tempdir().unwrap();
+        let mut keeper = keeper(place.path(), &[], 0);
+        keeper.opened("t1", entry("drv_a_bash_1", None));
+        let now = Instant::now();
+        keeper.observe("t1", &facts(HOME, Some(Word::Claude), 20), now);
+        keeper.told("t1", 20, ID, Some(WORK));
+        assert_eq!(keeper.entries()[0].directory, WORK);
+        keeper.observe("t1", &facts(WORK, None, 10), now);
+        assert_eq!(keeper.entries(), [entry("drv_a_bash_1", None)]);
+    }
+
+    fn hidden(directory: &str) -> Facts {
+        Facts {
+            hidden: true,
+            ..facts(directory, None, 30)
+        }
+    }
+
+    #[test]
+    fn an_agent_hidden_by_an_interpreter_stays_in_the_folder_of_its_known_conversation() {
+        let place = tempfile::tempdir().unwrap();
+        let mut keeper = keeper(place.path(), &[], 0);
+        keeper.opened("t1", entry("drv_a_bash_1", None));
+        let now = Instant::now();
+        keeper.observe("t1", &facts(WORK, Some(Word::Claude), 20), now);
+        keeper.told("t1", 20, ID, Some(WORK));
+        keeper.observe("t1", &hidden(ELSEWHERE), now);
+        assert_eq!(
+            keeper.entries(),
+            [Entry {
+                name: "drv_a_bash_1".to_string(),
+                ..conversing(ID)
+            }]
+        );
+    }
+
+    #[test]
+    fn an_agent_hidden_by_an_interpreter_with_no_known_conversation_moves_its_folder() {
+        let place = tempfile::tempdir().unwrap();
+        let mut keeper = keeper(place.path(), &[], 0);
+        keeper.opened("t1", entry("drv_a_bash_1", None));
+        let now = Instant::now();
+        keeper.observe("t1", &facts(WORK, Some(Word::Claude), 20), now);
+        keeper.observe("t1", &hidden(ELSEWHERE), now);
+        assert_eq!(
+            keeper.entries(),
+            [Entry {
+                directory: ELSEWHERE.to_string(),
+                ..entry("drv_a_bash_1", Some(Word::Claude))
+            }]
+        );
+    }
+
+    #[test]
+    fn a_tab_that_leaves_its_folder_while_waiting_for_its_agent_keeps_no_agent() {
+        for waiting in [conversing(ID), entry("drv_a_claude_1", Some(Word::Claude))] {
+            let place = tempfile::tempdir().unwrap();
+            let mut keeper = keeper(place.path(), std::slice::from_ref(&waiting), 0);
+            keeper.restoring(HOME, |_| true, |_| true);
+            keeper.bind("drv_a_claude_1", "t1", Hold::Staying(None));
+            let now = Instant::now();
+            keeper.observe("t1", &hidden(WORK), now);
+            assert_eq!(keeper.entries(), std::slice::from_ref(&waiting));
+            keeper.observe("t1", &hidden(ELSEWHERE), now);
+            assert_eq!(
+                keeper.entries(),
+                [Entry {
+                    directory: ELSEWHERE.to_string(),
+                    ..entry("drv_a_claude_1", None)
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn a_listed_home_folder_does_not_erase_the_known_one_where_the_engine_saw_no_move() {
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("sessions").join("machine.tabs");
+        let listed = |folder: &str| format!("//|drv_a_bash_1|0|5|1|pts/1||||{folder}\n");
+        let adopted = |folder: &str, unmoved| {
+            assert!(adopt(
+                &path,
+                &listed(folder),
+                unmoved,
+                |_, _| true,
+                |_| Vec::new()
+            ));
+            written(place.path()).entries[0].directory.clone()
+        };
+        assert_eq!(adopted(HOME, Some(HOME)), HOME);
+        assert_eq!(adopted(WORK, Some(HOME)), WORK);
+        assert_eq!(adopted(HOME, Some(HOME)), WORK);
+        assert_eq!(adopted(ELSEWHERE, Some(HOME)), ELSEWHERE);
+        assert_eq!(adopted(HOME, None), HOME);
     }
 
     #[test]
@@ -1157,7 +1270,7 @@ mod tests {
         let mut keeper = Keeper::open(Some(path.clone()), never);
         keeper.opened("t1", entry("drv_a_bash_1", None));
         keeper.stopped();
-        assert!(!adopt(&path, "", |_, _| true, |_| Vec::new()));
+        assert!(!adopt(&path, "", None, |_, _| true, |_| Vec::new()));
         forget_killed(&path, "drv_a_bash_1", || None);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "not ours\n");
     }
@@ -1189,6 +1302,7 @@ mod tests {
         adopt(
             &path,
             &rows,
+            None,
             |_, _| true,
             |asked| {
                 assert_eq!(asked.len(), 1);
@@ -1211,6 +1325,7 @@ mod tests {
         adopt(
             &path,
             &rows,
+            None,
             |_, _| true,
             |_| panic!("asked again too soon"),
         );
@@ -1229,7 +1344,7 @@ mod tests {
         let path = place.path().join("sessions").join("machine.tabs");
         let both = row("drv_a_bash_1", 1, "") + &row("drv_b_bash_1", 1, "");
         for rows in [both, row("drv_a_bash_1", 1, ""), String::new()] {
-            assert!(adopt(&path, &rows, |_, _| true, |_| Vec::new()));
+            assert!(adopt(&path, &rows, None, |_, _| true, |_| Vec::new()));
         }
         assert_eq!(
             written(place.path()).entries,
@@ -1249,6 +1364,7 @@ mod tests {
         adopt(
             &path,
             &row("drv_a_claude_1", 1, "claude"),
+            None,
             |_, _| false,
             |_| panic!("asked about a program of another"),
         );
@@ -1267,6 +1383,7 @@ mod tests {
             adopt(
                 &path,
                 &row("drv_a_claude_1", activity, "claude"),
+                None,
                 |_, _| true,
                 |_| {
                     asked.set(asked.get() + 1);
