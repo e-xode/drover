@@ -4,11 +4,13 @@ use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
-use crate::protocol::Size;
+use crate::protocol::{directory, Size};
 use crate::shell::start_shell;
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use crate::windows_text::agent_program;
-use drover_winsys::{processes, Console, Feed, Identity, Process, Shell};
+use drover_winsys::{
+    folder_of, latest_started, processes, Console, Feed, Identity, Process, Shell,
+};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
@@ -73,7 +75,7 @@ pub struct Tab {
     shell: Shell,
     token: String,
     created: u64,
-    directory: String,
+    folder: Mutex<String>,
     mirror: Mutex<Mirror>,
     settled: Condvar,
     facts: Mutex<Facts>,
@@ -108,7 +110,7 @@ impl Tab {
             output: Mutex::new(Some(terminal.output)),
             shell: terminal.shell,
             created: now(),
-            directory: directory.to_string_lossy().into_owned(),
+            folder: Mutex::new(directory.to_string_lossy().into_owned()),
             mirror: Mutex::new(Mirror::new(size)),
             settled: Condvar::new(),
             facts: Mutex::new(Facts {
@@ -187,11 +189,10 @@ impl Tab {
     pub fn kept_facts(&self, running: &[Process]) -> Option<KeptFacts> {
         locked(&self.console).as_ref()?;
         let front = self.front(running);
-        if front.agent.is_none() && self.hidden_by_an_interpreter(running)? {
-            return None;
-        }
+        let hidden = front.agent.is_none() && self.hidden_by_an_interpreter(running)?;
         Some(KeptFacts {
-            directory: self.directory.clone(),
+            directory: self.folder_behind(&front, running),
+            hidden,
             agent: front
                 .agent
                 .filter(|_| own_process(front.process))
@@ -274,25 +275,29 @@ impl Tab {
         Ok(Typing::Done)
     }
 
-    pub fn resize(&self, size: Size) -> Result<(), Failure> {
+    fn arrange<T>(&self, change: impl FnOnce(&mut Mirror) -> T) -> T {
         let console = locked(&self.console);
-        let console = console.as_ref().ok_or(Failure::UnknownTab)?;
         let mut mirror = locked(&self.mirror);
-        mirror.emulator.resize(size);
-        Ok(console.resize(size.cols, size.rows)?)
+        let changed = change(&mut mirror);
+        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
+        if let (Some(console), Some(size)) = (console.as_ref(), mirror.fit()) {
+            if let Err(error) = console.resize(size.cols, size.rows) {
+                report(error);
+            }
+        }
+        changed
     }
 
-    pub fn subscribe(&self, history: usize) -> Option<Arc<Outbox>> {
-        let mut mirror = locked(&self.mirror);
-        let outbox = mirror.subscribe(history)?;
-        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
-        Some(outbox)
+    pub fn latest(&self, outbox: &Outbox, size: Option<Size>) {
+        self.arrange(|mirror| mirror.latest(outbox, size));
+    }
+
+    pub fn subscribe(&self, history: usize, size: Size) -> Option<Arc<Outbox>> {
+        self.arrange(|mirror| mirror.subscribe(history, size))
     }
 
     pub fn unsubscribe(&self, outbox: &Arc<Outbox>) {
-        let mut mirror = locked(&self.mirror);
-        mirror.unsubscribe(outbox);
-        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
+        self.arrange(|mirror| mirror.unsubscribe(outbox));
     }
 
     pub fn snapshot_for(&self, outbox: &Outbox) -> Vec<u8> {
@@ -392,9 +397,34 @@ impl Tab {
         }
     }
 
+    fn child_of_the_shell(&self, running: &[Process]) -> Option<u32> {
+        let members = self.shell.members().ok()?;
+        latest_started(
+            running
+                .iter()
+                .filter(|process| process.parent == self.shell.id && members.contains(&process.id))
+                .map(|process| process.id),
+        )
+    }
+
+    fn folder_behind(&self, front: &Front, running: &[Process]) -> String {
+        let seen = front
+            .agent
+            .map(|_| front.process)
+            .or_else(|| self.child_of_the_shell(running))
+            .and_then(|process| folder_of(process, runs_as_this_account))
+            .and_then(|folder| directory(folder.to_str()?).ok());
+        let mut folder = locked(&self.folder);
+        if let Some(seen) = seen {
+            *folder = seen;
+        }
+        folder.clone()
+    }
+
     pub fn row(&self, name: &str, running: &[Process]) -> String {
         let front = self.front(running);
         let state = locked(&self.status).line(name, Some(front.process as i32));
+        let folder = self.folder_behind(&front, running);
         let facts = locked(&self.facts);
         format!(
             "{ROW_MARKER}|{name}|{}|{}|{}|{TERMINAL}|{}|{}|{}|{}\n{state}",
@@ -407,7 +437,7 @@ impl Tab {
                 .map(|position| position.to_string())
                 .unwrap_or_default(),
             facts.title,
-            self.directory.split(char::is_control).next().unwrap_or(""),
+            folder.split(char::is_control).next().unwrap_or(""),
         )
     }
 }

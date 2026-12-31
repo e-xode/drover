@@ -88,6 +88,11 @@ interface sends names and choices, never shell text.
   running engine asks only after a Claude Code tab wrote something, at most every 30 seconds;
   taking over the tabs of an older engine asks too when the list does not hold one of its Claude
   Code tabs, or one wrote and the list is 30 seconds old.
+- On Windows, to know the folder of a tab, the engine reads the current directory, and nothing
+  else (no environment, no command line), from the memory of the recognised agent, or else of a
+  program the tab's shell started directly, only one of this account with the same or a higher
+  integrity level. The value passes `protocol::directory` and only serves as the folder a tab is
+  listed with and started in; it is never typed.
 - It adds nothing to the live stream of a program; on attach it sends a reset, the history it
   holds and a redraw.
 - On a Windows account where Windows separates administrator rights, an engine started elevated

@@ -40,6 +40,8 @@ colour only where it means something, and a design made to be looked at all day.
 - **Keys that stay yours**: the private key is never sent and never written in clear, and the
   host key of a machine is checked before anything is sent to it
   ([keys and host keys](docs/machines.md#keys-and-host-keys)).
+- **Voice to text**, through your phone or a server of yours, and hands-free with a keyword on one
+  tab ([what is sent](docs/privacy.md)).
 
 ## The Drover session engine
 

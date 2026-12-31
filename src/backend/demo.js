@@ -328,13 +328,17 @@ function createTerminals(sessions) {
   }
 }
 
-export function createDemoBackend(settings, voice) {
+export function createDemoBackend(settings, device) {
   const world = demoWorld(settings)
   const mock = createMockBackend('', world)
   return {
     ...mock,
     keyStatus: async () => ({ ...(await mock.keyStatus()), publicKey: null, installCommand: null }),
-    ...voice,
+    ...device,
+    async voiceGet() {
+      const state = await device.voiceGet()
+      return state.choices.includes('device') ? state : { ...state, transcriber: 'off' }
+    },
     openLink: () => Promise.reject({ code: 'demo', message: 'demo' }),
     terminalOpen: createTerminals(world.sessions)
   }

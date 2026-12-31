@@ -340,7 +340,10 @@ jobs:
       - name: Announce the application that may be signed
         id: application
         shell: bash
-        run: echo "sha256=$(sha256sum -- target/release/drover.exe | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          sum="$(sha256sum -- target/release/drover.exe | cut -d' ' -f1)"
+          [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || { echo "no application to announce"; exit 1; }
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
       - name: Bundle an unsigned installer
         if: env.SIGN != 'true'
         run: npx tauri bundle --bundles nsis
@@ -383,6 +386,7 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node scripts/fetch-voice.mjs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: drover-windows-application-${{ needs.version.outputs.number }}
@@ -414,10 +418,21 @@ jobs:
               'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential',
               'AzurePowerShellCredential', 'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
           } | ConvertTo-Json | Set-Content "$dir\metadata.json"
-          $arguments = @('sign', '/v', '/fd', 'SHA256', '/tr', 'http://timestamp.acs.microsoft.com', '/td', 'SHA256',
-            '/dlib', "$dir\client\bin\x64\Azure.CodeSigning.Dlib.dll", '/dmdf', "$dir\metadata.json", '%1')
-          @{ bundle = @{ windows = @{ signCommand = @{ cmd = $signtool.FullName; args = $arguments } } } } |
-            ConvertTo-Json -Depth 5 | Set-Content "$dir\tauri.json"
+          @'
+          param([string] $File)
+          $path = [IO.Path]::GetFullPath($File)
+          if ((Split-Path $path) -eq (Join-Path $env:GITHUB_WORKSPACE 'src-tauri\voice')) {
+            "left as its publisher made it: $path"
+            exit 0
+          }
+          $dir = "$env:RUNNER_TEMP\signing"
+          & $env:SIGNTOOL sign /v /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 `
+            /dlib "$dir\client\bin\x64\Azure.CodeSigning.Dlib.dll" /dmdf "$dir\metadata.json" $path
+          exit $LASTEXITCODE
+          '@ | Set-Content "$dir\sign.ps1"
+          "SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+          @{ bundle = @{ windows = @{ signCommand = @{ cmd = 'pwsh'; args = @('-NoProfile', '-NonInteractive', '-File', "$dir\sign.ps1", '%1') } } } } |
+            ConvertTo-Json -Depth 6 | Set-Content "$dir\tauri.json"
       - name: Log in to Azure just before signing, the GitHub token lives a few minutes
         uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
@@ -449,6 +464,13 @@ jobs:
             if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw "not signed as expected: $file" }
             if ($subject -notmatch '(^|, )CN=E-XODE(,|$)') { throw "signed by someone else: $file" }
           }
+          $pinned = @(node --input-type=module -e "import { LIBRARIES } from './scripts/fetch-voice.mjs'; for (const entry of Object.entries(LIBRARIES.win32.files)) console.log(entry.join(' '))")
+          if ($LASTEXITCODE -ne 0 -or $pinned.Count -ne 4) { throw 'the pinned digests of the detector were not read' }
+          foreach ($line in $pinned) {
+            $name, $expected = $line -split ' '
+            if ((Get-FileHash "$env:LOCALAPPDATA\Drover\voice\$name" -Algorithm SHA256).Hash -ne $expected) { throw "not the pinned file: $name" }
+          }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Drover\voice\vosk-model-small-fr-0.22\am\final.mdl")) { throw 'the installer carries no keyword model' }
       - name: Announce the signed installer, the only one a release may carry
         id: installer
         shell: bash

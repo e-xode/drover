@@ -3,6 +3,7 @@ import { holdReason } from './prompt'
 import { within } from './within'
 
 const STATE_READ_MS = 3000
+export const SEND_WAIT_MS = 8000
 const SHELL_KIND = 'bash'
 
 export function createHoldRead({ machineId, tabs, refresh, status, reportedBefore }) {
@@ -15,11 +16,11 @@ export function createHoldRead({ machineId, tabs, refresh, status, reportedBefor
   }
 
   return {
-    async readHold(tmuxName) {
+    async readHold(tmuxName, wait = STATE_READ_MS) {
       if (tabNamed(tmuxName)?.kind === SHELL_KIND) {
         return ''
       }
-      return within(read(machineId(), tmuxName), STATE_READ_MS, 'unread')
+      return within(read(machineId(), tmuxName), wait, 'unread')
     },
     reports: (tmuxName) => Boolean(tabNamed(tmuxName)?.state) || reportedBefore(machineId(), tmuxName)
   }

@@ -6,6 +6,73 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-31
+
+### Added
+
+- **Select, copy and paste with your finger, on a touch screen**: press and hold a word in a terminal to
+  select it (a web address is taken whole), move the two handles to adjust, then « Copy » or
+  « Paste ». On a blank spot, « Paste » alone. While text is selected the screen stands still, so
+  what you see is what you copy, and what arrived meanwhile is shown when the selection closes. A
+  copy of several lines drops the side borders of a frame. Paste puts the clipboard at the cursor
+  and adds no Enter of its own; in a tmux tab, a program that does not take a paste as one block can
+  receive its line breaks as Enter, as with a paste on a computer. While output is held, the send
+  arrow, Enter (on the answers or on the on-screen keyboard) and the digits of the answers only close
+  the selection: do it again to send. A copy asked by a program in the held output does not replace
+  what you copied.
+- **Voice to text, on the computer and on the phone**: Settings has a « Voice to text » page.
+  Who transcribes is « Off », « This phone » (a phone's own speech service) or « My server », a
+  transcription service of yours, reached over HTTPS at the address you type with your key. It is
+  off on a computer until you choose it; a phone starts with its own. The key is kept in the system
+  keychain (on Android, encrypted on the phone) and is never shown again; after a refused key,
+  nothing is sent until a new one is saved. Off, there is no microphone anywhere.
+- **A microphone on the computer**: under a Claude Code or OpenCode tab, the input line of the phone
+  with its mic and send arrow. Ctrl+Shift+D does the same as the mic, and can be changed in
+  Settings, Keyboard. With a server, the words are written once you stop, which can take about as
+  long as you spoke; a cross drops them meanwhile.
+- **Hands-free on one tab**: hold the mic of a Claude Code or OpenCode tab for a second and confirm.
+  Drover then waits for a keyword (« ok majordome » by default, or « majordome » or « ok
+  capitaine », chosen in Settings), recognised on your device with a French model carried by the
+  application. After the keyword and a sound, speak: after 3 seconds of silence the words are sent
+  to the agent, without a touch. Ending with « annule » (or « annuler » alone, or after « non » or
+  « finalement ») drops them; nothing is sent while the agent waits for an answer, when its state
+  cannot be read, when its input is in shell mode or when they start with « ! » or « / », and Drover does not listen while the agent's
+  input already holds text. Words cut by an error of the transcription or by hiding or
+  minimising Drover are dropped. Sounds say what was heard, sent, dropped or not sent. The mode pauses while another tab
+  is on screen and stops when Drover is hidden or minimised, or after 30 minutes without the
+  keyword; on a computer, switching to another window does not stop it. Anyone near the device can trigger it. The text your server returns is sent without review. The application is larger by about 50 MB.
+
+### Changed
+
+- **A new icon hides a session**: a pen gate in place of the closed eye, and the open gate shows it
+  again.
+- **A new application icon**, a pair of horns over a prompt, also on the key screen and in the loading mark of a terminal.
+
+The voice and the selection were tried on one Android phone with a test build. Not tried: a real
+microphone on Windows or on Linux, stopping hands-free when the window is minimised, and the two
+fixes below on a real Windows PC.
+
+### Fixed
+
+- **Windows: after a restart of the PC, a tab comes back in the folder you worked in**, no longer
+  in your home folder. A new session starts in the home folder and you move with `cd`: the engine
+  now takes the folder of the program you start there (Claude Code, OpenCode or any other), and
+  keeps it once that program has ended. « + » opens in it too. A `cd` followed by no program is
+  still not seen: PowerShell keeps that folder to itself. A 32-bit program is not read.
+- To read that folder, the engine now reads, in the memory of a program of your account that runs
+  in one of its tabs, the folder that program is in, and nothing else.
+- **A terminal no longer stays at the width of a phone once the phone has left.** A tab takes the
+  size of the device used last: when the phone leaves it, the tab takes back the size of the
+  computer, and typing on the computer takes it back while the phone is still there. Opening a tab
+  on a device gives it that device's size; watching it afterwards does not.
+
+Each machine needs one click to update its engine. Both fixes are done by the engine, and an
+engine already running keeps the old behaviour, for new tabs too, until its last tab is closed or
+the machine restarts. Until then, on a Linux machine reached over SSH, typing already brings the
+size of your terminal back; leaving the phone does not. The folder fix works from the second
+restart after the update: the first one still uses the old list. Not tried on a real phone and PC,
+nor on a real Windows PC.
+
 ## [0.28.0] - 2026-12-30
 
 ### Added

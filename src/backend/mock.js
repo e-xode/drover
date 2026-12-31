@@ -115,23 +115,66 @@ const LOST_AFTER_MS = 600
 const LOST_LISTINGS = 3
 const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relance les tests puis montre-moi le diff' }
 const SHEET_CLOSED_MS = 1500
+const TRANSCRIBED_AFTER_MS = 1500
+const VOICE_ADDRESS = 'https://voice.example.test/v1'
+const VISIBLE_KEY = /^[\x21-\x7e]{1,512}$/
+const MOST_ADDRESS = 500
+const SERVER_VOICES = ['server', 'refused', 'unreachable']
 const PARTIAL_EVERY_MS = 400
+const QUIET_MS = 3000
+const CLIPBOARD = 'npm run lint\nnpm run test:run\n'
+const KEYWORD_AFTER_MS = 3000
 const PARTIALS = {
   en: ['run the text', 'run the tests again then', 'run the tests again, then show me'],
   fr: ['relance l’été', 'relance les tests puis', 'relance les tests puis montre-moi']
 }
 
-function speak(language, partial) {
+function speak(language, partial, quiet) {
   const coming = [...(PARTIALS[language] || PARTIALS.en)]
   let timer = null
   function next() {
     partial(coming.shift())
     if (coming.length) {
       timer = setTimeout(next, PARTIAL_EVERY_MS)
+    } else if (quiet) {
+      timer = setTimeout(quiet, QUIET_MS)
     }
   }
   timer = setTimeout(next, PARTIAL_EVERY_MS)
   return () => clearTimeout(timer)
+}
+
+function previewVoice(params) {
+  const asked = params.get('voice')
+  const touch = Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches)
+  const server = SERVER_VOICES.includes(asked)
+  const off = asked === 'off' || params.get('dictate') === 'off'
+  return {
+    transcriber: off ? 'off' : server ? 'server' : touch ? 'device' : 'off',
+    choices: touch ? ['off', 'device', 'server'] : ['off', 'server'],
+    address: server ? VOICE_ADDRESS : '',
+    hasKey: server,
+    refused: asked === 'refused',
+    keyword: true
+  }
+}
+
+function parsedAddress(text) {
+  try {
+    return new URL(text.trim())
+  } catch (err) {
+    console.error(err)
+    return null
+  }
+}
+
+function voiceAddressOf(text) {
+  const address = parsedAddress(text)
+  if (!address) {
+    return null
+  }
+  const plain = address.protocol === 'https:' && !address.username && !address.password && !address.search && !address.hash
+  return plain && text.length <= MOST_ADDRESS ? address : null
 }
 
 function linkSessions() {
@@ -369,6 +412,67 @@ export function createMockBackend(search, world = {}) {
   }
 
   let endDictation = () => {}
+  let endKeyword = () => {}
+  let voice = previewVoice(params)
+
+  function changed(change) {
+    voice = { ...voice, ...change }
+    return { ...voice }
+  }
+
+  function voiceRefusal() {
+    if (voice.refused) {
+      return 'voice_key_refused'
+    }
+    return voice.hasKey ? null : 'voice_key_missing'
+  }
+
+  function held(handsFree) {
+    return new Promise((resolve) => {
+      let timer = null
+      endDictation = (kept) => {
+        clearTimeout(timer)
+        resolve(kept)
+      }
+      if (handsFree) {
+        timer = setTimeout(() => resolve(true), QUIET_MS)
+      }
+    })
+  }
+
+  async function serverDictation(spoken, { recording, ending }, handsFree) {
+    const refusal = voiceRefusal()
+    if (refusal) {
+      return fail(refusal)
+    }
+    await wait()
+    endDictation(false)
+    const stopped = held(handsFree)
+    recording()
+    if (!(await stopped)) {
+      return null
+    }
+    ending()
+    const replied = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(true), TRANSCRIBED_AFTER_MS)
+      endDictation = (kept) => {
+        if (!kept) {
+          clearTimeout(timer)
+          resolve(false)
+        }
+      }
+    })
+    if (!(await replied)) {
+      return null
+    }
+    if (params.get('voice') === 'unreachable') {
+      return fail('voice_unreachable')
+    }
+    if (params.get('say') === 'nothing') {
+      return ''
+    }
+    return params.get('say') === 'annule' ? `${spoken} annule` : spoken
+  }
   const away = params.get('away')
   const attached = new Set()
   let openingHangs = false
@@ -505,6 +609,12 @@ export function createMockBackend(search, world = {}) {
   return {
     openLink: async (address) => {
       globalThis.open?.(address, '_blank', 'noopener')
+    },
+    async clipboardRead() {
+      if (params.get('clipboard') === 'refused') {
+        return fail('clipboard_refused')
+      }
+      return params.get('clipboard') === 'empty' ? '' : CLIPBOARD
     },
     keyStatus: async () => (key.state === 'down' ? fail('key_store') : status()),
     async keyCreate(passphrase, replaceUnreadable) {
@@ -684,10 +794,42 @@ export function createMockBackend(search, world = {}) {
       return { ...machines.find((machine) => machine.id === machineId) }
     },
     imageUpload: async () => '/home/dev/.cache/drover/images/paste-preview.png',
-    dictates: () => params.get('dictate') !== 'off',
-    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {} } = {}) {
+    voiceGet: async () => ({ ...voice }),
+    async voiceChoose(transcriber) {
+      return voice.choices.includes(transcriber) ? changed({ transcriber }) : fail('invalid_input')
+    },
+    async voiceAddress(text) {
+      const address = voiceAddressOf(text)
+      if (!address) {
+        return fail('voice_address')
+      }
+      const moved = !voice.address || new URL(voice.address).origin !== address.origin
+      return changed({ address: address.href.replace(/\/$/, ''), hasKey: voice.hasKey && !moved })
+    },
+    async voiceKey(key, address) {
+      if (key === null) {
+        return changed({ hasKey: false })
+      }
+      if (!voice.address || voiceAddressOf(address)?.href.replace(/\/$/, '') !== voice.address) {
+        return fail('voice_address')
+      }
+      return VISIBLE_KEY.test(key) ? changed({ hasKey: true, refused: false }) : fail('invalid_input')
+    },
+    async voiceTest() {
+      await wait()
+      const refusal = voiceRefusal()
+      if (refusal) {
+        return fail(refusal)
+      }
+      return params.get('voice') === 'unreachable' ? fail('voice_unreachable') : { ...voice }
+    },
+    watchMinimised: () => () => {},
+    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, { handsFree = false } = {}) {
       const outcome = params.get('dictate')
       const spoken = DICTATED[language] || DICTATED.en
+      if (voice.transcriber === 'server' && !outcome) {
+        return serverDictation(spoken, { recording, ending }, handsFree)
+      }
       if (outcome === 'left') {
         await wait()
         dropped()
@@ -704,8 +846,10 @@ export function createMockBackend(search, world = {}) {
           }
         })
         recording()
-        hushed = speak(language, partial)
-        return ended
+        const said = params.get('say') === 'annule' ? `${spoken} annule` : spoken
+        const finish = endDictation
+        hushed = speak(language, partial, handsFree ? () => finish(true) : null)
+        return handsFree ? ended.then((heard) => heard && said) : ended
       }
       const held = globalThis.document?.activeElement
       await wait()
@@ -716,7 +860,7 @@ export function createMockBackend(search, world = {}) {
       if (outcome === 'unavailable') {
         return fail('dictation_unavailable')
       }
-      if (outcome === 'fail') {
+      if (outcome === 'fail' || (handsFree && outcome === 'sheet')) {
         return fail('dictation_failed')
       }
       if (outcome === 'nothing') {
@@ -729,6 +873,32 @@ export function createMockBackend(search, world = {}) {
     },
     dictationStop: async () => endDictation(true),
     dictationCancel: async () => endDictation(false),
+    async keywordWatch(keyword, { ready = () => {} } = {}) {
+      const outcome = params.get('keyword')
+      endKeyword(false)
+      let timer = null
+      let stopped = false
+      const heard = new Promise((resolve) => {
+        endKeyword = (value) => {
+          clearTimeout(timer)
+          stopped = true
+          resolve(value)
+        }
+      })
+      const finish = endKeyword
+      await wait()
+      if (['denied', 'model', 'microphone'].includes(outcome)) {
+        return fail(`keyword_${outcome}`)
+      }
+      if (!stopped) {
+        ready()
+        if (outcome !== 'never') {
+          timer = setTimeout(() => finish(true), KEYWORD_AFTER_MS)
+        }
+      }
+      return heard
+    },
+    keywordStop: async () => endKeyword(false),
     windowFullscreen: async () => {},
     async engineInstall(machineId) {
       await wait()

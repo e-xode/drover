@@ -3,7 +3,10 @@
 use drover_core::tmux::{parse_list, Session, StateKind, StateName, TabState};
 use drover_engine::failure::Failure;
 use drover_engine::kept::{self, Entry, Kept};
-use drover_engine::protocol::{read_line, write_frame, write_reply, Request, Size, INPUT_FRAME};
+use drover_engine::protocol::{
+    read_frame, read_line, resize_payload, write_frame, write_reply, Frame, Request, Size,
+    INPUT_FRAME, RESIZE_FRAME,
+};
 use drover_engine::pty::{open_pair, set_size};
 use drover_engine::runtime::{own_uid, Runtime, BASE_VARIABLE, GENERATION};
 use std::collections::BTreeSet;
@@ -13,7 +16,7 @@ use std::io::{BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::{symlink, FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -330,6 +333,164 @@ impl Client {
     fn ended(&mut self) -> bool {
         wait_for("the client to end", || self.process.try_wait().unwrap()).success()
     }
+}
+
+struct Framed {
+    process: Child,
+    keys: ChildStdin,
+    screen: Receiver<Vec<u8>>,
+}
+
+impl Framed {
+    fn attach(engine: &Engine, tab: &str, size: Size) -> Self {
+        let (cols, rows) = (size.cols.to_string(), size.rows.to_string());
+        let mut process = engine
+            .command(&["attach", tab, "--frames", "--cols", &cols, "--rows", &rows])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let keys = process.stdin.take().unwrap();
+        let screen = watched(process.stdout.take().unwrap());
+        read_until(&screen, &mut Vec::new(), SNAPSHOT_ENDS);
+        Self {
+            process,
+            keys,
+            screen,
+        }
+    }
+
+    fn send(&mut self, text: &str) {
+        write_frame(&mut self.keys, INPUT_FRAME, text.as_bytes()).unwrap();
+    }
+
+    fn resize(&mut self, size: Size) {
+        write_frame(&mut self.keys, RESIZE_FRAME, &resize_payload(size)).unwrap();
+    }
+
+    fn settle(&self) {
+        while self.screen.recv_timeout(Duration::from_millis(500)).is_ok() {}
+    }
+
+    fn leave(mut self) {
+        drop(self.keys);
+        assert!(self.process.wait().unwrap().success());
+    }
+}
+
+fn terminal_of(engine: &Engine, tab: &str) -> String {
+    let listed = engine.ok(&["list"]);
+    let start = format!("//|{tab}|");
+    let row = listed
+        .lines()
+        .find(|line| line.starts_with(&start))
+        .unwrap();
+    row.split('|').nth(5).unwrap().to_string()
+}
+
+fn wait_for_the_size(terminal: &str, size: Size) {
+    let wanted = format!("{} {}", size.rows, size.cols);
+    wait_for(&format!("the size {wanted}"), || {
+        let told = Command::new("stty")
+            .args(["-F", terminal, "size"])
+            .output()
+            .unwrap();
+        (String::from_utf8_lossy(&told.stdout).trim() == wanted).then_some(())
+    });
+}
+
+const WIDE: Size = Size {
+    cols: 160,
+    rows: 50,
+};
+const NARROW: Size = Size { cols: 45, rows: 30 };
+const TURNED: Size = Size { cols: 90, rows: 20 };
+const REPLY_OF_A_TERMINAL: &str = "\x1b[0n";
+
+#[test]
+fn a_tab_takes_the_size_of_the_client_last_used_and_gives_it_back_when_that_one_leaves() {
+    let engine = Engine::new();
+    let tab = "drv_api_bash_1";
+    engine.ok(&["new", tab]);
+    let terminal = terminal_of(&engine, tab);
+
+    let mut wide = Framed::attach(&engine, tab, WIDE);
+    wait_for_the_size(&terminal, WIDE);
+    let mut narrow = Client::attach(&engine, tab, NARROW);
+    wait_for_the_size(&terminal, NARROW);
+
+    wide.send(REPLY_OF_A_TERMINAL);
+    wide.settle();
+    wait_for_the_size(&terminal, NARROW);
+
+    wide.send("\r");
+    wait_for_the_size(&terminal, WIDE);
+    narrow.send(REPLY_OF_A_TERMINAL);
+    narrow.settle();
+    wait_for_the_size(&terminal, WIDE);
+    narrow.send("\r");
+    wait_for_the_size(&terminal, NARROW);
+
+    narrow.detach();
+    wait_for_the_size(&terminal, WIDE);
+
+    let mut turned = Framed::attach(&engine, tab, NARROW);
+    wait_for_the_size(&terminal, NARROW);
+    wide.resize(WIDE);
+    wait_for_the_size(&terminal, WIDE);
+    turned.resize(TURNED);
+    wait_for_the_size(&terminal, TURNED);
+
+    wide.leave();
+    wait_for_the_size(&terminal, TURNED);
+    turned.leave();
+    wait_for("both clients to be forgotten", || {
+        (!engine.attached(tab)).then_some(())
+    });
+    wait_for_the_size(&terminal, TURNED);
+    engine.ok(&["kill", tab]);
+    engine.wait_until_gone();
+}
+
+fn answer_as_a_daemon_that_keeps_the_last_size(engine: &Engine) -> Receiver<Frame> {
+    let listener = listen_as_a_daemon(engine);
+    let (sender, received) = channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let Ok(line) = read_line(&mut reader) else {
+                continue;
+            };
+            if !matches!(Request::parse(&line), Ok(Request::Attach { .. })) {
+                continue;
+            }
+            write_reply(&mut stream, &Ok(SNAPSHOT_ENDS.to_string())).unwrap();
+            while let Ok(Some(frame)) = read_frame(&mut reader) {
+                if sender.send(frame).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    received
+}
+
+#[test]
+fn a_key_typed_to_an_older_daemon_says_the_size_of_its_terminal_first() {
+    let engine = Engine::new();
+    let frames = answer_as_a_daemon_that_keeps_the_last_size(&engine);
+    let mut client = Client::attach(&engine, "drv_api_bash_1", WIDE);
+    let next = || frames.recv_timeout(PATIENCE).unwrap();
+    client.send("x");
+    assert!(matches!(next(), Frame::Resize(size) if size == WIDE));
+    assert!(matches!(next(), Frame::Input(keys) if keys == b"x"));
+    client.send(REPLY_OF_A_TERMINAL);
+    assert!(matches!(next(), Frame::Input(keys) if keys == REPLY_OF_A_TERMINAL.as_bytes()));
+    client.send("y");
+    assert!(matches!(next(), Frame::Resize(size) if size == WIDE));
+    assert!(matches!(next(), Frame::Input(keys) if keys == b"y"));
+    client.detach();
 }
 
 fn processes() -> Vec<u32> {

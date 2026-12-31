@@ -24,9 +24,12 @@ async function bounded(work, ms) {
 }
 
 async function silence(backend) {
-  if (backend.dictates()) {
-    await bounded(() => backend.dictationCancel(), LEAVE_BOUND_MS)
-  }
+  await bounded(async () => {
+    const { transcriber } = await backend.voiceGet()
+    if (transcriber !== 'off') {
+      await backend.dictationCancel()
+    }
+  }, LEAVE_BOUND_MS)
 }
 
 export async function enterDemo(backend, settings) {

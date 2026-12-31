@@ -225,6 +225,21 @@
     }
   }
 
+  &__shortcut--editable {
+    flex-wrap: wrap;
+  }
+
+  &__ask {
+    color: $color-text-muted;
+  }
+
+  &__refused {
+    flex-basis: 100%;
+    margin: 0;
+    color: $color-danger;
+    font-size: $font-size-small;
+  }
+
   &__product {
     margin: 0;
     font-size: $font-size-large;

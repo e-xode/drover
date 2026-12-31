@@ -19,6 +19,8 @@ enum class Ending { HEARD, NOTHING, FAILED, DROPPED }
 private const val ANSWER_WAIT_MS = 5_000L
 private const val LONGEST_MS = 300_000L
 private const val ON_DEVICE_WAIT_MS = 1_000L
+private const val NO_SPEECH_MS = 8_000L
+private const val NOTHING_SAID_MS = 60_000L
 
 internal fun Intent.detecting(languages: List<String>): Intent {
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || languages.isEmpty()) return this
@@ -43,6 +45,7 @@ class Recording(
   private val context: Context,
   private val plain: Intent,
   private var languages: List<String>,
+  private val quietMs: Long,
   private val judged: (Ending) -> Unit,
   private val started: () -> Unit,
   private val heardSoFar: (String) -> Unit,
@@ -58,8 +61,11 @@ class Recording(
   private var segmented = false
   private var stopping = false
   private var spoke = false
+  private var unfinished = false
   private var left = false
   private var over = false
+  private val quiet = Runnable { if (spoke || said.isNotEmpty()) stop() else settle(false) }
+  private val handsFree = quietMs > 0L
   var begun = false
     private set
 
@@ -89,7 +95,7 @@ class Recording(
 
   fun leave() {
     left = true
-    if (begun) stop() else cancel()
+    if (begun && !handsFree) stop() else cancel()
   }
 
   fun giveWay() {
@@ -165,20 +171,34 @@ class Recording(
   }
 
   private fun fail() {
+    if (handsFree && heardWords()) return settle(true)
     if (!fallBack()) settle(true)
   }
+
+  private fun heardWords(): Boolean = said.isNotEmpty() || partial.isNotBlank()
+
+  private fun cutShort(): Boolean = unfinished || partial.isNotBlank() || said.isEmpty()
 
   private fun begin() {
     if (over || begun) return
     begun = true
     clock.removeCallbacksAndMessages(null)
-    clock.postDelayed({ stop() }, LONGEST_MS)
+    clock.postDelayed({ if (handsFree) finish(Ending.FAILED, "") else stop() }, LONGEST_MS)
+    if (handsFree) clock.postDelayed({ if (!heardWords()) settle(false) }, NOTHING_SAID_MS)
+    awaitQuiet(NO_SPEECH_MS)
     started()
+  }
+
+  private fun awaitQuiet(wait: Long = quietMs) {
+    if (quietMs == 0L || over || stopping) return
+    clock.removeCallbacks(quiet)
+    clock.postDelayed(quiet, wait)
   }
 
   private fun keep(text: String) {
     if (text.isNotBlank()) said.add(text.trim())
     partial = ""
+    unfinished = false
   }
 
   private fun tell() {
@@ -191,6 +211,7 @@ class Recording(
 
   private fun settle(failed: Boolean) {
     if (over) return
+    if (failed && handsFree && cutShort()) return finish(Ending.FAILED, "")
     keep(partial)
     val text = said.joinToString(" ")
     val ending = when {
@@ -243,7 +264,9 @@ class Recording(
     override fun onBeginningOfSpeech() {
       if (current) {
         spoke = true
+        unfinished = true
         begin()
+        clock.removeCallbacks(quiet)
       }
     }
 
@@ -252,6 +275,8 @@ class Recording(
       val text = first(partialResults)
       if (text.isNotBlank()) {
         spoke = true
+        unfinished = true
+        if (text != partial) awaitQuiet()
         partial = text
         partials = true
         tell()
@@ -262,7 +287,10 @@ class Recording(
       if (!current) return
       segmented = true
       val text = first(segmentResults).ifBlank { partial }
-      if (text.isNotBlank()) spoke = true
+      if (text.isNotBlank()) {
+        spoke = true
+        awaitQuiet()
+      }
       keep(text)
       tell()
     }
@@ -275,7 +303,9 @@ class Recording(
       if (!current) return
       val heard = first(results).ifBlank { partial }
       if (!segmented) keep(heard)
+      unfinished = false
       tell()
+      if (heard.isNotBlank()) awaitQuiet()
       if (stopping || heard.isBlank()) settle(false) else listen()
     }
 
@@ -283,12 +313,14 @@ class Recording(
       if (!current) return
       if (asking) return useOnDevice(emptyList())
       val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-      if (silence) settle(false) else fail()
+      if (silence) settle(handsFree && !stopping && partial.isNotBlank()) else fail()
     }
 
     override fun onRmsChanged(rmsdB: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() {}
+    override fun onEndOfSpeech() {
+      if (current) awaitQuiet(if (partials) quietMs else NO_SPEECH_MS)
+    }
     override fun onEvent(eventType: Int, params: Bundle?) {}
   }
 }

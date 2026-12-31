@@ -1,0 +1,178 @@
+<script setup>
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { errorKey, normalizeError } from '../shared/errors'
+import { KEYWORDS } from '../shared/keyword'
+import { dictatesWith, onServer } from '../shared/voice'
+import { actions, fleet } from '../stores/fleet'
+
+const LANGUAGES = ['auto', 'en', 'fr']
+const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
+const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
+
+defineProps({
+  demo: { type: Boolean, default: false }
+})
+const { t } = useI18n()
+const address = ref('')
+const key = ref('')
+const test = ref('')
+const error = ref('')
+let queue = Promise.resolve()
+
+const dictates = computed(() => dictatesWith(fleet.voice))
+const server = computed(() => onServer(fleet.voice))
+const unsaved = computed(() => address.value.trim() !== fleet.voice.address)
+const phone = computed(() => fleet.voice.choices.includes('device'))
+const testState = computed(() => (fleet.voice.refused && test.value !== 'voice_paused' && test.value !== 'testing' ? 'voice_key_refused' : test.value))
+const testText = computed(() => TEST_TEXTS[testState.value] || `settings.voice.test.${testState.value}`)
+const testFailed = computed(() => !(testState.value in TEST_TEXTS))
+const testable = computed(() => Boolean(fleet.voice.address) && fleet.voice.hasKey && !BLOCKED.includes(testState.value))
+const hints = computed(() => {
+  if (!dictates.value) {
+    return [phone.value ? 'settings.voice.hint.offPhone' : 'settings.voice.hint.offDesktop']
+  }
+  const sent = server.value ? 'settings.voice.hint.server' : 'settings.voice.hint.device'
+  const confirmed = fleet.voice.keyword ? ['settings.voice.hint.handsFree'] : []
+  return [[sent, ...confirmed], ...(phone.value ? ['settings.voice.hint.keyboard'] : [])]
+})
+
+function say(keys) {
+  return [keys].flat().map((name) => t(name)).join(' ')
+}
+
+function report(err) {
+  error.value = t(errorKey(err))
+}
+
+function run(job, failed = report) {
+  queue = queue.then(async () => {
+    error.value = ''
+    try {
+      await job()
+    } catch (err) {
+      console.error(err)
+      failed(err)
+    }
+  })
+  return queue
+}
+
+function choose(transcriber) {
+  if (transcriber !== fleet.voice.transcriber) {
+    run(() => actions.chooseTranscriber(transcriber))
+  }
+}
+
+function saveAddress() {
+  const typed = address.value.trim()
+  if (!typed) {
+    address.value = fleet.voice.address
+  } else if (typed !== fleet.voice.address) {
+    test.value = ''
+    run(async () => {
+      await actions.setVoiceAddress(typed)
+      if (address.value.trim() === typed) {
+        address.value = fleet.voice.address
+      }
+    })
+  }
+}
+
+function saveKey() {
+  const typed = key.value
+  if (!typed || unsaved.value) {
+    return
+  }
+  const at = address.value.trim()
+  key.value = ''
+  test.value = ''
+  run(() => actions.setVoiceKey(typed, at))
+}
+
+function removeKey() {
+  test.value = ''
+  run(() => actions.setVoiceKey(null))
+}
+
+function runTest() {
+  run(
+    async () => {
+      test.value = 'testing'
+      await actions.testVoice()
+      test.value = 'ok'
+    },
+    (err) => {
+      const { code } = normalizeError(err)
+      if (['voice_key_refused', 'voice_paused', 'voice_unreachable'].includes(code)) {
+        test.value = code
+      } else {
+        test.value = ''
+        report(err)
+      }
+    }
+  )
+}
+
+watch(
+  () => fleet.voice.address,
+  (value) => (address.value = value),
+  { immediate: true }
+)
+
+onMounted(() => run(() => actions.readVoice()))
+</script>
+
+<template>
+  <div class="voice">
+    <div v-if="!demo" class="voice__row">
+      <span class="voice__label">{{ t(phone ? 'settings.voice.who' : 'settings.voice.transcription') }}</span>
+      <span class="choices" role="group" :aria-label="t(phone ? 'settings.voice.who' : 'settings.voice.transcription')">
+        <button v-for="name in fleet.voice.choices" :key="name" class="choice" type="button" :aria-pressed="name === fleet.voice.transcriber" @click="choose(name)">
+          {{ t(`settings.voice.choices.${name}`) }}
+        </button>
+      </span>
+    </div>
+    <template v-if="server && !demo">
+      <div class="voice__row">
+        <label class="voice__label" for="voice-address">{{ t('settings.voice.address') }}</label>
+        <input id="voice-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveAddress" />
+      </div>
+      <div class="voice__row">
+        <label class="voice__label" for="voice-key">{{ t('settings.voice.key') }}</label>
+        <span class="voice__pair">
+          <input id="voice-key" v-model="key" class="field__input voice__input" type="password" autocomplete="new-password" maxlength="512" :readonly="unsaved" :placeholder="fleet.voice.hasKey ? t('settings.voice.keySaved') : ''" @change="saveKey" />
+          <button v-if="fleet.voice.hasKey" class="button voice__remove" type="button" @click="removeKey">{{ t('common.remove') }}</button>
+        </span>
+      </div>
+      <div class="voice__row">
+        <span class="voice__message" :class="{ 'voice__message--failed': testFailed, 'voice__message--quiet': testState === '' || testState === 'testing' }" role="status">{{ t(testText) }}</span>
+        <button class="button" type="button" :disabled="!testable" @click="runTest">{{ t('settings.voice.test.run') }}</button>
+      </div>
+    </template>
+    <template v-if="dictates">
+      <div class="voice__row">
+        <span class="voice__label">{{ t('settings.voice.language') }}</span>
+        <span class="choices" role="group" :aria-label="t('settings.voice.language')">
+          <button v-for="language in LANGUAGES" :key="language" class="choice" type="button" :aria-pressed="language === fleet.dictationLanguage" @click="actions.setDictationLanguage(language)">
+            {{ t(`settings.languages.${language}`) }}
+          </button>
+        </span>
+      </div>
+      <div v-if="fleet.voice.keyword" class="voice__row">
+        <span class="voice__label">{{ t('settings.voice.keyword') }}</span>
+        <span class="choices" role="group" :aria-label="t('settings.voice.keyword')">
+          <button v-for="keyword in KEYWORDS" :key="keyword" class="choice" type="button" :aria-pressed="keyword === fleet.keyword" @click="actions.setKeyword(keyword)">
+            {{ keyword }}
+          </button>
+        </span>
+      </div>
+    </template>
+    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <template v-if="!demo">
+      <p v-for="(hint, index) in hints" :key="index" class="voice__hint">{{ say(hint) }}</p>
+    </template>
+  </div>
+</template>
+
+<style lang="scss" scoped src="./VoiceSettings.scss"></style>

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { claudeBox, createPasteGate, createPromptWatcher, inputCursor, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
+import { claudeBox, createPasteGate, createPromptWatcher, inputCursor, inputState, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
 
 const COLS = 46
 const RULE = '─'.repeat(COLS)
@@ -102,6 +102,46 @@ describe('whether the prompt of Claude Code holds words', () => {
   it('is asked only while an arrow is offered, of Claude Code', () => {
     expect(told('❯ words', { offering: false })).toEqual([])
     expect(told('❯ words', { kind: 'bash' })).toEqual([])
+  })
+})
+
+describe('what the input of an agent holds', () => {
+  const state = (screen, { kind = 'claude', styles = {}, drawn = true } = {}) =>
+    inputState(fakeTerminal(screen, (row, column) => (row === 3 ? styles[column] : undefined)).terminal, { kind, engine: true, drawn })
+
+  it('tells typed text from an empty prompt of Claude Code and its dim placeholder', () => {
+    expect(state(claude(`❯${NBSP}`))).toBe('empty')
+    expect(state(claude('❯ Try "fix lint"'), { styles: Object.fromEntries(Array.from({ length: 14 }, (_, index) => [index + 2, 'dim'])) })).toBe('empty')
+    expect(state(claude('❯ run the tests'))).toBe('text')
+  })
+
+  it('tells typed text from an empty box of OpenCode and its placeholder', () => {
+    expect(state(OPENCODE_HOME, { kind: 'opencode' })).toBe('empty')
+    expect(state(OPENCODE_SESSION, { kind: 'opencode' })).toBe('empty')
+    expect(state(OPENCODE_SESSION.map((row, index) => (index === 7 ? '  ┃  run the tests' : row)), { kind: 'opencode' })).toBe('text')
+  })
+
+  it('counts the shell mode of both agents as not empty', () => {
+    expect(state(claude(`!${NBSP}`))).toBe('text')
+    expect(state(OPENCODE_HOME.map((row, index) => (index === 2 ? '  ┃  Run a command… "ls -la"' : row)), { kind: 'opencode' })).toBe('text')
+    expect(state(OPENCODE_SESSION.map((row, index) => (index === 9 ? '  ┃  Shell' : row)), { kind: 'opencode' })).toBe('text')
+  })
+
+  it('does not take typed words for a placeholder of OpenCode', () => {
+    const typed = (words) => OPENCODE_SESSION.map((row, index) => (index === 7 ? `  ┃  ${words}` : row))
+    expect(state(typed('Ask anything about the build'), { kind: 'opencode' })).toBe('text')
+    expect(state(typed('Run a command for me'), { kind: 'opencode' })).toBe('text')
+    const whole = fakeTerminal(typed('Ask anything…'))
+    Object.assign(whole.buffer, { cursorY: 7, cursorX: 18 })
+    expect(inputState(whole.terminal, { kind: 'opencode', engine: true, drawn: true })).toBe('text')
+    Object.assign(whole.buffer, { cursorX: 5 })
+    expect(inputState(whole.terminal, { kind: 'opencode', engine: true, drawn: true })).toBe('empty')
+  })
+
+  it('says nothing of a prompt that is not on screen', () => {
+    expect(state(CLAUDE_MENU)).toBe('hidden')
+    expect(state(claude('❯ '), { drawn: false })).toBe('hidden')
+    expect(state(claude('❯ '), { kind: 'bash' })).toBe('hidden')
   })
 })
 
@@ -311,7 +351,8 @@ describe('where dictated text may be pasted', () => {
   it('is asked by the terminal pane before it pastes, and told to the dictation', () => {
     const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     expect(pane).toMatch(/function insert\(text\) \{\s*if \(disposed \|\| !isAttached\(\) \|\| !pasteGate\.lets\(\)\) \{\s*return false/)
-    expect(pane).toMatch(/screen: \(\) => \(\{ kind: props\.tab\.kind, engine: props\.tab\.engine, drawn: received\.value \}\)/)
+    expect(pane).toMatch(/screen: \(\) => \(\{ kind: props\.tab\.kind, engine: props\.tab\.engine, drawn: shown\(\) \}\)/)
+    expect(pane).toMatch(/return received\.value && !output\?\.behind\(\)/)
     expect(pane).toMatch(/insert,\s*pasteBlocked,\s*releasePaste:/)
   })
 })

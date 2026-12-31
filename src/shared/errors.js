@@ -47,6 +47,16 @@ export const KNOWN = new Set([
   'dictation_failed',
   'dictation_nothing',
   'dictation_denied',
+  'keyword_model',
+  'keyword_microphone',
+  'keyword_denied',
+  'voice_address',
+  'voice_key_missing',
+  'voice_key_refused',
+  'voice_paused',
+  'voice_unreachable',
+  'voice_failed',
+  'microphone_unavailable',
   'io',
   'ssh'
 ])

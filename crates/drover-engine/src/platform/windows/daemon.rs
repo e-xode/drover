@@ -1,8 +1,8 @@
 use crate::claude::{self, Conversation};
 use crate::failure::{report, report_unless_closed, Failure};
 use crate::keeper::{
-    folders_there, keep_up_to_date, type_in_turn, Asking, Ending, Facts, Keeper, Planned, Stir,
-    Typing, PRESENCE_PATIENCE, SURVIVAL,
+    folders_there, keep_up_to_date, type_in_turn, typed_by_a_person, Asking, Ending, Facts, Keeper,
+    Planned, Stir, Typing, PRESENCE_PATIENCE, SURVIVAL,
 };
 use crate::kept::{self, spelled, Entry, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::names::{tab_kind, TabKind};
@@ -111,7 +111,7 @@ fn there(folders: impl IntoIterator<Item = String>) -> BTreeSet<String> {
     })
 }
 
-fn home_text() -> Result<String, Failure> {
+pub fn home_text() -> Result<String, Failure> {
     home().map(|home| home.to_string_lossy().into_owned())
 }
 
@@ -193,11 +193,16 @@ fn deliver(tab: &Tab, outbox: &Outbox, pipe: &Arc<Pipe>) {
     close(pipe);
 }
 
-fn receive(tab: &Tab, reader: &mut BufReader<Stream>) -> Result<(), Failure> {
+fn receive(tab: &Tab, outbox: &Outbox, reader: &mut BufReader<Stream>) -> Result<(), Failure> {
     while let Some(frame) = read_frame(reader)? {
         match frame {
-            Frame::Input(bytes) => tab.input(&bytes)?,
-            Frame::Resize(size) => tab.resize(size)?,
+            Frame::Input(bytes) => {
+                if typed_by_a_person(&bytes) {
+                    tab.latest(outbox, None);
+                }
+                tab.input(&bytes)?
+            }
+            Frame::Resize(size) => tab.latest(outbox, Some(size)),
         }
     }
     Ok(())
@@ -211,7 +216,7 @@ fn follow(
 ) -> Result<(), Failure> {
     thread::scope(|scope| {
         thread::Builder::new().spawn_scoped(scope, || deliver(tab, outbox, pipe))?;
-        let received = receive(tab, reader);
+        let received = receive(tab, outbox, reader);
         outbox.close();
         received
     })
@@ -586,8 +591,9 @@ impl Engine {
         history: u32,
     ) -> Result<(), Failure> {
         let tab = self.find(name)?;
-        tab.resize(size)?;
-        let outbox = tab.subscribe(history as usize).ok_or(Failure::UnknownTab)?;
+        let outbox = tab
+            .subscribe(history as usize, size)
+            .ok_or(Failure::UnknownTab)?;
         pipe.set_patience(None);
         let greeted = write_reply(&mut Stream(pipe.clone()), &Ok(String::new()));
         if greeted.is_ok() {

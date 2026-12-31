@@ -29,6 +29,7 @@ fi
 cargo test --locked -p drover-core --features keyring-store --lib
 cargo test --locked -p drover-core --features keyring-store,bundled-engine --lib engine_bundle
 cargo test --locked -p drover-engine -- --nocapture --test-threads=1
+cargo test --locked -p drover-voice
 
 say "SSH integration test"
 "$ROOT/scripts/test-ssh.sh"

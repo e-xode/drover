@@ -1,3 +1,5 @@
+mod voice;
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use drover_core::config::ConfigStore;
@@ -14,10 +16,13 @@ use drover_core::ssh::Probe;
 use drover_core::theme::{Appearance, CustomTheme, ThemeName};
 use drover_core::tmux::{Listing, Session, Tab};
 use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
+use drover_voice::dictation::Started;
+use drover_voice::settings::Transcriber;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const TERMINAL_DATA_EVENT: &str = "terminal:data";
@@ -340,9 +345,24 @@ struct DictationAsked {
 
 #[cfg(target_os = "android")]
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct RecordingAsked {
     language: Language,
     live: tauri::ipc::Channel,
+    hands_free: bool,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct KeywordAsked {
+    keyword: String,
+    live: tauri::ipc::Channel,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct KeywordLeft {
+    forget: bool,
 }
 
 #[cfg(target_os = "android")]
@@ -360,6 +380,44 @@ fn dictation() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             Ok(())
         })
         .build()
+}
+
+#[cfg(target_os = "android")]
+struct Clipboard(tauri::plugin::PluginHandle<tauri::Wry>);
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct ClipboardText {
+    text: Option<String>,
+}
+
+#[cfg(target_os = "android")]
+fn clipboard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("clipboard")
+        .setup(|app, api| {
+            let handle = api.register_android_plugin(ANDROID_PACKAGE, "ClipboardPlugin")?;
+            app.manage(Clipboard(handle));
+            Ok(())
+        })
+        .build()
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn clipboard_read(webview: tauri::Webview) -> Result<String, CoreError> {
+    webview
+        .state::<Clipboard>()
+        .0
+        .run_mobile_plugin_with_webview_async::<ClipboardText>(&webview, "read", ())
+        .await
+        .map(|read| read.text.unwrap_or_default())
+        .map_err(|_| CoreError::InvalidInput("clipboard_read".to_string()))
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn clipboard_read() -> Result<String, CoreError> {
+    Err(CoreError::InvalidInput("clipboard_read".to_string()))
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -384,6 +442,9 @@ fn dictation_error(err: tauri::plugin::mobile::PluginInvokeError) -> CoreError {
             Some("unavailable") => CoreError::DictationUnavailable,
             Some("nothing") => CoreError::DictationNothing,
             Some("denied") => CoreError::DictationDenied,
+            Some("keyword_model") => CoreError::KeywordModel,
+            Some("keyword_microphone") => CoreError::KeywordMicrophone,
+            Some("keyword_denied") => CoreError::KeywordDenied,
             _ => CoreError::DictationFailed,
         },
         _ => CoreError::DictationFailed,
@@ -417,8 +478,15 @@ async fn hear(_webview: tauri::Webview, _language: Language) -> Result<Option<St
 }
 
 #[tauri::command]
-async fn dictate(webview: tauri::Webview, language: Language) -> Result<Option<String>, CoreError> {
-    hear(webview, language).await
+async fn dictate(
+    webview: tauri::Webview,
+    voice: voice::Shared<'_>,
+    language: Language,
+) -> Result<Option<String>, CoreError> {
+    match voice.transcriber()? {
+        Transcriber::Device => hear(webview, language).await,
+        _ => Err(CoreError::DictationUnavailable),
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -426,11 +494,16 @@ async fn start_recording(
     webview: tauri::Webview,
     language: Language,
     live: tauri::ipc::Channel,
+    hands_free: bool,
 ) -> Result<RecordingState, CoreError> {
     ask_plugin::<RecordingStarted>(
         &webview,
         "startRecording",
-        RecordingAsked { language, live },
+        RecordingAsked {
+            language,
+            live,
+            hands_free,
+        },
     )
     .await
     .map(|started| started.state)
@@ -441,6 +514,7 @@ async fn start_recording(
     _webview: tauri::Webview,
     _language: Language,
     _live: tauri::ipc::Channel,
+    _hands_free: bool,
 ) -> Result<RecordingState, CoreError> {
     Err(CoreError::InvalidInput("dictation_start".to_string()))
 }
@@ -470,25 +544,121 @@ async fn end_recording(_webview: tauri::Webview, command: &str) -> Result<(), Co
 #[tauri::command]
 async fn dictation_start(
     webview: tauri::Webview,
+    voice: voice::Shared<'_>,
     language: Language,
     live: tauri::ipc::Channel,
+    hands_free: Option<bool>,
 ) -> Result<RecordingState, CoreError> {
-    start_recording(webview, language, live).await
+    let hands_free = hands_free.unwrap_or(false);
+    match voice.transcriber()? {
+        Transcriber::Off => Err(CoreError::DictationUnavailable),
+        Transcriber::Device => {
+            voice.dictation.forget();
+            start_recording(webview, language, live, hands_free).await
+        }
+        Transcriber::Server => voice::record(voice.inner(), webview, language, hands_free, live)
+            .await
+            .map(|started| match started {
+                Started::Recording => RecordingState::Recording,
+                Started::Cancelled => RecordingState::Cancelled,
+            }),
+    }
 }
 
 #[tauri::command]
-async fn dictation_heard(webview: tauri::Webview) -> Result<Option<String>, CoreError> {
-    recorded(webview).await
+async fn dictation_heard(
+    webview: tauri::Webview,
+    voice: voice::Shared<'_>,
+) -> Result<Option<String>, CoreError> {
+    match voice::heard(voice.inner()).await {
+        Some(heard) => heard,
+        None => recorded(webview).await,
+    }
 }
 
 #[tauri::command]
-async fn dictation_stop(webview: tauri::Webview) -> Result<(), CoreError> {
-    end_recording(webview, "stopRecording").await
+async fn dictation_stop(
+    webview: tauri::Webview,
+    voice: voice::Shared<'_>,
+) -> Result<(), CoreError> {
+    if voice.dictation.stop() {
+        Ok(())
+    } else {
+        end_recording(webview, "stopRecording").await
+    }
 }
 
 #[tauri::command]
-async fn dictation_cancel(webview: tauri::Webview) -> Result<(), CoreError> {
-    end_recording(webview, "cancelRecording").await
+async fn dictation_cancel(
+    webview: tauri::Webview,
+    voice: voice::Shared<'_>,
+) -> Result<(), CoreError> {
+    if voice.dictation.cancel() {
+        Ok(())
+    } else {
+        end_recording(webview, "cancelRecording").await
+    }
+}
+
+#[cfg(target_os = "android")]
+async fn watch_keyword(
+    webview: tauri::Webview,
+    _voice: &Arc<voice::Voice>,
+    keyword: String,
+    live: tauri::ipc::Channel,
+) -> Result<(), CoreError> {
+    ask_plugin::<()>(&webview, "startKeyword", KeywordAsked { keyword, live }).await
+}
+
+#[cfg(not(target_os = "android"))]
+async fn watch_keyword(
+    _webview: tauri::Webview,
+    voice: &Arc<voice::Voice>,
+    keyword: String,
+    live: tauri::ipc::Channel,
+) -> Result<(), CoreError> {
+    voice::watch(voice, keyword, live).await
+}
+
+#[cfg(target_os = "android")]
+async fn leave_keyword(
+    webview: tauri::Webview,
+    _voice: &Arc<voice::Voice>,
+    forget: bool,
+) -> Result<(), CoreError> {
+    ask_plugin::<()>(&webview, "stopKeyword", KeywordLeft { forget }).await
+}
+
+#[cfg(not(target_os = "android"))]
+async fn leave_keyword(
+    _webview: tauri::Webview,
+    voice: &Arc<voice::Voice>,
+    _forget: bool,
+) -> Result<(), CoreError> {
+    voice.keyword.stop();
+    Ok(())
+}
+
+#[tauri::command]
+async fn keyword_start(
+    webview: tauri::Webview,
+    voice: voice::Shared<'_>,
+    keyword: String,
+    live: tauri::ipc::Channel,
+) -> Result<(), CoreError> {
+    if voice.transcriber()? == Transcriber::Off {
+        return Err(CoreError::DictationUnavailable);
+    }
+    watch_keyword(webview, voice.inner(), keyword, live).await
+}
+
+#[tauri::command]
+async fn keyword_stop(
+    webview: tauri::Webview,
+    voice: voice::Shared<'_>,
+    forget: bool,
+) -> Result<(), CoreError> {
+    leave_keyword(webview, voice.inner(), forget).await
 }
 
 #[tauri::command]
@@ -918,7 +1088,8 @@ pub fn run() {
         .plugin(tauri_plugin_biometric::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(dictation());
+        .plugin(dictation())
+        .plugin(clipboard());
     builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -926,7 +1097,14 @@ pub fn run() {
             let drover = Drover::new(build_vault(&data_dir), config_store(app, &data_dir)?);
             let drover = with_this_computer(app, drover)?;
             app.manage(Arc::new(with_machine_keys(drover, &data_dir)));
+            voice::setup(app, &data_dir);
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            let loading = payload.event() == PageLoadEvent::Started;
+            if let Some(voice) = webview.try_state::<Arc<voice::Voice>>().filter(|_| loading) {
+                voice.leave();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             key_pick,
@@ -974,11 +1152,19 @@ pub fn run() {
             terminal_open,
             terminal_write,
             image_upload,
+            clipboard_read,
             dictate,
             dictation_start,
             dictation_heard,
             dictation_stop,
             dictation_cancel,
+            keyword_start,
+            keyword_stop,
+            voice::voice_get,
+            voice::voice_choose,
+            voice::voice_address,
+            voice::voice_key,
+            voice::voice_test,
             window_fullscreen,
             terminal_resize,
             terminal_close

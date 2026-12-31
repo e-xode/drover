@@ -1,6 +1,7 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { pressesCombo } from '../shared/shortcuts'
 import { useBarPresses } from '../shared/useBarPresses'
 import AnswerKeys from './AnswerKeys.vue'
 import AppIcon from './AppIcon.vue'
@@ -15,27 +16,68 @@ const props = defineProps({
   frozen: { type: Boolean, default: false },
   answering: { type: Boolean, default: false },
   marked: { type: Boolean, default: false },
-  keysOpen: { type: Boolean, default: false }
+  keysOpen: { type: Boolean, default: false },
+  awake: { type: Boolean, default: false },
+  holds: { type: Boolean, default: false },
+  desk: { type: Boolean, default: false },
+  transcribing: { type: Boolean, default: false },
+  shortcut: { type: Array, default: null }
 })
-const emit = defineEmits(['dictate', 'stop', 'send', 'keys', 'key'])
+const emit = defineEmits(['dictate', 'stop', 'send', 'keys', 'key', 'hold', 'sleep', 'abandon'])
 const { t } = useI18n()
-const { shown, mic, arrow } = useBarPresses({
+const { shown, mic, arrow, ripe, key } = useBarPresses({
   live: () => ({
     place: props.dictates && !props.answering,
     recording: props.recording,
     paired: props.paired || props.sendable,
-    arrow: props.sendable && !props.listening
+    arrow: props.sendable && !props.listening,
+    awake: props.awake,
+    holds: props.holds,
+    transcribing: props.transcribing
   }),
   dictate: () => emit('dictate'),
   stop: () => emit('stop'),
-  send: () => emit('send')
+  send: () => emit('send'),
+  sleep: () => emit('sleep'),
+  hold: () => emit('hold'),
+  abandon: () => emit('abandon')
 })
-const label = computed(() => t(shown.value.recording ? 'prompt.stop' : 'prompt.dictate'))
+const label = computed(() => {
+  if (shown.value.recording) {
+    return t('prompt.stop')
+  }
+  if (shown.value.awake) {
+    return t('handsFree.stop')
+  }
+  return t(shown.value.transcribing ? 'prompt.discard' : 'prompt.dictate')
+})
+const icon = computed(() => {
+  if (shown.value.recording) {
+    return 'stop'
+  }
+  return shown.value.transcribing && !shown.value.awake ? 'close' : 'mic'
+})
+const disabled = computed(() => !shown.value.recording && !shown.value.awake && !shown.value.transcribing && (props.frozen || props.listening))
+
+function onShortcut(event) {
+  if (!props.shortcut || !pressesCombo(event, props.shortcut) || document.querySelector('[role="dialog"]')) {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.repeat && !disabled.value) {
+    key()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onShortcut, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut, true))
 </script>
 
 <template>
-  <div class="control-bar" @mousedown.prevent>
+  <div class="control-bar" :class="{ 'control-bar--desk': desk }" @mousedown.prevent>
     <button
+      v-if="!desk"
       class="control-bar__button control-bar__keys"
       :class="{ 'control-bar__keys--open': keysOpen }"
       type="button"
@@ -48,19 +90,27 @@ const label = computed(() => t(shown.value.recording ? 'prompt.stop' : 'prompt.d
       <span v-if="marked" class="control-bar__pip" role="status" :aria-label="t('states.waiting')"></span>
     </button>
     <div v-if="shown.place" class="control-bar__voice">
+      <span v-if="shown.transcribing" class="control-bar__word" role="status">{{ t('prompt.transcribing') }}</span>
       <button
         class="control-bar__button control-bar__mic"
-        :class="{ 'control-bar__mic--recording': shown.recording, 'control-bar__mic--quiet': shown.arrow }"
+        :class="{
+          'control-bar__mic--recording': shown.recording,
+          'control-bar__mic--quiet': shown.arrow,
+          'control-bar__mic--awake': shown.awake && !shown.recording,
+          'control-bar__mic--transcribing': shown.transcribing && !shown.awake,
+          'control-bar__mic--ripe': ripe
+        }"
         type="button"
-        :disabled="!shown.recording && (frozen || listening)"
+        :disabled="disabled"
         :title="label"
         :aria-label="label"
         @touchstart="mic.touchstart"
         @touchend="mic.touchend"
         @touchcancel="mic.touchcancel"
+        @mousedown="mic.mousedown"
         @click="mic.click"
       >
-        <AppIcon :name="shown.recording ? 'stop' : 'mic'" bar />
+        <AppIcon :name="icon" bar />
       </button>
       <button
         v-if="shown.arrow"
@@ -72,6 +122,7 @@ const label = computed(() => t(shown.value.recording ? 'prompt.stop' : 'prompt.d
         @touchstart="arrow.touchstart"
         @touchend="arrow.touchend"
         @touchcancel="arrow.touchcancel"
+        @mousedown="arrow.mousedown"
         @click="arrow.click"
       >
         <AppIcon name="send" bar />

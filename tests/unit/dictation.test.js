@@ -26,7 +26,7 @@ async function settle() {
   }
 }
 
-function setup({ query = '?dictate=sheet', hushes = true, readHold, reports: hasReported, dictate, now } = {}) {
+function setup({ query = '?dictate=sheet', hushes = true, readHold, reports: hasReported, dictate, now, batch } = {}) {
   const listing = ref({ state: 'ok' })
   const page = fakePage()
   vi.stubGlobal('document', page)
@@ -53,6 +53,7 @@ function setup({ query = '?dictate=sheet', hushes = true, readHold, reports: has
       drop: () => backend.dictationCancel(),
       shown: () => (paneCovered.value ? '' : onScreen.value),
       now,
+      batch,
       readHold: readHold || (async () => (session.tabs[0]?.state?.name === 'waiting' ? 'waiting' : '')),
       reports: hasReported || ((name) => Boolean(session.tabs.find((tab) => tab.tmuxName === name)?.state)),
       panes: () => panes.value,
@@ -73,6 +74,12 @@ afterEach(() => {
 })
 
 describe('a dictation from the mic on the prompt', () => {
+  it('sends the user to the settings of the phone when the server route is refused the microphone', async () => {
+    const { reports, dictation } = setup({ query: '?dictate=denied', batch: () => true })
+    await dictation.listen('tab-1')
+    expect(reports.at(-1)).toBe('errors.microphone_denied')
+  })
+
   it('comes back to the tab it left, with no field focused', async () => {
     const { page, inserted, dictation } = setup()
     await dictation.listen('tab-1')
@@ -369,6 +376,14 @@ describe('a dictation from the mic on the prompt', () => {
       }
     })
   }
+
+  it('inserts nothing and says so when the reply is empty', async () => {
+    const { reports, inserted, dictation } = setup({ dictate: async () => '' })
+    await dictation.listen('tab-1')
+    await settle()
+    expect(reports.at(-1)).toBe('errors.dictation_nothing')
+    expect([inserted, draftOf(ID)]).toEqual([[], ''])
+  })
 
   it('says nothing when the speech sheet is closed by hand', async () => {
     const { inserted, reports, dictation } = closedAfter(CLOSED_AT_ONCE_MS)

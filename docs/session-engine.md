@@ -107,8 +107,11 @@ What does not come back:
 - the options you started an agent with. Claude Code restores the model and most permission modes of
   a conversation, not `bypassPermissions` nor options such as `--mcp-config` or `--add-dir`; it may
   ask whether to resume the conversation;
-- on Windows, the folder a shell or OpenCode had moved to: the tab opens in the folder it was opened
-  in. Where Claude Code is run by `node.exe` (an `npm` install), its conversation is not known;
+- on Windows, a folder you moved to with `cd` and started no program in: PowerShell keeps that folder
+  to itself, so the engine learns it from a program started there, an agent or any other, and keeps
+  it once that program has ended. A program that ends before the engine looks at it (a few
+  seconds) and a 32-bit program teach it nothing. Where Claude Code is run by `node.exe` (an `npm`
+  install), its folder comes back but its conversation is not known;
 - a tab whose folder is gone, or does not answer within 2 seconds (a network folder), opens in your
   home folder, without its agent;
 - the agent of a tab you already typed in before its turn came;
@@ -200,6 +203,20 @@ above holds for the `.cmd`: PowerShell reads the file itself, and nothing read f
 command line. An alias, a function or a program the user put first is left in place, no execution
 policy is set or bypassed, and no file is written.
 
+### The size of a tab
+
+A tab has one size for every client attached to it, the one of the client used last. A client is
+used when it attaches, when it says its size, and when a person types in it
+(`keeper::typed_by_a_person`, so that what a terminal answers by itself takes nothing). The mirror
+keeps the size of each client in that order (`mirror.rs`). When a client leaves, the tab takes
+back the size of the one used last among those that remain; with none left, it keeps its size. A
+size the tab already has changes nothing.
+
+The application sends a size only when it changes. Before what a person types, the engine's own
+`attach` says the size of its terminal again (`platform/linux/client.rs`), so that typing also
+takes the size back from a daemon that keeps the last size it was given, left running by an
+update.
+
 ### The reply to a status query
 
 The reply (`status::QUERY_REPLY`) and its guards are described in
@@ -279,6 +296,15 @@ closed; a `rename` that was done is answered as done. A test runtime (`DROVER_EN
 - `new`, `kill`, `rename`, `title` and `order` write before the reply;
 - the folder and the program in front are refreshed by one thread that output wakes, at most every
   5 seconds, and that writes only on a change. An idle tab wakes nothing;
+- on Linux the folder is the one of the process in front (`/proc/<pid>/cwd`). On Windows
+  PowerShell does not move its own process on `cd`, but starts a program in the folder it shows:
+  the folder is the one of the recognised agent, else of the direct child of the shell started
+  last (`drover_winsys::folder_of`, which reads the current directory in the memory of that
+  process, only of one the engine's account trusts, checked on the handle it reads, and nothing
+  else), and the last one seen stays while the shell is alone. While an agent may be hidden behind
+  `node` or `bun`, a tab whose conversation is known keeps its folder. It is read at that refresh and at a listing. The folder Claude Code tells wins.
+  A listing of an engine that keeps no list does not replace a known folder by the home folder,
+  which such an engine reports for a tab opened there;
 - a shell that ends by itself removes its tab after a grace (2 seconds on Linux, 10 on Windows) if
   the engine is still there. A shell that is killed is opened again, once a minute. On Windows,
   nothing is removed or written while the session is shutting down;

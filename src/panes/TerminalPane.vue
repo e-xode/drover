@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -14,10 +14,12 @@ import { afterAsked, afterExit, afterReturn, afterStall, attemptsAfter, boundWai
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
 import { statusReportHandler } from '../shared/statusReport'
-import { oneLine, spaced } from '../shared/prompt'
+import { spaced } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import { linkTo } from '../shared/webAddress'
 import { createSendControl } from '../shared/sendControl'
+import { useBackLayer } from '../shared/useBackLayer'
+import { dictatesWith } from '../shared/voice'
 import AppIcon from '../components/AppIcon.vue'
 import LinkDialog from '../components/LinkDialog.vue'
 import { actions, fleet } from '../stores/fleet'
@@ -25,11 +27,16 @@ import { createComposition } from './composition'
 import { createDictationPreview } from './dictationPreview'
 import { frameSize, rememberFrameSize } from './frameSize'
 import { createGpuRenderer } from './gpuRenderer'
+import { createHeldOutput } from './heldOutput'
 import { createLinks } from './links'
 import { createPaneGrid } from './paneGrid'
-import { createPasteGate, createPromptWatcher } from './promptWatcher'
+import { clipboardText, pasteInto } from './pasting'
+import { createPasteGate, createPromptWatcher, inputState } from './promptWatcher'
+import { useSelectionClosing } from './selectionClosing'
+import SelectionTools from './SelectionTools.vue'
 import { terminalOptions, themeOptions } from './terminalOptions'
 import { createTouchScroll, rowsPerReport } from './touchScroll'
+import { createTouchSelection } from './touchSelection'
 
 const RESIZE_PAUSE_MS = 100
 const CLOSE_STALL_MS = 2000
@@ -45,7 +52,7 @@ const props = defineProps({
 const emit = defineEmits(['settled'])
 const { t } = useI18n()
 const coarse = window.matchMedia('(pointer: coarse)').matches
-const dictates = backend.dictates()
+const dictates = computed(() => dictatesWith(fleet.voice))
 const root = ref(null)
 const host = ref(null)
 const veilBox = ref(null)
@@ -68,6 +75,7 @@ const offered = ref(null)
 const received = ref(false)
 const prompted = ref(false)
 const pasteBlocked = ref('')
+const selected = shallowRef(null)
 const sendControl = createSendControl({
   kind: () => props.tab.kind,
   attached: () => state.value === 'attached',
@@ -97,6 +105,8 @@ let composition = null
 let preview = null
 let selection = null
 let touchScroll = null
+let touchSelection = null
+let output = null
 let promptWatcher = null
 let pasteGate = null
 let links = null
@@ -109,6 +119,22 @@ let redrawn = null
 let resumesAtAsk = 0
 let unlisten = null
 const boundAsked = boundWait(askedTooLong)
+
+useBackLayer(() => Boolean(selected.value), endSelection)
+const closing = useSelectionClosing({
+  shown: () => props.active,
+  veiled: () => Boolean(veil.value),
+  behind: () => Boolean(output?.behind()),
+  end: endSelection
+})
+
+function endSelection() {
+  touchSelection?.end()
+}
+
+function shown() {
+  return received.value && !output?.behind()
+}
 
 function send(text) {
   if (connection) {
@@ -135,7 +161,7 @@ function takeControl(text) {
 }
 
 function onInput(text) {
-  if (!takeControl(text)) {
+  if (closing.typed(text) && !takeControl(text)) {
     send(text)
   }
 }
@@ -274,10 +300,46 @@ function onPaste(event) {
   }
 }
 
+function onSelectionChange() {
+  if (!touchSelection?.isOpen()) {
+    selection.changed()
+  }
+}
+
 function onPointerReleased() {
-  if (props.active) {
+  if (props.active && !touchSelection?.isOpen()) {
     selection.released()
   }
+}
+
+function copySelected() {
+  const text = touchSelection.text()
+  output.mute()
+  endSelection()
+  if (text) {
+    writeClipboard(text)
+  }
+}
+
+async function pasteClipboard() {
+  output.mute()
+  endSelection()
+  statusError.value = ''
+  if (!isAttached()) {
+    return
+  }
+  const through = connection
+  const text = await clipboardText(backend.clipboardRead)
+  await new Promise((resolve) => terminal.write('', resolve))
+  if (disposed || !stillAttached(through, connection)) {
+    return
+  }
+  if (!text) {
+    statusError.value = 'terminal.nothingToPaste'
+    return
+  }
+  settleInput()
+  paste(text)
 }
 
 function mayWriteClipboard() {
@@ -368,6 +430,7 @@ function follow(next) {
 }
 
 async function onExit({ failure = null, lost = false } = {}) {
+  endSelection()
   connection = null
   ctrlArmed.value = false
   endRedraw()
@@ -421,7 +484,7 @@ async function connect() {
         if (abandoned) {
           return
         }
-        terminal.write(bytes)
+        output.write(bytes)
         drawn = true
         heardAt = Date.now()
         if (redrawing.value) {
@@ -521,7 +584,7 @@ function focus() {
 
 function type() {
   const scrolled = touchScroll?.consumeDrag()
-  if (links?.consume() || scrolled || !sendControl.acceptsTap()) {
+  if (touchSelection?.dismiss() || links?.consume() || scrolled || !sendControl.acceptsTap()) {
     return
   }
   unmuteKeyboard(terminal?.textarea)
@@ -533,26 +596,55 @@ function textBeforeCursor() {
   return buffer.getLine(buffer.baseY + buffer.cursorY)?.getCell(buffer.cursorX - 1)?.getChars() || ''
 }
 
+function input() {
+  if (disposed || !isAttached()) {
+    return 'hidden'
+  }
+  return inputState(terminal, { kind: props.tab.kind, engine: props.tab.engine, drawn: shown() })
+}
+
 function insert(text) {
   if (disposed || !isAttached() || !pasteGate.lets()) {
     return false
   }
+  settleInput()
+  paste(spaced(text, textBeforeCursor()))
+  return true
+}
+
+function settleInput() {
   preview?.show('')
   composition?.finish()
   ctrlArmed.value = false
-  const spread = spaced(text, textBeforeCursor())
-  terminal.paste(terminal.modes.bracketedPasteMode ? spread : oneLine(spread))
+}
+
+function paste(text) {
+  pasteInto(terminal, text)
   sendControl.inserted()
   promptWatcher?.refresh()
-  return true
+}
+
+function followVoice(on) {
+  if (on && !promptWatcher) {
+    promptWatcher = watchPrompt()
+    promptWatcher.refresh()
+  } else if (!on && promptWatcher) {
+    promptWatcher.dispose()
+    promptWatcher = null
+    prompted.value = false
+  }
 }
 
 function hush() {
   composition?.finish()
   ctrlArmed.value = false
   leaveTextField()
-  muteKeyboard(terminal.textarea)
-  terminal.blur()
+  if (coarse) {
+    muteKeyboard(terminal.textarea)
+    terminal.blur()
+  } else {
+    focus()
+  }
 }
 
 async function holdFocus() {
@@ -568,25 +660,33 @@ onMounted(() => {
   terminal.loadAddon(fit)
   terminal.open(host.value)
   touchScroll = createTouchScroll(terminal, { rowsForReport: () => rowsPerReport(props.tab) })
+  output = createHeldOutput(terminal, { overflowed: endSelection, caughtUp: () => pasteGate?.look() })
+  if (coarse) {
+    touchSelection = createTouchSelection(terminal, {
+      surface: host.value,
+      frame: root.value,
+      output,
+      changed: (view) => (selected.value = view),
+      pressed: () => touchScroll.stop()
+    })
+  }
   links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
   composition = createComposition(terminal, { coarse, intercept: takeControl })
   preview = createDictationPreview(terminal, {
     screen: () => (state.value === 'attached' && received.value && !veil.value ? { kind: props.tab.kind, engine: props.tab.engine } : null)
   })
   pasteGate = createPasteGate(terminal, {
-    screen: () => ({ kind: props.tab.kind, engine: props.tab.engine, drawn: received.value }),
+    screen: () => ({ kind: props.tab.kind, engine: props.tab.engine, drawn: shown() }),
     blocked: (reason) => (pasteBlocked.value = reason)
   })
-  if (coarse && dictates) {
-    promptWatcher = watchPrompt()
-  }
+  followVoice(dictates.value)
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
   selection = selectionCopier(terminal, copyWhenShown)
-  terminal.onSelectionChange(selection.changed)
+  terminal.onSelectionChange(onSelectionChange)
   window.addEventListener('mouseup', onPointerReleased)
   terminal.parser.registerOscHandler(STATUS_REPORT, statusReportHandler(() => actions.stateReported(props.machineId)))
-  terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
+  terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(() => !output.muted() && mayWriteClipboard(), writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
   unlisten = sendControl.listen(host.value)
   grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize, held: () => columnDragging.value })
@@ -627,6 +727,12 @@ watch(
     }
   }
 )
+
+watch(dictates, (on) => {
+  if (terminal) {
+    followVoice(on)
+  }
+})
 
 watch(columnDragging, (dragging) => {
   if (!dragging) {
@@ -712,6 +818,8 @@ onBeforeUnmount(() => {
       .then(() => closing.close())
       .catch((err) => console.error(err))
   }
+  output?.drop()
+  touchSelection?.dispose()
   gpu?.release()
   composition?.dispose()
   preview?.dispose()
@@ -724,6 +832,9 @@ onBeforeUnmount(() => {
 
 defineExpose({
   sendKey(sequence) {
+    if (!closing.key(sequence)) {
+      return false
+    }
     composition?.finish()
     ctrlArmed.value = false
     sendControl.pressed(sequence)
@@ -742,11 +853,14 @@ defineExpose({
   disarmCtrl() {
     ctrlArmed.value = false
   },
+  input,
   insert,
   pasteBlocked,
   releasePaste: () => pasteGate?.release(),
   preview: (text) => preview?.show(text),
-  submit: sendControl.submit,
+  submit() {
+    return closing.enter() && sendControl.submit()
+  },
   sendable: computed(() => sendControl.sendable.value && prompted.value),
   offering: sendControl.pending,
   hush,
@@ -760,6 +874,15 @@ defineExpose({
 <template>
   <div ref="root" class="terminal-pane">
     <div ref="host" class="terminal-pane__screen" @click="type"></div>
+    <SelectionTools
+      v-if="selected"
+      :view="selected"
+      @copy="copySelected"
+      @paste="pasteClipboard"
+      @grab="touchSelection.grab"
+      @drag="touchSelection.drag"
+      @drop="touchSelection.drop"
+    />
     <div v-if="state === 'attached' && (sendingImage || statusError)" class="terminal-pane__status" role="status">
       <span v-if="sendingImage">{{ t('terminal.sendingImage') }}</span>
       <template v-else>

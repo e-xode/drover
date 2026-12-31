@@ -1,0 +1,119 @@
+use drover_core::keys::Secret;
+use drover_core::CoreError;
+
+pub const MAX_KEY: usize = 512;
+
+pub trait KeyCell: Send + Sync {
+    fn load(&self) -> Result<Option<Secret>, CoreError>;
+    fn save(&self, key: &[u8]) -> Result<(), CoreError>;
+    fn clear(&self) -> Result<(), CoreError>;
+}
+
+pub fn check_key(key: &[u8]) -> Result<(), CoreError> {
+    let sized = (1..=MAX_KEY).contains(&key.len());
+    if sized && key.iter().all(u8::is_ascii_graphic) {
+        Ok(())
+    } else {
+        Err(CoreError::InvalidInput("key".to_string()))
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub struct KeychainCell(drover_core::keys::KeyringStore);
+
+#[cfg(not(target_os = "android"))]
+impl KeychainCell {
+    pub fn new(identifier: &str) -> Self {
+        Self(drover_core::keys::KeyringStore::new(
+            identifier,
+            "voice-key",
+        ))
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+impl KeyCell for KeychainCell {
+    fn load(&self) -> Result<Option<Secret>, CoreError> {
+        drover_core::keys::SecretStore::load(&self.0)
+    }
+
+    fn save(&self, key: &[u8]) -> Result<(), CoreError> {
+        drover_core::keys::SecretStore::save(&self.0, key)
+    }
+
+    fn clear(&self) -> Result<(), CoreError> {
+        drover_core::keys::SecretStore::delete(&self.0)
+    }
+}
+
+#[cfg(target_os = "android")]
+pub use android::AndroidCell;
+
+#[cfg(target_os = "android")]
+mod android {
+    use super::KeyCell;
+    use android_native_keyring_store::Store;
+    use drover_core::keys::Secret;
+    use drover_core::CoreError;
+    use keyring_core::api::CredentialStoreApi;
+    use keyring_core::{Entry, Error};
+    use std::collections::HashMap;
+    use zeroize::Zeroizing;
+
+    const STORE: &str = "drover-voice";
+    const ACCOUNT: &str = "voice-key";
+
+    pub struct AndroidCell;
+
+    fn failure(_err: Error) -> CoreError {
+        CoreError::KeyStore("the storage of the voice service key failed".to_string())
+    }
+
+    fn entry() -> Result<Entry, CoreError> {
+        Store::new_with_configuration(&HashMap::from([("name", STORE)]))
+            .map_err(failure)?
+            .build(STORE, ACCOUNT, None)
+            .map_err(failure)
+    }
+
+    impl KeyCell for AndroidCell {
+        fn load(&self) -> Result<Option<Secret>, CoreError> {
+            match entry()?.get_secret() {
+                Ok(key) => Ok(Some(Zeroizing::new(key))),
+                Err(Error::NoEntry) => Ok(None),
+                Err(err) => Err(failure(err)),
+            }
+        }
+
+        fn save(&self, key: &[u8]) -> Result<(), CoreError> {
+            entry()?.set_secret(key).map_err(failure)
+        }
+
+        fn clear(&self) -> Result<(), CoreError> {
+            match entry()?.delete_credential() {
+                Ok(()) | Err(Error::NoEntry) => Ok(()),
+                Err(err) => Err(failure(err)),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_visible_ascii_of_a_bounded_length() {
+        assert!(check_key(b"k").is_ok());
+        assert!(check_key(&[b'k'; MAX_KEY]).is_ok());
+        for key in [
+            &b""[..],
+            &[b'k'; MAX_KEY + 1],
+            b"a key",
+            b"key\n",
+            "cl\u{e9}".as_bytes(),
+        ] {
+            assert!(check_key(key).is_err());
+        }
+    }
+}

@@ -2,6 +2,9 @@ import { reactive } from 'vue'
 import { backend } from '../backend'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { readDictationLanguage, writeDictationLanguage } from '../shared/dictationLanguage'
+import { readKeyword, writeKeyword } from '../shared/keyword'
+import { readDictateShortcut, writeDictateShortcut } from '../shared/shortcuts'
+import { NO_VOICE } from '../shared/voice'
 import { normalizeError } from '../shared/errors'
 import { hiddenKey, readHidden, writeHidden } from '../shared/hidden'
 import { IMPORT_KEY, keySource } from '../shared/keys'
@@ -48,6 +51,9 @@ export const fleet = reactive({
   quiet: readQuiet(),
   noticeSettings: readNoticeSettings(),
   dictationLanguage: readDictationLanguage(),
+  keyword: readKeyword(),
+  shortcut: readDictateShortcut(),
+  voice: NO_VOICE,
   notices: [],
   resumes: 0,
   leftAt: 0
@@ -272,6 +278,34 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.dictationLanguage = language
     writeDictationLanguage(language, storage)
   }
+
+  function setKeyword(keyword) {
+    state.keyword = keyword
+    writeKeyword(keyword, storage)
+  }
+
+  function setShortcut(combo) {
+    state.shortcut = combo
+    writeDictateShortcut(combo, storage)
+  }
+
+  async function readVoice() {
+    state.voice = await api.voiceGet()
+  }
+
+  async function changeVoice(call) {
+    try {
+      state.voice = await call()
+    } catch (error) {
+      await readVoice().catch((failure) => console.error(failure))
+      throw error
+    }
+  }
+
+  const chooseTranscriber = (transcriber) => changeVoice(() => api.voiceChoose(transcriber))
+  const setVoiceAddress = (address) => changeVoice(() => api.voiceAddress(address))
+  const setVoiceKey = (key, address) => changeVoice(() => api.voiceKey(key, address))
+  const testVoice = () => changeVoice(() => api.voiceTest())
 
   function setQuiet(machineId, quiet) {
     if (state.quiet.includes(machineId) === quiet) {
@@ -513,6 +547,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   async function start() {
     let keyAsked = false
+    readVoice().catch((error) => console.error(error))
     try {
       await readAppearance()
       keyAsked = true
@@ -1065,6 +1100,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     closeNotice,
     setNotices,
     setDictationLanguage,
+    setKeyword,
+    setShortcut,
+    readVoice,
+    chooseTranscriber,
+    setVoiceAddress,
+    setVoiceKey,
+    testVoice,
     setQuiet,
     addSession,
     addTab,

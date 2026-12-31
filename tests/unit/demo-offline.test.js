@@ -6,10 +6,20 @@ const SHOP = 'drv_boutique_claude_1'
 const SHELL = 'drv_boutique_bash_2'
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; wv)'
 const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64)'
-const DICTATION = { dictate: ['dictation_start'], dictationStop: ['dictation_stop'], dictationCancel: ['dictation_cancel'] }
+const PHONE_VOICE = { transcriber: 'device', choices: ['off', 'device', 'server'] }
+const DEVICE = {
+  clipboardRead: ['clipboard_read'],
+  voiceGet: ['voice_get'],
+  dictate: ['dictation_start'],
+  dictationStop: ['dictation_stop'],
+  dictationCancel: ['dictation_cancel'],
+  keywordWatch: ['keyword_start'],
+  keywordStop: ['keyword_stop']
+}
 
 const CALLS = {
   openLink: ['https://example.test/'],
+  clipboardRead: [],
   keyStatus: [],
   keyCreate: ['a passphrase', false],
   keyUnlock: ['a passphrase'],
@@ -38,10 +48,17 @@ const CALLS = {
   machineRemove: ['m3'],
   machineTrustHostKey: ['m1'],
   imageUpload: ['m1', new Uint8Array([1])],
-  dictates: [],
+  voiceGet: [],
+  voiceChoose: ['off'],
+  voiceAddress: ['https://voice.example.test/v1'],
+  voiceKey: ['example-key'],
+  voiceTest: [],
+  watchMinimised: [() => {}],
   dictate: ['en'],
   dictationStop: [],
   dictationCancel: [],
+  keywordWatch: ['ok majordome'],
+  keywordStop: [true],
   windowFullscreen: [true],
   engineInstall: ['m1'],
   engineUpdate: ['m1'],
@@ -142,13 +159,14 @@ describe('the demonstration stays on the device', () => {
     vi.unstubAllGlobals()
   })
 
-  it('reaches neither the network nor the core, whatever is called, but for dictation on Android', async () => {
+  it('reaches neither the network nor the core, whatever is called, but for dictation and the clipboard on Android', async () => {
     vi.useFakeTimers()
-    const { backend, reached } = await opened(true)
+    const { backend, reached } = await opened(true, { invoked: { voice_get: PHONE_VOICE } })
     expect(Object.keys(CALLS).sort()).toEqual(Object.keys(backend).sort())
     for (const [name, args] of Object.entries(CALLS)) {
       const before = reached.length
-      const result = await Promise.resolve(backend[name](...args)).catch((error) => error)
+      const pending = Promise.resolve(backend[name](...args)).catch((error) => error)
+      const result = name === 'keywordWatch' ? null : await pending
       if (name === 'terminalOpen') {
         await result.write(new TextEncoder().encode('https://example.test/\r'))
         await result.resize(40, 24)
@@ -156,9 +174,9 @@ describe('the demonstration stays on the device', () => {
         await result.close()
       }
       const commands = reached.slice(before).map(([, command]) => command)
-      expect([name, commands]).toEqual([name, DICTATION[name] ?? []])
+      expect([name, commands]).toEqual([name, DEVICE[name] ?? []])
     }
-    expect(backend.dictates()).toBe(true)
+    expect((await backend.voiceGet()).transcriber).toBe('device')
   })
 
   it.each([
@@ -172,10 +190,10 @@ describe('the demonstration stays on the device', () => {
     expect(Object.keys(reached[1][2] ?? {}).filter((key) => key !== 'language')).toEqual([])
   })
 
-  it('has no microphone on a computer', async () => {
-    const { backend, reached } = await opened(true, { userAgent: DESKTOP })
-    expect(backend.dictates()).toBe(false)
-    expect(reached).toEqual([])
+  it('has no microphone on a computer, even with a voice service set up', async () => {
+    const { backend, reached } = await opened(true, { userAgent: DESKTOP, invoked: { voice_get: { transcriber: 'server', choices: ['off', 'server'] } } })
+    expect((await backend.voiceGet()).transcriber).toBe('off')
+    expect(reached.map(([, command]) => command)).toEqual(['voice_get'])
   })
 
   it('would be seen calling the core without the demonstration', async () => {

@@ -30,6 +30,7 @@ describe('dictated text', () => {
   it('has no control character or line separator', () => {
     expect(spokenText(' run\nthe\u2028tests\x1b\x03 ')).toBe('run the tests')
     expect(spokenText(null)).toBe('')
+    expect(spokenText('\ufeff\u200b/cl\u00adear\u202e now\u{e0041}')).toBe('/clear now')
   })
 
   it('is added to what was written', () => {

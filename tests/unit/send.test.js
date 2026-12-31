@@ -258,7 +258,7 @@ describe('when the arrow is offered', () => {
       /sendControl\.pressed\(sequence\)/,
       /!sendControl\.acceptsTap\(\)/,
       /wanted: \(\) => sendControl\.pending\.value,\s*found: \(value\) => \(prompted\.value = value\),\s*filled: sendControl\.filled/,
-      /submit: sendControl\.submit,\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/
+      /submit\(\) \{\s*return closing\.enter\(\) && sendControl\.submit\(\)\s*\},\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/
     ]) {
       expect(source).toMatch(wiring)
     }
@@ -449,5 +449,23 @@ describe('the fingers on the two controls', () => {
     mic.touchend(finger(button))
     expect(done).toEqual(['stop'])
     expect(shown.value).toMatchObject({ recording: false, arrow: true })
+  })
+})
+
+describe('how long a state read is waited for', () => {
+  it('is three seconds, or as long as the caller asks', async () => {
+    vi.useFakeTimers()
+    const held = createHoldRead({
+      machineId: () => 'm1',
+      tabs: () => [{ tmuxName: 'tab-1', kind: 'claude' }],
+      refresh: () => new Promise((resolve) => setTimeout(resolve, 5000)),
+      status: () => ({ state: 'ok' }),
+      reportedBefore: () => false
+    })
+    const usual = held.readHold('tab-1')
+    const patient = held.readHold('tab-1', 8000)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([await usual, await patient]).toEqual(['unread', ''])
+    vi.useRealTimers()
   })
 })
