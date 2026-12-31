@@ -185,8 +185,8 @@ library, taken from its Python packages on PyPI, and the French model
   model: `DROVER_VOICE_DIR=<absolute path of src-tauri/voice> cargo test -p drover-voice --lib
   the_real_library -- --ignored`.
 
-Not covered yet: the job that signs the Windows installer bundles it from a fresh checkout,
-without running that script, so a signed installer would carry no detector.
+The job that signs the Windows installer runs that script again and leaves these DLLs unsigned,
+byte for byte; it fails if an installed one differs from its pinned SHA-256.
 
 ## Without a toolchain: the container route
 

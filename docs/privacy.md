@@ -140,7 +140,10 @@ while the agent's input already holds text or the tab keeps a dictation it did n
 words that were not pasted are dropped at the next keyword, and words cut by an error of the
 transcription or by hiding or minimising Drover are dropped. With « This phone », a recording in which nothing is
 recognised ends after a minute. Drover does not recognise your voice: anyone near
-the device who says the keyword can send words to that agent. The mode stops when Drover is hidden
+the device who says the keyword can send words to that agent.
+Nobody reviews those words before they are sent: with « My server », whatever text the server
+returns is typed and sent to the agent. A server that is compromised, or a voice near the device,
+can therefore give the agent orders, with the rights that agent has on the machine. The mode stops when Drover is hidden
 or, on a computer, minimised, or after 30 minutes without the keyword. On a computer, switching to
 another window does not stop it: while Drover is neither hidden nor minimised, even behind another
 window, the microphone keeps listening for the keyword.
@@ -363,7 +366,10 @@ coupés par une erreur de la transcription ou parce que vous masquez ou réduise
 abandonnés. Avec
 « Ce téléphone », un enregistrement où rien n'est reconnu s'arrête au bout d'une minute. Drover ne
 reconnaît pas votre voix : toute personne près de l'appareil qui dit le mot-clé peut envoyer des
-mots à cet agent. Le mode s'arrête quand Drover est masqué ou,
+mots à cet agent. Personne ne relit ces
+mots avant leur envoi : avec « Mon serveur », tout texte que le serveur renvoie est saisi et envoyé
+à l'agent. Un serveur compromis, ou une voix près de l'appareil, peut donc donner des ordres à
+l'agent, avec les droits de cet agent sur la machine. Le mode s'arrête quand Drover est masqué ou,
 sur un ordinateur, réduit, ou après 30 minutes sans le mot-clé. Sur un ordinateur, passer à une
 autre fenêtre ne l'arrête pas : tant que Drover n'est ni masqué ni réduit, même derrière une autre
 fenêtre, le micro continue d'écouter le mot-clé.

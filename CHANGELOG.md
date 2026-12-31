@@ -40,7 +40,7 @@ All notable changes to Drover are documented here. The format follows
   input already holds text. Words cut by an error of the transcription or by hiding or
   minimising Drover are dropped. Sounds say what was heard, sent, dropped or not sent. The mode pauses while another tab
   is on screen and stops when Drover is hidden or minimised, or after 30 minutes without the
-  keyword; on a computer, switching to another window does not stop it. Anyone near the device can trigger it. The application is larger by about 50 MB.
+  keyword; on a computer, switching to another window does not stop it. Anyone near the device can trigger it. The text your server returns is sent without review. The application is larger by about 50 MB.
 
 ### Changed
 

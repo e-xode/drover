@@ -110,7 +110,7 @@ jobs:
           echo "sha256=$(cut -d' ' -f1 ssh-test/engine/drover-engine-windows-x86_64.exe.sha256)" >> "$GITHUB_OUTPUT"
           target/release/drover-engine.exe version
           sed -i -E "/^\[workspace\.package\]/,/^\[profile/s/^version = \"[^\"]*\"/version = \"$OLDER\"/" Cargo.toml
-          sed -i -E "/^name = \"drover(-core|-engine|-winsys)?\"/{n;s/^version = \"[^\"]*\"/version = \"$OLDER\"/}" Cargo.lock
+          sed -i -E "/^name = \"drover(-core|-engine|-voice|-winsys)?\"/{n;s/^version = \"[^\"]*\"/version = \"$OLDER\"/}" Cargo.lock
           git diff --stat -- Cargo.toml Cargo.lock
           cargo build --locked --release -p drover-engine
           cp target/release/drover-engine.exe "ssh-test/older/drover-engine-$OLDER.exe"

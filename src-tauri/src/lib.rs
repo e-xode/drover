@@ -646,6 +646,9 @@ async fn keyword_start(
     keyword: String,
     live: tauri::ipc::Channel,
 ) -> Result<(), CoreError> {
+    if voice.transcriber()? == Transcriber::Off {
+        return Err(CoreError::DictationUnavailable);
+    }
     watch_keyword(webview, voice.inner(), keyword, live).await
 }
 
