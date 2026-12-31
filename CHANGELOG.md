@@ -6,6 +6,18 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-31
+
+### Fixed
+
+- **On a phone, the send arrow sends after you hid the keyboard**: after a dictated message, tapping
+  in the terminal then hiding the keyboard left it ready to come back, and the arrow brought it back
+  instead of sending. A hidden keyboard now stays hidden until you tap the terminal or « abc ».
+- **The send arrow stays while a message is unsent**: it is greyed while the prompt cannot be seen,
+  instead of disappearing.
+
+Not tried on a real phone before this release.
+
 ## [0.30.0] - 2026-12-31
 
 ### Added

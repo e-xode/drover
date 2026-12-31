@@ -313,6 +313,12 @@ describe('when the arrow is offered', () => {
     expect(pane.control.acceptsTap()).toBe(true)
   })
 
+  it('keeps the arrow, greyed, while the prompt of an unsent message is out of view', () => {
+    const source = readFileSync(new URL('../../src/components/SessionPane.vue', import.meta.url), 'utf8')
+    expect(source).toMatch(/sendable = computed\(\(\) => unplaced\.value \|\| Boolean\(activePane\.value\?\.sendable\)\)/)
+    expect(source).toMatch(/:unplaced="unplaced"/)
+  })
+
   it('is wired to the terminal pane', () => {
     const source = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     for (const wiring of [
@@ -327,7 +333,10 @@ describe('when the arrow is offered', () => {
       /edits: sendControl\.edits,\s*settle\(\) \{\s*if \(shown\(\) && sendControl\.sendable\.value && prompted\.value\) \{\s*settleInput\(\)/,
       /!sendControl\.acceptsTap\(\)/,
       /wanted: \(\) => sendControl\.pending\.value,\s*found: \(value\) => \(prompted\.value = value\),\s*filled: sendControl\.filled/,
-      /submit\(\) \{\s*return closing\.enter\(\) && sendControl\.submit\(\)\s*\},\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/
+      /submit\(\) \{\s*return closing\.enter\(\) && sendControl\.submit\(\)\s*\},\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/,
+      /unplaced: computed\(\(\) => sendControl\.sendable\.value && !prompted\.value\),/,
+      /unwatchKeyboard = whenKeyboardHides\(\(\) => muteKeyboard\(terminal\.textarea\)\)/,
+      /unwatchKeyboard\?\.\(\)/
     ]) {
       expect(source).toMatch(wiring)
     }
@@ -458,6 +467,18 @@ describe('the fingers on the two controls', () => {
     press.touchstart(finger(button))
     press.touchend(finger(button))
   }
+
+  it('does not send with a tap that comes as the greyed arrow wakes up', () => {
+    const { arrow, change, done } = controls({ place: true, paired: true, arrow: true, unplaced: true })
+    now += 1000
+    change({ unplaced: false })
+    now += 100
+    tap(arrow)
+    expect(done).toEqual([])
+    now += 1000
+    tap(arrow)
+    expect(done).toEqual(['send'])
+  })
 
   it('do not start a new dictation with the second tap of a double tap on the square', () => {
     const { mic, change, done } = controls({ recording: true, paired: true })

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { KEYBOARD_PX } from './focus'
 
-const KEYBOARD_PX = 150
 const RELEASE_MS = 50
 
 export function opensKeyboard(element) {
