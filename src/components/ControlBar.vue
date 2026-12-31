@@ -76,6 +76,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut, true))
 
 <template>
   <div class="control-bar" :class="{ 'control-bar--desk': desk }" @mousedown.prevent>
+    <span v-if="shown.place && shown.transcribing" class="control-bar__glide" aria-hidden="true"></span>
     <button
       v-if="!desk"
       class="control-bar__button control-bar__keys"

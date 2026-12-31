@@ -1,6 +1,7 @@
 @use '../styles/variables' as *;
 
 .control-bar {
+  position: relative;
   display: none;
   box-sizing: content-box;
   flex: none;
@@ -15,6 +16,25 @@
 
   &--desk &__button:hover:not(:disabled, .control-bar__mic--awake) {
     background: $color-surface-raised;
+  }
+
+  &__glide {
+    position: absolute;
+    top: -$glide-line;
+    right: 0;
+    left: 0;
+    height: $glide-line;
+    overflow: hidden;
+    pointer-events: none;
+
+    &::before {
+      display: block;
+      width: $glide-share;
+      height: 100%;
+      background: $color-accent;
+      content: '';
+      animation: control-bar-glide $glide-duration ease-in-out infinite;
+    }
   }
 
   &__voice {
@@ -105,6 +125,22 @@
     border: 2px solid $color-surface;
     border-radius: 50%;
     background: $color-warning;
+  }
+}
+
+@keyframes control-bar-glide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(400%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .control-bar__glide {
+    display: none;
   }
 }
 
