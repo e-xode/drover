@@ -140,17 +140,21 @@ nothing else; a program's own OSC 7501 reports win over it.
   script of `windows_cli.rs` that then checks and places it; where there is none, as lines to
   PowerShell.
 
-**Voice goes only where the user chose** (`crates/drover-voice`, `src-tauri/android`)
+**Voice goes to the phone's speech service or to the user's server, nowhere else**
+(`crates/drover-voice`, `src-tauri/android`)
 
 - With « My server », Drover sends the sound over HTTPS to the address the user saved, and nowhere
-  else; no redirection is followed and the key goes to that address only. With « This phone », the
-  phone's own speech service listens and Drover receives the text only. Neither sound nor words are
-  logged or written to disk.
+  else; no redirection is followed and the key goes to that address only. With « This phone »
+  (Android, the default there), the phone's own speech service listens and Drover gets its text.
+  Drover itself opens the microphone only to send the sound to the user's server, or, in
+  hands-free, to wait for the keyword on the device. Neither sound nor words are logged or written
+  to disk.
 - The keyword is recognised on the device. The detector and its model are fetched at build time,
   pinned by SHA-256, never committed.
 - A dictated text is pasted once, without Enter. Only the user sends it, except in hands-free, turned
-  on for one tab after a confirmation: then never to an agent that waits or whose state could not be
-  read, nor words that start with `!` or `/`.
+  on for one tab after a confirmation: then never into a tab known to be waiting, never when the
+  states could not be read, and never words that start with `!` or `/`. An agent that reports no
+  state is not known to wait.
 - With voice to text off, there is no microphone anywhere.
 
 **Core without Tauri** — `crates/drover-core` and `crates/drover-voice` must build and be tested
