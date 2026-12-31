@@ -6,6 +6,12 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The send arrow stays while you correct a dictated message.** Typing a correction used to take it
+  away for good, which showed once the keyboard was closed. It now stays until the message is sent
+  or erased. In hands-free, a message you touch is no longer sent by itself: send it with the arrow.
+
 ## [0.29.0] - 2026-12-31
 
 ### Added

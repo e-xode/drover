@@ -224,8 +224,8 @@ export function createPromptWatcher(terminal, { kind, active, wanted, found, fil
       return
     }
     const box = find(range)
-    if (box && kind() === 'claude') {
-      filled(holdsText(terminal, box))
+    if (box) {
+      filled(HOLDS[kind()](terminal, texts, box))
     }
     found(Boolean(box))
   }

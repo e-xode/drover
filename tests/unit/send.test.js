@@ -39,6 +39,8 @@ function fakePane(kind = 'claude') {
     })
   )
   pane.submit = () => pane.control.submit()
+  pane.edits = () => pane.control.edits()
+  pane.settle = () => pane.settled?.()
   return pane
 }
 
@@ -134,6 +136,29 @@ describe('what the arrow sends', () => {
     }
   })
 
+  it('ends the word being composed before the state is read, and is not cancelled by it', async () => {
+    const { pane, reads, send } = setup()
+    pane.settled = () => pane.control.pressed('word')
+    const done = send.submit('tab-1')
+    expect(pane.written).toEqual(['word'])
+    reads[0].answer()
+    await done
+    expect(pane.written).toEqual(['word', '\r'])
+  })
+
+  it('keeps the arrow when something was typed during the read, and sends at the next press', async () => {
+    const { pane, reads, send } = setup()
+    const first = send.submit('tab-1')
+    pane.control.pressed('a')
+    reads[0].answer()
+    await first
+    expect([pane.written, pane.control.sendable.value]).toEqual([['a'], true])
+    const second = send.submit('tab-1')
+    reads[1].answer()
+    await second
+    expect(pane.written).toEqual(['a', '\r'])
+  })
+
   it('is nothing from a shell, where nothing is offered', async () => {
     const { pane, reads, send } = setup({ pane: offered('bash') })
     expect(pane.control.pending.value).toBe(false)
@@ -149,7 +174,7 @@ function element() {
   return {
     addEventListener: (type, listener, capture) => capture && listeners.set(type, listener),
     removeEventListener: (type) => listeners.delete(type),
-    happen: (type) => listeners.get(type)?.()
+    happen: (type, event) => listeners.get(type)?.(event)
   }
 }
 
@@ -169,12 +194,14 @@ describe('when the arrow is offered', () => {
     expect([control.pending.value, control.sendable.value]).toEqual([false, false])
   })
 
-  it('is at once for OpenCode, whose empty prompt is not told apart, and never for a shell', () => {
+  it('waits for OpenCode to show the words too, goes once its prompt is emptied, and never comes for a shell', () => {
     const pane = fakePane('opencode')
     pane.control.inserted()
+    expect([pane.control.pending.value, pane.control.sendable.value]).toEqual([true, false])
+    pane.control.filled(true)
     expect(pane.control.sendable.value).toBe(true)
     pane.control.filled(false)
-    expect(pane.control.sendable.value).toBe(true)
+    expect(pane.control.pending.value).toBe(false)
     expect(offered('bash').control.pending.value).toBe(false)
   })
 
@@ -202,24 +229,62 @@ describe('when the arrow is offered', () => {
     expect([pane.control.sendable.value, pane.submit()]).toEqual([false, false])
   })
 
-  it('is withdrawn by a key, an input or a paste in the terminal, until the pane stops listening', () => {
-    for (const type of ['keydown', 'input', 'paste']) {
+  it('stays through a key, a composed word or a paste in the terminal, which are counted until the pane stops listening', () => {
+    for (const type of ['keydown', 'input', 'compositionstart', 'paste']) {
       const pane = offered()
       const host = element()
       const unlisten = pane.control.listen(host)
       host.happen(type)
-      expect([type, pane.control.pending.value, pane.submit()]).toEqual([type, false, false])
+      expect([type, pane.control.sendable.value, pane.control.edits()]).toEqual([type, true, 1])
       unlisten()
-      pane.control.inserted()
       host.happen(type)
-      expect(pane.control.pending.value).toBe(true)
+      expect(pane.control.edits()).toBe(1)
     }
   })
 
-  it('is withdrawn by a key of the row, which is still typed', () => {
+  it('stays through a key of the row, which is typed and counted', () => {
     const pane = offered()
-    pane.control.pressed('\x1b[A')
-    expect([pane.control.pending.value, pane.written]).toEqual([false, ['\x1b[A']])
+    pane.control.pressed('\x1b[D')
+    expect([pane.control.sendable.value, pane.control.edits(), pane.written]).toEqual([true, 1, ['\x1b[D']])
+  })
+
+  it('sends the corrected message with one Enter', () => {
+    const pane = offered()
+    const host = element()
+    pane.control.listen(host)
+    host.happen('keydown')
+    pane.control.filled(true)
+    expect([pane.submit(), pane.written]).toEqual([true, ['\r']])
+  })
+
+  it('goes once the keyboard Enter emptied the prompt', () => {
+    const pane = offered()
+    const host = element()
+    pane.control.listen(host)
+    host.happen('keydown')
+    pane.control.filled(false)
+    expect([pane.control.pending.value, pane.submit()]).toEqual([false, false])
+  })
+
+  it('counts what the keyboard puts in by itself, and not the steps of a composed word twice', () => {
+    const pane = offered()
+    const host = element()
+    pane.control.listen(host)
+    host.happen('input', { inputType: 'insertCompositionText' })
+    host.happen('input', { inputType: 'insertFromComposition' })
+    expect(pane.control.edits()).toBe(0)
+    host.happen('input', { inputType: 'insertReplacementText' })
+    host.happen('input', { inputType: 'insertText' })
+    expect(pane.control.edits()).toBe(2)
+  })
+
+  it('counts from the last dictated words, and keeps the count through another paste', () => {
+    const pane = offered()
+    pane.control.edited()
+    pane.control.inserted()
+    expect(pane.control.edits()).toBe(1)
+    pane.control.dictated()
+    expect(pane.control.edits()).toBe(0)
   })
 
   it('is withdrawn for good by a lost or silent connection', () => {
@@ -256,6 +321,10 @@ describe('when the arrow is offered', () => {
       /unlisten\?\.\(\)/,
       /sendControl\.inserted\(\)\s*promptWatcher\?\.refresh\(\)/,
       /sendControl\.pressed\(sequence\)/,
+      /settleInput\(\)\s*sendControl\.dictated\(\)\s*paste\(spaced/,
+      /settleInput\(\)\s*sendControl\.edited\(\)\s*paste\(text\)/,
+      /sendControl\.edited\(\)\s*terminal\.paste\(`\$\{path\} `\)/,
+      /edits: sendControl\.edits,\s*settle\(\) \{\s*if \(shown\(\) && sendControl\.sendable\.value && prompted\.value\) \{\s*settleInput\(\)/,
       /!sendControl\.acceptsTap\(\)/,
       /wanted: \(\) => sendControl\.pending\.value,\s*found: \(value\) => \(prompted\.value = value\),\s*filled: sendControl\.filled/,
       /submit\(\) \{\s*return closing\.enter\(\) && sendControl\.submit\(\)\s*\},\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/

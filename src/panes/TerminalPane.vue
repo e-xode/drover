@@ -251,6 +251,7 @@ async function sendImage(file) {
     const bytes = new Uint8Array(await file.arrayBuffer())
     const path = await backend.imageUpload(props.machineId, bytes)
     if (!disposed && stillAttached(through, connection)) {
+      sendControl.edited()
       terminal.paste(`${path} `)
       focus()
     }
@@ -339,6 +340,7 @@ async function pasteClipboard() {
     return
   }
   settleInput()
+  sendControl.edited()
   paste(text)
 }
 
@@ -608,6 +610,7 @@ function insert(text) {
     return false
   }
   settleInput()
+  sendControl.dictated()
   paste(spaced(text, textBeforeCursor()))
   return true
 }
@@ -863,6 +866,12 @@ defineExpose({
   },
   sendable: computed(() => sendControl.sendable.value && prompted.value),
   offering: sendControl.pending,
+  edits: sendControl.edits,
+  settle() {
+    if (shown() && sendControl.sendable.value && prompted.value) {
+      settleInput()
+    }
+  },
   hush,
   ready: computed(() => state.value === 'attached' && received.value && !veil.value),
   attached: computed(() => state.value === 'attached'),

@@ -231,11 +231,12 @@ export function useHandsFree({ watchKeyword, stopKeyword, watchAway = () => () =
     if (!typed(tmuxName) || left()) {
       return false
     }
-    await until(() => left() || Boolean(panes()[tmuxName]?.sendable), SEND_WAIT_MS)
-    if (left() || !panes()[tmuxName]?.sendable) {
+    const touched = () => panes()[tmuxName]?.edits?.() > 0
+    await until(() => left() || touched() || Boolean(panes()[tmuxName]?.sendable), SEND_WAIT_MS)
+    if (left() || touched() || !panes()[tmuxName]?.sendable) {
       return false
     }
-    return submit(tmuxName, { still: () => !left(), known: true, wait: SEND_WAIT_MS })
+    return submit(tmuxName, { still: () => !left() && !touched(), known: true, wait: SEND_WAIT_MS })
   }
 
   function onVisibility() {
