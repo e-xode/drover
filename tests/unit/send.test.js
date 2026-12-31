@@ -174,7 +174,7 @@ function element() {
   return {
     addEventListener: (type, listener, capture) => capture && listeners.set(type, listener),
     removeEventListener: (type) => listeners.delete(type),
-    happen: (type) => listeners.get(type)?.()
+    happen: (type, event) => listeners.get(type)?.(event)
   }
 }
 
@@ -230,7 +230,7 @@ describe('when the arrow is offered', () => {
   })
 
   it('stays through a key, a composed word or a paste in the terminal, which are counted until the pane stops listening', () => {
-    for (const type of ['keydown', 'compositionstart', 'paste']) {
+    for (const type of ['keydown', 'input', 'compositionstart', 'paste']) {
       const pane = offered()
       const host = element()
       const unlisten = pane.control.listen(host)
@@ -266,10 +266,24 @@ describe('when the arrow is offered', () => {
     expect([pane.control.pending.value, pane.submit()]).toEqual([false, false])
   })
 
-  it('counts from the last words pasted', () => {
+  it('counts what the keyboard puts in by itself, and not the steps of a composed word twice', () => {
     const pane = offered()
-    pane.control.pressed('a')
+    const host = element()
+    pane.control.listen(host)
+    host.happen('input', { inputType: 'insertCompositionText' })
+    host.happen('input', { inputType: 'insertFromComposition' })
+    expect(pane.control.edits()).toBe(0)
+    host.happen('input', { inputType: 'insertReplacementText' })
+    host.happen('input', { inputType: 'insertText' })
+    expect(pane.control.edits()).toBe(2)
+  })
+
+  it('counts from the last dictated words, and keeps the count through another paste', () => {
+    const pane = offered()
+    pane.control.edited()
     pane.control.inserted()
+    expect(pane.control.edits()).toBe(1)
+    pane.control.dictated()
     expect(pane.control.edits()).toBe(0)
   })
 
@@ -307,6 +321,9 @@ describe('when the arrow is offered', () => {
       /unlisten\?\.\(\)/,
       /sendControl\.inserted\(\)\s*promptWatcher\?\.refresh\(\)/,
       /sendControl\.pressed\(sequence\)/,
+      /settleInput\(\)\s*sendControl\.dictated\(\)\s*paste\(spaced/,
+      /settleInput\(\)\s*sendControl\.edited\(\)\s*paste\(text\)/,
+      /sendControl\.edited\(\)\s*terminal\.paste\(`\$\{path\} `\)/,
       /edits: sendControl\.edits,\s*settle\(\) \{\s*if \(shown\(\) && sendControl\.sendable\.value && prompted\.value\) \{\s*settleInput\(\)/,
       /!sendControl\.acceptsTap\(\)/,
       /wanted: \(\) => sendControl\.pending\.value,\s*found: \(value\) => \(prompted\.value = value\),\s*filled: sendControl\.filled/,

@@ -679,7 +679,8 @@ prompt, the arrow stays while the message is corrected, with the keyboard open o
 prompt is seen empty (sent with the keyboard's Enter or erased; dim text, a placeholder and the
 cursor do not count), a lost connection or a change of the program in the tab. It hides while the
 prompt is covered or out of view. A tab that is not on screen is not read, so a prompt changed from
-another device may keep the arrow. Keys, pastes and words being composed are counted (`edits()`):
+another device may keep the arrow. What is typed or pasted after a dictation is counted (`edits()`): keys, pastes, words being
+composed and text the keyboard puts in by itself.
 `src/shared/useSend.js` first ends a word the keyboard is still composing (`settle()`), reads the
 states again and sends nothing to a tab that waits, nor to one that reports states and could not be
 read, nor once something was typed during that read; an agent that reports no state is not guarded.

@@ -251,6 +251,7 @@ async function sendImage(file) {
     const bytes = new Uint8Array(await file.arrayBuffer())
     const path = await backend.imageUpload(props.machineId, bytes)
     if (!disposed && stillAttached(through, connection)) {
+      sendControl.edited()
       terminal.paste(`${path} `)
       focus()
     }
@@ -339,6 +340,7 @@ async function pasteClipboard() {
     return
   }
   settleInput()
+  sendControl.edited()
   paste(text)
 }
 
@@ -608,6 +610,7 @@ function insert(text) {
     return false
   }
   settleInput()
+  sendControl.dictated()
   paste(spaced(text, textBeforeCursor()))
   return true
 }

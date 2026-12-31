@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { offersSend } from './promptControl'
 import { createTapGuard } from './tapGuard'
 
-const TYPING_EVENTS = ['keydown', 'compositionstart', 'paste']
+const TYPING_EVENTS = ['keydown', 'input', 'compositionstart', 'paste']
 
 export function createSendControl({ kind, attached, veiled, connected, placed, write, disarm }) {
   const offer = ref('')
@@ -13,8 +13,10 @@ export function createSendControl({ kind, attached, veiled, connected, placed, w
     offer.value = ''
   }
 
-  function edited() {
-    edits += 1
+  function edited(event) {
+    if (!event?.inputType?.includes('Composition')) {
+      edits += 1
+    }
   }
 
   const sendable = computed(() => offer.value === 'seen' && offersSend(kind()) && attached() && !veiled())
@@ -34,8 +36,11 @@ export function createSendControl({ kind, attached, veiled, connected, placed, w
     pending: computed(() => offer.value !== ''),
     sendable,
     edits: () => edits,
-    inserted() {
+    edited,
+    dictated() {
       edits = 0
+    },
+    inserted() {
       if (offersSend(kind()) && offer.value !== 'seen') {
         offer.value = 'inserted'
       }
