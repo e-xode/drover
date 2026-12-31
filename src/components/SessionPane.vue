@@ -310,7 +310,8 @@ watch(() => fleet.voice.transcriber, () => {
 
 watch(() => props.visible, () => (asking.value = ''))
 
-const sendable = computed(() => Boolean(activePane.value?.sendable))
+const unplaced = computed(() => Boolean(activePane.value?.unplaced))
+const sendable = computed(() => unplaced.value || Boolean(activePane.value?.sendable))
 const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
 const frozen = computed(() => asks.value || paneCovered.value || !activePane.value?.ready)
 const keptReason = computed(() => keptFor(props.activeTab))
@@ -488,7 +489,7 @@ async function stop(tab) {
         :recording="recording"
         :paired="paired"
         :sendable="sendable"
-        :sending="sending"
+        :sending="sending || unplaced"
         :frozen="frozen"
         :answering="coarse && answering"
         :marked="marked"

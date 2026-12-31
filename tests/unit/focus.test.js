@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { focusTerminal, muteKeyboard, unmuteKeyboard } from '../../src/shared/focus'
+import { focusTerminal, muteKeyboard, unmuteKeyboard, whenKeyboardHides } from '../../src/shared/focus'
 
 function element(tag, inside = []) {
   return { matches: (selector) => selector.split(', ').includes(tag), closest: (selector) => (inside.includes(selector) ? {} : null) }
@@ -49,5 +49,47 @@ describe('on-screen keyboard', () => {
     unmuteKeyboard(area)
     expect(area.inputMode).toBe('')
     expect(area.blur).not.toHaveBeenCalled()
+  })
+})
+
+describe('a keyboard the user hides', () => {
+  function screen() {
+    let resized = null
+    const view = {
+      innerWidth: 400,
+      innerHeight: 800,
+      addEventListener: (type, listener) => (resized = listener),
+      removeEventListener: () => (resized = null)
+    }
+    const act = vi.fn()
+    const stop = whenKeyboardHides(act, view)
+    const resize = (height, width = view.innerWidth) => {
+      Object.assign(view, { innerHeight: height, innerWidth: width })
+      resized?.()
+    }
+    return { act, stop, resize }
+  }
+
+  it('is noticed when the window grows back, not when it opens', () => {
+    const { act, resize } = screen()
+    resize(500)
+    expect(act).not.toHaveBeenCalled()
+    resize(800)
+    expect(act).toHaveBeenCalledTimes(1)
+  })
+
+  it('is not taken for a rotation or a small change', () => {
+    const { act, resize } = screen()
+    resize(860)
+    resize(1200, 700)
+    expect(act).not.toHaveBeenCalled()
+  })
+
+  it('is no longer watched once stopped', () => {
+    const { act, stop, resize } = screen()
+    resize(500)
+    stop()
+    resize(800)
+    expect(act).not.toHaveBeenCalled()
   })
 })

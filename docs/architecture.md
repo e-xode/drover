@@ -657,7 +657,7 @@ knows the input box of two agents, from their screens: Claude Code, the lowest `
 or `!`) row between two rules, whichever its renderer, and OpenCode, the block of `┃` rows closed by
 `╹▀`. For the arrow it reads rows only while one is offered, in the pane on screen, after a drawing
 of the terminal; no timer runs. A menu, a permission question, a full-screen program or a history
-scrolled back has no prompt, and so no arrow.
+scrolled back has no prompt, and so a greyed arrow.
 
 Nothing dictated is pasted there either: before a paste the screen is read once (`createPasteGate`).
 A tab of Claude Code or OpenCode takes the text only where its prompt is; a shell tab or another
@@ -680,8 +680,8 @@ square stands there too and the end stays empty, so that the square is never whe
 appears. `src/shared/sendControl.js` holds whether it is offered: once the words are seen in the
 prompt, the arrow stays while the message is corrected, with the keyboard open or closed, until the
 prompt is seen empty (sent with the keyboard's Enter or erased; dim text, a placeholder and the
-cursor do not count), a lost connection or a change of the program in the tab. It hides while the
-prompt is covered or out of view. A tab that is not on screen is not read, so a prompt changed from
+cursor do not count), a lost connection or a change of the program in the tab. It is greyed, and sends
+nothing, while the prompt is out of view, and hides while the prompt is covered. A tab that is not on screen is not read, so a prompt changed from
 another device may keep the arrow. What is typed or pasted after a dictation is counted (`edits()`): keys, pastes, words being
 composed and text the keyboard puts in by itself.
 `src/shared/useSend.js` first ends a word the keyboard is still composing (`settle()`), reads the
@@ -693,7 +693,9 @@ machine did not answer, and for a tab of the engine when the engine did not (eve
 `engine_required` and `engine_unusable`). Its tabs then show no state, so the store remembers which
 tabs have reported one. `src/shared/useBarPresses.js` ignores for half a second a tap on the mic or
 the arrow once they are drawn or after what is in the two places changed, never one on the square.
-The keyboard is not opened.
+The keyboard is not opened. On a touch screen, a keyboard the user hides is muted again
+(`whenKeyboardHides`, `src/shared/focus.js`): the terminal keeps the focus, and without this the
+system could show the keyboard again at a later touch.
 
 On a touch screen the tab strip shows the close button on the open tab only, and ignores it for half
 a second after another tab opened. A side of the strip that still holds tabs fades, and the count of

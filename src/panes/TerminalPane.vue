@@ -9,7 +9,7 @@ import { columnDragging } from '../shared/columnWidth'
 import { usePulseWhile } from '../shared/usePulse'
 import { demo } from '../shared/demo'
 import { errorKey, stopsRetrying, stopsTab } from '../shared/errors'
-import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard } from '../shared/focus'
+import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard, whenKeyboardHides } from '../shared/focus'
 import { afterAsked, afterExit, afterReturn, afterStall, attemptsAfter, boundWait, exitCause, isTyped, mayBeUnsent, mayPass, openingState, reattachPlan, reattaches, stillAttached, veilOf, within } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
@@ -118,6 +118,7 @@ let relisting = false
 let redrawn = null
 let resumesAtAsk = 0
 let unlisten = null
+let unwatchKeyboard = null
 const boundAsked = boundWait(askedTooLong)
 
 useBackLayer(() => Boolean(selected.value), endSelection)
@@ -696,6 +697,9 @@ onMounted(() => {
   gpu = createGpuRenderer(terminal, fleet.settings.terminal.renderer, { onLost: resize })
   observer = new ResizeObserver(resizeAfterPause)
   observer.observe(host.value)
+  if (coarse) {
+    unwatchKeyboard = whenKeyboardHides(() => muteKeyboard(terminal.textarea))
+  }
   if (props.active) {
     show()
   } else if (followFrame()) {
@@ -813,6 +817,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   host.value?.removeEventListener('paste', onPaste, true)
   unlisten?.()
+  unwatchKeyboard?.()
   window.removeEventListener('mouseup', onPointerReleased)
   if (connection) {
     const closing = connection
@@ -865,6 +870,7 @@ defineExpose({
     return closing.enter() && sendControl.submit()
   },
   sendable: computed(() => sendControl.sendable.value && prompted.value),
+  unplaced: computed(() => sendControl.sendable.value && !prompted.value),
   offering: sendControl.pending,
   noticed: computed(() => statusError.value !== '' || Boolean(selected.value)),
   edits: sendControl.edits,
