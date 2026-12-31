@@ -32,6 +32,10 @@ function fakePane(events) {
     pasteBlocked: '',
     sendable: false,
     typedAlready: '',
+    keys: 0,
+    edits() {
+      return pane.keys
+    },
     input() {
       return pane.typedAlready || 'empty'
     },
@@ -408,6 +412,28 @@ describe('turning hands-free off while it sends', () => {
     pane.sendable = true
     await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
     expect(run.enters()).toBe(0)
+  })
+
+  it('presses no Enter once the pasted words are being corrected, before they are seen', async () => {
+    const run = await dictating()
+    const pane = run.panes.value['tab-1']
+    pane.insert = (text) => run.events.push(['insert', text]) > 0
+    await run.say('run the tests')
+    pane.keys = 1
+    pane.sendable = true
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect([run.enters(), run.reports.at(-1)]).toEqual([0, 'handsFree.unsentPasted'])
+  })
+
+  it('presses no Enter once something is typed while the state of the agent is read', async () => {
+    const run = await dictating()
+    const state = held()
+    run.holds.send = state.read
+    await run.say('run the tests')
+    run.panes.value['tab-1'].keys = 1
+    state.release()
+    await flush()
+    expect([run.enters(), run.reports.at(-1)]).toEqual([0, 'handsFree.unsentPasted'])
   })
 
   it('presses no Enter when it is turned off while the state of the agent is read', async () => {

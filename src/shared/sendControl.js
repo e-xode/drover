@@ -2,18 +2,22 @@ import { computed, ref, watch } from 'vue'
 import { offersSend } from './promptControl'
 import { createTapGuard } from './tapGuard'
 
-const TYPING_EVENTS = ['keydown', 'input', 'paste']
+const TYPING_EVENTS = ['keydown', 'compositionstart', 'paste']
 
 export function createSendControl({ kind, attached, veiled, connected, placed, write, disarm }) {
   const offer = ref('')
   const guard = createTapGuard()
+  let edits = 0
 
   function withdraw() {
     offer.value = ''
   }
 
-  const echoed = computed(() => offer.value === 'seen' || (kind() === 'opencode' && offer.value === 'inserted'))
-  const sendable = computed(() => echoed.value && offersSend(kind()) && attached() && !veiled())
+  function edited() {
+    edits += 1
+  }
+
+  const sendable = computed(() => offer.value === 'seen' && offersSend(kind()) && attached() && !veiled())
 
   watch(kind, withdraw, { flush: 'sync' })
   watch(
@@ -29,7 +33,9 @@ export function createSendControl({ kind, attached, veiled, connected, placed, w
   return {
     pending: computed(() => offer.value !== ''),
     sendable,
+    edits: () => edits,
     inserted() {
+      edits = 0
       if (offersSend(kind()) && offer.value !== 'seen') {
         offer.value = 'inserted'
       }
@@ -42,7 +48,7 @@ export function createSendControl({ kind, attached, veiled, connected, placed, w
       }
     },
     pressed(sequence) {
-      withdraw()
+      edited()
       write(sequence)
     },
     submit() {
@@ -57,8 +63,8 @@ export function createSendControl({ kind, attached, veiled, connected, placed, w
     },
     acceptsTap: () => guard.accepts(),
     listen(element) {
-      TYPING_EVENTS.forEach((event) => element.addEventListener(event, withdraw, true))
-      return () => TYPING_EVENTS.forEach((event) => element.removeEventListener(event, withdraw, true))
+      TYPING_EVENTS.forEach((event) => element.addEventListener(event, edited, true))
+      return () => TYPING_EVENTS.forEach((event) => element.removeEventListener(event, edited, true))
     }
   }
 }

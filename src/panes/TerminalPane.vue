@@ -863,6 +863,12 @@ defineExpose({
   },
   sendable: computed(() => sendControl.sendable.value && prompted.value),
   offering: sendControl.pending,
+  edits: sendControl.edits,
+  settle() {
+    if (shown() && sendControl.sendable.value && prompted.value) {
+      settleInput()
+    }
+  },
   hush,
   ready: computed(() => state.value === 'attached' && received.value && !veil.value),
   attached: computed(() => state.value === 'attached'),

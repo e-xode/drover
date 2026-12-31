@@ -605,8 +605,8 @@ Enter, as with a paste on a computer.
 `src/panes/index.js` returns the component that displays a tab. Contract: props `machineId`, `tab`
 (`tmuxName`, `kind`, `index`), `active`; optional exposed methods `sendKey(sequence)`, `armCtrl()`,
 `disarmCtrl()`, `openKeyboard()`, `ctrlArmed`, used by the touch key bar, and `ready`, `hush()`,
-`insert(text)`, `attached`, `offering`, `sendable` and `submit()`, used by the mic and the send
-arrow.
+`insert(text)`, `attached`, `offering`, `sendable`, `settle()`, `edits()` and `submit()`, used by the
+mic and the send arrow.
 
 A touch screen has no text field of Drover's: the program's own prompt is the input line. Under the
 terminal, `ControlBar.vue` is a bar of one height on every tab: the button that opens the keys
@@ -674,13 +674,16 @@ it lifts.
 Once a dictated text is pasted into a tab of Claude Code or OpenCode, the arrow sends it with one
 Enter. It takes the mic's place at the right end and the mic stands beside it; while dictating, the
 square stands there too and the end stays empty, so that the square is never where the arrow
-appears. `src/shared/sendControl.js` holds whether it is offered: any key, input or paste in the
-terminal, a key of the row or of the answers, a lost connection or a change of the program in the
-tab withdraws it, and so does, for Claude Code, a prompt seen empty after it was seen with words
-(dim text and the cursor do not count). An empty prompt of OpenCode is not told apart, and a tab
-that is not on screen is not read, so a prompt changed from another device may keep the arrow.
-`src/shared/useSend.js` reads the states again first and sends nothing to a tab that waits, nor to
-one that reports states and could not be read; an agent that reports none is not guarded.
+appears. `src/shared/sendControl.js` holds whether it is offered: once the words are seen in the
+prompt, the arrow stays while the message is corrected, with the keyboard open or closed, until the
+prompt is seen empty (sent with the keyboard's Enter or erased; dim text, a placeholder and the
+cursor do not count), a lost connection or a change of the program in the tab. It hides while the
+prompt is covered or out of view. A tab that is not on screen is not read, so a prompt changed from
+another device may keep the arrow. Keys, pastes and words being composed are counted (`edits()`):
+`src/shared/useSend.js` first ends a word the keyboard is still composing (`settle()`), reads the
+states again and sends nothing to a tab that waits, nor to one that reports states and could not be
+read, nor once something was typed during that read; an agent that reports no state is not guarded.
+Hands-free sends nothing by itself once something was typed after its paste: the arrow stays for it.
 `src/shared/holdRead.js` is that read, shared with dictation: the states could not be read when the
 machine did not answer, and for a tab of the engine when the engine did not (every refusal but
 `engine_required` and `engine_unusable`). Its tabs then show no state, so the store remembers which
