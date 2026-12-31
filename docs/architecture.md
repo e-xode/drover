@@ -669,7 +669,9 @@ is the screen read again, after each batch of output or drawing.
 `src/shared/press.js` makes the mic and the arrow act when the finger or the mouse button lifts
 over them, and cancels the touch events, so that the browser makes no click, long press or keyboard
 out of them; a click without either (keyboard, screen reader) acts as usual. What is under a finger does not change until
-it lifts.
+it lifts. On a touch screen, while the keys are folded, the arrow and its empty place also take the
+touches just above the bar: a finger that lands there would otherwise reach the terminal, which opens
+the keyboard.
 
 Once a dictated text is pasted into a tab of Claude Code or OpenCode, the arrow sends it with one
 Enter. It takes the mic's place at the right end and the mic stands beside it; while dictating, the
