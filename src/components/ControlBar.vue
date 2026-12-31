@@ -13,6 +13,7 @@ const props = defineProps({
   paired: { type: Boolean, default: false },
   sendable: { type: Boolean, default: false },
   sending: { type: Boolean, default: false },
+  unplaced: { type: Boolean, default: false },
   frozen: { type: Boolean, default: false },
   answering: { type: Boolean, default: false },
   marked: { type: Boolean, default: false },
@@ -32,6 +33,7 @@ const { shown, mic, arrow, ripe, key } = useBarPresses({
     recording: props.recording,
     paired: props.paired || props.sendable,
     arrow: props.sendable && !props.listening,
+    unplaced: props.unplaced,
     awake: props.awake,
     holds: props.holds,
     transcribing: props.transcribing
@@ -118,7 +120,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut, true))
         v-if="shown.arrow"
         class="control-bar__button control-bar__send"
         type="button"
-        :disabled="sending || frozen"
+        :disabled="sending || frozen || unplaced"
         :title="t('prompt.send')"
         :aria-label="t('prompt.send')"
         @touchstart="arrow.touchstart"

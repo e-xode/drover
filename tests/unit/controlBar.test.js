@@ -58,6 +58,11 @@ describe('the bar under the terminal', () => {
     expect(html).not.toMatch(/disabled[^>]*aria-label="Keys"/)
   })
 
+  it('keeps the arrow, inactive, while the prompt is out of view', async () => {
+    expect(await bar({ sendable: true, unplaced: true })).toMatch(/disabled[^>]*aria-label="Send"/)
+    expect(await bar({ sendable: true })).not.toMatch(/disabled[^>]*aria-label="Send"/)
+  })
+
   it('takes the answers to a question in the place of the mic', async () => {
     const html = await bar({ answering: true })
     expect(html).toContain('answer-keys')

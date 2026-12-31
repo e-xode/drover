@@ -8,7 +8,7 @@ export function useBarPresses({ live, dictate, stop, send, sleep, hold, abandon 
   const guard = createTapGuard()
 
   watch(
-    () => `${Boolean(shown.value.place)} ${shown.value.paired} ${shown.value.arrow} ${shown.value.recording} ${Boolean(shown.value.awake)} ${Boolean(shown.value.transcribing)}`,
+    () => `${Boolean(shown.value.place)} ${shown.value.paired} ${shown.value.arrow} ${shown.value.recording} ${Boolean(shown.value.awake)} ${Boolean(shown.value.transcribing)} ${Boolean(shown.value.unplaced)}`,
     () => guard.swap(),
     { flush: 'sync', immediate: true }
   )

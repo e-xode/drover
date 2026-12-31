@@ -74,6 +74,14 @@ describe('a finger on the mic', () => {
     expect(act).not.toHaveBeenCalled()
   })
 
+  it('reaches nothing with a press that began while the button was inactive', () => {
+    const { act, target, fire } = setup(button({ disabled: true }))
+    fire('touchstart')
+    target.disabled = false
+    fire('touchend')
+    expect(act).not.toHaveBeenCalled()
+  })
+
   it('leaves a click without touch to act: mouse, keyboard, screen reader', () => {
     const { act, press } = setup()
     press.click()
