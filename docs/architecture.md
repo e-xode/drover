@@ -579,6 +579,26 @@ through the standard input of a command to `~/.cache/drover/images` (readable by
 and the pane types the returned path into the terminal. Ctrl+V is left to the system, so it no
 longer reaches the remote program as a control character.
 
+## Selection, Copy and Paste by finger
+
+On a touch screen only (`pointer: coarse`), `src/panes/touchSelection.js` turns the `contextmenu`
+that the web view sends for a long press into a selection of xterm.js itself: the word, or the
+whole address (`selectedText.js`), with two handles and a small bar drawn over the terminal
+(`SelectionTools.vue`, placed by `barPlace.js`). No timer is involved, and the terminal's events
+are listened to only while something is open. `select()` also works under a program that follows
+the mouse, and nothing is sent to it. While a selection is open the output is held and not written
+(`heldOutput.js`), 2 MiB at most, above which the selection closes; the held text counts as not
+drawn for dictated text, which waits. A handle dragged past the edge scrolls the history of the
+normal buffer only. A copy of several lines loses a `│` or `┃` edge when every line that reaches it
+has one. The selection closes on a tap elsewhere, a change of tab, a veil, an exit, a resize and a
+key sent from the bar under the terminal; while output is still held, the Enter of that bar and the
+send arrow close it and send nothing, since the screen they act on is out of date
+(`selectionClosing.js`). Paste reads the clipboard through `clipboardRead` of the backend: on Android the web view
+refuses `navigator.clipboard.readText()`, so `ClipboardPlugin.kt` returns the text of the first
+item. Control characters are removed and no Enter is added after the text. tmux takes a bracketed
+paste itself, so in a tmux tab a program without bracketed paste can receive the line breaks as
+Enter, as with a paste on a computer.
+
 ## Panes
 
 `src/panes/index.js` returns the component that displays a tab. Contract: props `machineId`, `tab`

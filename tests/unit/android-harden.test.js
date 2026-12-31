@@ -237,6 +237,24 @@ describe('the dictation plugin', () => {
   })
 })
 
+describe('the clipboard plugin', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  it('is copied into the project and declared where the application looks for it', () => {
+    expect(read('scripts/android-harden.mjs')).toContain("'ClipboardPlugin.kt'")
+    const plugin = read('src-tauri/android/ClipboardPlugin.kt')
+    expect(plugin).toContain('package net.e_xode.drover\n')
+    expect(plugin).toContain('class ClipboardPlugin(')
+    expect(read('src-tauri/src/lib.rs')).toContain('register_android_plugin(ANDROID_PACKAGE, "ClipboardPlugin")')
+  })
+
+  it('reads the text only, never what another application would open, and logs nothing', () => {
+    const plugin = read('src-tauri/android/ClipboardPlugin.kt')
+    expect(plugin).not.toContain('coerceToText')
+    expect(plugin).not.toMatch(/\bLog\.|println/)
+  })
+})
+
 describe('the keyword detector', () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
   const SOURCES = ['KeywordJudge.kt', 'KeywordModel.kt', 'KeywordWatcher.kt', 'MicrophoneStream.kt']

@@ -292,7 +292,11 @@
     "stillUnanswered": "Nouvel essai : toujours pas de réponse. Drover continue d’essayer.",
     "resyncing": "Resynchronisation…",
     "unsent": "Ce que vous avez tapé juste avant ou pendant la coupure n’est peut-être pas arrivé à la machine. Vérifiez l’écran avant de le retaper.",
-    "sendingImage": "Envoi de l’image à la machine…"
+    "sendingImage": "Envoi de l’image à la machine…",
+    "paste": "Coller",
+    "nothingToPaste": "Le presse-papiers ne contient pas de texte à coller.",
+    "selectionStart": "Début de la sélection",
+    "selectionEnd": "Fin de la sélection"
   },
   "keys": {
     "esc": "Échap",

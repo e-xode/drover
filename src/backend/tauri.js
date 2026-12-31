@@ -90,6 +90,7 @@ export function createTauriBackend() {
   const { forgetSheet, ...dictation } = createDictation(invoke, (onMessage) => new Channel(onMessage))
   return {
     openLink: (address) => openUrl(address),
+    clipboardRead: () => (onAndroid() ? invoke('clipboard_read') : navigator.clipboard.readText()),
     keyStatus: () => invoke('key_status'),
     keyCreate: (passphrase, replaceUnreadable) =>
       invoke('key_create', { passphrase: passphrase || null, replaceUnreadable: Boolean(replaceUnreadable), approval: approval('key.approveProtect') }),

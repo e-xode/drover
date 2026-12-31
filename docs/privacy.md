@@ -91,6 +91,10 @@ margin or a frame is not recognised as one: the part you touch opens as written.
 own computer or network open like any other. Drover itself requests nothing from
 that address.
 
+On a touch screen, Drover reads the clipboard only when you tap « Paste » in the bar that a long
+press on the terminal opens: its text is put in that terminal, so it reaches that machine, and
+nothing of it is kept. Android may show its own notice that the clipboard was read.
+
 Voice to text is off on a computer until you choose it; a phone starts with its own speech service.
 Off, Drover shows no microphone and opens none.
 
@@ -142,7 +146,8 @@ another window does not stop it: while Drover is neither hidden nor minimised, e
 window, the microphone keeps listening for the keyword.
 
 In the demonstration, on Android, the microphone and the transcription work as you set them, but the
-text stays in Drover and reaches no machine. A computer has no microphone there.
+text stays in Drover and reaches no machine. A computer has no microphone there. « Paste » there
+reads the clipboard the same way, into the demonstration only.
 
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
 publishers.
@@ -302,6 +307,11 @@ tenant : la partie que vous touchez s'ouvre telle qu'elle est écrite. Les adres
 ordinateur ou réseau s'ouvrent comme les autres.
 Drover lui-même ne demande rien à cette adresse.
 
+Sur un écran tactile, Drover ne lit le presse-papiers que lorsque vous touchez « Coller » dans la
+barre qu'ouvre un appui long sur le terminal : son texte est placé dans ce terminal, il atteint
+donc cette machine, et rien n'en est gardé. Android peut afficher son propre avis indiquant que le
+presse-papiers a été lu.
+
 La dictée vocale est désactivée sur un ordinateur tant que vous ne la choisissez pas ; un téléphone
 commence avec son propre service vocal. Désactivée, Drover n'affiche aucun micro et n'en ouvre
 aucun.
@@ -360,7 +370,7 @@ fenêtre, le micro continue d'écouter le mot-clé.
 
 Dans la démonstration, sur Android, le micro et la transcription fonctionnent comme vous les avez
 réglés, mais le texte reste dans Drover et n'atteint aucune machine. Un ordinateur n'y a pas de
-micro.
+micro. « Coller » y lit le presse-papiers de la même façon, pour la démonstration seulement.
 
 Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
 de leurs propres éditeurs.

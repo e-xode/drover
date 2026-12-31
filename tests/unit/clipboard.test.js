@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { CLIPBOARD_REQUEST_MAX, clipboardRequestHandler, clipboardRequestText, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../../src/shared/clipboard'
 
@@ -127,6 +128,13 @@ describe('clipboard', () => {
     expect(clipboardWriteAllowed(true, null, page(true, null))).toBe(false)
     expect(clipboardWriteAllowed(true, shown, page(false, null))).toBe(false)
     expect(clipboardWriteAllowed(true, shown, page(true, {}))).toBe(false)
+  })
+
+  it('is not written while a touch selection is open, and once by its Copy', () => {
+    const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
+    expect(pane).toMatch(/function onSelectionChange\(\) \{\s*if \(!touchSelection\?\.isOpen\(\)\) \{\s*selection\.changed\(\)/)
+    expect(pane).toMatch(/if \(props\.active && !touchSelection\?\.isOpen\(\)\) \{\s*selection\.released\(\)/)
+    expect(pane).toMatch(/const text = touchSelection\.text\(\)\s*endSelection\(\)\s*if \(text\) \{\s*writeClipboard\(text\)/)
   })
 
   it('copies the same range again once the selection was cleared', () => {

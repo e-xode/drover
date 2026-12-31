@@ -382,6 +382,44 @@ fn dictation() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+#[cfg(target_os = "android")]
+struct Clipboard(tauri::plugin::PluginHandle<tauri::Wry>);
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct ClipboardText {
+    text: Option<String>,
+}
+
+#[cfg(target_os = "android")]
+fn clipboard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("clipboard")
+        .setup(|app, api| {
+            let handle = api.register_android_plugin(ANDROID_PACKAGE, "ClipboardPlugin")?;
+            app.manage(Clipboard(handle));
+            Ok(())
+        })
+        .build()
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn clipboard_read(webview: tauri::Webview) -> Result<String, CoreError> {
+    webview
+        .state::<Clipboard>()
+        .0
+        .run_mobile_plugin_with_webview_async::<ClipboardText>(&webview, "read", ())
+        .await
+        .map(|read| read.text.unwrap_or_default())
+        .map_err(|_| CoreError::InvalidInput("clipboard_read".to_string()))
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn clipboard_read() -> Result<String, CoreError> {
+    Err(CoreError::InvalidInput("clipboard_read".to_string()))
+}
+
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum RecordingState {
@@ -1047,7 +1085,8 @@ pub fn run() {
         .plugin(tauri_plugin_biometric::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(dictation());
+        .plugin(dictation())
+        .plugin(clipboard());
     builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -1110,6 +1149,7 @@ pub fn run() {
             terminal_open,
             terminal_write,
             image_upload,
+            clipboard_read,
             dictate,
             dictation_start,
             dictation_heard,

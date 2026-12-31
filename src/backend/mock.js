@@ -122,6 +122,7 @@ const MOST_ADDRESS = 500
 const SERVER_VOICES = ['server', 'refused', 'unreachable']
 const PARTIAL_EVERY_MS = 400
 const QUIET_MS = 3000
+const CLIPBOARD = 'npm run lint\nnpm run test:run\n'
 const KEYWORD_AFTER_MS = 3000
 const PARTIALS = {
   en: ['run the text', 'run the tests again then', 'run the tests again, then show me'],
@@ -608,6 +609,12 @@ export function createMockBackend(search, world = {}) {
   return {
     openLink: async (address) => {
       globalThis.open?.(address, '_blank', 'noopener')
+    },
+    async clipboardRead() {
+      if (params.get('clipboard') === 'refused') {
+        return fail('clipboard_refused')
+      }
+      return params.get('clipboard') === 'empty' ? '' : CLIPBOARD
     },
     keyStatus: async () => (key.state === 'down' ? fail('key_store') : status()),
     async keyCreate(passphrase, replaceUnreadable) {
