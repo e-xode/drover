@@ -671,7 +671,8 @@ over them, and cancels the touch events, so that the browser makes no click, lon
 out of them; a click without either (keyboard, screen reader) acts as usual. What is under a finger does not change until
 it lifts. On a touch screen, while the keys are folded, the arrow and its empty place also take the
 touches just above the bar: a finger that lands there would otherwise reach the terminal, which opens
-the keyboard. A message of the pane with its button takes those touches back while it shows.
+the keyboard. A message of the pane with its button, or a selection, takes those touches back while it shows. A
+finger that moves further than a tap does on the arrow sends nothing.
 
 Once a dictated text is pasted into a tab of Claude Code or OpenCode, the arrow sends it with one
 Enter. It takes the mic's place at the right end and the mic stands beside it; while dictating, the

@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch } from 'vue'
-import { createPress } from './press'
+import { SLOP_PX, createPress } from './press'
 import { createTapGuard } from './tapGuard'
 
 export function useBarPresses({ live, dictate, stop, send, sleep, hold, abandon }) {
@@ -53,6 +53,6 @@ export function useBarPresses({ live, dictate, stop, send, sleep, hold, abandon 
       hold: () => (holdable() ? guarded(hold) : tapMic()),
       ripe: (now) => (ripe.value = now && holdable())
     }),
-    arrow: pressOf(() => guarded(send))
+    arrow: pressOf(() => guarded(send), { slop: SLOP_PX })
   }
 }

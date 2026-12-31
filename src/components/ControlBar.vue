@@ -122,6 +122,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut, true))
         :title="t('prompt.send')"
         :aria-label="t('prompt.send')"
         @touchstart="arrow.touchstart"
+        @touchmove="arrow.touchmove"
         @touchend="arrow.touchend"
         @touchcancel="arrow.touchcancel"
         @mousedown="arrow.mousedown"
