@@ -4,12 +4,14 @@ function over(element, { clientX, clientY }) {
 }
 
 export const HOLD_MS = 1000
+export const SLOP_PX = 8
 
 const MOUSE = 'mouse'
 const MAIN_BUTTON = 0
 
-export function createPress({ act, held = () => {}, released = () => {}, hold = null, ripe = () => {}, view = () => window }) {
+export function createPress({ act, held = () => {}, released = () => {}, hold = null, ripe = () => {}, view = () => window, slop = Infinity }) {
   let finger = null
+  let from = null
   let unhook = null
   let timer = null
   let matured = false
@@ -52,7 +54,15 @@ export function createPress({ act, held = () => {}, released = () => {}, hold = 
     touchstart(event) {
       event.preventDefault()
       if (finger === null) {
-        begin(event.changedTouches[0].identifier)
+        const [touch] = event.changedTouches
+        from = { x: touch.clientX, y: touch.clientY }
+        begin(touch.identifier)
+      }
+    },
+    touchmove(event) {
+      const touch = lifted(event)
+      if (touch && Math.hypot(touch.clientX - from.x, touch.clientY - from.y) > slop) {
+        end()
       }
     },
     touchend(event) {

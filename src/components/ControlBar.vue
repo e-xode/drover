@@ -20,6 +20,7 @@ const props = defineProps({
   awake: { type: Boolean, default: false },
   holds: { type: Boolean, default: false },
   desk: { type: Boolean, default: false },
+  noticed: { type: Boolean, default: false },
   transcribing: { type: Boolean, default: false },
   shortcut: { type: Array, default: null }
 })
@@ -75,7 +76,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut, true))
 </script>
 
 <template>
-  <div class="control-bar" :class="{ 'control-bar--desk': desk }" @mousedown.prevent>
+  <div class="control-bar" :class="{ 'control-bar--desk': desk, 'control-bar--reach': !desk && !keysOpen && !noticed }" @mousedown.prevent>
     <span v-if="shown.place && shown.transcribing" class="control-bar__glide" aria-hidden="true"></span>
     <button
       v-if="!desk"
@@ -121,6 +122,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut, true))
         :title="t('prompt.send')"
         :aria-label="t('prompt.send')"
         @touchstart="arrow.touchstart"
+        @touchmove="arrow.touchmove"
         @touchend="arrow.touchend"
         @touchcancel="arrow.touchcancel"
         @mousedown="arrow.mousedown"

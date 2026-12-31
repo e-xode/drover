@@ -79,6 +79,16 @@
     }
   }
 
+  &--reach &__send,
+  &--reach &__empty {
+    position: relative;
+    align-items: flex-end;
+    height: $action-target + $space-6;
+    margin-top: -$space-6;
+    padding-bottom: calc(($action-target - $icon-size-touch) / 2);
+    -webkit-tap-highlight-color: transparent;
+  }
+
   &__keys {
     color: $color-text-muted;
 

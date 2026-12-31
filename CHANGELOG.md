@@ -6,18 +6,27 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-31
+
 ### Added
 
 - **The stop button breathes while you are being recorded**: a soft disc grows and shrinks behind
   the square. Under reduced motion it stays still.
-- **A moving line while your words are transcribed**: a thin line glides along the top of the bottom
-  bar until the text arrives. It stays off when the device asks for less motion.
+- **A moving line while your words are transcribed** by « My server »: a thin line glides along the
+  top of the bottom bar until the text arrives. It stays off when the device asks for less motion.
 
 ### Fixed
 
+- **A tap a little above the send arrow sends**, instead of opening the keyboard. A finger that
+  slides there sends nothing. Not tried on a phone.
 - **The send arrow stays while you correct a dictated message.** Typing a correction used to take it
   away for good, which showed once the keyboard was closed. It now stays until the message is sent
   or erased. In hands-free, a message you touch is no longer sent by itself: send it with the arrow.
+
+### Not tried
+
+- Nothing of this version was tried on a phone or on a computer before its release. The tap above the
+  send arrow was reproduced and checked in a headless browser only.
 
 ## [0.29.0] - 2026-12-31
 

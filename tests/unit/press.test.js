@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HOLD_MS, createPress } from '../../src/shared/press'
+import { HOLD_MS, SLOP_PX, createPress } from '../../src/shared/press'
 
 function button({ disabled = false, top = 100 } = {}) {
   const target = { disabled, top, getBoundingClientRect: () => ({ left: 300, right: 348, top: target.top, bottom: target.top + 48 }) }
@@ -38,6 +38,21 @@ describe('a finger on the mic', () => {
     fire('touchend')
     expect(act).not.toHaveBeenCalled()
     expect(released).toHaveBeenCalledTimes(2)
+  })
+
+  it('does nothing once it has moved further than a tap does, where a move cancels', () => {
+    const act = vi.fn()
+    const target = button()
+    const press = createPress({ act, slop: SLOP_PX })
+    const fire = (type, y) => press[type]({ currentTarget: target, changedTouches: [{ identifier: 1, clientX: 324, clientY: y }], preventDefault: () => {} })
+    fire('touchstart', 140)
+    fire('touchmove', 140 - SLOP_PX - 1)
+    fire('touchend', 110)
+    expect(act).not.toHaveBeenCalled()
+    fire('touchstart', 140)
+    fire('touchmove', 140 - SLOP_PX)
+    fire('touchend', 140 - SLOP_PX)
+    expect(act).toHaveBeenCalledOnce()
   })
 
   it('is followed alone: a second finger neither acts nor releases', () => {

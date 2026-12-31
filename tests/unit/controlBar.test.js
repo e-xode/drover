@@ -42,6 +42,15 @@ describe('the bar under the terminal', () => {
     }
   })
 
+  it('lets the arrow and its empty place be touched from above, unless the keys or a message with its button are there', async () => {
+    for (const shown of [{ paired: true, sendable: true }, { paired: true }]) {
+      expect(await bar(shown)).toContain('control-bar--reach')
+    }
+    for (const taken of [{ keysOpen: true }, { desk: true }, { noticed: true }]) {
+      expect(await bar({ paired: true, sendable: true, ...taken })).not.toContain('control-bar--reach')
+    }
+  })
+
   it('holds the mic and the arrow still while the agent asks or the tab is not there', async () => {
     const html = await bar({ frozen: true, sendable: true })
     expect(html).toMatch(/disabled[^>]*aria-label="Dictate"/)
