@@ -4,9 +4,14 @@ export function createHeldOutput(terminal, { limit = HELD_BYTES_MAX, overflowed,
   let waiting = null
   let size = 0
   let releasing = 0
+  let muting = false
+  let muted = 0
 
-  function released() {
+  function released(silenced) {
     releasing -= 1
+    if (silenced) {
+      muted -= 1
+    }
     caughtUp()
   }
 
@@ -30,12 +35,21 @@ export function createHeldOutput(terminal, { limit = HELD_BYTES_MAX, overflowed,
         return
       }
       const held = waiting
+      const silenced = muting
       waiting = null
       size = 0
+      muting = false
       releasing += 1
+      if (silenced) {
+        muted += 1
+      }
       held.forEach((bytes) => terminal.write(bytes))
-      terminal.write('', released)
+      terminal.write('', () => queueMicrotask(() => released(silenced)))
     },
+    mute() {
+      muting = waiting !== null
+    },
+    muted: () => muted > 0,
     drop() {
       waiting = null
       size = 0

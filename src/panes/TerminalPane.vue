@@ -161,7 +161,7 @@ function takeControl(text) {
 }
 
 function onInput(text) {
-  if (!takeControl(text)) {
+  if (closing.typed(text) && !takeControl(text)) {
     send(text)
   }
 }
@@ -314,6 +314,7 @@ function onPointerReleased() {
 
 function copySelected() {
   const text = touchSelection.text()
+  output.mute()
   endSelection()
   if (text) {
     writeClipboard(text)
@@ -321,6 +322,7 @@ function copySelected() {
 }
 
 async function pasteClipboard() {
+  output.mute()
   endSelection()
   statusError.value = ''
   if (!isAttached()) {
@@ -684,7 +686,7 @@ onMounted(() => {
   terminal.onSelectionChange(onSelectionChange)
   window.addEventListener('mouseup', onPointerReleased)
   terminal.parser.registerOscHandler(STATUS_REPORT, statusReportHandler(() => actions.stateReported(props.machineId)))
-  terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(mayWriteClipboard, writeClipboard))
+  terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(() => !output.muted() && mayWriteClipboard(), writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
   unlisten = sendControl.listen(host.value)
   grid = createPaneGrid({ terminal, fit, frame: frameSize, remember: rememberFrameSize, held: () => columnDragging.value })

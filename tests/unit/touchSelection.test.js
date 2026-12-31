@@ -241,7 +241,7 @@ describe('touch selection', () => {
     expect(listeners.size).toBe(0)
   })
 
-  it('keeps a dictation made meanwhile and lets it in once, after the held output', () => {
+  it('keeps a dictation made meanwhile and lets it in once, after the held output', async () => {
     const made = setup({ lines: ['$ ready'] })
     const delivered = []
     let waiting = false
@@ -262,6 +262,7 @@ describe('touch selection', () => {
     made.selection.end()
     expect(delivered).toEqual([])
     made.parse()
+    await null
     made.events.parsed.fire()
     expect(delivered).toEqual(['words'])
   })

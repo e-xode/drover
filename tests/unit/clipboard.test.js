@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
+import { Terminal } from '@xterm/xterm'
 import { describe, expect, it, vi } from 'vitest'
 import { CLIPBOARD_REQUEST_MAX, clipboardRequestHandler, clipboardRequestText, clipboardWriteAllowed, isPasteShortcut, pastedImage, selectionCopier, writeClipboard } from '../../src/shared/clipboard'
+import { createHeldOutput } from '../../src/panes/heldOutput'
 
 const COPIED = 'caf\u00e9 \u{1F600} \u2192 done'
 const ENCODED = Buffer.from(COPIED).toString('base64')
@@ -134,7 +136,41 @@ describe('clipboard', () => {
     const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     expect(pane).toMatch(/function onSelectionChange\(\) \{\s*if \(!touchSelection\?\.isOpen\(\)\) \{\s*selection\.changed\(\)/)
     expect(pane).toMatch(/if \(props\.active && !touchSelection\?\.isOpen\(\)\) \{\s*selection\.released\(\)/)
-    expect(pane).toMatch(/const text = touchSelection\.text\(\)\s*endSelection\(\)\s*if \(text\) \{\s*writeClipboard\(text\)/)
+    expect(pane).toMatch(/const text = touchSelection\.text\(\)\s*output\.mute\(\)\s*endSelection\(\)\s*if \(text\) \{\s*writeClipboard\(text\)/)
+  })
+
+  it('is not taken back from a Copy by a request that was in the held output', async () => {
+    const terminal = new Terminal({ allowProposedApi: true })
+    const written = []
+    const output = createHeldOutput(terminal, { overflowed: () => {}, caughtUp: () => {} })
+    terminal.parser.registerOscHandler(
+      52,
+      clipboardRequestHandler(
+        () => !output.muted(),
+        (text) => written.push(text)
+      )
+    )
+    const parsed = () => new Promise((resolve) => terminal.write('', () => setTimeout(resolve)))
+    const asked = (text) => new TextEncoder().encode(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`)
+
+    output.hold()
+    output.write(asked('from the held output'))
+    output.mute()
+    output.release()
+    await parsed()
+    expect(written).toEqual([])
+
+    output.write(asked('asked afterwards'))
+    await parsed()
+    output.hold()
+    output.write(asked('held, closed without a Copy'))
+    output.release()
+    await parsed()
+    expect(written).toEqual(['asked afterwards', 'held, closed without a Copy'])
+    terminal.dispose()
+
+    const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
+    expect(pane).toMatch(/clipboardRequestHandler\(\(\) => !output\.muted\(\) && mayWriteClipboard\(\), writeClipboard\)/)
   })
 
   it('copies the same range again once the selection was cleared', () => {

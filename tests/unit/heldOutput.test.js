@@ -17,7 +17,11 @@ function setup(options = {}) {
   const caughtUp = vi.fn()
   const overflowed = vi.fn(() => held.release())
   const held = createHeldOutput(terminal, { overflowed, caughtUp, ...options })
-  return { held, written, caughtUp, overflowed, parse: () => parsed.splice(0).forEach((done) => done()) }
+  async function parse() {
+    parsed.splice(0).forEach((done) => done())
+    await null
+  }
+  return { held, written, caughtUp, overflowed, parse }
 }
 
 const bytes = (...values) => Uint8Array.from(values)
@@ -30,7 +34,7 @@ describe('output held while a selection is open', () => {
     expect(held.behind()).toBe(false)
   })
 
-  it('writes nothing while held, then everything in order', () => {
+  it('writes nothing while held, then everything in order', async () => {
     const { held, written, caughtUp, parse } = setup()
     held.hold()
     held.write(bytes(1))
@@ -41,19 +45,19 @@ describe('output held while a selection is open', () => {
     expect(written).toEqual([bytes(1), bytes(2)])
     expect(held.behind()).toBe(true)
     expect(caughtUp).not.toHaveBeenCalled()
-    parse()
+    await parse()
     expect(held.behind()).toBe(false)
     expect(caughtUp).toHaveBeenCalledTimes(1)
   })
 
-  it('stays behind until every release has been parsed', () => {
+  it('stays behind until every release has been parsed', async () => {
     const { held, parse } = setup()
     held.hold()
     held.release()
     held.hold()
     held.release()
     expect(held.behind()).toBe(true)
-    parse()
+    await parse()
     expect(held.behind()).toBe(false)
   })
 
@@ -67,14 +71,14 @@ describe('output held while a selection is open', () => {
     expect(written).toEqual([bytes(1, 2), bytes(3)])
   })
 
-  it('does nothing on a release without a hold, and writes nothing once dropped', () => {
+  it('does nothing on a release without a hold, and writes nothing once dropped', async () => {
     const { held, written, caughtUp, parse } = setup()
     held.release()
     held.hold()
     held.write(bytes(1))
     held.drop()
     held.release()
-    parse()
+    await parse()
     expect(written).toEqual([])
     expect(caughtUp).not.toHaveBeenCalled()
   })
