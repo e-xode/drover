@@ -292,7 +292,11 @@
     "stillUnanswered": "Tried again: still no answer. Drover keeps trying.",
     "resyncing": "Resynchronising…",
     "unsent": "What you typed just before or during the cut may not have reached the machine. Check the screen before typing it again.",
-    "sendingImage": "Sending the image to the machine…"
+    "sendingImage": "Sending the image to the machine…",
+    "paste": "Paste",
+    "nothingToPaste": "The clipboard holds no text to paste.",
+    "selectionStart": "Start of the selection",
+    "selectionEnd": "End of the selection"
   },
   "keys": {
     "esc": "Esc",

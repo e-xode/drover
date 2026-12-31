@@ -1,0 +1,85 @@
+@use '../styles/variables' as *;
+
+$drop: calc(#{$touch-min} / 2);
+$drop-inset: calc(#{$touch-min} / 4);
+
+.selection-tools {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+
+  &__handle,
+  &__bar {
+    position: absolute;
+    touch-action: none;
+    user-select: none;
+    pointer-events: auto;
+  }
+
+  &__handle {
+    width: $touch-min;
+    height: $touch-min;
+    padding: 0;
+    border: 0;
+    background: transparent;
+
+    &::before {
+      position: absolute;
+      top: 0;
+      left: $drop-inset;
+      width: $drop;
+      height: $drop;
+      border-radius: 50%;
+      background: $color-accent;
+      content: '';
+    }
+
+    &--back {
+      margin-left: calc(-1 * (#{$drop} + #{$drop-inset}));
+
+      &::before {
+        border-top-right-radius: 0;
+      }
+    }
+
+    &--forward {
+      margin-left: calc(-1 * #{$drop-inset});
+
+      &::before {
+        border-top-left-radius: 0;
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+    }
+  }
+
+  &__bar {
+    display: flex;
+    gap: $space-1;
+    padding: $space-1;
+    border: 1px solid $color-border-strong;
+    border-radius: $radius-medium;
+    background: $color-surface-raised;
+    white-space: nowrap;
+  }
+
+  &__action {
+    min-width: $touch-min;
+    min-height: $touch-min;
+    padding: 0 $space-4;
+    border: 0;
+    border-radius: $radius-small;
+    background: transparent;
+
+    &:active {
+      background: $color-surface;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-accent;
+    }
+  }
+}

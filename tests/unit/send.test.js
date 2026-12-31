@@ -258,7 +258,7 @@ describe('when the arrow is offered', () => {
       /sendControl\.pressed\(sequence\)/,
       /!sendControl\.acceptsTap\(\)/,
       /wanted: \(\) => sendControl\.pending\.value,\s*found: \(value\) => \(prompted\.value = value\),\s*filled: sendControl\.filled/,
-      /submit: sendControl\.submit,\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/
+      /submit\(\) \{\s*return closing\.enter\(\) && sendControl\.submit\(\)\s*\},\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/
     ]) {
       expect(source).toMatch(wiring)
     }

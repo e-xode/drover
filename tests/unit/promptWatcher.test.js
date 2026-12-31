@@ -351,7 +351,8 @@ describe('where dictated text may be pasted', () => {
   it('is asked by the terminal pane before it pastes, and told to the dictation', () => {
     const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     expect(pane).toMatch(/function insert\(text\) \{\s*if \(disposed \|\| !isAttached\(\) \|\| !pasteGate\.lets\(\)\) \{\s*return false/)
-    expect(pane).toMatch(/screen: \(\) => \(\{ kind: props\.tab\.kind, engine: props\.tab\.engine, drawn: received\.value \}\)/)
+    expect(pane).toMatch(/screen: \(\) => \(\{ kind: props\.tab\.kind, engine: props\.tab\.engine, drawn: shown\(\) \}\)/)
+    expect(pane).toMatch(/return received\.value && !output\?\.behind\(\)/)
     expect(pane).toMatch(/insert,\s*pasteBlocked,\s*releasePaste:/)
   })
 })

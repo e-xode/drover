@@ -35,7 +35,7 @@ export function allowDictation(xml) {
   return xml.slice(0, end) + missing + xml.slice(end)
 }
 
-const KOTLIN_SOURCES = ['DictationPlugin.kt', 'Recording.kt', 'KeywordJudge.kt', 'KeywordModel.kt', 'KeywordWatcher.kt', 'MicrophoneStream.kt']
+const KOTLIN_SOURCES = ['DictationPlugin.kt', 'Recording.kt', 'KeywordJudge.kt', 'KeywordModel.kt', 'KeywordWatcher.kt', 'MicrophoneStream.kt', 'ClipboardPlugin.kt']
 const DETECTOR_LIBRARIES = ['vosk-android.aar', 'jna.aar']
 const DETECTOR_MODEL = 'keyword-model.zip'
 

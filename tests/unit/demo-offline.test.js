@@ -7,7 +7,8 @@ const SHELL = 'drv_boutique_bash_2'
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; wv)'
 const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64)'
 const PHONE_VOICE = { transcriber: 'device', choices: ['off', 'device', 'server'] }
-const DICTATION = {
+const DEVICE = {
+  clipboardRead: ['clipboard_read'],
   voiceGet: ['voice_get'],
   dictate: ['dictation_start'],
   dictationStop: ['dictation_stop'],
@@ -18,6 +19,7 @@ const DICTATION = {
 
 const CALLS = {
   openLink: ['https://example.test/'],
+  clipboardRead: [],
   keyStatus: [],
   keyCreate: ['a passphrase', false],
   keyUnlock: ['a passphrase'],
@@ -157,7 +159,7 @@ describe('the demonstration stays on the device', () => {
     vi.unstubAllGlobals()
   })
 
-  it('reaches neither the network nor the core, whatever is called, but for dictation on Android', async () => {
+  it('reaches neither the network nor the core, whatever is called, but for dictation and the clipboard on Android', async () => {
     vi.useFakeTimers()
     const { backend, reached } = await opened(true, { invoked: { voice_get: PHONE_VOICE } })
     expect(Object.keys(CALLS).sort()).toEqual(Object.keys(backend).sort())
@@ -172,7 +174,7 @@ describe('the demonstration stays on the device', () => {
         await result.close()
       }
       const commands = reached.slice(before).map(([, command]) => command)
-      expect([name, commands]).toEqual([name, DICTATION[name] ?? []])
+      expect([name, commands]).toEqual([name, DEVICE[name] ?? []])
     }
     expect((await backend.voiceGet()).transcriber).toBe('device')
   })
