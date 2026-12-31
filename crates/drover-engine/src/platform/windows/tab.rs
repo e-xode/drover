@@ -8,7 +8,9 @@ use crate::protocol::{directory, Size};
 use crate::shell::start_shell;
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use crate::windows_text::agent_program;
-use drover_winsys::{folder_of, processes, Console, Feed, Identity, Process, Shell};
+use drover_winsys::{
+    folder_of, latest_started, processes, Console, Feed, Identity, Process, Shell,
+};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
@@ -397,10 +399,12 @@ impl Tab {
 
     fn child_of_the_shell(&self, running: &[Process]) -> Option<u32> {
         let members = self.shell.members().ok()?;
-        running
-            .iter()
-            .find(|process| process.parent == self.shell.id && members.contains(&process.id))
-            .map(|process| process.id)
+        latest_started(
+            running
+                .iter()
+                .filter(|process| process.parent == self.shell.id && members.contains(&process.id))
+                .map(|process| process.id),
+        )
     }
 
     fn folder_behind(&self, front: &Front, running: &[Process]) -> String {
@@ -408,8 +412,7 @@ impl Tab {
             .agent
             .map(|_| front.process)
             .or_else(|| self.child_of_the_shell(running))
-            .filter(|process| own_process(*process))
-            .and_then(folder_of)
+            .and_then(|process| folder_of(process, runs_as_this_account))
             .and_then(|folder| directory(folder.to_str()?).ok());
         let mut folder = locked(&self.folder);
         if let Some(seen) = seen {

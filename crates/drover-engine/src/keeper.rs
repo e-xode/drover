@@ -325,9 +325,12 @@ impl Held {
             self.entry.conversation = None;
             self.told = None;
         }
-        if !facts.hidden {
+        if !facts.hidden || elsewhere {
             self.entry.agent = facts.agent;
             self.owner = facts.agent.map(|_| facts.process);
+        }
+        if facts.hidden && self.entry.conversation.is_some() {
+            return;
         }
         let told = self.told.as_deref().filter(|_| !facts.hidden);
         if let Ok(place) = directory(told.unwrap_or(&facts.directory)) {
@@ -959,27 +962,67 @@ mod tests {
         assert_eq!(keeper.entries(), [entry("drv_a_bash_1", None)]);
     }
 
+    fn hidden(directory: &str) -> Facts {
+        Facts {
+            hidden: true,
+            ..facts(directory, None, 30)
+        }
+    }
+
     #[test]
-    fn an_agent_hidden_by_an_interpreter_keeps_what_is_written_and_moves_its_folder() {
+    fn an_agent_hidden_by_an_interpreter_stays_in_the_folder_of_its_known_conversation() {
         let place = tempfile::tempdir().unwrap();
         let mut keeper = keeper(place.path(), &[], 0);
         keeper.opened("t1", entry("drv_a_bash_1", None));
         let now = Instant::now();
         keeper.observe("t1", &facts(WORK, Some(Word::Claude), 20), now);
         keeper.told("t1", 20, ID, Some(WORK));
-        let hidden = Facts {
-            hidden: true,
-            ..facts(ELSEWHERE, None, 30)
-        };
-        keeper.observe("t1", &hidden, now);
+        keeper.observe("t1", &hidden(ELSEWHERE), now);
         assert_eq!(
             keeper.entries(),
             [Entry {
                 name: "drv_a_bash_1".to_string(),
-                directory: ELSEWHERE.to_string(),
                 ..conversing(ID)
             }]
         );
+    }
+
+    #[test]
+    fn an_agent_hidden_by_an_interpreter_with_no_known_conversation_moves_its_folder() {
+        let place = tempfile::tempdir().unwrap();
+        let mut keeper = keeper(place.path(), &[], 0);
+        keeper.opened("t1", entry("drv_a_bash_1", None));
+        let now = Instant::now();
+        keeper.observe("t1", &facts(WORK, Some(Word::Claude), 20), now);
+        keeper.observe("t1", &hidden(ELSEWHERE), now);
+        assert_eq!(
+            keeper.entries(),
+            [Entry {
+                directory: ELSEWHERE.to_string(),
+                ..entry("drv_a_bash_1", Some(Word::Claude))
+            }]
+        );
+    }
+
+    #[test]
+    fn a_tab_that_leaves_its_folder_while_waiting_for_its_agent_keeps_no_agent() {
+        for waiting in [conversing(ID), entry("drv_a_claude_1", Some(Word::Claude))] {
+            let place = tempfile::tempdir().unwrap();
+            let mut keeper = keeper(place.path(), std::slice::from_ref(&waiting), 0);
+            keeper.restoring(HOME, |_| true, |_| true);
+            keeper.bind("drv_a_claude_1", "t1", Hold::Staying(None));
+            let now = Instant::now();
+            keeper.observe("t1", &hidden(WORK), now);
+            assert_eq!(keeper.entries(), std::slice::from_ref(&waiting));
+            keeper.observe("t1", &hidden(ELSEWHERE), now);
+            assert_eq!(
+                keeper.entries(),
+                [Entry {
+                    directory: ELSEWHERE.to_string(),
+                    ..entry("drv_a_claude_1", None)
+                }]
+            );
+        }
     }
 
     #[test]

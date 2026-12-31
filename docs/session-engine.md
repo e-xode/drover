@@ -298,10 +298,11 @@ closed; a `rename` that was done is answered as done. A test runtime (`DROVER_EN
   5 seconds, and that writes only on a change. An idle tab wakes nothing;
 - on Linux the folder is the one of the process in front (`/proc/<pid>/cwd`). On Windows
   PowerShell does not move its own process on `cd`, but starts a program in the folder it shows:
-  the folder is the one of the recognised agent, else of a direct child of the shell
-  (`drover_winsys::folder_of`, which reads the current directory in the memory of that process,
-  only of one the engine's account trusts, and nothing else), and the last one seen stays while the
-  shell is alone. It is read at that refresh and at a listing. The folder Claude Code tells wins.
+  the folder is the one of the recognised agent, else of the direct child of the shell started
+  last (`drover_winsys::folder_of`, which reads the current directory in the memory of that
+  process, only of one the engine's account trusts, checked on the handle it reads, and nothing
+  else), and the last one seen stays while the shell is alone. While an agent may be hidden behind
+  `node` or `bun`, a tab whose conversation is known keeps its folder. It is read at that refresh and at a listing. The folder Claude Code tells wins.
   A listing of an engine that keeps no list does not replace a known folder by the home folder,
   which such an engine reports for a tab opened there;
 - a shell that ends by itself removes its tab after a grace (2 seconds on Linux, 10 on Windows) if

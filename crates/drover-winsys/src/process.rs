@@ -1,4 +1,5 @@
 use crate::handle::{last, owned, raw, wide};
+use crate::identity::Identity;
 use std::ffi::{c_void, OsString};
 use std::io;
 use std::mem::{size_of, zeroed};
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
+use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -19,10 +21,11 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, IsWow64Process, OpenProcess, QueryFullProcessImageNameW,
-    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT,
-    DETACHED_PROCESS, PROCESS_BASIC_INFORMATION, PROCESS_INFORMATION, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, STARTUPINFOW,
+    CreateProcessW, GetCurrentProcess, GetProcessTimes, IsWow64Process, OpenProcess,
+    QueryFullProcessImageNameW, CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP,
+    CREATE_UNICODE_ENVIRONMENT, DETACHED_PROCESS, PROCESS_BASIC_INFORMATION, PROCESS_INFORMATION,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_VM_READ, STARTUPINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 
@@ -141,6 +144,23 @@ pub fn processes() -> io::Result<Vec<Process>> {
     Ok(listed)
 }
 
+fn started_at(process: u32) -> Option<u64> {
+    let handle =
+        owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process) }).ok()?;
+    let mut times: [FILETIME; 4] = unsafe { zeroed() };
+    let [created, exited, kernel, user] = &mut times;
+    let read = unsafe { GetProcessTimes(raw(&handle), created, exited, kernel, user) };
+    (read != 0).then(|| u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
+}
+
+pub fn latest_started(processes: impl IntoIterator<Item = u32>) -> Option<u32> {
+    processes
+        .into_iter()
+        .filter_map(|process| Some((started_at(process)?, process)))
+        .max()
+        .map(|(_, process)| process)
+}
+
 pub fn image_of(process: u32) -> io::Result<PathBuf> {
     let handle = owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process) })?;
     let mut name = vec![0u16; IMAGE_MAX];
@@ -216,18 +236,34 @@ fn without_the_last_separator(units: &[u16]) -> &[u16] {
     }
 }
 
-pub fn folder_of(process: u32) -> Option<PathBuf> {
-    let handle = readable(process)?;
-    let block = environment_block_of(&handle)?;
-    let parameters = address_at(&handle, block, PARAMETERS_AT)?;
-    let length = value_at(&handle, parameters, FOLDER_LENGTH_AT).map(u16::from_ne_bytes)?;
-    let text = address_at(&handle, parameters, FOLDER_TEXT_AT)?;
+fn folder_text(process: &OwnedHandle, parameters: usize) -> Option<Vec<u8>> {
+    let length = value_at(process, parameters, FOLDER_LENGTH_AT).map(u16::from_ne_bytes)?;
+    let text = address_at(process, parameters, FOLDER_TEXT_AT)?;
     let length = usize::from(length);
     if length == 0 || length > FOLDER_BYTES_MAX || !length.is_multiple_of(2) {
         return None;
     }
     let mut bytes = vec![0u8; length];
-    copied(&handle, text, &mut bytes)?;
+    copied(process, text, &mut bytes)?;
+    Some(bytes)
+}
+
+fn unchanged<T: PartialEq>(mut read: impl FnMut() -> Option<T>) -> Option<T> {
+    let first = read()?;
+    (read()? == first).then_some(first)
+}
+
+pub fn folder_of(
+    process: u32,
+    trusted: impl FnOnce(io::Result<Identity>) -> bool,
+) -> Option<PathBuf> {
+    let handle = readable(process)?;
+    if !trusted(Identity::of_handle(&handle)) {
+        return None;
+    }
+    let block = environment_block_of(&handle)?;
+    let parameters = address_at(&handle, block, PARAMETERS_AT)?;
+    let bytes = unchanged(|| folder_text(&handle, parameters))?;
     let units: Vec<u16> = bytes
         .as_chunks()
         .0
@@ -271,7 +307,7 @@ mod tests {
     fn told_folder(process: u32) -> Option<PathBuf> {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let found = folder_of(process);
+            let found = folder_of(process, |_| true);
             if found.is_some() || Instant::now() >= deadline {
                 return found;
             }
@@ -308,13 +344,62 @@ mod tests {
 
     #[test]
     fn no_folder_is_told_of_no_process_or_of_a_32_bit_one() {
-        assert_eq!(folder_of(0), None);
+        assert_eq!(folder_of(0, |_| true), None);
         let root = PathBuf::from(env::var_os("SystemRoot").unwrap());
         let child = waiting_in(&root.join("SysWOW64").join("cmd.exe"), &env::temp_dir());
         thread::sleep(Duration::from_secs(1));
-        let found = folder_of(child.id());
+        let found = folder_of(child.id(), |_| true);
         ended(child);
         assert_eq!(found, None);
+    }
+
+    #[test]
+    fn nothing_is_read_of_a_process_whose_identity_is_refused() {
+        let child = waiting_in(
+            Path::new(&env::var_os("ComSpec").unwrap()),
+            &env::temp_dir(),
+        );
+        let readable = told_folder(child.id());
+        let mut asked = None;
+        let refused = folder_of(child.id(), |theirs| {
+            asked = theirs.ok();
+            false
+        });
+        ended(child);
+        assert!(readable.is_some());
+        assert_eq!(refused, None);
+        assert_eq!(asked, Some(Identity::current().unwrap()));
+    }
+
+    #[test]
+    fn a_text_that_changes_between_two_reads_is_not_kept() {
+        assert_eq!(unchanged(|| Some(1)), Some(1));
+        let mut reads = 0;
+        assert_eq!(
+            unchanged(|| {
+                reads += 1;
+                Some(reads)
+            }),
+            None
+        );
+        assert_eq!(unchanged(|| None::<u8>), None);
+    }
+
+    #[test]
+    fn of_two_processes_the_one_started_last_is_chosen() {
+        let shell = env::var_os("ComSpec").unwrap();
+        let first = waiting_in(Path::new(&shell), &env::temp_dir());
+        thread::sleep(Duration::from_millis(100));
+        let second = waiting_in(Path::new(&shell), &env::temp_dir());
+        let (earlier, later) = (first.id(), second.id());
+        let chosen = [
+            latest_started([earlier, later]),
+            latest_started([later, earlier]),
+        ];
+        ended(first);
+        ended(second);
+        assert_eq!(chosen, [Some(later), Some(later)]);
+        assert_eq!(latest_started([0]), None);
     }
 
     #[test]

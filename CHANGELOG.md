@@ -19,8 +19,8 @@ All notable changes to Drover are documented here. The format follows
   in one of its tabs, the folder that program is in, and nothing else.
 - **A terminal no longer stays at the width of a phone once the phone has left.** A tab takes the
   size of the device used last: when the phone leaves it, the tab takes back the size of the
-  computer, and typing on the computer takes it back while the phone is still there. A device that
-  only shows the tab takes nothing.
+  computer, and typing on the computer takes it back while the phone is still there. Opening a tab
+  on a device gives it that device's size; watching it afterwards does not.
 
 Each machine needs one click to update its engine. Both fixes are done by the engine, and an
 engine already running keeps the old behaviour, for new tabs too, until its last tab is closed or
