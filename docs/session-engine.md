@@ -107,8 +107,11 @@ What does not come back:
 - the options you started an agent with. Claude Code restores the model and most permission modes of
   a conversation, not `bypassPermissions` nor options such as `--mcp-config` or `--add-dir`; it may
   ask whether to resume the conversation;
-- on Windows, the folder a shell or OpenCode had moved to: the tab opens in the folder it was opened
-  in. Where Claude Code is run by `node.exe` (an `npm` install), its conversation is not known;
+- on Windows, a folder you moved to with `cd` and started no program in: PowerShell keeps that folder
+  to itself, so the engine learns it from a program started there, an agent or any other, and keeps
+  it once that program has ended. A program that ends before the engine looks at it (a few
+  seconds) and a 32-bit program teach it nothing. Where Claude Code is run by `node.exe` (an `npm`
+  install), its folder comes back but its conversation is not known;
 - a tab whose folder is gone, or does not answer within 2 seconds (a network folder), opens in your
   home folder, without its agent;
 - the agent of a tab you already typed in before its turn came;
@@ -279,6 +282,14 @@ closed; a `rename` that was done is answered as done. A test runtime (`DROVER_EN
 - `new`, `kill`, `rename`, `title` and `order` write before the reply;
 - the folder and the program in front are refreshed by one thread that output wakes, at most every
   5 seconds, and that writes only on a change. An idle tab wakes nothing;
+- on Linux the folder is the one of the process in front (`/proc/<pid>/cwd`). On Windows
+  PowerShell does not move its own process on `cd`, but starts a program in the folder it shows:
+  the folder is the one of the recognised agent, else of a direct child of the shell
+  (`drover_winsys::folder_of`, which reads the current directory in the memory of that process,
+  only of one the engine's account trusts, and nothing else), and the last one seen stays while the
+  shell is alone. It is read at that refresh and at a listing. The folder Claude Code tells wins.
+  A listing of an engine that keeps no list does not replace a known folder by the home folder,
+  which such an engine reports for a tab opened there;
 - a shell that ends by itself removes its tab after a grace (2 seconds on Linux, 10 on Windows) if
   the engine is still there. A shell that is killed is opened again, once a minute. On Windows,
   nothing is removed or written while the session is shutting down;

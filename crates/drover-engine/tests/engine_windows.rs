@@ -161,6 +161,35 @@ impl Engine {
         state.map(|state| state.split('|').next().unwrap().to_string())
     }
 
+    fn kill_daemons(&self) {
+        for daemon in self.daemons() {
+            let ended = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command"])
+                .arg(format!("Stop-Process -Force -Id {daemon}"))
+                .status()
+                .unwrap();
+            assert!(ended.success());
+        }
+        wait_for("the daemon to be gone", || {
+            self.daemons().is_empty().then_some(())
+        });
+    }
+
+    fn written(&self, tab: &str) -> Option<(String, String)> {
+        let folder = PathBuf::from(env::var_os("LOCALAPPDATA")?).join("drover-engine");
+        let suffix = format!("-{}.tabs", self.namespace);
+        let start = format!("{tab}\t");
+        fs::read_dir(folder).ok()?.flatten().find_map(|file| {
+            if !file.file_name().to_string_lossy().ends_with(&suffix) {
+                return None;
+            }
+            let text = fs::read_to_string(file.path()).ok()?;
+            let line = text.lines().find(|line| line.starts_with(&start))?;
+            let mut fields = line.split('\t').skip(3);
+            Some((fields.next()?.to_string(), fields.next()?.to_string()))
+        })
+    }
+
     fn daemons(&self) -> Vec<u32> {
         self.started("drover-engine", &self.program())
     }
@@ -438,23 +467,129 @@ fn tabs_come_back_after_their_daemon_is_gone() {
             .collect()
     };
     let before = kept(engine.rows());
-    for daemon in engine.daemons() {
-        let ended = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command"])
-            .arg(format!("Stop-Process -Force -Id {daemon}"))
-            .status()
-            .unwrap();
-        assert!(ended.success());
-    }
-    wait_for("the daemon to be gone", || {
-        engine.daemons().is_empty().then_some(())
-    });
+    engine.kill_daemons();
     assert_eq!(kept(engine.rows()), before);
     engine.ok(&["kill", TAB]);
     wait_for("the daemon to leave", || {
         engine.daemons().is_empty().then_some(())
     });
     assert!(engine.rows().is_empty());
+}
+
+fn same_folder(told: &str, folder: &Path) -> bool {
+    fs::canonicalize(told).ok() == fs::canonicalize(folder).ok()
+}
+
+struct Moved {
+    engine: Engine,
+    project: PathBuf,
+    path: std::ffi::OsString,
+    _programs: TempDir,
+}
+
+impl Moved {
+    fn into_a_project_and(word: &str) -> Self {
+        let engine = Engine::new();
+        let project = engine.home.path().join("a project");
+        fs::create_dir(&project).unwrap();
+        let programs = tempfile::tempdir().unwrap();
+        let stand_in = programs.path().join(format!("{word}.exe"));
+        fs::copy(env::var_os("ComSpec").unwrap(), stand_in).unwrap();
+        let usual = env::var_os("PATH").unwrap_or_default();
+        let folders = [programs.path().to_path_buf()]
+            .into_iter()
+            .chain(env::split_paths(&usual));
+        let path = env::join_paths(folders).unwrap();
+        let moved = Self {
+            engine,
+            project,
+            path,
+            _programs: programs,
+        };
+        moved.run(&["new", TAB]);
+        assert!(!same_folder(&moved.engine.row(TAB)[8], &moved.project));
+        let mut client = Client::attach(&moved.engine, TAB, USUAL);
+        first_command(&mut client);
+        client.send(&format!("cd '{}'\r", moved.project.display()));
+        client.send(&format!("{word}\r"));
+        let inside = within(PATIENCE, || {
+            client.send("echo inside-%OS%\r");
+            client.comes("inside-Windows_NT", SOON)
+        });
+        assert!(inside, "{:?}", client.text());
+        moved
+    }
+
+    fn run(&self, arguments: &[&str]) {
+        let output = self
+            .engine
+            .command(arguments)
+            .env("PATH", &self.path)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{arguments:?}: {errors}");
+    }
+
+    fn listed_in_the_project(&self, agent: &str) {
+        wait_for("the folder in the listing", || {
+            let row = self.engine.row(TAB);
+            (row[5] == agent && same_folder(&row[8], &self.project)).then_some(())
+        });
+    }
+
+    fn written_in_the_project(&self, agent: &str) {
+        wait_for("the folder in the list of tabs", || {
+            let (folder, written) = self.engine.written(TAB)?;
+            (written == agent && same_folder(&folder, &self.project)).then_some(())
+        });
+    }
+
+    fn restarted(&self) {
+        self.engine.kill_daemons();
+        self.run(&["list"]);
+    }
+
+    fn leave_the_program(&self) {
+        let mut client = Client::attach(&self.engine, TAB, USUAL);
+        client.send("exit\r");
+        let back = within(PATIENCE, || {
+            client.send("Write-Output (\"back-\" + (40 + 2))\r");
+            client.comes("back-42", SOON)
+        });
+        assert!(back, "{:?}", client.text());
+    }
+}
+
+#[test]
+fn a_tab_comes_back_in_the_folder_claude_was_started_in() {
+    let moved = Moved::into_a_project_and("claude");
+    moved.listed_in_the_project("claude");
+    moved.written_in_the_project("claude");
+
+    moved.restarted();
+    moved.listed_in_the_project("claude");
+
+    moved.leave_the_program();
+    moved.listed_in_the_project("");
+    let row = moved.engine.row(TAB);
+    let plus = "drv_api_bash_2";
+    moved.run(&["new", plus, "--directory", &row[8]]);
+    assert!(same_folder(&moved.engine.row(plus)[8], &moved.project));
+    moved.written_in_the_project("");
+
+    moved.restarted();
+    moved.listed_in_the_project("");
+}
+
+#[test]
+fn a_tab_comes_back_in_the_folder_of_a_program_run_by_node() {
+    let moved = Moved::into_a_project_and("node");
+    moved.listed_in_the_project("");
+    moved.written_in_the_project("");
+
+    moved.restarted();
+    moved.listed_in_the_project("");
 }
 
 #[test]

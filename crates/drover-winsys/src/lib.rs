@@ -12,6 +12,6 @@ pub use identity::{Identity, Level};
 pub use lower::run_lowered;
 pub use pipe::{Feed, Listener, Pipe};
 pub use process::{
-    build_number, confinement, image_of, processes, shutting_down, start_detached, Confinement,
-    Process,
+    build_number, confinement, folder_of, image_of, processes, shutting_down, start_detached,
+    Confinement, Process,
 };

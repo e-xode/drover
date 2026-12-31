@@ -281,6 +281,7 @@ impl Tab {
             .to_string();
         Some(KeptFacts {
             directory,
+            hidden: false,
             agent: Some(front)
                 .filter(|front| ours(*front))
                 .and_then(agent_of)

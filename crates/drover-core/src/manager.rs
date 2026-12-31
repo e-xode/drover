@@ -1739,20 +1739,20 @@ mod tests {
                 .listed(Ok(format!("{}\n", said(version))), Ok(rows.to_string()))
                 .unwrap()
         };
-        assert!(listed("0.10.4").outdated && listed("0.25.0").outdated);
-        assert!(!listed("0.26.0").outdated);
-        for (installed, version) in [("0.10.4", (0, 10, 4)), ("0.25.0", (0, 25, 0))] {
+        assert!(listed("0.10.4").outdated && listed("0.28.0").outdated);
+        assert!(!listed("0.29.0").outdated);
+        for (installed, version) in [("0.10.4", (0, 10, 4)), ("0.28.0", (0, 28, 0))] {
             assert_eq!(
                 asker
-                    .judged(Some(&said(installed)), "0.26.0", NO_FLOOR)
+                    .judged(Some(&said(installed)), "0.29.0", NO_FLOOR)
                     .unwrap(),
                 Survey::Replaceable(version)
             );
         }
         for (installed, offered) in [
-            ("0.26.0", "0.26.0"),
-            ("0.26.0", "0.25.0"),
-            ("0.25.0", "0.25.0"),
+            ("0.29.0", "0.29.0"),
+            ("0.29.0", "0.28.0"),
+            ("0.28.0", "0.28.0"),
             ("0.10.4", "0.10.4"),
         ] {
             assert_eq!(
@@ -1764,7 +1764,7 @@ mod tests {
             );
         }
         assert_eq!(
-            asker.judged(None, "0.26.0", NO_FLOOR).unwrap(),
+            asker.judged(None, "0.29.0", NO_FLOOR).unwrap(),
             Survey::Absent
         );
     }

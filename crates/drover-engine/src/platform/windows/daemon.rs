@@ -111,7 +111,7 @@ fn there(folders: impl IntoIterator<Item = String>) -> BTreeSet<String> {
     })
 }
 
-fn home_text() -> Result<String, Failure> {
+pub fn home_text() -> Result<String, Failure> {
     home().map(|home| home.to_string_lossy().into_owned())
 }
 

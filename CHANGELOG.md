@@ -6,6 +6,22 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-31
+
+### Fixed
+
+- **Windows: after a restart of the PC, a tab comes back in the folder you worked in**, no longer
+  in your home folder. A new session starts in the home folder and you move with `cd`: the engine
+  now takes the folder of the program you start there (Claude Code, OpenCode or any other), and
+  keeps it once that program has ended. « + » opens in it too. A `cd` followed by no program is
+  still not seen: PowerShell keeps that folder to itself. A 32-bit program is not read.
+- To read that folder, the engine now reads, in the memory of a program of your account that runs
+  in one of its tabs, the folder that program is in, and nothing else.
+
+Each Windows machine needs one click to update its engine, and the fix works once the engine
+that holds the tabs already open has ended: the first restart after the update still uses the old
+list. Not tried on a real Windows PC.
+
 ## [0.28.0] - 2026-12-30
 
 ### Added

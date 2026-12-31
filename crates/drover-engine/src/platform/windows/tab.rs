@@ -4,11 +4,11 @@ use crate::kept::Word;
 use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
-use crate::protocol::Size;
+use crate::protocol::{directory, Size};
 use crate::shell::start_shell;
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use crate::windows_text::agent_program;
-use drover_winsys::{processes, Console, Feed, Identity, Process, Shell};
+use drover_winsys::{folder_of, processes, Console, Feed, Identity, Process, Shell};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
@@ -73,7 +73,7 @@ pub struct Tab {
     shell: Shell,
     token: String,
     created: u64,
-    directory: String,
+    folder: Mutex<String>,
     mirror: Mutex<Mirror>,
     settled: Condvar,
     facts: Mutex<Facts>,
@@ -108,7 +108,7 @@ impl Tab {
             output: Mutex::new(Some(terminal.output)),
             shell: terminal.shell,
             created: now(),
-            directory: directory.to_string_lossy().into_owned(),
+            folder: Mutex::new(directory.to_string_lossy().into_owned()),
             mirror: Mutex::new(Mirror::new(size)),
             settled: Condvar::new(),
             facts: Mutex::new(Facts {
@@ -187,11 +187,10 @@ impl Tab {
     pub fn kept_facts(&self, running: &[Process]) -> Option<KeptFacts> {
         locked(&self.console).as_ref()?;
         let front = self.front(running);
-        if front.agent.is_none() && self.hidden_by_an_interpreter(running)? {
-            return None;
-        }
+        let hidden = front.agent.is_none() && self.hidden_by_an_interpreter(running)?;
         Some(KeptFacts {
-            directory: self.directory.clone(),
+            directory: self.folder_behind(&front, running),
+            hidden,
             agent: front
                 .agent
                 .filter(|_| own_process(front.process))
@@ -392,9 +391,33 @@ impl Tab {
         }
     }
 
+    fn child_of_the_shell(&self, running: &[Process]) -> Option<u32> {
+        let members = self.shell.members().ok()?;
+        running
+            .iter()
+            .find(|process| process.parent == self.shell.id && members.contains(&process.id))
+            .map(|process| process.id)
+    }
+
+    fn folder_behind(&self, front: &Front, running: &[Process]) -> String {
+        let seen = front
+            .agent
+            .map(|_| front.process)
+            .or_else(|| self.child_of_the_shell(running))
+            .filter(|process| own_process(*process))
+            .and_then(folder_of)
+            .and_then(|folder| directory(folder.to_str()?).ok());
+        let mut folder = locked(&self.folder);
+        if let Some(seen) = seen {
+            *folder = seen;
+        }
+        folder.clone()
+    }
+
     pub fn row(&self, name: &str, running: &[Process]) -> String {
         let front = self.front(running);
         let state = locked(&self.status).line(name, Some(front.process as i32));
+        let folder = self.folder_behind(&front, running);
         let facts = locked(&self.facts);
         format!(
             "{ROW_MARKER}|{name}|{}|{}|{}|{TERMINAL}|{}|{}|{}|{}\n{state}",
@@ -407,7 +430,7 @@ impl Tab {
                 .map(|position| position.to_string())
                 .unwrap_or_default(),
             facts.title,
-            self.directory.split(char::is_control).next().unwrap_or(""),
+            folder.split(char::is_control).next().unwrap_or(""),
         )
     }
 }

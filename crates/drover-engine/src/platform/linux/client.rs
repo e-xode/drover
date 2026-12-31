@@ -123,7 +123,7 @@ fn adopt(path: &Path, rows: &str) -> bool {
                 .contains(&(terminal, word))
         })
     };
-    keeper::adopt(path, rows, runs, conversations_on)
+    keeper::adopt(path, rows, None, runs, conversations_on)
 }
 
 fn saved_or_said(saved: bool, reply: String) -> Result<String, Failure> {
