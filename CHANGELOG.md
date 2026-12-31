@@ -8,15 +8,16 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
-- **Select, copy and paste with your finger, on the phone**: press and hold a word in a terminal to
+- **Select, copy and paste with your finger, on a touch screen**: press and hold a word in a terminal to
   select it (a web address is taken whole), move the two handles to adjust, then « Copy » or
   « Paste ». On a blank spot, « Paste » alone. While text is selected the screen stands still, so
   what you see is what you copy, and what arrived meanwhile is shown when the selection closes. A
   copy of several lines drops the side borders of a frame. Paste puts the clipboard at the cursor
   and adds no Enter of its own; in a tmux tab, a program that does not take a paste as one block can
   receive its line breaks as Enter, as with a paste on a computer. While output is held, the send
-  arrow and the Enter key of the answers only close the selection: tap again to send. Not tried on
-  a phone.
+  arrow, Enter (on the answers or on the on-screen keyboard) and the digits of the answers only close
+  the selection: do it again to send. A copy asked by a program in the held output does not replace
+  what you copied. Not tried on a phone.
 - **Voice to text, on the computer and on the phone**: Settings has a « Voice to text » page.
   Who transcribes is « Off », « This phone » (a phone's own speech service) or « My server », a
   transcription service of yours, reached over HTTPS at the address you type with your key. It is

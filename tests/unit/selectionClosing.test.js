@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
+import { Terminal } from '@xterm/xterm'
 import { describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
+import { createHeldOutput } from '../../src/panes/heldOutput'
 import { useSelectionClosing } from '../../src/panes/selectionClosing'
 
 function setup({ behind = false } = {}) {
@@ -53,10 +55,41 @@ describe('what closes a selection from outside it', () => {
     expect(end).toHaveBeenCalledTimes(4)
   })
 
+  it.each([
+    ['output arrived meanwhile', ['later']],
+    ['nothing did', []]
+  ])('keeps back an Enter typed while output is held, when %s', async (_, arrived) => {
+    const terminal = new Terminal({ allowProposedApi: true })
+    const output = createHeldOutput(terminal, { overflowed: () => {}, caughtUp: () => {} })
+    const closing = effectScope().run(() =>
+      useSelectionClosing({ shown: () => true, veiled: () => false, behind: output.behind, end: output.release })
+    )
+    const sent = []
+    terminal._core.coreService.onUserInput(() => output.release())
+    terminal.onData((text) => {
+      if (closing.typed(text)) {
+        sent.push(text)
+      }
+    })
+
+    output.hold()
+    arrived.forEach((text) => output.write(text))
+    terminal.input('\r', true)
+    expect(sent).toEqual([])
+
+    await new Promise((resolve) => terminal.write('', () => setTimeout(resolve)))
+    terminal.input('\r', true)
+    output.hold()
+    terminal.input('1', true)
+    expect(sent).toEqual(['\r', '1'])
+    terminal.dispose()
+  })
+
   it('is wired to the terminal pane, its exit included', () => {
     const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     for (const wiring of [
       /useSelectionClosing\(\{\s*shown: \(\) => props\.active,\s*veiled: \(\) => Boolean\(veil\.value\),\s*behind: \(\) => Boolean\(output\?\.behind\(\)\),\s*end: endSelection\s*\}\)/,
+      /function onInput\(text\) \{\s*if \(closing\.typed\(text\) && !takeControl\(text\)\)/,
       /async function onExit\([^)]*\) \{\s*endSelection\(\)/,
       /sendKey\(sequence\) \{\s*if \(!closing\.key\(sequence\)\) \{\s*return false\s*\}/,
       /submit\(\) \{\s*return closing\.enter\(\) && sendControl\.submit\(\)/

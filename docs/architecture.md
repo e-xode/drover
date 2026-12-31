@@ -591,9 +591,10 @@ the mouse, and nothing is sent to it. While a selection is open the output is he
 drawn for dictated text, which waits. A handle dragged past the edge scrolls the history of the
 normal buffer only. A copy of several lines loses a `│` or `┃` edge when every line that reaches it
 has one. The selection closes on a tap elsewhere, a change of tab, a veil, an exit, a resize and a
-key sent from the bar under the terminal; while output is still held, the Enter of that bar and the
-send arrow close it and send nothing, since the screen they act on is out of date
-(`selectionClosing.js`). Paste reads the clipboard through `clipboardRead` of the backend: on Android the web view
+key sent from the bar under the terminal; while output is still held, Enter (from that bar or the
+on-screen keyboard), the digits of that bar and the send arrow close it and send nothing, since the
+screen they act on is out of date (`selectionClosing.js`). A clipboard request (OSC 52) found in the
+output a Copy releases is ignored, so that it does not replace what was copied. Paste reads the clipboard through `clipboardRead` of the backend: on Android the web view
 refuses `navigator.clipboard.readText()`, so `ClipboardPlugin.kt` returns the text of the first
 item. Control characters are removed and no Enter is added after the text. tmux takes a bracketed
 paste itself, so in a tmux tab a program without bracketed paste can receive the line breaks as

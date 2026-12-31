@@ -22,6 +22,7 @@ export function useSelectionClosing({ shown, veiled, behind, end }) {
 
   return {
     enter,
-    key: (sequence) => enter() || !ANSWERS.test(sequence)
+    key: (sequence) => enter() || !ANSWERS.test(sequence),
+    typed: (text) => text !== '\r' || enter()
   }
 }
