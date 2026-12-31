@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:desktop": "node scripts/fetch-voice.mjs && vite build",
     "lint:check": "eslint .",
     "test:run": "vitest run",
     "validate": "npm run lint:check && npm run test:run && npm run build",

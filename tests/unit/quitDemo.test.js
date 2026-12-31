@@ -8,7 +8,7 @@ async function demonstration(voice) {
   vi.stubGlobal('location', { reload: () => done.push('reload') })
   const { quitDemo } = await import('../../src/shared/demo')
   const backend = {
-    dictates: () => true,
+    voiceGet: async () => ({ transcriber: 'device' }),
     dictationCancel: async () => done.push('cancel'),
     ...voice(done)
   }
@@ -56,7 +56,7 @@ describe('leaving the demonstration', () => {
   })
 
   it('asks nothing of a device without dictation', async () => {
-    const { done, quit } = await demonstration(() => ({ dictates: () => false }))
+    const { done, quit } = await demonstration(() => ({ voiceGet: async () => ({ transcriber: 'off' }) }))
     await quit()
     expect(done).toEqual(['reload'])
   })

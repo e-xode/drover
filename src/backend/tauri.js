@@ -1,10 +1,35 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { i18n } from '../i18n'
 import { base64ToBytes, bytesToBase64 } from '../shared/bytes'
 import { createDictation } from './dictation'
 import { createKeyword } from './keyword'
+import { createVoice } from './voice'
+
+function onAndroid() {
+  return /\bAndroid\b/.test(globalThis.navigator?.userAgent || '')
+}
+
+function watchMinimised(left) {
+  if (onAndroid()) {
+    return () => {}
+  }
+  const shell = getCurrentWindow()
+  const watched = shell.onResized(async () => {
+    try {
+      if (await shell.isMinimized()) {
+        left()
+      }
+    } catch (err) {
+      console.error(err)
+    }
+  })
+  return () => {
+    watched.then((stop) => stop()).catch((err) => console.error(err))
+  }
+}
 
 function approval(title) {
   return { title: i18n.global.t(title), subtitle: i18n.global.t('key.approveHint') }
@@ -62,6 +87,7 @@ export function createTauriBackend() {
     return invoke('terminal_close', { id })
   }
 
+  const { forgetSheet, ...dictation } = createDictation(invoke, (onMessage) => new Channel(onMessage))
   return {
     openLink: (address) => openUrl(address),
     keyStatus: () => invoke('key_status'),
@@ -94,8 +120,9 @@ export function createTauriBackend() {
     machineRemove: (machineId) => invoke('machine_remove', { machineId }),
     machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),
-    dictates: () => /\bAndroid\b/.test(globalThis.navigator?.userAgent || ''),
-    ...createDictation(invoke, (onMessage) => new Channel(onMessage)),
+    ...createVoice(invoke, forgetSheet),
+    watchMinimised,
+    ...dictation,
     ...createKeyword(invoke, (onMessage) => new Channel(onMessage)),
     windowFullscreen: (on) => invoke('window_fullscreen', { on }),
     engineInstall: (machineId) => invoke('engine_install', { machineId }),

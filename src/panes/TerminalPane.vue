@@ -18,6 +18,7 @@ import { oneLine, spaced } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import { linkTo } from '../shared/webAddress'
 import { createSendControl } from '../shared/sendControl'
+import { dictatesWith } from '../shared/voice'
 import AppIcon from '../components/AppIcon.vue'
 import LinkDialog from '../components/LinkDialog.vue'
 import { actions, fleet } from '../stores/fleet'
@@ -45,7 +46,7 @@ const props = defineProps({
 const emit = defineEmits(['settled'])
 const { t } = useI18n()
 const coarse = window.matchMedia('(pointer: coarse)').matches
-const dictates = backend.dictates()
+const dictates = computed(() => dictatesWith(fleet.voice))
 const root = ref(null)
 const host = ref(null)
 const veilBox = ref(null)
@@ -554,12 +555,27 @@ function insert(text) {
   return true
 }
 
+function followVoice(on) {
+  if (on && !promptWatcher) {
+    promptWatcher = watchPrompt()
+    promptWatcher.refresh()
+  } else if (!on && promptWatcher) {
+    promptWatcher.dispose()
+    promptWatcher = null
+    prompted.value = false
+  }
+}
+
 function hush() {
   composition?.finish()
   ctrlArmed.value = false
   leaveTextField()
-  muteKeyboard(terminal.textarea)
-  terminal.blur()
+  if (coarse) {
+    muteKeyboard(terminal.textarea)
+    terminal.blur()
+  } else {
+    focus()
+  }
 }
 
 async function holdFocus() {
@@ -584,9 +600,7 @@ onMounted(() => {
     screen: () => ({ kind: props.tab.kind, engine: props.tab.engine, drawn: received.value }),
     blocked: (reason) => (pasteBlocked.value = reason)
   })
-  if (coarse && dictates) {
-    promptWatcher = watchPrompt()
-  }
+  followVoice(dictates.value)
   terminal.onData(onInput)
   terminal.attachCustomKeyEventHandler(onKey)
   selection = selectionCopier(terminal, copyWhenShown)
@@ -634,6 +648,12 @@ watch(
     }
   }
 )
+
+watch(dictates, (on) => {
+  if (terminal) {
+    followVoice(on)
+  }
+})
 
 watch(columnDragging, (dragging) => {
   if (!dragging) {

@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { createKeyword } from '../../src/backend/keyword'
-import { KEYWORDS, readKeyword, writeKeyword } from '../../src/shared/keyword'
+import { DEFAULT_KEYWORD, KEYWORDS, readKeyword, writeKeyword } from '../../src/shared/keyword'
 
 function memory(entries = {}) {
   const kept = new Map(Object.entries(entries))
@@ -27,12 +28,25 @@ function core(refusal) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('the keyword kept on the device', () => {
-  it('is the first one until another is chosen, and only a listed one', () => {
+  it('is one of three, « ok majordome » until another is chosen', () => {
+    expect(KEYWORDS).toEqual(['majordome', 'ok majordome', 'ok capitaine'])
+    expect(DEFAULT_KEYWORD).toBe('ok majordome')
     const storage = memory()
-    expect(readKeyword(storage)).toBe(KEYWORDS[0])
+    expect(readKeyword(storage)).toBe(DEFAULT_KEYWORD)
     writeKeyword('ok capitaine', storage)
     expect(readKeyword(storage)).toBe('ok capitaine')
-    expect(readKeyword(memory({ 'drover.keyword': 'open sesame' }))).toBe(KEYWORDS[0])
+    expect(readKeyword(memory({ 'drover.keyword': 'majordome' }))).toBe('majordome')
+    expect(readKeyword(memory({ 'drover.keyword': 'open sesame' }))).toBe(DEFAULT_KEYWORD)
+  })
+})
+
+describe('the keywords the interface offers', () => {
+  it('are the ones both judges accept', () => {
+    const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+    const desktop = [...read('crates/drover-voice/src/judge.rs').matchAll(/keyword: "([^"]+)",/g)].map((match) => match[1])
+    const phone = [...read('src-tauri/android/KeywordJudge.kt').matchAll(/"([^"]+)" to Rules\(/g)].map((match) => match[1])
+    expect(desktop).toEqual(KEYWORDS)
+    expect(phone).toEqual(KEYWORDS)
   })
 })
 

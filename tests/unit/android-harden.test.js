@@ -239,7 +239,7 @@ describe('the dictation plugin', () => {
 
 describe('the keyword detector', () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
-  const SOURCES = ['KeywordJudge.kt', 'KeywordModel.kt', 'KeywordWatcher.kt']
+  const SOURCES = ['KeywordJudge.kt', 'KeywordModel.kt', 'KeywordWatcher.kt', 'MicrophoneStream.kt']
   const GRADLE = 'android {}\n\ndependencies {\n    implementation("androidx.webkit:webkit:1.14.0")\n}\n'
 
   it('adds its two libraries to the dependencies, once', () => {
@@ -271,14 +271,46 @@ describe('the keyword detector', () => {
 
   it('gives the detector close-sounding words to fall on, and waits for a steady keyword', () => {
     const judge = read('src-tauri/android/KeywordJudge.kt')
-    expect(judge).toContain('private const val STEADY_READS = 6')
-    expect(judge).toContain('"ok majordome" to "major ')
-    expect(judge).toContain('"ok capitaine" to "capitale ')
+    expect(judge).toContain('"ok majordome" to Rules("major ')
+    expect(judge).toContain('"ok capitaine" to Rules("capitale ')
+    expect(judge).toContain('requireNotNull(KEYWORDS[phrase])')
+    expect(judge).toContain('steady >= rules.steadyReads')
     expect(judge).toContain('(listOf(phrase) + wanted + decoys() + "[unk]").distinct()')
+  })
+
+  it('takes a single word alone, never at the end of a sentence', () => {
+    const judge = read('src-tauri/android/KeywordJudge.kt')
+    expect(judge).toContain('"majordome" to Rules(')
+    expect(judge).toContain('if (wanted.size == 1 && heard.size != 1) emptyList() else heard.takeLast(wanted.size)')
+    expect(judge.match(/endOf\(/g)).toHaveLength(3)
   })
 
   it('downloads each of its files against a pinned digest', () => {
     const fetch = read('scripts/fetch-keyword.sh')
     expect(fetch.match(/^fetch \S+ [0-9a-f]{64}/gm)).toHaveLength(3)
+  })
+})
+
+describe('the microphone of the phone for the service of the user', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  it('sends 100 ms blocks of 16 kHz mono and frees the microphone however it ends', () => {
+    const stream = read('src-tauri/android/MicrophoneStream.kt')
+    expect(stream).toContain('private const val RATE = 16_000')
+    expect(stream).toContain('private const val READ = RATE / 10')
+    expect(stream).toContain('ByteOrder.LITTLE_ENDIAN')
+    expect(stream).toContain('Base64.NO_WRAP')
+    expect(stream).toContain('while (sent < MOST_BLOCKS)')
+    expect(stream).toMatch(/send\(microphone\)\s*\} finally \{\s*close\(microphone\)/)
+    expect(stream).toContain('microphone.release()')
+  })
+
+  it('is stopped when the application is left, and by every other use of the microphone', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(plugin).toContain('microphone?.stop("left")')
+    expect(plugin).toMatch(/fun startRecording\(invoke: Invoke\) \{\s*stopStream\("stopped"\)/)
+    expect(plugin).toMatch(/private fun watchFor\(invoke: Invoke\) \{\s*val asked[^\n]*\s*stopStream\("stopped"\)/)
+    expect(plugin).toContain('microphoneWanted -> stream(invoke)')
+    expect(plugin).toContain('if (recording != null || watcher != null || microphone != null)')
   })
 })

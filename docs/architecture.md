@@ -585,7 +585,7 @@ longer reaches the remote program as a control character.
 (`tmuxName`, `kind`, `index`), `active`; optional exposed methods `sendKey(sequence)`, `armCtrl()`,
 `disarmCtrl()`, `openKeyboard()`, `ctrlArmed`, used by the touch key bar, and `ready`, `hush()`,
 `insert(text)`, `attached`, `offering`, `sendable` and `submit()`, used by the mic and the send
-arrow of a touch screen.
+arrow.
 
 A touch screen has no text field of Drover's: the program's own prompt is the input line. Under the
 terminal, `ControlBar.vue` is a bar of one height on every tab: the button that opens the keys
@@ -595,6 +595,41 @@ then the mic stays, greyed, and the keys button bears an amber dot. A dictation 
 its square: the answers come once it is over. The bar draws nothing over the terminal and never
 appears or goes, so the size sent to the machine does not change with it. The mic is greyed while
 its tab is not attached, redraws after a cut, or is covered by the list of tabs or a dialog.
+
+On a computer the same bar is shown under a tab of Claude Code or OpenCode while voice to text is
+not off, with the mic and the arrow only: no keys button and no answers, a keyboard makes them
+useless. It comes and goes with the tab and the setting, never while typing or dictating, so an
+agent tab has one size and a shell tab another. Each pane is fitted when it is shown: going from one
+to the other resizes nothing that stays hidden. The mouse keeps the focus in the terminal, and
+`hush()` leaves it there.
+
+## Voice to text
+
+`fleet.voice` is what `voice_get` answers (`src/backend/voice.js`): who transcribes (`off`,
+`device`, the phone's own service, or `server`, a service of the user's), the choices of this system,
+the address, whether a key is saved or was refused, and whether a keyword detector is there. It is
+read at start-up, without holding it back, and each time the settings page opens. The key goes to the
+core, with the address typed beside it, and never comes back: the core refuses a key for another
+address than the saved one, and the page keeps the key field read-only while the two differ.
+Choosing another transcriber drops the recording, ends hands-free and stops the keyword watch, and
+the core sends nothing unless the transcriber is `server`. The call uses an HTTP proxy named by the
+environment and is refused where that proxy is a SOCKS one (`service.rs`). A computer starts off, a
+phone with `device`. With `off` no mic is drawn,
+no screen is watched for a prompt and no shortcut is taken. `VoiceSettings.vue` is the page.
+
+With `server`, `dictation_start` and `dictation_heard` keep their names and answers, and no partial
+text is shown. When the recording stops by itself, the core says so on the channel of
+`dictation_start` with `{ ending: true }`. The service may take about as long as the speech lasted:
+meanwhile the bar reads that the words are being written and a cross takes the place of the mic, to
+discard them (`dictation_cancel`, which ends `dictation_heard` at once; the request given up no
+longer holds back the next one, and a refusal it still brings is kept). An empty reply means that
+nothing was heard: nothing is inserted. A key refused, missing or paused ends hands-free at once.
+
+On a computer a shortcut does what the mic does, Ctrl+Shift+D unless changed in the settings,
+Keyboard (`drover.shortcuts`, in `src/shared/shortcuts.js`). `ControlBar.vue` takes it in capture on
+the window, so that it never reaches the terminal, and leaves it alone under a dialog. It needs Ctrl
+or Alt with a key, or F1 to F12; a shortcut already listed, Ctrl with a letter alone and AltGr are
+refused. Nothing is taken outside Drover's window.
 
 `src/panes/promptWatcher.js` tells whether the prompt of an agent is on screen, for the arrow. It
 knows the input box of two agents, from their screens: Claude Code, the lowest `❯` (`>` on Windows,
@@ -610,9 +645,9 @@ program (`tmux` always draws one, so its tabs are not told apart there); no tab 
 has drawn anything. A refused text is kept like one for a tab that waits, and only while one is kept
 is the screen read again, after each batch of output or drawing.
 
-`src/shared/press.js` makes the mic and the arrow act when the finger lifts over them, and cancels
-the touch events, so that the browser makes no click, long press or keyboard out of them; a click
-without a touch (mouse, screen reader) acts as usual. What is under a finger does not change until
+`src/shared/press.js` makes the mic and the arrow act when the finger or the mouse button lifts
+over them, and cancels the touch events, so that the browser makes no click, long press or keyboard
+out of them; a click without either (keyboard, screen reader) acts as usual. What is under a finger does not change until
 it lifts.
 
 Once a dictated text is pasted into a tab of Claude Code or OpenCode, the arrow sends it with one
@@ -679,8 +714,10 @@ may use, or the recogniser fails before it is ready; after a recording that fail
 heard, the next tap opens it. Timers run only while a recording does, and no audio, text or error
 detail is logged.
 
-Hands-free (`src/shared/useHandsFree.js`), on Android, keeps one tab of Claude Code or OpenCode
-listening for a keyword. A hold of one second on the mic asks for a confirmation; one instance
+Hands-free (`src/shared/useHandsFree.js`) keeps one tab of Claude Code or OpenCode listening for a
+keyword, where `fleet.voice.keyword` says a detector is there. On a computer it also ends when the
+window is minimised (`watchMinimised` of the backend, listened to only while the mode is on). A hold
+of one second on the mic asks for a confirmation; one instance
 across the panes owns the mode. The interface runs the loop: `keyword_start` asks
 `KeywordWatcher.kt` to watch for the keyword once (`src/backend/keyword.js`), with Vosk and its
 French model restricted to a small grammar (`KeywordJudge.kt`); the watcher releases the microphone,
@@ -694,9 +731,11 @@ paste attempt, after a state read of up to 8 s; words that could not be pasted s
 its notice and are never pasted later. A shell prompt counts as text in the input. In hands-free a
 pause of the application drops the recording, an error or a timeout drops it unless every word
 heard is final, and a recording where nothing is recognised ends after 60 s (`Recording.kt`). Words that end with
-« annule » are dropped (`spokenCancel.js`). The watch is stopped while another tab, a
-dialog or the menu is in front, and the mode ends when Drover is left, after 30 minutes without the
-keyword, or after two failures of the speech service. Each step has its sound (`cues.js`, WebAudio),
+« annule » are dropped (`spokenCancel.js`), words that start with `!` or `/` are kept and not sent,
+and invisible format characters are removed from every transcription. The watch is stopped while another tab, a
+dialog or the menu is in front, and the mode ends when Drover is hidden or
+minimised (another window in front of it on a computer does not end it), after 30 minutes without
+the keyword, or after two failures of the speech service. Each step has its sound (`cues.js`, WebAudio),
 and the tab bears a mic mark. Audio is read in memory only; nothing of it is kept or logged.
 
 The speech service is asked for the dictation language of the settings (`drover.dictation`,
@@ -799,12 +838,12 @@ with invented machines in `*.example.test`, no public key, no link opened and a 
 what is typed gets a prepared answer, and no command is run. Its prompts are drawn as the boxes of
 Claude Code and OpenCode, so that the send arrow appears as it does in a real session.
 
-The microphone is the one exception to the invented backend: `src/backend/index.js` hands it the
-four dictation calls of the backend it would have used (`dictates`, `dictate`, `dictationStop`,
-`dictationCancel`), and the two of the keyword (`keywordWatch`, `keywordStop`). Android dictates for
-real, so that dictation can be tried without a machine;
-a computer's application has no mic there either; the browser preview keeps its `?dictate=`
-outcomes. The dictated text goes to the canned terminal only. Leaving, by the banner or the back
+The microphone is the one exception to the invented backend: `src/backend/index.js` hands it
+`voiceGet`, the three dictation calls (`dictate`, `dictationStop`, `dictationCancel`) and the two of
+the keyword (`keywordWatch`, `keywordStop`) of the backend it would have used. Android dictates for
+real, as set in Settings, so that dictation can be tried without a machine;
+a computer's application has no mic there either; the browser preview keeps its `?dictate=` and
+`?voice=` outcomes. The dictated text goes to the canned terminal only. Leaving, by the banner or the back
 button, cancels a recording first, waits at most a second for it, then reloads: the reload alone
 would not stop Android's recording.
 

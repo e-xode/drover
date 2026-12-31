@@ -48,6 +48,8 @@ if [ ! -d src-tauri/gen/android ]; then
   git checkout -- src-tauri/icons 2>/dev/null || true
 fi
 
+cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+
 DETECTOR_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/keyword"
 "$ROOT/scripts/fetch-keyword.sh" "$DETECTOR_DIR"
 node scripts/android-harden.mjs "$TARGET_SDK" "$DETECTOR_DIR"

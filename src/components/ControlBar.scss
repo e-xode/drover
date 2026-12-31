@@ -9,10 +9,26 @@
   background: $color-surface;
   user-select: none;
 
+  &--desk {
+    display: flex;
+  }
+
+  &--desk &__button:hover:not(:disabled, .control-bar__mic--awake) {
+    background: $color-surface-raised;
+  }
+
   &__voice {
     display: flex;
     margin-left: auto;
     padding-right: $space-1;
+  }
+
+  &__word {
+    align-self: center;
+    margin-right: $space-2;
+    color: $color-text;
+    font-size: $font-size-small;
+    white-space: nowrap;
   }
 
   &__button,
@@ -64,6 +80,10 @@
 
     &--recording {
       color: $color-danger;
+    }
+
+    &--transcribing {
+      color: $color-text;
     }
 
     &--awake {

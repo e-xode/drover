@@ -6,9 +6,10 @@ import { offersSend } from './promptControl'
 import { endsWithCancel } from './spokenCancel'
 
 export const CLOSED_AT_ONCE_MS = 1000
-const SHELL_LEAD = /^\s*!/
+const COMMAND_LEAD = /^\s*[!/]/
+const REFUSED_BY_SERVICE = ['voice_key_missing', 'voice_key_refused', 'voice_paused']
 
-export function useDictation({ dictate, halt, drop, shown, readHold, reports, panes, scope, tabs, idOf, status, report, now = () => performance.now() }) {
+export function useDictation({ dictate, halt, drop, shown, readHold, reports, panes, scope, tabs, idOf, status, report, batch = () => false, now = () => performance.now() }) {
   const phase = ref('')
   const listening = computed(() => phase.value !== '')
   const recording = computed(() => phase.value === 'recording')
@@ -124,7 +125,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     if (strayed(id, kind)) {
       return 'agent'
     }
-    if (SHELL_LEAD.test(text)) {
+    if (COMMAND_LEAD.test(text)) {
       return 'unsent'
     }
     const input = pane?.input?.()
@@ -160,6 +161,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
   function cancel() {
     if (phase.value === 'starting') {
       discarded = true
+      drop().catch((err) => console.error(err))
+    } else if (ending.value && batch()) {
+      discarded = true
+      preview(target.tmuxName, '')
       drop().catch((err) => console.error(err))
     } else if (recording.value || ending.value) {
       discarded = true
@@ -214,7 +219,12 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
           follow()
         },
         dropped: () => (left = true),
-        partial: hearing
+        partial: hearing,
+        ending: () => {
+          if (phase.value === 'recording') {
+            phase.value = 'ending'
+          }
+        }
       }
       const heard = await (handsFree ? dictate(events, { handsFree }) : dictate(events))
       if (heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS) {
@@ -222,8 +232,10 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
         outcome = 'failed'
       } else if (spokenText(heard)) {
         outcome = 'kept'
+      } else if (heard === '' && !handsFree && !discarded) {
+        report('errors.dictation_nothing')
       }
-      if (discarded || (handsFree && endsWithCancel(heard))) {
+      if (discarded || (handsFree && endsWithCancel(spokenText(heard)))) {
         preview(tmuxName, '')
         phase.value = ''
         return 'cancelled'
@@ -254,9 +266,13 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
         phase.value = ''
         return 'cancelled'
       }
-      outcome = err?.code === 'dictation_nothing' ? 'nothing' : 'failed'
-      if (!handsFree || outcome === 'failed') {
-        report(errorKey(err))
+      if (REFUSED_BY_SERVICE.includes(err?.code)) {
+        outcome = 'refused'
+      } else {
+        outcome = err?.code === 'dictation_nothing' ? 'nothing' : 'failed'
+      }
+      if (!handsFree || outcome !== 'nothing') {
+        report(err?.code === 'dictation_denied' && batch() ? 'errors.microphone_denied' : errorKey(err))
       }
     }
     phase.value = ''

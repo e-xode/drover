@@ -7,6 +7,7 @@ import { i18n } from '../../src/i18n'
 import { paneCovered, useCover } from '../../src/shared/overlays'
 import { offersSend } from '../../src/shared/promptControl'
 import { useAgentControls } from '../../src/shared/useAgentControls'
+import { useBarPresses } from '../../src/shared/useBarPresses'
 
 const FLAGS = [false, true]
 
@@ -150,5 +151,39 @@ describe('the mic while hands-free listens', () => {
     const html = await bar({ awake: true, recording: true })
     expect(html).not.toContain('control-bar__mic--awake')
     expect(html).toContain('control-bar__mic--recording')
+  })
+})
+
+describe('the input line on a computer', () => {
+  it('has the mic and the arrow, without the keys button of a phone', async () => {
+    const html = await bar({ desk: true, sendable: true, marked: true })
+    expect(html).toContain('control-bar--desk')
+    expect(html).not.toContain('control-bar__keys')
+    expect(html).not.toContain('control-bar__pip')
+    expect(await slotsOf({ desk: true, sendable: true, paired: true })).toEqual(['Dictate', 'Send'])
+  })
+
+  it('says that the service writes the words, and lets the dictation be discarded', async () => {
+    const html = await bar({ desk: true, listening: true, transcribing: true, paired: true })
+    expect(html).toContain('Transcribing')
+    expect(html).toContain('aria-label="Discard the dictation"')
+    expect(html).toContain('control-bar__mic--transcribing')
+    expect(html).not.toMatch(/control-bar__mic[^>]*disabled/)
+    expect(await bar({})).not.toContain('control-bar__word')
+  })
+})
+
+describe('the shortcut of the mic', () => {
+  it('starts at once after what is in the bar changed, where a click waits', () => {
+    const acted = []
+    const scope = effectScope()
+    const presses = scope.run(() =>
+      useBarPresses({ live: () => ({ place: true }), dictate: () => acted.push('dictate'), stop: () => {}, send: () => {}, sleep: () => {}, hold: () => {}, abandon: () => {} })
+    )
+    presses.mic.click({ detail: 0 })
+    expect(acted).toEqual([])
+    presses.key()
+    expect(acted).toEqual(['dictate'])
+    scope.stop()
   })
 })

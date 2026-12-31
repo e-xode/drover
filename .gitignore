@@ -15,3 +15,5 @@ id_*
 *.password
 keystore.properties
 artifacts/
+src-tauri/voice/*
+!src-tauri/voice/README

@@ -1,0 +1,4 @@
+Files of the keyword detector for computers: the Vosk library and its French model.
+
+They are fetched at build time and never committed. A build without them has no keyword detector;
+the microphone button is not affected.

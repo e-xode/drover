@@ -25,6 +25,7 @@ import { useDragSlot } from '../shared/useDragSlot'
 import { useHandsFree } from '../shared/useHandsFree'
 import { useSend } from '../shared/useSend'
 import { useTabStrip } from '../shared/useTabStrip'
+import { dictatesWith, hostOf, onServer } from '../shared/voice'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
@@ -52,6 +53,7 @@ const busy = ref(false)
 const CLOSE_GUARD_MS = 500
 const SETTLE_BOUND_MS = 1000
 const FADE_STEPS = 4
+const coarse = window.matchMedia('(pointer: coarse)').matches
 const closing = ref(false)
 const error = ref('')
 const settled = ref(false)
@@ -62,7 +64,9 @@ const activeItem = computed(() => props.session.tabs.find((tab) => tab.tmuxName 
 const activeKind = computed(() => activeItem.value?.kind)
 const keysOpen = computed(() => rowOpen(activeKind.value))
 const tabId = (tmuxName) => draftId(props.machine.id, tmuxName)
-const dictates = backend.dictates()
+const dictates = computed(() => dictatesWith(fleet.voice))
+const server = computed(() => onServer(fleet.voice))
+const desk = computed(() => !coarse && dictates.value && offersSend(activeKind.value))
 const opened = computed(() => openTabs(byCreation(props.session.tabs), props.activeTab, { settled: settled.value }))
 const refusesNewTabs = computed(() => Boolean(fleet.status[props.machine.id]?.needs))
 const root = ref(null)
@@ -240,7 +244,8 @@ const {
   tabs: () => props.session.tabs,
   idOf: tabId,
   status: () => fleet.status[props.machine.id],
-  report
+  report,
+  batch: () => server.value
 })
 useBackLayer(() => recording.value, cancelDictation)
 const controls = useAgentControls({
@@ -261,6 +266,7 @@ const asking = ref('')
 const handsFree = useHandsFree({
   watchKeyword: (keyword, events) => backend.keywordWatch(keyword, events),
   stopKeyword: (forget) => backend.keywordStop(forget),
+  watchAway: (left) => backend.watchMinimised(left),
   keyword: () => fleet.keyword,
   play: cues.play,
   rest: cues.rest,
@@ -279,14 +285,28 @@ const handsFree = useHandsFree({
   report
 })
 const { awake, hearing } = handsFree
-const holds = computed(() => dictates && offersSend(activeKind.value))
+const holds = computed(() => dictates.value && fleet.voice.keyword && offersSend(activeKind.value))
+
+async function backToTerminal() {
+  asking.value = ''
+  if (coarse) {
+    return
+  }
+  await nextTick()
+  activePane.value?.focus?.()
+}
 
 function startHandsFree() {
   const tmuxName = asking.value
-  asking.value = ''
   cues.wake()
   handsFree.start(tmuxName)
+  backToTerminal()
 }
+
+watch(() => fleet.voice.transcriber, () => {
+  cancelDictation()
+  handsFree.end()
+})
 
 watch(() => props.visible, () => (asking.value = ''))
 
@@ -460,6 +480,9 @@ async function stop(tab) {
       />
 
       <ControlBar
+        :desk="desk"
+        :transcribing="server && ending"
+        :shortcut="desk && visible ? fleet.shortcut : null"
         :dictates="dictates"
         :listening="listening"
         :recording="recording"
@@ -467,13 +490,14 @@ async function stop(tab) {
         :sendable="sendable"
         :sending="sending"
         :frozen="frozen"
-        :answering="answering"
+        :answering="coarse && answering"
         :marked="marked"
         :keys-open="keysOpen"
         :awake="awake !== '' && awake === activeTab"
         :holds="holds"
         @hold="asking = activeTab"
         @sleep="handsFree.end()"
+        @abandon="cancelDictation"
         @dictate="listen(activeTab)"
         @stop="stopDictation"
         @send="submit(activeTab)"
@@ -481,7 +505,14 @@ async function stop(tab) {
         @key="controls.press"
       />
 
-      <HandsFreeDialog v-if="asking && visible" :keyword="fleet.keyword" @start="startHandsFree" @close="asking = ''" />
+      <HandsFreeDialog
+        v-if="asking && visible"
+        :keyword="fleet.keyword"
+        :host="server ? hostOf(fleet.voice.address) : ''"
+        :desk="!coarse"
+        @start="startHandsFree"
+        @close="backToTerminal"
+      />
 
       <TabList
         v-if="listed"
