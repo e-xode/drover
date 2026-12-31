@@ -99,14 +99,15 @@ impl Emulator {
         self.midway
     }
 
-    pub fn resize(&mut self, size: Size) {
+    pub fn resize(&mut self, size: Size) -> bool {
         let (rows, cols) = (dimension(size.rows), dimension(size.cols));
         if self.parser.screen().size() == (rows, cols) {
-            return;
+            return false;
         }
         self.parser.screen_mut().clear_scrollback();
         self.parser.set_size(rows, cols);
         self.scanner.resize(size.rows);
+        true
     }
 
     pub fn synchronized(&self) -> bool {

@@ -17,10 +17,17 @@ All notable changes to Drover are documented here. The format follows
   still not seen: PowerShell keeps that folder to itself. A 32-bit program is not read.
 - To read that folder, the engine now reads, in the memory of a program of your account that runs
   in one of its tabs, the folder that program is in, and nothing else.
+- **A terminal no longer stays at the width of a phone once the phone has left.** A tab takes the
+  size of the device used last: when the phone leaves it, the tab takes back the size of the
+  computer, and typing on the computer takes it back while the phone is still there. A device that
+  only shows the tab takes nothing.
 
-Each Windows machine needs one click to update its engine, and the fix works once the engine
-that holds the tabs already open has ended: the first restart after the update still uses the old
-list. Not tried on a real Windows PC.
+Each machine needs one click to update its engine. Both fixes are done by the engine, and an
+engine already running keeps the old behaviour, for new tabs too, until its last tab is closed or
+the machine restarts. Until then, on a Linux machine reached over SSH, typing already brings the
+size of your terminal back; leaving the phone does not. The folder fix works from the second
+restart after the update: the first one still uses the old list. Not tried on a real phone and PC,
+nor on a real Windows PC.
 
 ## [0.28.0] - 2026-12-30
 

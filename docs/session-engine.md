@@ -203,6 +203,20 @@ above holds for the `.cmd`: PowerShell reads the file itself, and nothing read f
 command line. An alias, a function or a program the user put first is left in place, no execution
 policy is set or bypassed, and no file is written.
 
+### The size of a tab
+
+A tab has one size for every client attached to it, the one of the client used last. A client is
+used when it attaches, when it says its size, and when a person types in it
+(`keeper::typed_by_a_person`, so that what a terminal answers by itself takes nothing). The mirror
+keeps the size of each client in that order (`mirror.rs`). When a client leaves, the tab takes
+back the size of the one used last among those that remain; with none left, it keeps its size. A
+size the tab already has changes nothing.
+
+The application sends a size only when it changes. Before what a person types, the engine's own
+`attach` says the size of its terminal again (`platform/linux/client.rs`), so that typing also
+takes the size back from a daemon that keeps the last size it was given, left running by an
+update.
+
 ### The reply to a status query
 
 The reply (`status::QUERY_REPLY`) and its guards are described in

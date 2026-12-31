@@ -2217,7 +2217,7 @@ mod tests {
     #[tokio::test]
     async fn a_list_that_cannot_be_saved_does_not_stop_a_session_from_being_deleted() {
         use std::os::unix::fs::PermissionsExt;
-        const UNSAVING: &str = "#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.24.0 contract 1'; exit 0; }\nwhile read -r line; do printf '%s\\n' \"$line\" >> \"$0.asked\"; case \"$line\" in version) printf 'ok\\ndrover-engine 0.24.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n//|drv_a_bash_2|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; kill*) printf 'no list_not_saved\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
+        const UNSAVING: &str = "#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.29.0 contract 1'; exit 0; }\nwhile read -r line; do printf '%s\\n' \"$line\" >> \"$0.asked\"; case \"$line\" in version) printf 'ok\\ndrover-engine 0.29.0 contract 1\\n//end\\n';; list) printf 'ok\\n//|drv_a_bash_1|0|5|1|||||/srv\\n//|drv_a_bash_2|0|5|1|||||/srv\\n__drover_now|9\\n//end\\n';; kill*) printf 'no list_not_saved\\n//end\\n';; *) printf 'no protocol\\n//end\\n';; esac; done\n";
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("drover-engine");
         std::fs::write(&file, UNSAVING).unwrap();

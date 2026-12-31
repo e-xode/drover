@@ -455,6 +455,80 @@ fn a_flood_arrives_whole_and_a_program_reports_its_state() {
     wait_for("the tab to go", || engine.rows().is_empty().then_some(()));
 }
 
+const NARROW: Size = Size { cols: 60, rows: 25 };
+const TURNED: Size = Size { cols: 90, rows: 20 };
+const SIZE_REPORTER: &str =
+    "while (1) { \"size[$([Console]::WindowWidth)x$([Console]::WindowHeight)]\"; sleep -Milliseconds 300 }\r";
+
+fn last_size_told(seen: &str) -> Option<Size> {
+    seen.rmatch_indices("size[").find_map(|(at, marker)| {
+        let (told, _) = seen[at + marker.len()..].split_once(']')?;
+        let (cols, rows) = told.split_once('x')?;
+        Some(Size {
+            cols: cols.parse().ok()?,
+            rows: rows.parse().ok()?,
+        })
+    })
+}
+
+fn told_from_now_on(client: &mut Client, during: Duration) -> Option<Size> {
+    while client.output.try_recv().is_ok() {}
+    client.seen.clear();
+    client.comes("never written", during);
+    last_size_told(&client.text())
+}
+
+fn wait_for_the_size(client: &mut Client, size: Size) {
+    wait_for(&format!("the size {size:?}"), || {
+        (told_from_now_on(client, Duration::from_secs(2)) == Some(size)).then_some(())
+    });
+}
+
+#[test]
+fn a_tab_takes_the_size_of_the_client_last_used_and_gives_it_back_when_that_one_leaves() {
+    let engine = Engine::new();
+    engine.ok(&["new", TAB, "--directory", &engine.folder()]);
+    let mut wide = Client::answering(&engine, TAB, WIDE);
+    wide.send(SIZE_REPORTER);
+    wait_for_the_size(&mut wide, WIDE);
+
+    let mut narrow = Client::answering(&engine, TAB, NARROW);
+    wait_for_the_size(&mut narrow, NARROW);
+    wide.send(ATTRIBUTES_REPLY);
+    wide.send(POSITION_REPLY);
+    assert_eq!(
+        told_from_now_on(&mut narrow, Duration::from_secs(3)),
+        Some(NARROW)
+    );
+
+    wide.send("x");
+    wait_for_the_size(&mut narrow, WIDE);
+    narrow.resize(NARROW);
+    wait_for_the_size(&mut wide, NARROW);
+
+    drop(narrow);
+    wait_for_the_size(&mut wide, WIDE);
+
+    let mut turned = Client::answering(&engine, TAB, TURNED);
+    wait_for_the_size(&mut turned, TURNED);
+    drop(wide);
+    wait_for("the client that left to be forgotten", || {
+        (engine.row(TAB)[1] == "1").then_some(())
+    });
+    assert_eq!(
+        told_from_now_on(&mut turned, Duration::from_secs(3)),
+        Some(TURNED)
+    );
+    drop(turned);
+    wait_for("the last client to be forgotten", || {
+        (engine.row(TAB)[1] == "0").then_some(())
+    });
+    let mut back = Client::answering(&engine, TAB, TURNED);
+    wait_for_the_size(&mut back, TURNED);
+    engine.ok(&["kill", TAB]);
+    back.wait_for_the_end();
+}
+
 #[test]
 fn tabs_come_back_after_their_daemon_is_gone() {
     let engine = Engine::new();

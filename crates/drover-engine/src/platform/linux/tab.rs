@@ -383,24 +383,29 @@ impl Tab {
         Ok(())
     }
 
-    pub fn resize(&self, size: Size) -> Result<(), Failure> {
-        let master = self.master().ok_or(Failure::UnknownTab)?;
+    fn arrange<T>(&self, change: impl FnOnce(&mut Mirror) -> T) -> T {
+        let master = self.master();
         let mut mirror = locked(&self.mirror);
-        mirror.emulator.resize(size);
-        set_size(&*master, size)
+        let changed = change(&mut mirror);
+        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
+        if let (Some(master), Some(size)) = (master, mirror.fit()) {
+            if let Err(failure) = set_size(&*master, size) {
+                report(failure);
+            }
+        }
+        changed
     }
 
-    pub fn subscribe(&self, history: usize) -> Option<Arc<Outbox>> {
-        let mut mirror = locked(&self.mirror);
-        let outbox = mirror.subscribe(history)?;
-        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
-        Some(outbox)
+    pub fn latest(&self, outbox: &Outbox, size: Option<Size>) {
+        self.arrange(|mirror| mirror.latest(outbox, size));
+    }
+
+    pub fn subscribe(&self, history: usize, size: Size) -> Option<Arc<Outbox>> {
+        self.arrange(|mirror| mirror.subscribe(history, size))
     }
 
     pub fn unsubscribe(&self, outbox: &Arc<Outbox>) {
-        let mut mirror = locked(&self.mirror);
-        mirror.unsubscribe(outbox);
-        self.attached.store(mirror.clients.len(), Ordering::Relaxed);
+        self.arrange(|mirror| mirror.unsubscribe(outbox));
     }
 
     pub fn snapshot_for(&self, outbox: &Outbox) -> Vec<u8> {

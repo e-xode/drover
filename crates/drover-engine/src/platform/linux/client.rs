@@ -2,7 +2,7 @@ use crate::claude;
 use crate::conversation;
 use crate::daemon::READY;
 use crate::failure::{past_a_leaving_daemon, report, report_unless_closed, Failure};
-use crate::keeper::{self, Listed};
+use crate::keeper::{self, typed_by_a_person, Listed};
 use crate::kept::{self, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::outbox::locked;
 use crate::procfs::{agent_of, device_of, ours, place_of, processes, program_of};
@@ -360,12 +360,22 @@ impl Daemons {
     }
 }
 
+fn send_keys(terminal: &File, upstream: &mut impl Write, keys: &[u8]) -> io::Result<()> {
+    if typed_by_a_person(keys) {
+        match size_of(terminal) {
+            Ok(size) => write_frame(upstream, RESIZE_FRAME, &resize_payload(size))?,
+            Err(failure) => report(failure),
+        }
+    }
+    write_frame(upstream, INPUT_FRAME, keys)
+}
+
 fn forward_input(mut input: File, upstream: &Mutex<UnixStream>) {
     let mut buffer = vec![0u8; INPUT_SIZE];
     loop {
         let sent = match input.read(&mut buffer) {
             Ok(0) => break,
-            Ok(read) => write_frame(&mut *locked(upstream), INPUT_FRAME, &buffer[..read]),
+            Ok(read) => send_keys(&input, &mut *locked(upstream), &buffer[..read]),
             Err(error) => Err(error),
         };
         if let Err(error) = sent {

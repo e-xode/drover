@@ -248,11 +248,11 @@ refused the key or whose host key changed, and this computer, are left alone.
 the local application data on Windows), checks the file before it takes its place, and drives it
 as a child process. One conversation (`drover-engine ask`) stays open and answers the listing and
 every action; a terminal is a second process, `attach --frames`, whose input carries keys and
-sizes in frames. This needs the engine of 0.24.0 (`engine_cli::CONVERSING`, the one that keeps
-its tabs; conversations came with 0.10.0): an older file is listed as to update, and each listing
+sizes in frames. This needs the engine of 0.29.0 (`engine_cli::CONVERSING`, the one that gives a
+tab the size of the client last used; the tabs are kept since 0.24.0, conversations came with
+0.10.0): an older file is listed as to update, and each listing
 starts it once to ask its version. A Windows engine, on this computer or over SSH, is to update
-below 0.26.0 (`windows_cli::NEEDED`, the engine that keeps one list for an administrator
-account); 0.10.3 brought
+below 0.29.0 (`windows_cli::NEEDED`); 0.10.3 brought
 its console host (see The session engine on a machine). Since 0.10.2 a
 PowerShell tab runs a typed `claude` where its script would be refused: the shell is started with
 `-NoExit -Command` and the fixed text of `windows_text::session_aliases` when
@@ -721,8 +721,9 @@ What `TerminalPane` does for fluidity and for the processor:
   attaches with it: a tab is never attached at 80×24. Once attached, a hidden pane keeps its size
   and sends none, whatever the window does, so that a session in use on another device is not
   resized from behind. A pane that comes back on screen is fitted and its size is sent again,
-  changed or not, since the engine applies the last size it was given and another device may
-  have changed it meanwhile; for tmux an unchanged size changes nothing. While a pane stays on
+  changed or not, since a tab of the engine has the size of the client used last
+  ([The size of a tab](session-engine.md#the-size-of-a-tab)) and another device may have changed
+  it meanwhile; for tmux an unchanged size changes nothing. While a pane stays on
   screen, a size goes to the machine only when it differs from the last one sent, and a change of
   the frame is applied after a pause of 100 ms. The WebGL renderer rounds a cell to whole device pixels, so the
   grid is fitted after it attaches and again if its context is lost, never before.
