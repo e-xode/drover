@@ -1,10 +1,11 @@
 import { createSSRApp, effectScope, nextTick, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BaseDialog from '../../src/components/BaseDialog.vue'
 import ControlBar from '../../src/components/ControlBar.vue'
 import { i18n } from '../../src/i18n'
 import { paneCovered, useCover } from '../../src/shared/overlays'
+import { HOLD_MS } from '../../src/shared/press'
 import { offersSend } from '../../src/shared/promptControl'
 import { useAgentControls } from '../../src/shared/useAgentControls'
 import { useBarPresses } from '../../src/shared/useBarPresses'
@@ -206,5 +207,59 @@ describe('the shortcut of the mic', () => {
     presses.key()
     expect(acted).toEqual(['dictate'])
     scope.stop()
+  })
+})
+
+describe('the mic held for two seconds', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }))
+  afterEach(() => vi.useRealTimers())
+
+  function held(live) {
+    const acted = []
+    const scope = effectScope()
+    const presses = scope.run(() =>
+      useBarPresses({
+        live: () => ({ place: true, ...live }),
+        dictate: () => acted.push('dictate'),
+        stop: () => acted.push('stop'),
+        send: () => {},
+        sleep: () => acted.push('sleep'),
+        hold: () => acted.push('hold'),
+        abandon: () => acted.push('abandon')
+      })
+    )
+    const target = { disabled: false, getBoundingClientRect: () => ({ left: 0, right: 48, top: 0, bottom: 48 }) }
+    const fire = (type) => presses.mic[type]({ currentTarget: target, changedTouches: [{ identifier: 1, clientX: 24, clientY: 24 }], preventDefault: () => {} })
+    return { acted, presses, fire, scope }
+  }
+
+  it('opens hands-free under the finger, and the release starts nothing', () => {
+    const { acted, fire, scope } = held({ holds: true })
+    fire('touchstart')
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(acted).toEqual(['hold'])
+    fire('touchend')
+    expect(acted).toEqual(['hold'])
+    scope.stop()
+  })
+
+  it('stays a tap where there is nothing to hold: no hands-free, recording, awake or transcribing', () => {
+    const cases = [
+      [{}, 'dictate'],
+      [{ holds: true, recording: true }, 'stop'],
+      [{ holds: true, awake: true }, 'sleep'],
+      [{ holds: true, transcribing: true }, 'abandon']
+    ]
+    for (const [live, expected] of cases) {
+      const { acted, presses, fire, scope } = held(live)
+      expect(presses.holdable()).toBe(false)
+      vi.advanceTimersByTime(HOLD_MS)
+      fire('touchstart')
+      vi.advanceTimersByTime(HOLD_MS)
+      expect(acted).toEqual([])
+      fire('touchend')
+      expect(acted).toEqual([expected])
+      scope.stop()
+    }
   })
 })

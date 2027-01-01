@@ -648,9 +648,11 @@ nothing was heard: nothing is inserted. A key refused, missing or paused ends ha
 
 On a computer a shortcut does what the mic does, Ctrl+Shift+D unless changed in the settings,
 Keyboard (`drover.shortcuts`, in `src/shared/shortcuts.js`). `ControlBar.vue` takes it in capture on
-the window, so that it never reaches the terminal, and leaves it alone under a dialog. It needs Ctrl
-or Alt with a key, or F1 to F12; a shortcut already listed, Ctrl with a letter alone and AltGr are
-refused. Nothing is taken outside Drover's window.
+the window, so that it never reaches the terminal, and leaves it alone under a dialog. Where a hold
+opens hands-free, the shortcut acts when its key, or one of its modifiers, is released, and held for
+two seconds it opens hands-free while still down (`src/shared/shortcutHold.js`); elsewhere it acts
+at once. It needs Ctrl or Alt with a key, or F1 to F12; a shortcut already listed, Ctrl with a
+letter alone and AltGr are refused. Nothing is taken outside Drover's window.
 
 `src/panes/promptWatcher.js` tells whether the prompt of an agent is on screen, for the arrow. It
 knows the input box of two agents, from their screens: Claude Code, the lowest `❯` (`>` on Windows,
@@ -666,13 +668,15 @@ program (`tmux` always draws one, so its tabs are not told apart there); no tab 
 has drawn anything. A refused text is kept like one for a tab that waits, and only while one is kept
 is the screen read again, after each batch of output or drawing.
 
-`src/shared/press.js` makes the mic and the arrow act when the finger or the mouse button lifts
-over them, and cancels the touch events, so that the browser makes no click, long press or keyboard
-out of them; a click without either (keyboard, screen reader) acts as usual. What is under a finger does not change until
-it lifts. On a touch screen, while the keys are folded, the arrow and its empty place also take the
-touches just above the bar: a finger that lands there would otherwise reach the terminal, which opens
-the keyboard. A message of the pane with its button, or a selection, takes those touches back while it shows. A
-finger that moves further than a tap does on the arrow sends nothing.
+`src/shared/press.js` makes the mic and the arrow act when the finger or the mouse button lifts over
+them, except for a hold of two seconds on the mic, which acts while still pressed and leaves the
+release nothing to do. It cancels the touch events, so that the browser makes no click, long press
+or keyboard out of them; a click without either (keyboard, screen reader) acts as usual. What is
+under a finger does not change until it lifts, or until the hold acts. On a touch screen, while the
+keys are folded, the arrow and its empty place also take the touches just above the bar: a finger
+that lands there would otherwise reach the terminal, which opens the keyboard. A message of the pane
+with its button, or a selection, takes those touches back while it shows. A finger that moves
+further than a tap does on the arrow sends nothing.
 
 Once a dictated text is pasted into a tab of Claude Code or OpenCode, the arrow sends it with one
 Enter. It takes the mic's place at the right end and the mic stands beside it; while dictating, the
@@ -747,7 +751,7 @@ detail is logged.
 Hands-free (`src/shared/useHandsFree.js`) keeps one tab of Claude Code or OpenCode listening for a
 keyword, where `fleet.voice.keyword` says a detector is there. On a computer it also ends when the
 window is minimised (`watchMinimised` of the backend, listened to only while the mode is on). A hold
-of one second on the mic asks for a confirmation; one instance
+of two seconds on the mic, or on the dictation shortcut, asks for a confirmation; one instance
 across the panes owns the mode. The interface runs the loop: `keyword_start` asks
 `KeywordWatcher.kt` to watch for the keyword once (`src/backend/keyword.js`), with Vosk and its
 French model restricted to a small grammar (`KeywordJudge.kt`); the watcher releases the microphone,
