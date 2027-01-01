@@ -32,7 +32,7 @@ type.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
   last theme is also kept in the local storage of the application, to show it from start-up, and so
   are the dictation language (`drover.dictation`), the silence that ends a dictation and its longest
-  time (`drover.dictationLimits`), whether you already confirmed free listening (`drover.listening`)
+  time (`drover.dictationLimits`), where you confirmed free listening, the phone or your server's host (`drover.listening`)
   and the keyboard shortcut that dictates (`drover.shortcuts`).
 - The voice to text settings: who transcribes and the address of your server, in the file
   `voice.json` of the application data folder. The key of that server is kept in the system keychain
@@ -139,7 +139,7 @@ Code or OpenCode, or with your keyboard. A program that does not take pasted tex
 pager, a yes or no question in one key) acts on it as on typing.
 
 Free listening is turned on by holding the mic, or the dictation shortcut, for two seconds on a tab
-of Claude Code or OpenCode; the first time on a device, Drover asks you to confirm. While it is on
+of Claude Code or OpenCode; the first time, and again when your words would go somewhere else, Drover asks you to confirm. While it is on
 and that tab is on screen, the transcription you chose listens without a keyword, until you tap the
 mic. Everything said near the device can be heard: with « This phone », by the phone's speech
 service; with « My server », every sentence is sent to your server. After two seconds of silence
@@ -255,7 +255,7 @@ HTTPS à l'adresse que vous saisissez.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
   démarrage, de même que la langue de dictée (`drover.dictation`), le silence qui termine une dictée
-  et sa durée maximum (`drover.dictationLimits`), le fait d'avoir déjà confirmé l'écoute libre
+  et sa durée maximum (`drover.dictationLimits`), l'endroit où vous avez confirmé l'écoute libre, le téléphone ou l'hôte de votre serveur
   (`drover.listening`) et le raccourci clavier qui dicte (`drover.shortcuts`).
 - Les réglages de la dictée vocale : qui transcrit et l'adresse de votre serveur, dans le fichier
   `voice.json` du dossier de données de l'application. La clé de ce serveur est gardée dans le
@@ -375,8 +375,7 @@ Code ou d'OpenCode, ou avec votre clavier. Un programme qui ne reçoit pas un te
 bloc (un pageur, une question à une touche) agit dessus comme sur une frappe.
 
 L'écoute libre s'active en maintenant le micro, ou le raccourci de dictée, pendant deux secondes sur
-un onglet de Claude Code ou d'OpenCode ; la première fois sur un appareil, Drover demande une
-confirmation. Tant qu'elle est active et que cet onglet est à l'écran, la transcription que vous
+un onglet de Claude Code ou d'OpenCode ; la première fois, puis dès que vos paroles iraient ailleurs, Drover demande une confirmation. Tant qu'elle est active et que cet onglet est à l'écran, la transcription que vous
 avez choisie écoute sans mot-clé, jusqu'à ce que vous touchiez le micro. Tout ce qui est dit près de
 l'appareil peut être entendu : avec « Ce téléphone », par le service vocal du téléphone ; avec « Mon
 serveur », chaque phrase est envoyée à votre serveur. Après deux secondes de silence, Drover envoie

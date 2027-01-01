@@ -1,6 +1,6 @@
 import { effectScope, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forgetFormerListening, readListeningAsked, writeListeningAsked } from '../../src/shared/listeningAsked'
+import { forgetFormerListening, listeningDestination, readListeningAsked, writeListeningAsked } from '../../src/shared/listeningAsked'
 import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
 import { useDictation } from '../../src/shared/useDictation'
 import { REDRAW_WAIT_MS, SEND_WAIT_MS, useFreeListening } from '../../src/shared/useFreeListening'
@@ -636,11 +636,15 @@ describe('what is kept of the first confirmation', () => {
     removeItem: (key) => delete kept[key]
   })
 
-  it('asks once on a device', () => {
+  it('asks once for a destination, and again when the words would go elsewhere', () => {
     const storage = store()
-    expect(readListeningAsked(storage)).toBe(false)
-    writeListeningAsked(storage)
-    expect([readListeningAsked(storage), storage.kept]).toEqual([true, { 'drover.listening': '1' }])
+    const phone = listeningDestination('')
+    const server = listeningDestination('voice.example.test')
+    expect(readListeningAsked(phone, storage)).toBe(false)
+    writeListeningAsked(phone, storage)
+    expect([readListeningAsked(phone, storage), readListeningAsked(server, storage)]).toEqual([true, false])
+    writeListeningAsked(server, storage)
+    expect([readListeningAsked(server, storage), readListeningAsked(listeningDestination('other.example.test'), storage)]).toEqual([true, false])
   })
 
   it('forgets the keyword kept by an earlier version', () => {

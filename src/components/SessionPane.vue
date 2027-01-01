@@ -11,7 +11,7 @@ import { rowOpen, toggleRow } from '../shared/keyRow'
 import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
-import { readListeningAsked, writeListeningAsked } from '../shared/listeningAsked'
+import { listeningDestination, readListeningAsked, writeListeningAsked } from '../shared/listeningAsked'
 import { paneCovered, useCover } from '../shared/overlays'
 import { tabLabel } from '../shared/names'
 import { createHoldRead } from '../shared/holdRead'
@@ -309,15 +309,17 @@ async function backToTerminal() {
   activePane.value?.focus?.()
 }
 
+const spokenTo = () => (server.value ? hostOf(fleet.voice.address) : '')
+
 function listenOn(tmuxName) {
-  writeListeningAsked()
+  writeListeningAsked(listeningDestination(spokenTo()))
   cues.wake()
   free.start(tmuxName)
   backToTerminal()
 }
 
 function holdMic() {
-  if (readListeningAsked()) {
+  if (readListeningAsked(listeningDestination(spokenTo()))) {
     listenOn(props.activeTab)
   } else {
     asking.value = props.activeTab
@@ -532,7 +534,7 @@ async function stop(tab) {
 
       <FreeListeningDialog
         v-if="asking && visible"
-        :host="server ? hostOf(fleet.voice.address) : ''"
+        :host="spokenTo()"
         :desk="!coarse"
         @start="listenOn(asking)"
         @close="backToTerminal"
