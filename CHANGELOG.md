@@ -15,6 +15,10 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
+- **Hands-free opens after a two-second hold, without letting go**: the window appears while your
+  finger or the mouse button is still down, instead of at the release after one second. Holding the
+  dictation shortcut for two seconds does the same; a short press of the shortcut dictates, now from
+  the moment you release the keys.
 - **Settings, Voice to text**: the note that says where your voice goes now sits right under the
   address of your server, or under « This phone », instead of at the bottom of the page.
 

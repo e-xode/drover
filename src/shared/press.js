@@ -3,51 +3,58 @@ function over(element, { clientX, clientY }) {
   return clientX >= left && clientX <= right && clientY >= top && clientY <= bottom
 }
 
-export const HOLD_MS = 1000
+export const HOLD_MS = 2000
 export const SLOP_PX = 8
 
 const MOUSE = 'mouse'
 const MAIN_BUTTON = 0
 
-export function createPress({ act, held = () => {}, released = () => {}, hold = null, ripe = () => {}, view = () => window, slop = Infinity }) {
+const pointOf = ({ clientX, clientY }) => ({ clientX, clientY })
+
+export function createPress({ act, held = () => {}, released = () => {}, hold = null, holdable = () => true, view = () => window, slop = Infinity }) {
   let finger = null
   let from = null
+  let last = null
   let unhook = null
   let timer = null
-  let matured = false
+  let spent = false
   let dead = false
 
   const lifted = (event) => Array.from(event.changedTouches).find((touch) => touch.identifier === finger)
 
   function end() {
     clearTimeout(timer)
-    matured = false
-    ripe(false)
     finger = null
     unhook?.()
     unhook = null
+    if (!spent) {
+      released()
+    }
+    spent = false
+  }
+
+  function ripen(target) {
+    if (dead || target.disabled || !over(target, last) || !holdable()) {
+      return
+    }
+    spent = true
+    hold()
     released()
   }
 
-  function begin(source, target) {
+  function begin(source, target, point) {
     finger = source
     dead = Boolean(target.disabled)
+    last = pointOf(point)
     held()
     if (hold) {
-      timer = setTimeout(() => {
-        matured = true
-        ripe(true)
-      }, HOLD_MS)
+      timer = setTimeout(() => ripen(target), HOLD_MS)
     }
   }
 
   function lift(target, point) {
-    if (!dead && !target.disabled && over(target, point)) {
-      if (matured) {
-        hold()
-      } else {
-        act()
-      }
+    if (!spent && !dead && !target.disabled && over(target, point)) {
+      act()
     }
     end()
   }
@@ -58,12 +65,16 @@ export function createPress({ act, held = () => {}, released = () => {}, hold = 
       if (finger === null) {
         const [touch] = event.changedTouches
         from = { x: touch.clientX, y: touch.clientY }
-        begin(touch.identifier, event.currentTarget)
+        begin(touch.identifier, event.currentTarget, touch)
       }
     },
     touchmove(event) {
       const touch = lifted(event)
-      if (touch && Math.hypot(touch.clientX - from.x, touch.clientY - from.y) > slop) {
+      if (!touch) {
+        return
+      }
+      last = pointOf(touch)
+      if (Math.hypot(touch.clientX - from.x, touch.clientY - from.y) > slop) {
         end()
       }
     },
@@ -93,9 +104,16 @@ export function createPress({ act, held = () => {}, released = () => {}, hold = 
           lift(target, release)
         }
       }
+      const move = (moved) => (last = pointOf(moved))
       screen.addEventListener('mouseup', up)
-      unhook = () => screen.removeEventListener('mouseup', up)
-      begin(MOUSE, target)
+      if (hold) {
+        screen.addEventListener('mousemove', move)
+      }
+      unhook = () => {
+        screen.removeEventListener('mouseup', up)
+        screen.removeEventListener('mousemove', move)
+      }
+      begin(MOUSE, target, event)
     },
     click(event) {
       if (!event?.detail) {

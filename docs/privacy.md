@@ -128,7 +128,7 @@ program there acts on it when you confirm, with the arrow that appears under the
 Code or OpenCode, or with your keyboard. A program that does not take pasted text as one block (a
 pager, a yes or no question in one key) acts on it as on typing.
 
-Hands-free is turned on by holding the mic on a tab of Claude Code or OpenCode and confirming. While
+Hands-free is turned on by holding the mic, or the dictation shortcut, for two seconds on a tab of Claude Code or OpenCode and confirming. While
 it is on and that tab is on screen, Drover reads the microphone itself to recognise your keyword,
 with a detector that runs on your device (Vosk and its French model, carried by the application).
 That sound stays in memory, and is neither kept nor sent. After the keyword, the transcription you
@@ -351,7 +351,7 @@ lui-même : le programme agit quand vous validez, avec la flèche affichée sous
 Code ou d'OpenCode, ou avec votre clavier. Un programme qui ne reçoit pas un texte collé d'un seul
 bloc (un pageur, une question à une touche) agit dessus comme sur une frappe.
 
-Le mode mains libres s'active par un appui long sur le micro d'un onglet de Claude Code ou
+Le mode mains libres s'active en maintenant le micro, ou le raccourci de dictée, pendant deux secondes sur un onglet de Claude Code ou
 d'OpenCode, puis une confirmation. Tant qu'il est actif et que cet onglet est à l'écran, Drover lit
 lui-même le micro pour reconnaître votre mot-clé, avec un détecteur qui fonctionne sur votre
 appareil (Vosk et son modèle français, embarqués dans l'application). Ce son reste en mémoire, il

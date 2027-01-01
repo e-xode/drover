@@ -93,26 +93,42 @@ describe('a finger held on the mic', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  function holding() {
-    const target = button()
+  function holding({ target = button(), holdable, slop } = {}) {
     const act = vi.fn()
     const hold = vi.fn()
-    const ripe = vi.fn()
-    const press = createPress({ act, hold, ripe })
-    const fire = (type, { x = 324 } = {}) => press[type]({ currentTarget: target, changedTouches: [{ identifier: 1, clientX: x, clientY: 124 }], preventDefault: () => {} })
-    return { act, hold, ripe, fire }
+    const held = vi.fn()
+    const released = vi.fn()
+    const press = createPress({ act, hold, held, released, holdable, slop })
+    const fire = (type, { x = 324, y = 124 } = {}) => press[type]({ currentTarget: target, changedTouches: [{ identifier: 1, clientX: x, clientY: y }], preventDefault: () => {} })
+    return { act, hold, held, released, fire, target }
   }
 
-  it('turns into a hold after a second, and acts when it lifts', () => {
-    const { act, hold, ripe, fire } = holding()
+  it('holds after two seconds, while still pressed', () => {
+    const { act, hold, released, fire } = holding()
+    fire('touchstart')
+    vi.advanceTimersByTime(HOLD_MS - 1)
+    expect(hold).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(HOLD_MS).toBe(2000)
+    expect(hold).toHaveBeenCalledOnce()
+    expect(released).toHaveBeenCalledOnce()
+    expect(hold.mock.invocationCallOrder[0]).toBeLessThan(released.mock.invocationCallOrder[0])
+    fire('touchend')
+    expect(act).not.toHaveBeenCalled()
+    expect(hold).toHaveBeenCalledOnce()
+    expect(released).toHaveBeenCalledOnce()
+  })
+
+  it('stays silent when the touch is cancelled after it held', () => {
+    const { act, released, fire } = holding()
     fire('touchstart')
     vi.advanceTimersByTime(HOLD_MS)
-    expect(ripe).toHaveBeenLastCalledWith(true)
-    expect(hold).not.toHaveBeenCalled()
+    fire('touchcancel')
+    expect(released).toHaveBeenCalledOnce()
+    fire('touchstart')
     fire('touchend')
-    expect(hold).toHaveBeenCalledOnce()
-    expect(act).not.toHaveBeenCalled()
-    expect(ripe).toHaveBeenLastCalledWith(false)
+    expect(act).toHaveBeenCalledOnce()
+    expect(released).toHaveBeenCalledTimes(2)
   })
 
   it('stays a tap when it lifts sooner', () => {
@@ -125,23 +141,53 @@ describe('a finger held on the mic', () => {
     expect(hold).not.toHaveBeenCalled()
   })
 
-  it('does nothing when it slides off, however long it was held', () => {
+  it('does nothing once it has slid off, however long it is held', () => {
     const { act, hold, fire } = holding()
     fire('touchstart')
+    fire('touchmove', { x: 200 })
     vi.advanceTimersByTime(HOLD_MS)
     fire('touchend', { x: 200 })
     expect(act).not.toHaveBeenCalled()
     expect(hold).not.toHaveBeenCalled()
   })
+
+  it('does not hold once a move has cancelled the press', () => {
+    const { hold, fire } = holding({ slop: SLOP_PX })
+    fire('touchstart')
+    fire('touchmove', { y: 124 + SLOP_PX + 1 })
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(hold).not.toHaveBeenCalled()
+  })
+
+  it('does not hold on an inactive button', () => {
+    const { act, hold, fire, target } = holding()
+    fire('touchstart')
+    target.disabled = true
+    vi.advanceTimersByTime(HOLD_MS)
+    fire('touchend')
+    expect(act).not.toHaveBeenCalled()
+    expect(hold).not.toHaveBeenCalled()
+  })
+
+  it('leaves the release a tap where there is nothing to hold', () => {
+    const { act, hold, fire } = holding({ holdable: () => false })
+    fire('touchstart')
+    vi.advanceTimersByTime(HOLD_MS)
+    fire('touchend')
+    expect(act).toHaveBeenCalledOnce()
+    expect(hold).not.toHaveBeenCalled()
+  })
 })
 
 function screen() {
-  const listeners = new Set()
+  const listeners = new Map()
+  const fire = (name, { x = 324, y = 124, button = 0 } = {}) => listeners.get(name)?.({ clientX: x, clientY: y, button })
   return {
     listeners,
-    addEventListener: (name, listener) => listeners.add(listener),
-    removeEventListener: (name, listener) => listeners.delete(listener),
-    release: ({ x = 324, y = 124, button = 0 } = {}) => [...listeners].forEach((listener) => listener({ clientX: x, clientY: y, button }))
+    addEventListener: (name, listener) => listeners.set(name, listener),
+    removeEventListener: (name, listener) => listeners.get(name) === listener && listeners.delete(name),
+    move: (point) => fire('mousemove', point),
+    release: (point) => fire('mouseup', point)
   }
 }
 
@@ -155,7 +201,7 @@ describe('a mouse on the mic', () => {
     const act = vi.fn()
     const hold = vi.fn()
     const press = createPress({ act, hold, view: () => view })
-    const down = (pressed = 0) => press.mousedown({ currentTarget: target, button: pressed })
+    const down = (pressed = 0) => press.mousedown({ currentTarget: target, button: pressed, clientX: 324, clientY: 124 })
     const up = (point) => {
       view.release(point)
       press.click({ detail: 1 })
@@ -170,12 +216,22 @@ describe('a mouse on the mic', () => {
     expect([act.mock.calls.length, hold.mock.calls.length, view.listeners.size]).toEqual([1, 0, 0])
   })
 
-  it('holds after a second', () => {
-    const { act, hold, down, up } = pointed()
+  it('holds after two seconds without a release, which then does nothing', () => {
+    const { act, hold, view, down, up } = pointed()
     down()
     vi.advanceTimersByTime(HOLD_MS)
+    expect(hold).toHaveBeenCalledOnce()
     up()
-    expect([act.mock.calls.length, hold.mock.calls.length]).toEqual([0, 1])
+    expect([act.mock.calls.length, hold.mock.calls.length, view.listeners.size]).toEqual([0, 1, 0])
+  })
+
+  it('does not hold once the pointer has left the button', () => {
+    const { act, hold, view, down, up } = pointed()
+    down()
+    view.move({ x: 200 })
+    vi.advanceTimersByTime(HOLD_MS)
+    up({ x: 200 })
+    expect([act.mock.calls.length, hold.mock.calls.length]).toEqual([0, 0])
   })
 
   it('does nothing when it lets go outside, with another button, or on an inactive button', () => {
@@ -194,8 +250,15 @@ describe('a mouse on the mic', () => {
     const { act, view, down, up } = pointed()
     down()
     down()
-    expect(view.listeners.size).toBe(1)
+    expect([...view.listeners.keys()]).toEqual(['mouseup', 'mousemove'])
     up()
     expect(act).toHaveBeenCalledOnce()
+  })
+
+  it('follows no move where there is nothing to hold, as on the arrow', () => {
+    const view = screen()
+    const press = createPress({ act: () => {}, view: () => view })
+    press.mousedown({ currentTarget: button(), button: 0, clientX: 324, clientY: 124 })
+    expect([...view.listeners.keys()]).toEqual(['mouseup'])
   })
 })
