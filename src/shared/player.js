@@ -35,6 +35,28 @@ export function createPlayer(open = () => new AudioContext()) {
     })
   }
 
+  function unlessStopped(coming) {
+    return new Promise((resolve, reject) => {
+      finish = () => resolve(null)
+      coming.then(resolve, reject)
+    })
+  }
+
+  function decodedAhead(more) {
+    const coming = more().then((bytes) => (bytes ? context.decodeAudioData(bytes) : null))
+    coming.catch((err) => console.error(err))
+    return coming
+  }
+
+  async function inTurn(first, more, asked) {
+    let buffer = first
+    while (buffer && asked === turn) {
+      const coming = decodedAhead(more)
+      await sound(buffer)
+      buffer = asked === turn ? await unlessStopped(coming) : null
+    }
+  }
+
   async function rest() {
     try {
       await context?.suspend()
@@ -63,7 +85,7 @@ export function createPlayer(open = () => new AudioContext()) {
     }
   }
 
-  async function play(bytes) {
+  async function play(bytes, more = async () => null) {
     stop()
     plays += 1
     const mine = plays
@@ -73,8 +95,11 @@ export function createPlayer(open = () => new AudioContext()) {
       await within(context.resume(), RESUME_MS)
       const buffer = await context.decodeAudioData(bytes)
       if (asked === turn) {
-        await sound(buffer)
-        await drain()
+        try {
+          await inTurn(buffer, more, asked)
+        } finally {
+          await drain()
+        }
       }
     } finally {
       if (mine === plays) {

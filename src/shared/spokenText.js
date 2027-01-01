@@ -13,6 +13,9 @@ const ADDRESS = /https?:\/\/[^\s<>()[\]`"']+[^\s<>()[\]`"'.,;:!?]/g
 const PATH = /(?<![\w.~/\\-])(?:~|\.{1,2})?[\\/]?(?:[\w.@+-]+[\\/])+[\w.@+-]*/g
 const HELD = '\u0001'
 const SAYABLE = /[\p{L}\p{N}]/u
+const SENTENCE_BREAK = /(?<=[.!?…]["'»”)\]]*) /
+const PIECE_TARGETS = [40, 80, 160, 320]
+const LONGEST_FIRST_PIECE = 160
 
 function closingFence(mark) {
   return new RegExp(`^\\s*${mark[0]}{${mark.length},}\\s*$`)
@@ -123,4 +126,33 @@ export function spokenText(reply, phrases) {
     .filter(Boolean)
     .join(' ')
   return SAYABLE.test(said) ? shortened(said, phrases.rest) : ''
+}
+
+function cutWhenLong(sentence) {
+  if (sentence.length <= LONGEST_FIRST_PIECE) {
+    return [sentence]
+  }
+  const head = sentence.slice(0, LONGEST_FIRST_PIECE + 1)
+  const comma = head.lastIndexOf(', ') + 1
+  const cut = comma > PIECE_TARGETS[0] ? comma : head.lastIndexOf(' ')
+  return cut > 0 ? [sentence.slice(0, cut), sentence.slice(cut + 1)] : [sentence]
+}
+
+function nearerTarget(piece, sentence, count) {
+  const target = PIECE_TARGETS[Math.min(count, PIECE_TARGETS.length) - 1]
+  return piece.length + 1 + sentence.length - target < target - piece.length
+}
+
+export function piecesOf(text) {
+  const [first, ...others] = text.split(SENTENCE_BREAK)
+  const pieces = []
+  for (const sentence of [...cutWhenLong(first), ...others]) {
+    const piece = pieces.at(-1)
+    if (piece && nearerTarget(piece, sentence, pieces.length)) {
+      pieces[pieces.length - 1] = `${piece} ${sentence}`
+    } else {
+      pieces.push(sentence)
+    }
+  }
+  return pieces
 }
