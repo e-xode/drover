@@ -366,7 +366,7 @@ function offlineLabel(machine) {
       <span class="sidebar__imprint" data-drag-slot aria-hidden="true"></span>
       <template v-if="fleet.machines.length === 0">
         <p class="sidebar__empty muted">{{ t('machines.empty') }}</p>
-        <button class="button button--link sidebar__demo" type="button" @click="emit('try-demo')">{{ t('demo.try') }}</button>
+        <button v-if="!demo" class="button button--link sidebar__demo" type="button" @click="emit('try-demo')">{{ t('demo.try') }}</button>
       </template>
 
       <section
@@ -399,7 +399,7 @@ function offlineLabel(machine) {
             <AppIcon name="retry" />
           </button>
           <button v-else class="button button--ghost button--icon" type="button" :data-tip="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
-          <button v-if="!demo && !isCollapsed(machine.id)" class="button button--ghost button--icon machine__edit" type="button" :data-tip="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
+          <button v-if="!isCollapsed(machine.id)" class="button button--ghost button--icon machine__edit" type="button" :data-tip="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
           <button
             class="button button--ghost button--icon machine__toggle"
             type="button"
@@ -538,7 +538,7 @@ function offlineLabel(machine) {
     <SessionNotice @click="guardRepeatedClick" @opened="emit('navigate')" />
 
     <footer class="sidebar__footer">
-      <button v-if="!demo" class="button sidebar__add" type="button" @click="emit('add-machine')">
+      <button class="button sidebar__add" type="button" @click="emit('add-machine')">
         <AppIcon class="sidebar__add-mark" name="plus" />
         {{ t('machines.add') }}
       </button>

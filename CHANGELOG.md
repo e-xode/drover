@@ -28,6 +28,9 @@ All notable changes to Drover are documented here. The format follows
 - **A short beep when a dictation starts recording**.
 - **The application logo in « About »**.
 - **Tooltips in the colours of the theme**.
+- **The demonstration shows the views of the application**: five invented machines with their
+  sessions and states, a permission to answer, adding and editing a machine, every settings page
+  and full screen, all simulated. Not tried on a phone or in a built application.
 
 ### Changed
 
@@ -40,6 +43,12 @@ All notable changes to Drover are documented here. The format follows
   you, softer than before.
 - **Settings, Voice**: the note that says where your voice goes now sits right under the
   address of your server, or under « This phone », instead of at the bottom of the page.
+
+### Fixed
+
+- **The demonstration no longer records towards your server**: on an Android phone set to « My
+  server », its microphone sent the sound to that server. It now opens only where your setting and
+  the demonstration's are both « This phone ».
 
 ### Removed
 

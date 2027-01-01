@@ -169,9 +169,10 @@ send the text to its publisher, under its own rules. With « My server », the t
 to the address you typed, with your key, and the sound comes back. The microphone is closed while
 the voice speaks.
 
-In the demonstration, on Android, the microphone and the transcription work as you set them, but the
-text stays in Drover and reaches no machine. A computer has no microphone there. « Paste » there
-reads the clipboard the same way, into the demonstration only.
+In the demonstration, the microphone opens only on Android, when your setting and the one chosen in
+the demonstration are both « This phone »; otherwise dictation there is simulated and no sound is
+recorded. The text stays in Drover and reaches no machine. « Paste » there reads the clipboard the
+same way, into the demonstration only.
 
 The programs you run on your machines, a coding agent for instance, follow the rules of their own
 publishers.

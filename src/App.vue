@@ -59,11 +59,11 @@ const {
   fullscreen,
   toggle: toggleFullscreen,
   onKeyDown
-} = useFullscreen({ apply: backend.windowFullscreen, userAgent: navigator.userAgent, enabled: !demo })
+} = useFullscreen({ apply: backend.windowFullscreen, userAgent: navigator.userAgent })
 
 const narrow = useNarrow()
 useCover(() => narrow.value && (menuOpen.value || !current.value))
-useBackLayer(() => Boolean(demo), () => quitDemo(backend), SCREEN_LAYER)
+useBackLayer(() => Boolean(demo), leaveDemonstration, SCREEN_LAYER)
 useBackLayer(
   () => narrow.value && Boolean(current.value) && !menuOpen.value && !editingColours.value,
   () => (menuOpen.value = true),
@@ -75,6 +75,13 @@ useNoticeTimer(() => fleet.notices, actions.closeNotice)
 
 function keepsHidden(machineId) {
   return fleet.status[machineId]?.state !== 'error' && (fleet.key.state === 'ready' || fleet.keySkipped)
+}
+
+async function leaveDemonstration() {
+  if (fullscreen.value) {
+    await toggleFullscreen()
+  }
+  await quitDemo(backend)
 }
 
 async function tryDemo() {
@@ -152,7 +159,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <DemoBanner v-if="demo" @leave="quitDemo(backend)" />
+  <DemoBanner v-if="demo" @leave="leaveDemonstration" />
   <p v-if="!fleet.ready" class="app__loading muted">{{ t('app.loading') }}</p>
   <GateCard v-else-if="fleet.startupError && !keychainSilent" :title="fleet.keyError ? t('key.dialogTitle') : ''">
     <div class="app__failure" role="alert">

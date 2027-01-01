@@ -633,7 +633,7 @@
     "sentTitle": "What is sent, and to whom",
     "sent": "To the machines you added, over an encrypted SSH connection: your user name, the public key and a signature, never the private key; what you type or paste into a terminal; the images you paste, copied to ~/.cache/drover/images on the machine; the commands that manage your sessions; and Drover's session engine, when you ask for it to be installed. On the machine, the engine keeps a list of your open tabs (name, order, title, folder, agent and the identifier of its conversation) to reopen them after a restart; the list stays there, readable by your account only, and holds no terminal content. For a machine given by name, the device asks its usual DNS service for the address. Before a machine is saved, Drover contacts the address you typed to read its host key, then logs in there with your user name and the key of the device, to check that the machine accepts it. The links of the « About » page of the settings open the system browser at a fixed address, on github.com or www.e-xode.net, only when you click: Drover itself sends nothing there, and the site then receives what any site receives from your browser. A web link written in a terminal opens in that browser too, only when you Ctrl+click it or tap it; when its address is not written that way on screen, Drover shows it to you first. On a touch screen, Drover reads the clipboard only when you tap « Paste »; its text goes to that terminal.",
     "sharingTitle": "Sharing",
-    "sharing": "E-XODE sells, rents and shares no data: it receives none. The programs you run on your machines, a coding agent for instance, follow the rules of their own publishers. The store that delivered the application and the system of the device may process data about its installation and operation under their own rules. Voice to text is off on a computer until you choose it. With « This phone », on Android, when you tap the microphone, Drover asks the phone's speech service to listen, until you tap the red square, leave Drover or stay silent, and for the longest time you chose, ten minutes at most. In free listening, described below, it listens again after each sentence, until you stop it. That service may send the audio to its publisher under its own rules. From Android 14, when Drover's language and the dictation language are both automatic, the speech service also receives the phone's preferred languages plus French and English, to tell which one is spoken. Drover receives the text only: it neither receives nor keeps the audio. With « My server », on a computer or a phone, Drover reads the microphone itself, after you tap it or press the dictation shortcut, and until you stop, you stay silent or the longest time you chose, ten minutes at most, has passed; in free listening, for as long as it is on. The sound is kept in memory, never written to disk, and sent over HTTPS to the address you typed, with your key and, when you chose French or English, that language; the text comes back. A recording where no speech is heard is not sent, and « Test » sends one second of silence. Who runs that server, and what it keeps, is between you and them. Either way, Drover puts the text into the terminal of the tab where you dictated. For a dictation, it does so without pressing Enter by itself: Enter is sent when you confirm, with the arrow under the terminal of Claude Code or OpenCode or with your keyboard. Free listening is turned on by holding the mic, or the dictation shortcut, for two seconds on a tab of Claude Code or OpenCode; the first time, and again when your words would go somewhere else, Drover asks you to confirm. While it is on and that tab is on screen, the transcription you chose listens without a keyword, until you tap the mic. Everything said near the device can be heard: with « This phone », by the phone's speech service; with « My server », every sentence is sent to your server. After two seconds of silence Drover sends the words to the agent of that tab and presses Enter by itself, unless you end with « annule ». The microphone is closed while the agent is known to wait for an answer, and while another tab or a dialog is in front. Drover sends nothing while the agent is known to wait (an agent that reports no state is not), when its state cannot be read or when its input is in shell mode, nor words that start with « ! » or « / ». A sentence not sent yet when the agent starts to wait is dropped; other words Drover cannot send stay on the tab, in memory, until you send or discard them. Those words, the dropped sentences and those you end with « annule » are also among the texts of the last 24 hours that the device keeps. Drover does not recognise your voice: anyone near the device can send words to that agent, and nobody reviews them before they are sent. With « My server », whatever text the server returns is typed and sent. A server that is compromised, or a voice near the device, can therefore give the agent orders, with the rights that agent has on the machine. Free listening stops when Drover is hidden, which locking a phone does, or, on a computer, when the window is minimised. Locking the session of a computer may not stop it: tap the mic before you leave. It has no time limit, and silence does not end it. On a computer, switching to another window does not stop it: the microphone keeps listening. Spoken replies are off until you choose a voice. During free listening, when Claude finishes in the tab on screen, the engine on that machine gives its last reply to Drover, which speaks it without its code blocks and tables, up to 700 characters. The engine and Drover keep that text in memory only. With « This phone » or « This computer », the voice of your system speaks; on Android that service may send the text to its publisher, under its own rules. With « My server », the text is sent over HTTPS to the address you typed, with your key, and the sound comes back. The microphone is closed while the voice speaks. In the demonstration, on Android, the microphone and the transcription work as you set them, but the text stays in Drover and reaches no machine.",
+    "sharing": "E-XODE sells, rents and shares no data: it receives none. The programs you run on your machines, a coding agent for instance, follow the rules of their own publishers. The store that delivered the application and the system of the device may process data about its installation and operation under their own rules. Voice to text is off on a computer until you choose it. With « This phone », on Android, when you tap the microphone, Drover asks the phone's speech service to listen, until you tap the red square, leave Drover or stay silent, and for the longest time you chose, ten minutes at most. In free listening, described below, it listens again after each sentence, until you stop it. That service may send the audio to its publisher under its own rules. From Android 14, when Drover's language and the dictation language are both automatic, the speech service also receives the phone's preferred languages plus French and English, to tell which one is spoken. Drover receives the text only: it neither receives nor keeps the audio. With « My server », on a computer or a phone, Drover reads the microphone itself, after you tap it or press the dictation shortcut, and until you stop, you stay silent or the longest time you chose, ten minutes at most, has passed; in free listening, for as long as it is on. The sound is kept in memory, never written to disk, and sent over HTTPS to the address you typed, with your key and, when you chose French or English, that language; the text comes back. A recording where no speech is heard is not sent, and « Test » sends one second of silence. Who runs that server, and what it keeps, is between you and them. Either way, Drover puts the text into the terminal of the tab where you dictated. For a dictation, it does so without pressing Enter by itself: Enter is sent when you confirm, with the arrow under the terminal of Claude Code or OpenCode or with your keyboard. Free listening is turned on by holding the mic, or the dictation shortcut, for two seconds on a tab of Claude Code or OpenCode; the first time, and again when your words would go somewhere else, Drover asks you to confirm. While it is on and that tab is on screen, the transcription you chose listens without a keyword, until you tap the mic. Everything said near the device can be heard: with « This phone », by the phone's speech service; with « My server », every sentence is sent to your server. After two seconds of silence Drover sends the words to the agent of that tab and presses Enter by itself, unless you end with « annule ». The microphone is closed while the agent is known to wait for an answer, and while another tab or a dialog is in front. Drover sends nothing while the agent is known to wait (an agent that reports no state is not), when its state cannot be read or when its input is in shell mode, nor words that start with « ! » or « / ». A sentence not sent yet when the agent starts to wait is dropped; other words Drover cannot send stay on the tab, in memory, until you send or discard them. Those words, the dropped sentences and those you end with « annule » are also among the texts of the last 24 hours that the device keeps. Drover does not recognise your voice: anyone near the device can send words to that agent, and nobody reviews them before they are sent. With « My server », whatever text the server returns is typed and sent. A server that is compromised, or a voice near the device, can therefore give the agent orders, with the rights that agent has on the machine. Free listening stops when Drover is hidden, which locking a phone does, or, on a computer, when the window is minimised. Locking the session of a computer may not stop it: tap the mic before you leave. It has no time limit, and silence does not end it. On a computer, switching to another window does not stop it: the microphone keeps listening. Spoken replies are off until you choose a voice. During free listening, when Claude finishes in the tab on screen, the engine on that machine gives its last reply to Drover, which speaks it without its code blocks and tables, up to 700 characters. The engine and Drover keep that text in memory only. With « This phone » or « This computer », the voice of your system speaks; on Android that service may send the text to its publisher, under its own rules. With « My server », the text is sent over HTTPS to the address you typed, with your key, and the sound comes back. The microphone is closed while the voice speaks. In the demonstration, the microphone opens only on Android, when your setting and the one chosen in the demonstration are both « This phone »; otherwise dictation there is simulated and no sound is recorded. The text stays in Drover and reaches no machine.",
     "permissionsTitle": "Permissions",
     "permissions": "On Android, Drover asks for Internet access, to reach your machines, and for the use of the fingerprint reader, to ask you to open its keys: it sees neither your fingerprint nor your code. It asks for no storage access: a key file you choose in the phone's file picker is read once, and nothing else is. It asks for the microphone the first time you tap the mic, for dictation and free listening only. You can refuse: with « This phone », dictation then uses the phone's own speech window; with « My server » there is no dictation; free listening does not start.",
     "deletionTitle": "Deletion",
@@ -723,31 +723,84 @@
     "banner": "Demonstration: invented machines",
     "leave": "Leave",
     "noLink": "The demonstration opens no web page.",
-    "footer": "{name} · demonstration",
     "machines": {
       "dev": "Dev server",
       "staging": "Staging",
-      "build": "Build machine"
+      "build": "Build machine",
+      "office": "Office PC",
+      "laptop": "Laptop"
     },
     "sessions": {
       "shop": "shop",
       "api": "customer-api",
+      "docs": "docs",
+      "notes": "notes",
       "search": "search",
-      "night": "nightly"
+      "release": "release",
+      "nightly": "nightly",
+      "packages": "packages",
+      "invoices": "invoices",
+      "reports": "reports",
+      "website": "website"
     },
-    "shop": "Running the cart tests…",
-    "apiTests": "12 tests passed",
-    "apiAsk": "It is fixed. Shall I update the changelog?",
-    "apiChoices": "1. Yes   2. No",
-    "search": "The search now ignores accents.",
-    "night": "Building the nightly version…",
-    "yes": "Done: the changelog is up to date.",
-    "no": "Understood, I leave the changelog as it is.",
     "reply1": "This answer is prepared. In a real session, the agent on your machine answers here.",
     "reply2": "Another prepared answer: no machine receives what you type or dictate.",
     "reply3": "To work for real, leave the demonstration and add a machine.",
     "interrupted": "Interrupted.",
-    "shell": "Demonstration: no command is run."
+    "shell": "Demonstration: no command is run.",
+    "scenes": {
+      "shop": {
+        "ask": "The cart total is wrong when a discount code is removed.",
+        "plan": "The discount is subtracted twice. I fix it and add a test.",
+        "end": "Fixed: the discount is removed once. 42 tests pass."
+      },
+      "api": {
+        "ask": "Add pagination to the customer list.",
+        "works": "The route works. The migration adds one index.",
+        "yes": "The migration is applied. The list now comes in pages.",
+        "no": "Understood, the database stays as it is."
+      },
+      "docs": {
+        "ask": "The install page is too long. Shorten it.",
+        "end": "The install page is half as long. Nothing is lost."
+      },
+      "search": {
+        "ask": "The search misses names with accents.",
+        "end": "The search now ignores accents."
+      },
+      "release": {
+        "ask": "Prepare the release notes.",
+        "failure": "The connection to the model was lost. Write « continue » to go on."
+      },
+      "nightly": {
+        "ask": "Update the dependencies, run the tests, prepare the branch.",
+        "yes": "The branch is pushed. It is ready for review.",
+        "no": "Understood, the branch stays on this machine."
+      },
+      "invoices": {
+        "ask": "Prepare the March invoices export.",
+        "end": "The March export is ready: 128 lines."
+      },
+      "website": {
+        "ask": "The contact page is broken on a phone.",
+        "end": "The contact page now works on a phone."
+      }
+    },
+    "menu": {
+      "question": "Do you want to proceed?",
+      "yes": "Yes",
+      "always": "Yes, and don’t ask again",
+      "no": "No",
+      "cancel": "Esc to cancel"
+    },
+    "working": "Working… (esc to interrupt)",
+    "shortcuts": "? for shortcuts",
+    "model": "Build · demonstration model",
+    "transcripts": {
+      "one": "run the tests again, then show me the diff",
+      "two": "add a test for the empty cart",
+      "three": "write the release notes in plain words"
+    }
   },
   "transcripts": {
     "title": "Transcripts",

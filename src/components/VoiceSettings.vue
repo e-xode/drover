@@ -12,9 +12,6 @@ const LANGUAGES = ['auto', 'en', 'fr']
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
 const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
 
-defineProps({
-  demo: { type: Boolean, default: false }
-})
 const emit = defineEmits(['transcripts'])
 const { t } = useI18n()
 const address = ref('')
@@ -137,7 +134,7 @@ onMounted(() => run(() => actions.readVoice()))
 
 <template>
   <div class="voice">
-    <div v-if="!demo" class="voice__row">
+    <div class="voice__row">
       <span class="voice__label">{{ t(phone ? 'settings.voice.who' : 'settings.voice.transcription') }}</span>
       <span class="choices" role="group" :aria-label="t(phone ? 'settings.voice.who' : 'settings.voice.transcription')">
         <button v-for="name in fleet.voice.choices" :key="name" class="choice" type="button" :aria-pressed="name === fleet.voice.transcriber" @click="choose(name)">
@@ -146,7 +143,7 @@ onMounted(() => run(() => actions.readVoice()))
       </span>
       <p v-if="dictates && !server" class="voice__hint voice__hint--under">{{ say(serviceHint) }}</p>
     </div>
-    <template v-if="server && !demo">
+    <template v-if="server">
       <div class="voice__row">
         <label class="voice__label" for="voice-address">{{ t('settings.voice.address') }}</label>
         <input id="voice-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveAddress" />
@@ -200,7 +197,7 @@ onMounted(() => run(() => actions.readVoice()))
       </button>
     </div>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-    <p v-if="closingHint && !demo" class="voice__hint">{{ t(closingHint) }}</p>
+    <p v-if="closingHint" class="voice__hint">{{ t(closingHint) }}</p>
   </div>
 </template>
 

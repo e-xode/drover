@@ -633,7 +633,7 @@
     "sentTitle": "Ce qui est envoyé, et à qui",
     "sent": "Aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Sur la machine, le moteur garde la liste de vos onglets ouverts (nom, ordre, titre, dossier, agent et identifiant de sa conversation) pour les rouvrir après un redémarrage ; la liste y reste, lisible par votre seul compte, et ne contient rien de ce qu'affichent les terminaux. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte. Les liens de la page « À propos » des réglages ouvrent le navigateur du système à une adresse fixe, sur github.com ou www.e-xode.net, seulement quand vous cliquez : Drover lui-même n'y envoie rien, et le site reçoit alors ce que tout site reçoit de votre navigateur. Un lien web écrit dans un terminal s'ouvre aussi dans ce navigateur, seulement quand vous faites Ctrl+clic dessus ou que vous le touchez ; quand son adresse n'est pas écrite ainsi à l'écran, Drover vous la montre d'abord. Sur un écran tactile, Drover ne lit le presse-papiers que lorsque vous touchez « Coller » ; son texte va dans ce terminal.",
     "sharingTitle": "Partage",
-    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles. La dictée vocale est désactivée sur un ordinateur tant que vous ne la choisissez pas. Avec « Ce téléphone », sur Android, quand vous touchez le micro, Drover demande au service vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez le silence, et pendant la durée maximum que vous avez choisie, dix minutes au plus. En écoute libre, décrite plus bas, il écoute de nouveau après chaque phrase, jusqu'à ce que vous l'arrêtiez. Ce service peut envoyer le son à son éditeur selon ses propres règles. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que vous l'avez touché ou fait le raccourci de dictée, et jusqu'à ce que vous l'arrêtiez, que vous gardiez le silence ou que la durée maximum choisie, dix minutes au plus, soit passée ; en écoute libre, tant qu'elle est active. Le son est gardé en mémoire, jamais écrit sur le disque, et envoyé en HTTPS à l'adresse que vous avez saisie, avec votre clé et, si vous avez choisi le français ou l'anglais, cette langue ; le texte revient. Un enregistrement où aucune parole n'est entendue n'est pas envoyé, et « Tester » envoie une seconde de silence. Qui exploite ce serveur, et ce qu'il en garde, se décide entre vous et lui. Dans les deux cas, Drover place le texte dans le terminal de l'onglet où vous avez dicté. Pour une dictée, il le fait sans appuyer de lui-même sur Entrée : elle part quand vous validez, avec la flèche affichée sous le terminal de Claude Code ou d'OpenCode ou avec votre clavier. L'écoute libre s'active en maintenant le micro, ou le raccourci de dictée, pendant deux secondes sur un onglet de Claude Code ou d'OpenCode ; la première fois, puis dès que vos paroles iraient ailleurs, Drover demande une confirmation. Tant qu'elle est active et que cet onglet est à l'écran, la transcription que vous avez choisie écoute sans mot-clé, jusqu'à ce que vous touchiez le micro. Tout ce qui est dit près de l'appareil peut être entendu : avec « Ce téléphone », par le service vocal du téléphone ; avec « Mon serveur », chaque phrase est envoyée à votre serveur. Après deux secondes de silence, Drover envoie les mots à l'agent de cet onglet et appuie de lui-même sur Entrée, sauf si vous terminez par « annule ». Le micro est fermé tant que l'on sait que l'agent attend une réponse, et quand un autre onglet ou une fenêtre de dialogue est devant. Drover n'envoie rien tant que l'on sait que l'agent attend (on ne le sait pas d'un agent qui ne donne aucun état), quand son état ne peut pas être lu ou quand sa saisie est en mode shell, ni des mots qui commencent par « ! » ou « / ». Une phrase pas encore envoyée quand l'agent se met à attendre est abandonnée ; les autres mots que Drover ne peut pas envoyer restent sur l'onglet, en mémoire, jusqu'à ce que vous les envoyiez ou les abandonniez. Ces mots, les phrases abandonnées et celles que vous terminez par « annule » figurent aussi parmi les textes des dernières 24 heures que l'appareil garde. Drover ne reconnaît pas votre voix : toute personne près de l'appareil peut envoyer des mots à cet agent, et personne ne les relit avant leur envoi. Avec « Mon serveur », tout texte que le serveur renvoie est saisi et envoyé. Un serveur compromis, ou une voix près de l'appareil, peut donc donner des ordres à l'agent, avec les droits de cet agent sur la machine. L'écoute libre s'arrête quand Drover est masqué, ce que fait le verrouillage d'un téléphone, ou, sur un ordinateur, quand la fenêtre est réduite. Verrouiller la session d'un ordinateur peut ne pas l'arrêter : touchez le micro avant de vous éloigner. Elle n'a pas de limite de durée et le silence ne l'arrête pas. Sur un ordinateur, passer à une autre fenêtre ne l'arrête pas : le micro continue d'écouter. Les réponses parlées sont désactivées tant que vous n'avez pas choisi de voix. Pendant l'écoute libre, quand Claude termine dans l'onglet affiché, le moteur de cette machine donne sa dernière réponse à Drover, qui la lit sans les blocs de code ni les tableaux, jusqu'à 700 caractères. Le moteur et Drover ne gardent ce texte qu'en mémoire. Avec « Ce téléphone » ou « Cet ordinateur », la voix du système parle ; sur Android, ce service peut envoyer le texte à son éditeur, selon ses propres règles. Avec « Mon serveur », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec votre clé, et le son revient. Le micro est fermé pendant que la voix parle. Dans la démonstration, sur Android, le micro et la transcription fonctionnent comme vous les avez réglés, mais le texte reste dans Drover et n'atteint aucune machine.",
+    "sharing": "E-XODE ne vend, ne loue et ne partage aucune donnée : elle n'en reçoit pas. Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles de leurs propres éditeurs. La boutique qui a fourni l'application et le système de l'appareil peuvent traiter des données sur son installation et son fonctionnement, selon leurs propres règles. La dictée vocale est désactivée sur un ordinateur tant que vous ne la choisissez pas. Avec « Ce téléphone », sur Android, quand vous touchez le micro, Drover demande au service vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge, quittiez Drover ou gardiez le silence, et pendant la durée maximum que vous avez choisie, dix minutes au plus. En écoute libre, décrite plus bas, il écoute de nouveau après chaque phrase, jusqu'à ce que vous l'arrêtiez. Ce service peut envoyer le son à son éditeur selon ses propres règles. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi que le français et l'anglais, pour reconnaître celle qui est parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que vous l'avez touché ou fait le raccourci de dictée, et jusqu'à ce que vous l'arrêtiez, que vous gardiez le silence ou que la durée maximum choisie, dix minutes au plus, soit passée ; en écoute libre, tant qu'elle est active. Le son est gardé en mémoire, jamais écrit sur le disque, et envoyé en HTTPS à l'adresse que vous avez saisie, avec votre clé et, si vous avez choisi le français ou l'anglais, cette langue ; le texte revient. Un enregistrement où aucune parole n'est entendue n'est pas envoyé, et « Tester » envoie une seconde de silence. Qui exploite ce serveur, et ce qu'il en garde, se décide entre vous et lui. Dans les deux cas, Drover place le texte dans le terminal de l'onglet où vous avez dicté. Pour une dictée, il le fait sans appuyer de lui-même sur Entrée : elle part quand vous validez, avec la flèche affichée sous le terminal de Claude Code ou d'OpenCode ou avec votre clavier. L'écoute libre s'active en maintenant le micro, ou le raccourci de dictée, pendant deux secondes sur un onglet de Claude Code ou d'OpenCode ; la première fois, puis dès que vos paroles iraient ailleurs, Drover demande une confirmation. Tant qu'elle est active et que cet onglet est à l'écran, la transcription que vous avez choisie écoute sans mot-clé, jusqu'à ce que vous touchiez le micro. Tout ce qui est dit près de l'appareil peut être entendu : avec « Ce téléphone », par le service vocal du téléphone ; avec « Mon serveur », chaque phrase est envoyée à votre serveur. Après deux secondes de silence, Drover envoie les mots à l'agent de cet onglet et appuie de lui-même sur Entrée, sauf si vous terminez par « annule ». Le micro est fermé tant que l'on sait que l'agent attend une réponse, et quand un autre onglet ou une fenêtre de dialogue est devant. Drover n'envoie rien tant que l'on sait que l'agent attend (on ne le sait pas d'un agent qui ne donne aucun état), quand son état ne peut pas être lu ou quand sa saisie est en mode shell, ni des mots qui commencent par « ! » ou « / ». Une phrase pas encore envoyée quand l'agent se met à attendre est abandonnée ; les autres mots que Drover ne peut pas envoyer restent sur l'onglet, en mémoire, jusqu'à ce que vous les envoyiez ou les abandonniez. Ces mots, les phrases abandonnées et celles que vous terminez par « annule » figurent aussi parmi les textes des dernières 24 heures que l'appareil garde. Drover ne reconnaît pas votre voix : toute personne près de l'appareil peut envoyer des mots à cet agent, et personne ne les relit avant leur envoi. Avec « Mon serveur », tout texte que le serveur renvoie est saisi et envoyé. Un serveur compromis, ou une voix près de l'appareil, peut donc donner des ordres à l'agent, avec les droits de cet agent sur la machine. L'écoute libre s'arrête quand Drover est masqué, ce que fait le verrouillage d'un téléphone, ou, sur un ordinateur, quand la fenêtre est réduite. Verrouiller la session d'un ordinateur peut ne pas l'arrêter : touchez le micro avant de vous éloigner. Elle n'a pas de limite de durée et le silence ne l'arrête pas. Sur un ordinateur, passer à une autre fenêtre ne l'arrête pas : le micro continue d'écouter. Les réponses parlées sont désactivées tant que vous n'avez pas choisi de voix. Pendant l'écoute libre, quand Claude termine dans l'onglet affiché, le moteur de cette machine donne sa dernière réponse à Drover, qui la lit sans les blocs de code ni les tableaux, jusqu'à 700 caractères. Le moteur et Drover ne gardent ce texte qu'en mémoire. Avec « Ce téléphone » ou « Cet ordinateur », la voix du système parle ; sur Android, ce service peut envoyer le texte à son éditeur, selon ses propres règles. Avec « Mon serveur », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec votre clé, et le son revient. Le micro est fermé pendant que la voix parle. Dans la démonstration, le micro ne s'ouvre que sur Android, quand votre réglage et celui choisi dans la démonstration sont tous deux « Ce téléphone » ; sinon la dictée y est simulée et aucun son n'est enregistré. Le texte reste dans Drover et n'atteint aucune machine.",
     "permissionsTitle": "Autorisations",
     "permissions": "Sur Android, Drover demande l'accès à Internet, pour joindre vos machines, et l'usage du lecteur d'empreinte, pour vous demander d'ouvrir ses clés : il ne voit ni votre empreinte ni votre code. Il ne demande aucun accès au stockage : un fichier de clé que vous choisissez dans le sélecteur du téléphone est lu une fois, et lui seul. Il demande l'accès au micro la première fois que vous touchez le micro, pour la dictée et l'écoute libre seulement. Vous pouvez refuser : avec « Ce téléphone », la dictée passe alors par la fenêtre vocale du téléphone ; avec « Mon serveur », il n'y a pas de dictée ; l'écoute libre ne démarre pas.",
     "deletionTitle": "Suppression",
@@ -723,31 +723,84 @@
     "banner": "Démonstration : machines inventées",
     "leave": "Quitter",
     "noLink": "La démonstration n’ouvre aucune page web.",
-    "footer": "{name} · démonstration",
     "machines": {
       "dev": "Serveur de dév",
       "staging": "Recette",
-      "build": "Poste de build"
+      "build": "Poste de build",
+      "office": "PC du bureau",
+      "laptop": "Portable"
     },
     "sessions": {
       "shop": "boutique",
       "api": "api-clients",
+      "docs": "docs",
+      "notes": "notes",
       "search": "recherche",
-      "night": "nuit"
+      "release": "livraison",
+      "nightly": "nuit",
+      "packages": "paquets",
+      "invoices": "factures",
+      "reports": "rapports",
+      "website": "site"
     },
-    "shop": "Je lance les tests du panier…",
-    "apiTests": "12 tests réussis",
-    "apiAsk": "C’est corrigé. Je mets à jour le journal ?",
-    "apiChoices": "1. Oui   2. Non",
-    "search": "La recherche ignore maintenant les accents.",
-    "night": "Je construis la version de la nuit…",
-    "yes": "C’est fait : le journal est à jour.",
-    "no": "Entendu, je laisse le journal tel quel.",
     "reply1": "Cette réponse est préparée. Dans une vraie session, l’agent de votre machine répond ici.",
     "reply2": "Autre réponse préparée : aucune machine ne reçoit ce que vous tapez ou dictez.",
     "reply3": "Pour travailler vraiment, quittez la démonstration et ajoutez une machine.",
     "interrupted": "Interrompu.",
-    "shell": "Démonstration : aucune commande n’est exécutée."
+    "shell": "Démonstration : aucune commande n’est exécutée.",
+    "scenes": {
+      "shop": {
+        "ask": "Le total du panier est faux quand on retire un code de remise.",
+        "plan": "La remise est retirée deux fois. Je corrige et j’ajoute un test.",
+        "end": "C’est corrigé : la remise n’est retirée qu’une fois. Les 42 tests passent."
+      },
+      "api": {
+        "ask": "Ajoute la pagination à la liste des clients.",
+        "works": "La route fonctionne. La migration ajoute un index.",
+        "yes": "La migration est appliquée. La liste arrive maintenant par pages.",
+        "no": "Entendu, la base reste telle quelle."
+      },
+      "docs": {
+        "ask": "La page d’installation est trop longue. Raccourcis-la.",
+        "end": "La page d’installation est deux fois plus courte. Rien n’est perdu."
+      },
+      "search": {
+        "ask": "La recherche rate les noms avec des accents.",
+        "end": "La recherche ignore maintenant les accents."
+      },
+      "release": {
+        "ask": "Prépare les notes de version.",
+        "failure": "La connexion au modèle est coupée. Écrivez « continue » pour reprendre."
+      },
+      "nightly": {
+        "ask": "Mets à jour les dépendances, lance les tests, prépare la branche.",
+        "yes": "La branche est poussée. Elle est prête à relire.",
+        "no": "Entendu, la branche reste sur cette machine."
+      },
+      "invoices": {
+        "ask": "Prépare l’export des factures de mars.",
+        "end": "L’export de mars est prêt : 128 lignes."
+      },
+      "website": {
+        "ask": "La page de contact s’affiche mal sur téléphone.",
+        "end": "La page de contact fonctionne maintenant sur téléphone."
+      }
+    },
+    "menu": {
+      "question": "Voulez-vous continuer ?",
+      "yes": "Oui",
+      "always": "Oui, sans redemander",
+      "no": "Non",
+      "cancel": "Échap pour annuler"
+    },
+    "working": "En cours… (Échap pour arrêter)",
+    "shortcuts": "? pour les raccourcis",
+    "model": "Build · modèle de démonstration",
+    "transcripts": {
+      "one": "relance les tests puis montre-moi le diff",
+      "two": "ajoute un test pour le panier vide",
+      "three": "écris les notes de version avec des mots simples"
+    }
   },
   "transcripts": {
     "title": "Transcriptions",

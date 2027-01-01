@@ -45,7 +45,6 @@ const emit = defineEmits(['close', 'edit-colours', 'try-demo'])
 
 useCover()
 const { t, locale } = useI18n()
-const families = computed(() => FAMILIES.filter((name) => !demo || (name !== 'deviceKey' && (name !== 'voice' || dictatesWith(fleet.voice)))))
 const family = ref(FAMILIES[0])
 const paged = ref(false)
 const familyTabs = []
@@ -161,7 +160,7 @@ function isShown(element) {
 }
 
 function focusFamily() {
-  const tab = familyTabs[families.value.indexOf(family.value)]
+  const tab = familyTabs[FAMILIES.indexOf(family.value)]
   const held = isShown(tab) ? tab : backButton.value
   held?.focus()
 }
@@ -182,7 +181,7 @@ async function backToFamilies() {
 }
 
 async function onRailKeydown(event) {
-  const next = neighbour(families.value, family.value, event.key)
+  const next = neighbour(FAMILIES, family.value, event.key)
   if (!next) {
     return
   }
@@ -294,7 +293,7 @@ onBeforeUnmount(() => {
       <div class="settings__columns">
         <div class="settings__rail" role="tablist" aria-orientation="vertical" :aria-label="t('settings.title')" @keydown="onRailKeydown">
           <button
-            v-for="(name, index) in families"
+            v-for="(name, index) in FAMILIES"
             :id="`settings-family-${name}`"
             :key="name"
             :ref="(element) => (familyTabs[index] = element)"
@@ -404,8 +403,8 @@ onBeforeUnmount(() => {
             <p class="settings__hint">{{ t('settings.shortcutsHint') }}</p>
           </section>
           <template v-else-if="family === 'voice'">
-            <VoiceSettings :demo="Boolean(demo)" @transcripts="notice = 'transcripts'" />
-            <SpeechSettings v-if="!demo" />
+            <VoiceSettings @transcripts="notice = 'transcripts'" />
+            <SpeechSettings />
           </template>
           <section v-else-if="family === 'deviceKey'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.deviceKey.label') }}</h3>

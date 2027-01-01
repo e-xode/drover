@@ -119,7 +119,7 @@ const LOST_LISTINGS = 3
 const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relance les tests puis montre-moi le diff' }
 const SHEET_CLOSED_MS = 1500
 const TRANSCRIBED_AFTER_MS = 1500
-const VOICE_ADDRESS = 'https://voice.example.test/v1'
+export const VOICE_ADDRESS = 'https://voice.example.test/v1'
 const VISIBLE_KEY = /^[\x21-\x7e]{1,512}$/
 const MOST_ADDRESS = 500
 const SERVER_VOICES = ['server', 'refused', 'unreachable']
@@ -466,7 +466,7 @@ export function createMockBackend(search, world = {}) {
 
   let endDictation = () => {}
   let endListening = () => {}
-  let voice = previewVoice(params)
+  let voice = world.voice ?? previewVoice(params)
 
   function changed(change) {
     voice = { ...voice, ...change }
@@ -609,7 +609,7 @@ export function createMockBackend(search, world = {}) {
     return host.startsWith('refused') && (tested.get(host) || 0) < 2
   }
 
-  const engines = new Set(params.has('windows') ? ['windows.example.test'] : [])
+  const engines = new Set(world.engines ?? (params.has('windows') ? ['windows.example.test'] : []))
   const staleWindows = new Set(params.has('windows') && params.has('outdated') ? ['windows.example.test'] : [])
 
   function isWindows(host) {
@@ -691,6 +691,9 @@ export function createMockBackend(search, world = {}) {
   function engineState(host) {
     if (engines.has(host)) {
       return null
+    }
+    if (world.engines) {
+      return isOutdated(host) ? null : 'engine_required'
     }
     if (host === '') {
       return ['engine', 'outdated'].includes(params.get('local')) ? 'engine_required' : null

@@ -1,7 +1,8 @@
 import { demo } from './demo'
+import { keptInDemo } from './demoKept'
 
-function memoryStorage() {
-  const kept = new Map()
+function memoryStorage(entries) {
+  const kept = new Map(Object.entries(entries))
   return {
     getItem: (key) => kept.get(key) ?? null,
     setItem: (key, value) => kept.set(key, String(value)),
@@ -9,7 +10,7 @@ function memoryStorage() {
   }
 }
 
-const memory = demo ? memoryStorage() : null
+const memory = demo ? memoryStorage(keptInDemo(demo)) : null
 
 export function defaultStorage() {
   return memory ?? globalThis.localStorage

@@ -925,21 +925,29 @@ start-up, and the interface keeps none of what it writes. The core stays as it w
 connections and the key it has opened, and the page asks it nothing until the demonstration ends;
 `src/backend/index.js` then loads `src/backend/demo.js` instead of the core, so no state of the real
 application is carried over and the demonstration ends with the window. It is the preview backend
-with invented machines in `*.example.test`, no public key, no link opened and a canned terminal:
-what is typed gets a prepared answer, and no command is run. Its prompts are drawn as the boxes of
-Claude Code and OpenCode, so that the send arrow appears as it does in a real session.
+with invented machines in `*.example.test` and a canned terminal: what is typed gets a prepared
+answer, and no command is run. The views are those of the application, adding and editing a machine,
+the engine's installation, the agents' states and the device key included, all of it simulated; the
+keys shown are not well formed, no link is opened, and the banner takes the place of the entry that
+opens the demonstration. `src/backend/demoScenes.js` holds what each tab shows. Its prompts are
+drawn as the boxes of Claude Code and OpenCode, so that the send arrow appears as it does in a real
+session. Two things happen by themselves, once: an agent finishes after 20 s, another asks for a
+permission after 60 s. A laptop stops answering after its first listing until « Retry ».
 
-The microphone is the one exception to the invented backend: `src/backend/index.js` hands it
-`voiceGet`, the three dictation calls (`dictate`, `dictationStop`, `dictationCancel`) and the three of
-free listening (`listenFreely`, `listenFreelyStop`, `listenFreelyHush`) of the backend it would have used. Android dictates for
-real, as set in Settings, so that dictation can be tried without a machine;
-a computer's application has no mic there either; the browser preview keeps its `?dictate=`,
-`?free=` and `?voice=` outcomes. The dictated text goes to the canned terminal only. Leaving, by the banner or the back
-button, cancels a recording first, waits at most a second for it, then reloads: the reload alone
-would not stop Android's recording.
+What still reaches the device: « Paste » reads the clipboard, the spoken replies of « This device »
+are said by its voice, full screen is the window's, left before quitting, and the microphone below.
+`src/backend/index.js` asks the core `voiceGet` once, at opening, for the platform and the saved
+transcriber; the settings changed in the demonstration stay in it. The three dictation calls
+(`dictate`, `dictationStop`, `dictationCancel`) and the three of free listening (`listenFreely`,
+`listenFreelyStop`, `listenFreelyHush`) reach the core only on a phone whose saved transcriber is
+« This phone » while the one chosen in the demonstration is « This phone » too. Everywhere else the
+preview backend simulates them and no sound is recorded: a computer shows a server set up, with
+invented words. The dictated text goes to the canned terminal only. Leaving, by the banner or the
+back button, cancels a recording first, waits at most a second for it, then reloads: the reload
+alone would not stop Android's recording.
 
-What the interface keeps on the device (`src/shared/storage.js`) stays in memory there. Adding and
-editing a machine, and the device key, are not shown.
+What the interface keeps on the device (`src/shared/storage.js`) stays in memory there, started
+from `src/shared/demoKept.js`.
 
 ## Tests
 

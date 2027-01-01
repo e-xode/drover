@@ -40,10 +40,20 @@ async function usualBackend() {
   return createMockBackend(globalThis.location?.search || '')
 }
 
+async function voiceAtOpening(usual) {
+  try {
+    return await usual.voiceGet()
+  } catch (err) {
+    console.error(err)
+    return { transcriber: 'off', choices: ['off', 'server'] }
+  }
+}
+
 async function demoBackend(usual) {
   const { createDemoBackend } = await import('./demo')
-  const { clipboardRead, voiceGet, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechGet, speechDevice, speechSpeak, speechHush } = usual
-  return createDemoBackend(demo, { clipboardRead, voiceGet, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechGet, speechDevice, speechSpeak, speechHush })
+  const { clipboardRead, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechDevice, speechSpeak, speechHush, windowFullscreen } = usual
+  const device = { clipboardRead, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechDevice, speechSpeak, speechHush, windowFullscreen }
+  return createDemoBackend(demo, device, await voiceAtOpening(usual))
 }
 
 async function chosenBackend() {
