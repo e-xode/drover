@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from '../backend'
 import { paneFor } from '../panes'
-import { cues } from '../shared/cues'
+import { cueLength, cues } from '../shared/cues'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey } from '../shared/errors'
 import { lineState } from '../shared/lineState'
@@ -11,19 +11,20 @@ import { rowOpen, toggleRow } from '../shared/keyRow'
 import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
+import { readListeningAsked, writeListeningAsked } from '../shared/listeningAsked'
 import { paneCovered, useCover } from '../shared/overlays'
 import { tabLabel } from '../shared/names'
 import { createHoldRead } from '../shared/holdRead'
 import { draftId, keepDraft } from '../shared/prompt'
 import { offersSend } from '../shared/promptControl'
 import { byCreation } from '../shared/sessions'
-import { audible, withStartSound } from '../shared/sounds'
+import { audible, plays, withStartSound } from '../shared/sounds'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useAgentControls } from '../shared/useAgentControls'
 import { useBackLayer } from '../shared/useBackLayer'
 import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
-import { useHandsFree } from '../shared/useHandsFree'
+import { useFreeListening } from '../shared/useFreeListening'
 import { useSend } from '../shared/useSend'
 import { useTabStrip } from '../shared/useTabStrip'
 import { dictatesWith, hostOf, onServer } from '../shared/voice'
@@ -31,7 +32,7 @@ import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import ControlBar from './ControlBar.vue'
-import HandsFreeDialog from './HandsFreeDialog.vue'
+import FreeListeningDialog from './FreeListeningDialog.vue'
 import InlineRename from './InlineRename.vue'
 import KeptNotice from './KeptNotice.vue'
 import KeyBar from './KeyBar.vue'
@@ -222,11 +223,14 @@ function report(key) {
 }
 
 const shownTab = () => (props.visible && !paneCovered.value ? tabId(props.activeTab) : '')
+const language = () => spokenLanguage(fleet.dictationLanguage, fleet.settings.language)
 const {
   listening,
   recording,
   ending,
   listen,
+  accept,
+  hear,
   stop: stopDictation,
   cancel: cancelDictation,
   keptFor,
@@ -235,7 +239,7 @@ const {
   abandon,
   hasTyped
 } = useDictation({
-  dictate: (events, options) => backend.dictate(spokenLanguage(fleet.dictationLanguage, fleet.settings.language), events, options),
+  dictate: (events, options) => backend.dictate(language(), events, options),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
   shown: shownTab,
@@ -264,17 +268,17 @@ const { sending, submit } = useSend({
 })
 const tabNamed = (tmuxName) => props.session.tabs.find((tab) => tab.tmuxName === tmuxName)
 const asking = ref('')
-const handsFree = useHandsFree({
-  watchKeyword: (keyword, events) => backend.keywordWatch(keyword, events),
-  stopKeyword: (forget) => backend.keywordStop(forget),
+const free = useFreeListening({
+  listen: (events) => backend.listenFreely(language(), events),
+  halt: (over) => backend.listenFreelyStop(over),
+  hush: (milliseconds) => backend.listenFreelyHush(milliseconds),
   watchAway: (left) => backend.watchMinimised(left),
-  keyword: () => fleet.keyword,
   play: audible(cues.play, () => fleet.sounds),
+  soundLength: (name) => (plays(fleet.sounds, name) ? cueLength(name) : 0),
   rest: cues.rest,
-  listen,
-  cancel: cancelDictation,
+  accept,
+  hear,
   submit,
-  discard,
   abandon,
   typed: hasTyped,
   panes: () => panes.value,
@@ -282,17 +286,20 @@ const handsFree = useHandsFree({
   idOf: tabId,
   kindOf: (tmuxName) => tabNamed(tmuxName)?.kind,
   waits: (tmuxName) => lineState(tabNamed(tmuxName)) === 'waiting',
+  busy: () => listening.value,
   keptFor,
   report
 })
-const { awake, hearing } = handsFree
+const { awake, phase: listeningPhase, transcribing, sending: freeSending } = free
+const awakeHere = computed(() => awake.value !== '' && awake.value === props.activeTab)
+const hearing = computed(() => listeningPhase.value === 'listening' || freeSending.value)
 
 function dictateOnDemand() {
   const tmuxName = props.activeTab
   return withStartSound(cues, fleet.sounds, (began, deaf) => listen(tmuxName, { began, deaf }), () => awake.value)
 }
 
-const holds = computed(() => dictates.value && fleet.voice.keyword && offersSend(activeKind.value))
+const holds = computed(() => dictates.value && offersSend(activeKind.value))
 
 async function backToTerminal() {
   asking.value = ''
@@ -303,23 +310,31 @@ async function backToTerminal() {
   activePane.value?.focus?.()
 }
 
-function startHandsFree() {
-  const tmuxName = asking.value
+function listenOn(tmuxName) {
+  writeListeningAsked()
   cues.wake()
-  handsFree.start(tmuxName)
+  free.start(tmuxName)
   backToTerminal()
+}
+
+function holdMic() {
+  if (readListeningAsked()) {
+    listenOn(props.activeTab)
+  } else {
+    asking.value = props.activeTab
+  }
 }
 
 watch(() => fleet.voice.transcriber, () => {
   cancelDictation()
-  handsFree.end()
+  free.end()
 })
 
 watch(() => props.visible, () => (asking.value = ''))
 
 const unplaced = computed(() => Boolean(activePane.value?.unplaced))
-const sendable = computed(() => unplaced.value || Boolean(activePane.value?.sendable))
-const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
+const sendable = computed(() => !(awakeHere.value && freeSending.value) && (unplaced.value || Boolean(activePane.value?.sendable)))
+const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || awakeHere.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
 const frozen = computed(() => asks.value || paneCovered.value || !activePane.value?.ready)
 const keptReason = computed(() => keptFor(props.activeTab))
 
@@ -439,7 +454,7 @@ async function stop(tab) {
               @dblclick="renaming = tab.tmuxName"
               @keydown="(event) => shift(event, tab)"
             >
-              <span v-if="awake === tab.tmuxName" class="tab__ear" :class="{ 'tab__ear--hearing': hearing }" role="img" :aria-label="t(hearing ? 'handsFree.on' : 'handsFree.paused')"><AppIcon name="mic" /></span>
+              <span v-if="awake === tab.tmuxName" class="tab__ear" :class="{ 'tab__ear--hearing': hearing }" role="img" :aria-label="t(hearing ? 'listening.on' : 'listening.paused')"><AppIcon name="mic" /></span>
               <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" :finished="finishedTabs(fleet, machine.id, [tab])" />
               <span class="tab__title">{{ label(tab) }}</span>
             </button>
@@ -489,7 +504,7 @@ async function stop(tab) {
 
       <ControlBar
         :desk="desk"
-        :transcribing="server && ending"
+        :transcribing="server && (ending || (awakeHere && transcribing))"
         :shortcut="desk && visible ? fleet.shortcut : null"
         :dictates="dictates"
         :listening="listening"
@@ -503,10 +518,11 @@ async function stop(tab) {
         :marked="marked"
         :keys-open="keysOpen"
         :noticed="Boolean(activePane?.noticed)"
-        :awake="awake !== '' && awake === activeTab"
+        :awake="awakeHere"
+        :hushed="listeningPhase !== 'listening'"
         :holds="holds"
-        @hold="asking = activeTab"
-        @sleep="handsFree.end()"
+        @hold="holdMic"
+        @sleep="free.end()"
         @abandon="cancelDictation"
         @dictate="dictateOnDemand"
         @stop="stopDictation"
@@ -515,12 +531,11 @@ async function stop(tab) {
         @key="controls.press"
       />
 
-      <HandsFreeDialog
+      <FreeListeningDialog
         v-if="asking && visible"
-        :keyword="fleet.keyword"
         :host="server ? hostOf(fleet.voice.address) : ''"
         :desk="!coarse"
-        @start="startHandsFree"
+        @start="listenOn(asking)"
         @close="backToTerminal"
       />
 

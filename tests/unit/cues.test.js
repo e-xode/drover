@@ -74,15 +74,6 @@ describe('the sounds of voice to text', () => {
     ])
   })
 
-  it('keeps the notes and the loudness of the keyword sound', async () => {
-    const context = fakeContext()
-    const played = createCues(() => context).play('heard')
-    await vi.runAllTimersAsync()
-    await played
-    expect(context.tones.map((tone) => tone.frequency.value)).toEqual([660, 990])
-    expect(context.gains.map(({ gain, ramps }) => [gain.value, ramps])).toEqual([[0.4, []], [0.4, []]])
-  })
-
   it('opens one context, woken by the tap that starts', async () => {
     const context = fakeContext()
     const open = vi.fn(() => context)
@@ -101,7 +92,7 @@ describe('the sounds of voice to text', () => {
       throw new Error('no audio')
     })
     cues.wake()
-    await expect(cues.play('heard')).resolves.toBeUndefined()
+    await expect(cues.play('sent')).resolves.toBeUndefined()
   })
 
   it('suspends the output once the last sound is over', async () => {

@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 
 private const val RATE = 16_000
 private const val READ = RATE / 10
-private const val MOST_BLOCKS = 1_300
+private const val MOST_BLOCKS = 3_100
 private const val MIC_ATTEMPTS = 4
 private const val MIC_PAUSE_MS = 300L
 private const val NO_MICROPHONE = "microphone_unavailable"

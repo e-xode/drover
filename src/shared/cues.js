@@ -6,11 +6,14 @@ const FLOOR = 0.001
 const RESUME_MS = 500
 const CUES = {
   start: [[740, 0.05, 0.25], [1109, 0.08, 0.25]],
-  heard: [[660, 0.09], [990, 0.12]],
   sent: [[1047, 0.1, 0.25, 1568]],
   cancelled: [[880, 0.06, 0.25], [659, 0.08, 0.25]],
   unsent: [[988, 0.06, 0.25], [740, 0.06, 0.25], [587, 0.14, 0.25]],
   ended: [[1047, 0.2, 0.25, 698]]
+}
+
+export function cueLength(name) {
+  return Math.ceil(CUES[name].reduce((total, [, seconds]) => total + seconds, 0) * 1000)
 }
 
 function shape(gain, at, seconds, peak) {

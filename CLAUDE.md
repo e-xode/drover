@@ -135,8 +135,7 @@ nothing else; a program's own OSC 7501 reports win over it.
   missing or differs.
 - The engine uses them only when both have the pinned SHA-256, and loads the library by an absolute
   path with its imports from `System32`; otherwise the tab runs in the console of the system,
-  without states. Unsafe code stays in `drover-winsys`; the one other place is `vosk.rs` of
-  `drover-voice`, which loads the keyword library after checking its SHA-256.
+  without states. Unsafe code stays in `drover-winsys`.
 - A file goes to a Windows machine over SSH through that machine's own `scp.exe`, started by the
   script of `windows_cli.rs` that then checks and places it; where there is none, as lines to
   PowerShell.
@@ -147,15 +146,14 @@ nothing else; a program's own OSC 7501 reports win over it.
 - With « My server », Drover sends the sound over HTTPS to the address the user saved, and nowhere
   else; no redirection is followed and the key goes to that address only. With « This phone »
   (Android, the default there), the phone's own speech service listens and Drover gets its text.
-  Drover itself opens the microphone only to send the sound to the user's server, or, in
-  hands-free, to wait for the keyword on the device. Neither sound nor words are logged or written
-  to disk.
-- The keyword is recognised on the device. The detector and its model are fetched at build time,
-  pinned by SHA-256, never committed.
-- A dictated text is pasted once, without Enter. Only the user sends it, except in hands-free, turned
-  on for one tab after a confirmation: then never into a tab known to be waiting, never when the
-  states could not be read, and never words that start with `!` or `/`. An agent that reports no
-  state is not known to wait.
+  Drover itself opens the microphone only to send the sound to the user's server: for one dictation
+  or, in free listening, for as long as the user leaves it on, where every sentence heard is sent.
+  Neither sound nor words are logged or written to disk.
+- A dictated text is pasted once, without Enter. Only the user sends it, except in free listening,
+  turned on for one tab, after a confirmation the first time on a device: each sentence is then sent
+  after 2 seconds of silence, but never into a tab known to be waiting, never when the states could
+  not be read, and never words that start with `!` or `/`. An agent that reports no state is not
+  known to wait.
 - With voice to text off, there is no microphone anywhere.
 
 **Core without Tauri** — `crates/drover-core` and `crates/drover-voice` must build and be tested

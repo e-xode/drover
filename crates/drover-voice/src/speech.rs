@@ -9,7 +9,7 @@ const ONSET_FRAMES: usize = 3;
 const LEAST_VOICED: usize = SECOND * 3 / 10;
 const LONGEST_DEAF_MS: u32 = 500;
 const LONGEST_HUSH_MS: u32 = 2_000;
-pub(crate) const LONGEST: usize = SECOND * 120;
+pub(crate) const LONGEST: usize = SECOND * 300;
 
 pub fn deaf_samples(millis: u32) -> usize {
     SECOND / 1_000 * millis.min(LONGEST_DEAF_MS) as usize
@@ -22,7 +22,6 @@ pub(crate) fn hush_samples(millis: u32) -> usize {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Listening {
     Button,
-    HandsFree,
     Free,
 }
 
@@ -30,7 +29,6 @@ impl Listening {
     fn silence_after_speech(self) -> usize {
         match self {
             Listening::Button => SECOND * 6,
-            Listening::HandsFree => SECOND * 3,
             Listening::Free => SECOND * 2,
         }
     }
@@ -38,7 +36,6 @@ impl Listening {
     fn wait_for_speech(self) -> Option<usize> {
         match self {
             Listening::Button => Some(SECOND * 6),
-            Listening::HandsFree => Some(SECOND * 8),
             Listening::Free => None,
         }
     }
@@ -226,26 +223,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn ends_after_the_silence_of_its_kind() {
-        for (listening, seconds) in [(Listening::HandsFree, 3), (Listening::Button, 6)] {
-            let mut ears = loud(listening);
-            assert!(matches!(ears.feed(&sound(20, 5_000)), Turn::Going));
-            let (silence, over) = until_over(&mut ears, 0);
-            assert!((seconds * SECOND..seconds * SECOND + FRAME).contains(&silence));
-            assert!(spoken(over).len() >= 20 * FRAME + silence);
-        }
+    fn ends_after_six_seconds_of_silence() {
+        let mut ears = loud(Listening::Button);
+        assert!(matches!(ears.feed(&sound(20, 5_000)), Turn::Going));
+        let (silence, over) = until_over(&mut ears, 0);
+        assert!((6 * SECOND..6 * SECOND + FRAME).contains(&silence));
+        assert!(spoken(over).len() >= 20 * FRAME + silence);
     }
 
     #[test]
     fn a_single_noise_neither_starts_nor_prolongs() {
-        let mut ears = loud(Listening::HandsFree);
+        let mut ears = loud(Listening::Button);
         for _ in 0..50 {
             assert!(matches!(ears.feed(&sound(2, 5_000)), Turn::Going));
             assert!(matches!(ears.feed(&sound(2, 0)), Turn::Going));
         }
         assert!(matches!(ears.stop(), Turn::Nothing));
 
-        let mut ears = loud(Listening::HandsFree);
+        let mut ears = loud(Listening::Button);
         assert!(matches!(ears.feed(&sound(10, 5_000)), Turn::Going));
         let mut frames = 0;
         let over = loop {
@@ -256,21 +251,19 @@ pub(crate) mod tests {
                 over => break over,
             }
         };
-        assert!(frames * FRAME < 3 * SECOND + FRAME);
+        assert!(frames * FRAME < 6 * SECOND + FRAME);
         assert!(matches!(over, Turn::Done(_)));
     }
 
     #[test]
     fn gives_up_when_nobody_speaks() {
-        for (listening, seconds) in [(Listening::HandsFree, 8), (Listening::Button, 6)] {
-            let (silence, over) = until_over(&mut loud(listening), 0);
-            assert!((seconds * SECOND..seconds * SECOND + FRAME).contains(&silence));
-            assert!(matches!(over, Turn::Nothing));
-        }
+        let (silence, over) = until_over(&mut loud(Listening::Button), 0);
+        assert!((6 * SECOND..6 * SECOND + FRAME).contains(&silence));
+        assert!(matches!(over, Turn::Nothing));
     }
 
     #[test]
-    fn stops_at_two_minutes_with_what_it_holds() {
+    fn stops_at_five_minutes_with_what_it_holds() {
         let (length, over) = until_over(&mut loud(Listening::Button), 5_000);
         assert!((LONGEST..LONGEST + FRAME).contains(&length));
         assert_eq!(spoken(over).len(), length);
@@ -317,7 +310,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn free_listening_cuts_a_sentence_at_two_minutes_and_goes_on() {
+    fn free_listening_cuts_a_sentence_at_five_minutes_and_goes_on() {
         let mut ears = loud(Listening::Free);
         pass(&mut ears, 10 * SECOND / FRAME, 0);
         let (length, over) = until_over(&mut ears, 5_000);
@@ -413,7 +406,7 @@ pub(crate) mod tests {
             .map(|at| ((at % 320) as i16 - 160) * 2)
             .collect();
         for sound in [vec![0; SECOND * 9], hum] {
-            let mut ears = Ears::new(Listening::HandsFree);
+            let mut ears = Ears::new(Listening::Button);
             assert!(matches!(ears.feed(&sound), Turn::Nothing));
         }
     }

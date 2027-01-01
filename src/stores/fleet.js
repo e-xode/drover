@@ -2,7 +2,7 @@ import { reactive } from 'vue'
 import { backend } from '../backend'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { readDictationLanguage, writeDictationLanguage } from '../shared/dictationLanguage'
-import { readKeyword, writeKeyword } from '../shared/keyword'
+import { forgetFormerListening } from '../shared/listeningAsked'
 import { readDictateShortcut, writeDictateShortcut } from '../shared/shortcuts'
 import { NO_VOICE } from '../shared/voice'
 import { normalizeError } from '../shared/errors'
@@ -53,7 +53,6 @@ export const fleet = reactive({
   noticeSettings: readNoticeSettings(),
   sounds: readSoundSettings(),
   dictationLanguage: readDictationLanguage(),
-  keyword: readKeyword(),
   shortcut: readDictateShortcut(),
   voice: NO_VOICE,
   notices: [],
@@ -284,11 +283,6 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   function setDictationLanguage(language) {
     state.dictationLanguage = language
     writeDictationLanguage(language, storage)
-  }
-
-  function setKeyword(keyword) {
-    state.keyword = keyword
-    writeKeyword(keyword, storage)
   }
 
   function setShortcut(combo) {
@@ -554,6 +548,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   async function start() {
     let keyAsked = false
+    forgetFormerListening(storage)
     readVoice().catch((error) => console.error(error))
     try {
       await readAppearance()
@@ -1108,7 +1103,6 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     setNotices,
     setSounds,
     setDictationLanguage,
-    setKeyword,
     setShortcut,
     readVoice,
     chooseTranscriber,

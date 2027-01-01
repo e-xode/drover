@@ -130,8 +130,32 @@
     }
 
     &--awake {
-      background: $color-accent;
+      isolation: isolate;
       color: $color-accent-contrast;
+
+      &::before,
+      &::after {
+        position: absolute;
+        z-index: -1;
+        border-radius: 50%;
+        background: $color-accent;
+        content: '';
+        pointer-events: none;
+      }
+
+      &::before {
+        inset: $breath-inset;
+        opacity: $awake-tint;
+        animation: control-bar-breathe $breath-duration ease-in-out infinite;
+      }
+
+      &::after {
+        inset: $awake-inset;
+      }
+    }
+
+    &--hushed::before {
+      display: none;
     }
   }
 
@@ -173,7 +197,8 @@
     display: none;
   }
 
-  .control-bar__mic--recording::before {
+  .control-bar__mic--recording::before,
+  .control-bar__mic--awake::before {
     transform: scale($breath-still);
     animation: none;
   }

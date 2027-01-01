@@ -113,26 +113,6 @@ describe('dictation through the core', () => {
   })
 })
 
-describe('dictation asked by hands-free', () => {
-  it('says so to the core', async () => {
-    const backend = core({ dictation_start: ['recording'], dictation_heard: ['hello'] })
-    await backend.dictate('fr', {}, { handsFree: true })
-    expect(backend.calls[0]).toEqual(['dictation_start', { language: 'fr', live: backend.channels[0], handsFree: true }])
-  })
-
-  it('never opens the speech window of the phone', async () => {
-    const backend = core({ dictation_start: ['sheet'] })
-    await expect(backend.dictate('fr', {}, { handsFree: true })).rejects.toMatchObject({ code: 'dictation_failed' })
-    expect(backend.commands()).toEqual(['dictation_start'])
-  })
-
-  it('does not send the next tap to the speech window after a failure', async () => {
-    const backend = core({ dictation_start: ['recording', 'recording'], dictation_heard: [refusal('dictation_failed'), 'hello'] })
-    await expect(backend.dictate('fr', {}, { handsFree: true })).rejects.toMatchObject({ code: 'dictation_failed' })
-    expect(await backend.dictate('fr')).toBe('hello')
-  })
-})
-
 describe('dictation told how long to stay deaf', () => {
   it('says it to the core beside the language', async () => {
     const backend = core({ dictation_start: ['recording'], dictation_heard: ['hello'] })

@@ -36,7 +36,6 @@ pub struct VoiceState {
     pub address: String,
     pub has_key: bool,
     pub refused: bool,
-    pub keyword: bool,
 }
 
 #[derive(Default)]
@@ -67,7 +66,6 @@ enum Reply {
 pub struct Service {
     settings: Arc<SettingsFile>,
     key: Box<dyn KeyCell>,
-    keyword: bool,
     memory: Arc<Mutex<Memory>>,
     calling: Mutex<()>,
     pub(crate) line: Line,
@@ -306,11 +304,10 @@ fn remember_refusal(file: &SettingsFile, memory: &Mutex<Memory>, changes: u64) {
 }
 
 impl Service {
-    pub fn new(data_dir: &Path, key: Box<dyn KeyCell>, keyword: bool) -> Self {
+    pub fn new(data_dir: &Path, key: Box<dyn KeyCell>) -> Self {
         Self {
             settings: Arc::new(SettingsFile::new(data_dir)),
             key,
-            keyword,
             memory: Arc::default(),
             calling: Mutex::default(),
             line: Line {
@@ -337,7 +334,6 @@ impl Service {
             address: settings.address,
             has_key,
             refused,
-            keyword: self.keyword,
         })
     }
 

@@ -95,12 +95,6 @@ pub enum CoreError {
     DictationNothing,
     #[error("the microphone was refused")]
     DictationDenied,
-    #[error("the keyword detector could not start")]
-    KeywordModel,
-    #[error("the microphone could not be opened")]
-    KeywordMicrophone,
-    #[error("the microphone was refused to the keyword detector")]
-    KeywordDenied,
     #[error("this is not the address of a voice service")]
     VoiceAddress,
     #[error("no key has been saved for the voice service")]
@@ -172,9 +166,6 @@ impl CoreError {
             CoreError::DictationFailed => "dictation_failed",
             CoreError::DictationNothing => "dictation_nothing",
             CoreError::DictationDenied => "dictation_denied",
-            CoreError::KeywordModel => "keyword_model",
-            CoreError::KeywordMicrophone => "keyword_microphone",
-            CoreError::KeywordDenied => "keyword_denied",
             CoreError::VoiceAddress => "voice_address",
             CoreError::VoiceKeyMissing => "voice_key_missing",
             CoreError::VoiceKeyRefused => "voice_key_refused",

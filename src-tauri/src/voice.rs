@@ -22,10 +22,6 @@ pub struct Voice {
     service: Arc<Service>,
     pub dictation: Dictation,
     pub free: FreeListening,
-    #[cfg(not(target_os = "android"))]
-    pub keyword: drover_voice::keyword::Keyword,
-    #[cfg(not(target_os = "android"))]
-    keyword_folder: Option<std::path::PathBuf>,
 }
 
 impl Voice {
@@ -36,8 +32,6 @@ impl Voice {
     pub fn leave(&self) {
         self.dictation.forget();
         self.free.leave();
-        #[cfg(not(target_os = "android"))]
-        self.keyword.stop();
     }
 }
 
@@ -85,32 +79,9 @@ fn key_cell(_identifier: &str) -> Box<dyn KeyCell> {
     Box::new(drover_voice::key::AndroidCell)
 }
 
-#[cfg(not(target_os = "android"))]
-pub fn setup(app: &tauri::App, data_dir: &Path) {
-    let folder = match app.path().resource_dir() {
-        Ok(resources) => Some(resources.join("voice")),
-        Err(err) => {
-            eprintln!("{err}");
-            None
-        }
-    };
-    let present = folder.as_deref().is_some_and(drover_voice::vosk::present);
-    let key = key_cell(&app.config().identifier);
-    let service = Arc::new(Service::new(data_dir, key, present));
-    let dictation = Dictation::new(service.clone());
-    app.manage(Arc::new(Voice {
-        free: FreeListening::beside(&dictation),
-        dictation,
-        service,
-        keyword: Default::default(),
-        keyword_folder: folder,
-    }));
-}
-
-#[cfg(target_os = "android")]
 pub fn setup(app: &tauri::App, data_dir: &Path) {
     let key = key_cell(&app.config().identifier);
-    let service = Arc::new(Service::new(data_dir, key, true));
+    let service = Arc::new(Service::new(data_dir, key));
     let dictation = Dictation::new(service.clone());
     app.manage(Arc::new(Voice {
         free: FreeListening::beside(&dictation),
@@ -141,18 +112,12 @@ pub async fn record(
     voice: &Arc<Voice>,
     webview: Webview,
     language: Language,
-    hands_free: bool,
     deaf: usize,
     live: Channel,
 ) -> Result<Started, CoreError> {
-    let listening = if hands_free {
-        Listening::HandsFree
-    } else {
-        Listening::Button
-    };
     let take = voice
         .free
-        .begin_dictation(&voice.dictation, listening, language);
+        .begin_dictation(&voice.dictation, Listening::Button, language);
     take.deafen(deaf);
     let voice = voice.clone();
     blocking(move || {
@@ -172,8 +137,6 @@ pub async fn listen_freely(
     ticket: usize,
     live: Channel,
 ) -> Result<(), CoreError> {
-    #[cfg(not(target_os = "android"))]
-    voice.keyword.stop();
     let report = move |told| pass_on(&live, told);
     let begun = voice
         .free
@@ -197,30 +160,6 @@ pub async fn heard(voice: &Arc<Voice>) -> Option<Result<Option<String>, CoreErro
     }
     let voice = voice.clone();
     Some(blocking(move || voice.dictation.heard().unwrap_or(Ok(None))).await)
-}
-
-#[cfg(not(target_os = "android"))]
-pub async fn watch(voice: &Arc<Voice>, keyword: String, live: Channel) -> Result<(), CoreError> {
-    use drover_voice::microphone::SystemMicrophone;
-    use drover_voice::vosk::Watcher;
-
-    if voice.transcriber()? != Transcriber::Server {
-        return Err(CoreError::DictationUnavailable);
-    }
-    let folder = voice
-        .keyword_folder
-        .clone()
-        .ok_or(CoreError::KeywordModel)?;
-    let voice = voice.clone();
-    blocking(move || {
-        voice.free.interrupt(End::Stopped);
-        voice.keyword.watch(
-            Arc::new(SystemMicrophone),
-            move || Watcher::open(&folder, &keyword),
-            move |ending| tell(&live, format!("{{\"event\":\"{ending}\"}}")),
-        )
-    })
-    .await
 }
 
 async fn answer(
@@ -251,10 +190,7 @@ pub async fn voice_choose(
         })
         .await
     };
-    if let Err(err) = crate::stop_phone_listening(webview.clone(), true).await {
-        eprintln!("{err}");
-    }
-    if let Err(err) = crate::leave_keyword(webview, voice.inner(), true).await {
+    if let Err(err) = crate::stop_phone_listening(webview, true).await {
         eprintln!("{err}");
     }
     chosen

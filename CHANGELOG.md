@@ -8,20 +8,30 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
+- **Free listening on one tab**: hold the mic, or the dictation shortcut, for two seconds on a tab
+  of Claude Code or OpenCode. Each sentence is then sent by itself after 2 seconds of silence, never
+  while the agent waits for an answer, and listening goes on until you tap the mic. Not tried on a
+  real phone or a real computer.
 - **A « Sounds » page in the settings**: all sounds on or off, then one by one, each with a button
-  to hear it. The sound heard after the hands-free keyword follows only the switch for all sounds.
+  to hear it.
 - **A short beep when a dictation starts recording**.
 - **The application logo in « About »**.
 - **Tooltips in the colours of the theme**.
 
 ### Changed
 
-- **Hands-free opens after a two-second hold, without letting go**: the window appears while your
-  finger or the mouse button is still down, instead of at the release after one second. Holding the
-  dictation shortcut for two seconds does the same; a short press of the shortcut dictates, now from
-  the moment you release the keys.
+- **A hold acts without letting go**: on a tab of Claude Code or OpenCode, free listening starts
+  while your finger or the mouse button is still down. Where a hold does that, a short press of the
+  dictation shortcut dictates from the moment you release the keys.
+- **A dictation sent to your server can last five minutes**, instead of two.
 - **Settings, Voice to text**: the note that says where your voice goes now sits right under the
   address of your server, or under « This phone », instead of at the bottom of the page.
+
+### Removed
+
+- **The hands-free mode started by a keyword**: free listening replaces it, without any keyword. The
+  keyword detector and its French model leave the Linux, Windows and Android packages, and a phone
+  erases the copy of the model it had unpacked.
 
 ## [0.31.0] - 2026-12-31
 

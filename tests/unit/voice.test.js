@@ -9,7 +9,7 @@ import { DEFAULT_DICTATE, comboOf, isDefaultShortcut, pressesCombo, readDictateS
 import { NO_VOICE, dictatesWith, hostOf } from '../../src/shared/voice'
 import { createFleetActions, fleet } from '../../src/stores/fleet'
 
-const SERVER = { transcriber: 'server', choices: ['off', 'server'], address: 'https://voice.example.test/v1', hasKey: true, refused: false, keyword: true }
+const SERVER = { transcriber: 'server', choices: ['off', 'server'], address: 'https://voice.example.test/v1', hasKey: true, refused: false }
 
 function memory(entries = {}) {
   const kept = new Map(Object.entries(entries))
@@ -23,17 +23,15 @@ function store(query) {
   return { state, storage, api, actions: createFleetActions(api, state, storage) }
 }
 
-async function dictated(api, { handsFree = false, stop = true } = {}) {
+async function dictated(api) {
   const seen = []
-  const done = api.dictate('en', { recording: () => seen.push('recording'), ending: () => seen.push('ending') }, { handsFree })
+  const done = api.dictate('en', { recording: () => seen.push('recording'), ending: () => seen.push('ending') })
   const outcome = done.then(
     (text) => ({ text }),
     (error) => ({ code: error.code })
   )
   await vi.advanceTimersByTimeAsync(100)
-  if (stop) {
-    await api.dictationStop()
-  }
+  await api.dictationStop()
   await vi.advanceTimersByTimeAsync(10000)
   return { ...(await outcome), seen }
 }
@@ -128,11 +126,6 @@ describe('voice to text in the preview', () => {
     expect((await dictated(api)).text).toBe('')
   })
 
-  it('ends a hands-free recording by itself', async () => {
-    const { api } = store('?voice=server')
-    expect((await dictated(api, { handsFree: true, stop: false })).seen).toEqual(['recording', 'ending'])
-  })
-
   it('drops the reply of a dictation that is cancelled while it is written', async () => {
     const { api } = store('?voice=server')
     const done = api.dictate('en', {})
@@ -169,22 +162,20 @@ describe('the voice page of the settings', () => {
     expect(html).toContain('Désactivée')
     expect(html).toContain('Vous avez votre propre logiciel de dictée')
     expect(html).not.toContain('Adresse')
-    expect(html).not.toContain('Mot-clé')
   })
 
-  it('asks for an address and a key with a server, and offers the three keywords', async () => {
+  it('asks for an address and a key with a server, and offers no keyword', async () => {
     const html = await page(SERVER)
     expect(html).toContain('type="password"')
     expect(html).toContain('placeholder="Enregistrée"')
     expect(html).toContain('Pas encore testé.')
-    expect(html).toContain('ok capitaine')
-    expect(html).toContain('>majordome')
+    expect(html).toContain('En écoute libre, chaque phrase part à l’agent sans confirmation.')
+    expect(html).not.toContain('Mot-clé')
   })
 
-  it('leaves the server out when the phone transcribes, and the keyword out without a detector', async () => {
+  it('leaves the server out when the phone transcribes', async () => {
     const device = { ...SERVER, transcriber: 'device', choices: ['off', 'device', 'server'] }
     expect(await page(device)).not.toContain('type="password"')
-    expect(await page({ ...device, keyword: false })).not.toContain('Mot-clé')
   })
 
   it('says a refused key stops everything', async () => {
@@ -198,12 +189,14 @@ describe('the voice page of the settings', () => {
   })
 })
 
-describe('what is said of the end of hands-free', () => {
+describe('what is said of free listening', () => {
   it.each([
-    ['en', 'another window'],
-    ['fr', 'autre fenêtre']
-  ])('says in %s that another window does not stop it on a computer', (language, said) => {
-    expect(i18n.global.t('handsFree.limitsDesktop', {}, { locale: language })).toContain(said)
+    ['en', 'another window', 'five minutes'],
+    ['fr', 'autre fenêtre', 'cinq minutes']
+  ])('says in %s that neither another window nor silence stops it', (language, window, longest) => {
+    const sharing = i18n.global.t('privacy.sharing', {}, { locale: language })
+    expect(sharing).toContain(window)
+    expect(sharing).toContain(longest)
   })
 })
 

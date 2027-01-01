@@ -2,7 +2,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
-import { KEYWORDS } from '../shared/keyword'
 import { dictatesWith, onServer } from '../shared/voice'
 import { actions, fleet } from '../stores/fleet'
 
@@ -30,8 +29,7 @@ const testFailed = computed(() => !(testState.value in TEST_TEXTS))
 const testable = computed(() => Boolean(fleet.voice.address) && fleet.voice.hasKey && !BLOCKED.includes(testState.value))
 const serviceHint = computed(() => {
   const sent = server.value ? 'settings.voice.hint.server' : 'settings.voice.hint.device'
-  const confirmed = fleet.voice.keyword ? ['settings.voice.hint.handsFree'] : []
-  return [sent, ...confirmed]
+  return [sent, 'settings.voice.hint.listening']
 })
 const closingHint = computed(() => {
   if (!dictates.value) {
@@ -161,14 +159,6 @@ onMounted(() => run(() => actions.readVoice()))
         <span class="choices" role="group" :aria-label="t('settings.voice.language')">
           <button v-for="language in LANGUAGES" :key="language" class="choice" type="button" :aria-pressed="language === fleet.dictationLanguage" @click="actions.setDictationLanguage(language)">
             {{ t(`settings.languages.${language}`) }}
-          </button>
-        </span>
-      </div>
-      <div v-if="fleet.voice.keyword" class="voice__row">
-        <span class="voice__label">{{ t('settings.voice.keyword') }}</span>
-        <span class="choices" role="group" :aria-label="t('settings.voice.keyword')">
-          <button v-for="keyword in KEYWORDS" :key="keyword" class="choice" type="button" :aria-pressed="keyword === fleet.keyword" @click="actions.setKeyword(keyword)">
-            {{ keyword }}
           </button>
         </span>
       </div>

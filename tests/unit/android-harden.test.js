@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { activitySource, allowDictation, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk, withDetector } from '../../scripts/android-harden.mjs'
+import { activitySource, allowDictation, hardenManifest, isHardened, resizeForKeyboard, setTargetSdk } from '../../scripts/android-harden.mjs'
 
 const GENERATED = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -146,7 +146,7 @@ describe('the dictation plugin', () => {
     expect(recording).toContain('if (!fallBack()) settle(true)')
     expect(recording).toContain('clock.postDelayed({ fail() }, ANSWER_WAIT_MS)')
     expect(recording).toMatch(/catch \(e: SecurityException\) \{\s*fail\(\)\s*\}/)
-    expect(recording).toContain('if (silence) settle(handsFree && !stopping && partial.isNotBlank()) else fail()')
+    expect(recording).toContain('if (silence) settle(free && !stopping && partial.isNotBlank()) else fail()')
     expect(recording).toMatch(/private fun fallBack\(\): Boolean \{\s*if \(languages\.isEmpty\(\) \|\| stopping \|\| over\) return false\s*languages = emptyList\(\)[^}]*renew\(\)\s*listenAnew\(\)/)
   })
 
@@ -196,16 +196,15 @@ describe('the dictation plugin', () => {
     }
   })
 
-  it('drops the words of a hands-free recording cut by an error, a timeout or a pause', () => {
+  it('drops the words of a free sentence cut by an error or a pause, and stops a dictation with what it heard', () => {
     const recording = read('src-tauri/android/Recording.kt')
-    expect(recording).toContain('private val handsFree = quietMs > 0L')
-    expect(recording).toContain('if (begun && !handsFree) stop() else cancel()')
-    expect(recording).toContain('if (handsFree && heardWords()) return settle(true)')
-    expect(recording).toContain('clock.postDelayed({ if (handsFree && !free) finish(Ending.FAILED, "") else stop() }, LONGEST_MS)')
-    expect(recording).toContain('if (failed && handsFree && cutShort()) return finish(Ending.FAILED, "")')
+    expect(recording).toContain('if (begun && !free) stop() else cancel()')
+    expect(recording).toContain('if (free && heardWords()) return settle(true)')
+    expect(recording).toContain('clock.postDelayed({ stop() }, LONGEST_MS)')
+    expect(recording).toContain('if (failed && free && cutShort()) return finish(Ending.FAILED, "")')
   })
 
-  it('keeps the final words of a hands-free recording when the service fails between two sentences', () => {
+  it('keeps the final words of a free sentence when the service fails between two sentences', () => {
     const recording = read('src-tauri/android/Recording.kt')
     expect(recording).toContain('private fun cutShort(): Boolean = unfinished || partial.isNotBlank() || said.isEmpty()')
     expect(recording).toMatch(/private fun keep\(text: String\) \{[^}]*unfinished = false/)
@@ -213,10 +212,14 @@ describe('the dictation plugin', () => {
     expect(recording.split('unfinished = true')).toHaveLength(3)
   })
 
-  it('ends a hands-free recording where nothing is recognised for a minute', () => {
+  it('ends a free sentence where nothing is recognised for a minute', () => {
     const recording = read('src-tauri/android/Recording.kt')
     expect(recording).toContain('private const val NOTHING_SAID_MS = 60_000L')
-    expect(recording).toContain('if (handsFree) clock.postDelayed({ if (!heardWords()) settle(false) }, NOTHING_SAID_MS)')
+    expect(recording).toContain('if (free) clock.postDelayed({ if (!heardWords()) settle(false) }, NOTHING_SAID_MS)')
+  })
+
+  it('lasts five minutes at most', () => {
+    expect(read('src-tauri/android/Recording.kt')).toContain('private const val LONGEST_MS = 300_000L')
   })
 
   it('does not count down on a speaker whose speech service gives no partial results', () => {
@@ -226,14 +229,12 @@ describe('the dictation plugin', () => {
     expect(recording).toContain('if (current) awaitQuiet(if (partials) quietMs else NO_SPEECH_MS)')
   })
 
-  it('ends a hands-free recording after a quiet moment only', () => {
+  it('ends a dictation of its own on the square only, never on a quiet moment', () => {
     const recording = read('src-tauri/android/Recording.kt')
     const plugin = read('src-tauri/android/DictationPlugin.kt')
     expect(recording).toContain('if (quietMs == 0L || over || stopping) return')
     expect(recording).toContain('if (text != partial) awaitQuiet()')
-    expect(plugin).toContain('private const val HANDS_FREE_SILENCE_MS = 3_000')
-    expect(plugin).toContain('val quiet = if (asked.handsFree) HANDS_FREE_SILENCE_MS else 0')
-    expect(plugin).toContain('if (!asked.handsFree || it != Ending.NOTHING) judge(it)')
+    expect(plugin).toContain('languagesFor(invoke), 0L, ::judge, {')
   })
 })
 
@@ -253,7 +254,7 @@ describe('free listening on the phone', () => {
     expect(plugin).toContain('private const val FREE_SILENCE_MS = 2_000')
     expect(plugin).toContain('FREE_SILENCE_MS.toLong(), judged, started, soFar, done, free = true)')
     expect(plugin).toContain('val judged: (Ending) -> Unit = { if (it != Ending.NOTHING) judge(it) }')
-    expect(recording).toContain('if (!free) awaitQuiet(NO_SPEECH_MS)')
+    expect(recording).not.toContain('if (!free) awaitQuiet')
   })
 
   it('starts the recogniser again as the table says', () => {
@@ -286,7 +287,7 @@ describe('free listening on the phone', () => {
     for (const command of ['startRecording', 'startMicrophone', 'startFree']) {
       expect(plugin).toMatch(new RegExp(`fun ${command}\\(invoke: Invoke\\) \\{\\s*stopStream\\("stopped"\\)\\s*stopDriver\\(\\)`))
     }
-    expect(plugin).toMatch(/stopStream\("stopped"\)\s*stopDriver\(\)\s*watcher\?\.stop\("stopped"\)\s*var answered/)
+    expect(plugin).toMatch(/stopDriver\(\)\s*recording\?\.giveWay\(\)\s*microphoneWanted = true/)
   })
 
   it('wants no listening after a refusal, and stops a former driver before it starts another', () => {
@@ -320,57 +321,17 @@ describe('the clipboard plugin', () => {
   })
 })
 
-describe('the keyword detector', () => {
+describe('the keyword detector of earlier versions', () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
-  const SOURCES = ['KeywordJudge.kt', 'KeywordModel.kt', 'KeywordWatcher.kt', 'MicrophoneStream.kt']
-  const GRADLE = 'android {}\n\ndependencies {\n    implementation("androidx.webkit:webkit:1.14.0")\n}\n'
 
-  it('adds its two libraries to the dependencies, once', () => {
-    const added = withDetector(GRADLE)
-    expect(added).toContain('dependencies {\n    implementation(files("libs/vosk-android.aar", "libs/jna.aar"))\n')
-    expect(added).toContain('implementation("androidx.webkit:webkit:1.14.0")')
-    expect(withDetector(added)).toBe(added)
-    expect(() => withDetector('android {}')).toThrow()
-  })
-
-  it('is copied into the project with every source, logs nothing and keeps its classes when shrunk', () => {
-    const harden = read('scripts/android-harden.mjs')
-    for (const source of SOURCES) {
-      expect(harden).toContain(`'${source}'`)
-      expect(read(`src-tauri/android/${source}`)).toContain('package net.e_xode.drover\n')
-      expect(read(`src-tauri/android/${source}`)).not.toMatch(/\bLog\.|println/)
+  it('is neither built nor packaged any more, and its unpacked model is erased on a phone', () => {
+    for (const path of ['scripts/android-harden.mjs', 'scripts/build-android.sh', 'src-tauri/tauri.linux.conf.json', '.github/workflows/installers.yml', 'package.json', 'crates/drover-voice/Cargo.toml']) {
+      expect([path, /vosk|keyword|fetch-voice|build:desktop/i.test(read(path))]).toEqual([path, false])
     }
-    const rules = read('src-tauri/android/keyword.pro')
-    expect(rules).toContain('-keep class com.sun.jna.** { *; }')
-    expect(rules).toContain('-keep class org.vosk.** { *; }')
-  })
-
-  it('frees the microphone before it says the keyword was heard, and never leaves the folder', () => {
-    const watcher = read('src-tauri/android/KeywordWatcher.kt')
-    expect(watcher).toMatch(/hear\(microphone, ears, judge\)\s*\} finally \{\s*close\(microphone\)/)
-    expect(watcher).toContain('microphone.release()')
-    expect(read('src-tauri/android/KeywordModel.kt')).toContain('if (!target.canonicalPath.startsWith(part.canonicalPath + File.separator)) throw')
-  })
-
-  it('gives the detector close-sounding words to fall on, and waits for a steady keyword', () => {
-    const judge = read('src-tauri/android/KeywordJudge.kt')
-    expect(judge).toContain('"ok majordome" to Rules("major ')
-    expect(judge).toContain('"ok capitaine" to Rules("capitale ')
-    expect(judge).toContain('requireNotNull(KEYWORDS[phrase])')
-    expect(judge).toContain('steady >= rules.steadyReads')
-    expect(judge).toContain('(listOf(phrase) + wanted + decoys() + "[unk]").distinct()')
-  })
-
-  it('takes a single word alone, never at the end of a sentence', () => {
-    const judge = read('src-tauri/android/KeywordJudge.kt')
-    expect(judge).toContain('"majordome" to Rules(')
-    expect(judge).toContain('if (wanted.size == 1 && heard.size != 1) emptyList() else heard.takeLast(wanted.size)')
-    expect(judge.match(/endOf\(/g)).toHaveLength(3)
-  })
-
-  it('downloads each of its files against a pinned digest', () => {
-    const fetch = read('scripts/fetch-keyword.sh')
-    expect(fetch.match(/^fetch \S+ [0-9a-f]{64}/gm)).toHaveLength(3)
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(plugin).toContain('listOf("vosk-model-small-fr-0.22", "vosk-model-small-fr-0.22.part")')
+    expect(plugin).toMatch(/override fun load\(webView: WebView\) \{[^}]*noBackupFilesDir/)
+    expect(plugin).toContain('deleteRecursively()')
   })
 })
 
@@ -392,8 +353,8 @@ describe('the microphone of the phone for the service of the user', () => {
     const plugin = read('src-tauri/android/DictationPlugin.kt')
     expect(plugin).toContain('microphone?.stop("left")')
     expect(plugin).toMatch(/fun startRecording\(invoke: Invoke\) \{\s*stopStream\("stopped"\)/)
-    expect(plugin).toMatch(/private fun watchFor\(invoke: Invoke\) \{\s*val asked[^\n]*\s*stopStream\("stopped"\)/)
+    expect(plugin).toMatch(/fun startFree\(invoke: Invoke\) \{\s*stopStream\("stopped"\)/)
     expect(plugin).toContain('microphoneWanted -> stream(invoke)')
-    expect(plugin).toContain('if (recording != null || watcher != null || microphone != null || freeOn)')
+    expect(plugin).toContain('if (recording != null || microphone != null || freeOn)')
   })
 })

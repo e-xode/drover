@@ -30,7 +30,7 @@ async function core() {
     settings_get: () => ({ ...DEFAULT_SETTINGS, language: 'fr' }),
     theme_get: () => shippedAppearance(DEFAULT_THEME),
     key_status: () => KEY,
-    voice_get: () => ({ transcriber: 'device', choices: ['off', 'device', 'server'], address: '', hasKey: false, refused: false, keyword: true }),
+    voice_get: () => ({ transcriber: 'device', choices: ['off', 'device', 'server'], address: '', hasKey: false, refused: false }),
     machines_list: () => MACHINES,
     sessions_list: () => ({ sessions: [{ name: 'api', label: 'api', tabs: [{ tmuxName: 'drv_api_claude_1', kind: 'claude', index: 1, state: null }] }] }),
     terminal_open: () => (terminals += 1)
@@ -224,7 +224,6 @@ describe('the settings', () => {
     const { html } = await general()
     expect(html).toContain('Dictée vocale')
     expect(html).not.toContain('Mot-clé')
-    expect(html).not.toContain('ok majordome')
   })
 
   it('offer the demonstration', async () => {

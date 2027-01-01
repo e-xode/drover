@@ -1,10 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "build": {
-    "beforeBuildCommand": "npm run build:desktop"
-  },
   "bundle": {
-    "resources": { "voice/": "voice/" },
     "linux": {
       "deb": {
         "files": {
