@@ -1,3 +1,4 @@
+use crate::cancel::{self, Sound};
 use crate::microphone::{samples, Block, Guard, Held};
 use crate::output::{Kind, Output};
 use crate::wav::SAMPLE_RATE;
@@ -7,6 +8,7 @@ use pulseaudio::protocol::{
     ChannelMap, Prop, RecordStreamParams, SampleFormat, SampleSpec, SinkInfo,
 };
 use pulseaudio::{Client, RecordStream};
+use std::ffi::CString;
 use std::future::Future;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -16,14 +18,38 @@ use std::time::Duration;
 const APPLICATION: &std::ffi::CStr = c"Drover";
 const PATIENCE: Duration = Duration::from_secs(5);
 const BLOCK_BYTES: u32 = SAMPLE_RATE / 10 * 2;
+const CANCELLED_BYTES: u32 = SAMPLE_RATE / 50 * 2;
+
+struct Reference<Stream> {
+    stream: Option<Stream>,
+    sounds: Sender<Sound>,
+}
+
+impl<Stream> Reference<Stream> {
+    fn close(&mut self) {
+        if let Some(stream) = self.stream.take() {
+            if self.sounds.send(Sound::ReadingOver).is_err() {
+                eprintln!("the echo canceller is gone");
+            }
+            drop(stream);
+        }
+    }
+}
 
 struct Capture {
     socket: UnixStream,
-    _stream: RecordStream,
+    _microphone: RecordStream,
+    played: Option<Reference<RecordStream>>,
     _client: Client,
 }
 
-impl Held for Capture {}
+impl Held for Capture {
+    fn reading_over(&mut self) {
+        if let Some(played) = self.played.as_mut() {
+            played.close();
+        }
+    }
+}
 
 impl Drop for Capture {
     fn drop(&mut self) {
@@ -82,32 +108,43 @@ fn within_patience<T>(
 fn record(
     client: &Client,
     socket: &UnixStream,
-    blocks: Sender<Block>,
+    source: Option<CString>,
+    fragment_size: u32,
+    mut heard: impl FnMut(Block) + Send + 'static,
 ) -> Result<RecordStream, CoreError> {
     let mut params = RecordStreamParams {
         sample_spec: wanted(),
         channel_map: ChannelMap::mono(),
         ..Default::default()
     };
-    params.buffer_attr.fragment_size = BLOCK_BYTES;
+    params.flags.no_move = source.is_some();
+    params.source_name = source;
+    params.buffer_attr.fragment_size = fragment_size;
     params.flags.adjust_latency = true;
-    let sink = move |heard: &[u8]| {
-        let _ = blocks.send(samples(heard));
-    };
-    within_patience(socket, client.create_record_stream(params, sink))?.map_err(unavailable)
+    let sink = move |bytes: &[u8]| heard(samples(bytes));
+    let stream =
+        within_patience(socket, client.create_record_stream(params, sink))?.map_err(unavailable)?;
+    if *stream.sample_spec() != wanted() {
+        return Err(CoreError::MicrophoneUnavailable);
+    }
+    Ok(stream)
 }
 
-fn default_sink() -> Result<SinkInfo, CoreError> {
-    let (client, socket) = connect()?;
-    let asked = within_patience(&socket, async {
+fn sink_of(client: &Client, socket: &UnixStream) -> Result<SinkInfo, CoreError> {
+    within_patience(socket, async {
         let server = client.server_info().await.map_err(unavailable)?;
         let name = server
             .default_sink_name
             .ok_or_else(|| unavailable("no default audio output"))?;
         client.sink_info_by_name(name).await.map_err(unavailable)
-    });
+    })?
+}
+
+fn default_sink() -> Result<SinkInfo, CoreError> {
+    let (client, socket) = connect()?;
+    let sink = sink_of(&client, &socket);
     hang_up(&socket);
-    asked?
+    sink
 }
 
 fn described(sink: &SinkInfo) -> Output {
@@ -120,7 +157,7 @@ fn described(sink: &SinkInfo) -> Output {
         || matches!(form, Some(b"headphone" | b"headset"));
     Output {
         kind: if worn { Kind::Headset } else { Kind::Speakers },
-        cancels: false,
+        cancels: !worn && sink.monitor_source_name.is_some(),
         name: sink
             .description
             .as_ref()
@@ -134,26 +171,73 @@ pub(crate) fn output() -> Output {
     default_sink().map_or_else(|_| Output::unknown(), |sink| described(&sink))
 }
 
+fn capture(client: Client, socket: UnixStream, blocks: Sender<Block>) -> Result<Guard, CoreError> {
+    let microphone = record(&client, &socket, None, BLOCK_BYTES, move |block| {
+        let _ = blocks.send(block);
+    })
+    .inspect_err(|_| hang_up(&socket))?;
+    Ok(Box::new(Capture {
+        socket,
+        _microphone: microphone,
+        played: None,
+        _client: client,
+    }))
+}
+
+fn cancelled_streams(
+    client: &Client,
+    socket: &UnixStream,
+    blocks: Sender<Block>,
+) -> Result<(RecordStream, Reference<RecordStream>), CoreError> {
+    let monitor = sink_of(client, socket)?
+        .monitor_source_name
+        .ok_or_else(|| unavailable("the audio output cannot be listened to"))?;
+    let sounds = cancel::start(blocks)?;
+    let heard = sounds.clone();
+    let microphone = record(client, socket, None, CANCELLED_BYTES, move |block| {
+        let _ = heard.send(Sound::Microphone(block));
+    })?;
+    let played = sounds.clone();
+    let stream = record(
+        client,
+        socket,
+        Some(monitor),
+        CANCELLED_BYTES,
+        move |block| {
+            let _ = played.send(Sound::Played(block));
+        },
+    )?;
+    let reference = Reference {
+        stream: Some(stream),
+        sounds,
+    };
+    Ok((microphone, reference))
+}
+
 pub(crate) fn open(blocks: Sender<Block>) -> Result<Guard, CoreError> {
     let (client, socket) = connect()?;
-    let stream = record(&client, &socket, blocks).inspect_err(|_| hang_up(&socket))?;
-    let given = *stream.sample_spec();
-    let capture = Capture {
+    capture(client, socket, blocks)
+}
+
+pub(crate) fn open_cancelled(blocks: Sender<Block>) -> Result<Guard, CoreError> {
+    let (client, socket) = connect()?;
+    let (microphone, played) =
+        cancelled_streams(&client, &socket, blocks).inspect_err(|_| hang_up(&socket))?;
+    Ok(Box::new(Capture {
         socket,
-        _stream: stream,
+        _microphone: microphone,
+        played: Some(played),
         _client: client,
-    };
-    if given != wanted() {
-        return Err(CoreError::MicrophoneUnavailable);
-    }
-    Ok(Box::new(capture))
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::speech::Way;
     use pulseaudio::protocol::port_info::{PortAvailable, PortDirection, PortInfo};
     use pulseaudio::protocol::Props;
+    use std::rc::Rc;
 
     fn sink(ports: &[PortType], active_port: usize, form: Option<&std::ffi::CStr>) -> SinkInfo {
         let mut props = Props::new();
@@ -209,12 +293,37 @@ mod tests {
     }
 
     #[test]
-    fn linux_cancels_no_echo_and_names_the_output() {
+    fn speakers_with_a_monitor_are_cancelled_and_the_output_is_named() {
         let mut found = sink(&[PortType::Speaker], 0, None);
         assert_eq!(described(&found).name, "Example output");
+        assert!(!described(&found).cancels);
         assert_eq!(described(&found).way(), None);
+        found.monitor_source_name = Some(c"alsa_output.example.monitor".into());
+        assert!(described(&found).cancels);
+        assert_eq!(described(&found).way(), Some(Way::SPEAKERS));
         found.description = None;
         assert_eq!(described(&found).name, "alsa_output.example");
-        assert!(!described(&found).cancels);
+    }
+
+    #[test]
+    fn a_headset_needs_no_cancellation_even_with_a_monitor() {
+        let mut worn = sink(&[PortType::Headset], 0, None);
+        worn.monitor_source_name = Some(c"alsa_output.example.monitor".into());
+        assert!(!described(&worn).cancels);
+    }
+
+    #[test]
+    fn the_end_of_the_reading_closes_the_monitor_once_and_says_so() {
+        let monitor = Rc::new(());
+        let (sounds, told) = channel();
+        let mut played = Reference {
+            stream: Some(monitor.clone()),
+            sounds,
+        };
+        played.close();
+        played.close();
+        assert_eq!(Rc::strong_count(&monitor), 1);
+        assert!(matches!(told.try_recv(), Ok(Sound::ReadingOver)));
+        assert!(told.try_recv().is_err());
     }
 }

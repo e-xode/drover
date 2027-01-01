@@ -31,6 +31,7 @@ const TEXT_MISSING_FROM_PACKAGE = {
   'russh-cryptovec': 'Apache-2.0',
   'russh-util': 'Apache-2.0',
   selectors: 'MPL-2.0',
+  'sonora-aec3': 'sonora',
   'webview2-com': 'webview2-com',
   'webview2-com-macros': 'webview2-com',
   'webview2-com-sys': 'webview2-com'
