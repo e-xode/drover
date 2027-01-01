@@ -203,7 +203,9 @@
     },
     "claude": "Gives Claude's last reply to Drover, to be read aloud. Restart Claude Code after installing.",
     "repliesOutdated": "The engine on this machine is older than spoken replies.",
-    "updateEngine": "Update"
+    "updateEngine": "Update",
+    "engineBehind": "An update of the engine stops reading aloud the replies of a Claude Code started by another one. Your tabs stay open.",
+    "afterBehind": "The engine is updated. Your tabs stay open; nothing to restart."
   },
   "sessions": {
     "count": "{count} session | {count} sessions",
@@ -373,7 +375,7 @@
     "setup": "Spoken replies are not set up on this machine.",
     "setUp": "Set up",
     "silent": "Claude gave no text to read. Restart Claude Code in this tab.",
-    "missed": "No reply text reached this device. Another device listening to this tab may have taken it.",
+    "missed": "Nothing to read this time.",
     "tmux": "Spoken replies need a tab of Drover's engine.",
     "noSound": "The online service gave no sound.",
     "deviceFailed": "The voice of this device could not speak.",

@@ -164,13 +164,15 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
           return null
         }
         const failure = (action === 'take' ? engine.failures : engine.armFailures).shift()
-        if (failure) {
-          throw { code: failure }
+        const kept = !failure && action === 'take' ? engine.kept : null
+        if (!failure) {
+          engine.kept = null
         }
-        const kept = action === 'take' ? engine.kept : null
-        engine.kept = null
         if (action === 'take' && engine.slow) {
           await new Promise((resolve) => setTimeout(resolve, engine.slow))
+        }
+        if (failure) {
+          throw { code: failure }
         }
         return kept
       },
@@ -738,7 +740,7 @@ describe('when the reply is asked and read', () => {
     expect(world.of('voice')).toEqual([])
   })
 
-  it('does not hold the Enter for a take that hangs, and has the engine forget only after it', async () => {
+  it('does not hold the Enter for a take that hangs, and has nothing forgotten once that take answered late', async () => {
     const world = await started()
     await world.state('working')
     world.engine.slow = 30_000
@@ -749,7 +751,86 @@ describe('when the reply is asked and read', () => {
     expect(world.of('enter')).toHaveLength(1)
     await pass(30_000)
     const since = world.events.slice(from).filter(([event, action]) => event === 'enter' || action === 'arm')
-    expect(since).toEqual([['enter'], ['reply', 'arm', 'tab-1']])
+    expect(since).toEqual([['enter']])
+  })
+
+  it('keeps a reply said during a slow take that a sentence was sent behind', async () => {
+    const world = await started()
+    await world.state('working')
+    world.engine.slow = 30_000
+    await world.list()
+    world.said().sentence('and add a test')
+    await flush()
+    world.engine.slow = 0
+    world.engine.kept = 'New.'
+    await pass(30_000)
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['New.'])
+  })
+
+  it('still has the engine forget after a slow take that failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.state('working')
+    world.engine.slow = 30_000
+    world.engine.failures = ['timeout']
+    await world.list()
+    const from = world.events.length
+    world.said().sentence('and add a test')
+    await flush()
+    await pass(30_000)
+    expect(world.events.slice(from).filter(([, action]) => action === 'arm')).toEqual([['reply', 'arm', 'tab-1']])
+  })
+
+  it('asks a failed arm again at the next listing, and reads at the one after', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.state('working')
+    world.engine.armFailures = ['timeout']
+    world.said().sentence('and add a test')
+    await pass(SETTLE_MS)
+    await world.list()
+    world.engine.kept = 'New.'
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['New.'])
+  })
+
+  it('still takes while working after a reading of the hooks found none', async () => {
+    const world = await started({ listed: { ...READY, hooks: [] } })
+    expect(world.spoken.notice.value).toBe('setup')
+    await world.state('working')
+    world.engine.kept = 'Read anyway.'
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['Read anyway.'])
+    expect(world.spoken.notice.value).toBe('')
+  })
+
+  it('takes again at listings once an arm succeeded after a refusal', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = setup()
+    world.engine.armFailures = ['reply_restart']
+    world.free.start('tab-1')
+    await flush()
+    await world.state('working')
+    const before = takes(world)
+    await world.list()
+    expect(takes(world)).toBe(before + 1)
+  })
+
+  it('does not put a reply that holds only a dash in the place of one that waits', async () => {
+    const world = await started()
+    await world.state('working')
+    world.said().hearing(true)
+    world.engine.kept = 'I fixed it.'
+    await world.list()
+    world.engine.kept = '\u2014'
+    await world.list()
+    world.said().hearing(false)
+    await pass(SETTLE_MS + 2 * (SPEAK_MS + REOPEN_MS))
+    expect(spoken(world)).toEqual(['I fixed it.'])
   })
 
   it('leaves the old reply readable when the Enter is refused', async () => {

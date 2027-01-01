@@ -122,7 +122,8 @@ impl Engine {
             .env(BASE_VARIABLE, self.base.path())
             .env("HOME", self.home.path())
             .env("SSH_AUTH_SOCK", "/run/agent.example.test")
-            .env("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22");
+            .env("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22")
+            .env_remove("CLAUDE_CODE_ENTRYPOINT");
         command
     }
 
@@ -1952,6 +1953,25 @@ fn the_last_reply_is_kept_for_an_armed_tab_until_it_is_taken_or_left() {
     assert_eq!(engine.ok(&["reply", other, "take"]), "");
     assert_eq!(take(), told);
     assert_eq!(take(), "");
+
+    let said_of = |name: &str, message: &str| {
+        let file = events.path().join(name);
+        fs::write(
+            &file,
+            format!(r#"{{"hook_event_name":"Stop","last_assistant_message":"{message}"}}"#),
+        )
+        .unwrap();
+        format!("{} said < {}; ", engine.program().display(), file.display())
+    };
+    let dash = said_of("dash.json", r"\u2014");
+    let nested = said_of("nested.json", "nested");
+    typed(&mut client, &say);
+    typed(&mut client, &dash);
+    typed(
+        &mut client,
+        &format!("CLAUDE_CODE_ENTRYPOINT=sdk-cli {nested}"),
+    );
+    assert_eq!(take(), told);
 
     typed(&mut client, &say);
     let reporter = format!("{} report done; ", engine.program().display());

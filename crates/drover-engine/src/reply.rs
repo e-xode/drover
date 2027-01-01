@@ -34,6 +34,10 @@ impl Text {
         (!kept.is_empty()).then_some(Self(kept))
     }
 
+    fn says_something(&self) -> bool {
+        self.0.chars().any(char::is_alphanumeric)
+    }
+
     pub fn escaped(&self) -> String {
         self.0
             .replace('\\', "\\\\")
@@ -76,7 +80,7 @@ fn of_stop_event(input: &str) -> Option<Text> {
     if text("hook_event_name") != Some(EVENT) {
         return None;
     }
-    Text::new(text("last_assistant_message")?)
+    Text::new(text("last_assistant_message")?).filter(Text::says_something)
 }
 
 pub fn heard(input: impl Read) -> Option<Text> {
@@ -187,6 +191,18 @@ mod tests {
         assert_eq!(heard(&b"\xff\xfe"[..]), None);
         let endless = stop(&format!("\"{}\"", "a".repeat(INPUT_MAX as usize)));
         assert_eq!(heard(endless.as_bytes()), None);
+    }
+
+    #[test]
+    fn a_message_without_a_letter_or_a_digit_is_not_kept() {
+        for message in ["\u{2014}", "...", "\u{2705}", "** \u{2014} **"] {
+            let event = stop(&format!("\"{message}\""));
+            assert_eq!(heard(event.as_bytes()), None, "{message}");
+        }
+        for message in ["\u{00e9}", "42", "\u{597d}"] {
+            let event = stop(&format!("\"{message}\""));
+            assert!(heard(event.as_bytes()).is_some(), "{message}");
+        }
     }
 
     #[test]

@@ -14,11 +14,13 @@ const listed = ref(null)
 const opened = ref(false)
 const busy = ref(false)
 const error = ref('')
-const updated = ref(false)
+const after = ref('')
 const section = ref(null)
 
 const REPLIER = 'claude'
-const olderThanReplies = computed(() => listed.value?.engine === 'ready' && listed.value.replies === false)
+const lacksReplies = (found) => found?.engine === 'ready' && found.replies === false
+const olderThanReplies = computed(() => lacksReplies(listed.value))
+const behind = computed(() => Boolean(listed.value?.behind) && !olderThanReplies.value)
 const offered = computed(() =>
   (listed.value?.hooks || [])
     .filter((hook) => hook.standing !== 'unsupported' && !(olderThanReplies.value && hook.agent === REPLIER))
@@ -48,8 +50,23 @@ function set(hook, installed) {
 }
 
 async function update() {
+  const tabsStay = behind.value && listed.value.replies
   await ask(() => actions.updateEngineForHooks(props.machineId))
-  updated.value = !error.value
+  if (!error.value) {
+    after.value = tabsStay ? 'hooks.afterBehind' : 'hooks.afterUpdate'
+  }
+}
+
+async function offerUpdate() {
+  try {
+    const found = await actions.listHooks(props.machineId)
+    if (!opened.value && (found.behind || lacksReplies(found))) {
+      listed.value = found
+      opened.value = true
+    }
+  } catch (err) {
+    console.error(err)
+  }
 }
 
 onMounted(async () => {
@@ -57,6 +74,8 @@ onMounted(async () => {
     await open()
     await nextTick()
     section.value?.scrollIntoView({ block: 'nearest' })
+  } else if (fleet.speech.voice !== 'off') {
+    await offerUpdate()
   }
 })
 </script>
@@ -87,6 +106,14 @@ onMounted(async () => {
           {{ busy ? t('machines.engineUpdating') : t('hooks.updateEngine') }}
         </button>
       </li>
+      <li v-if="behind" class="agent-hooks__row">
+        <div class="agent-hooks__what">
+          <span class="muted agent-hooks__standing">{{ t('hooks.engineBehind') }}</span>
+        </div>
+        <button class="button" type="button" :disabled="busy" @click="update">
+          {{ busy ? t('machines.engineUpdating') : t('hooks.updateEngine') }}
+        </button>
+      </li>
       <li v-for="hook in offered" :key="hook.agent" class="agent-hooks__row">
         <div class="agent-hooks__what">
           <span class="agent-hooks__agent">{{ t(hook.agent === REPLIER ? 'hooks.agents.claude' : `kinds.${hook.agent}`) }}</span>
@@ -102,7 +129,7 @@ onMounted(async () => {
       </li>
       <li v-if="!offered.length && !olderThanReplies" class="muted">{{ t('hooks.noneHere') }}</li>
     </ul>
-    <p v-if="updated" class="agent-hooks__after" role="status">{{ t('hooks.afterUpdate') }}</p>
+    <p v-if="after" class="agent-hooks__after" role="status">{{ t(after) }}</p>
     <p v-if="refusal" class="error-text" role="alert">{{ refusal }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
   </section>

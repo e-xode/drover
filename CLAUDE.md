@@ -114,8 +114,9 @@ Two exceptions, and no other:
   only in the console host of the package below, and never when the tab's own shell is the only
   program in the tab. Nothing else is answered;
 - the user's click for a machine replaces its engine when that engine is older than the core needs
-  and of the same contract: the new file is checked on the machine before it takes the place of
-  the old one, and nothing replaces an engine by an older one or by one of another contract.
+  or, for the update offered with the hooks, than it recommends, and of the same contract: the new
+  file is checked on the machine before it takes the place of the old one, and nothing replaces an
+  engine by an older one or by one of another contract.
 
 **A hook in an agent's configuration only on the user's click** — the engine writes one into a
 user-level file of an agent (`crates/drover-engine/src/hooks.rs`) after the click for that machine
@@ -125,8 +126,9 @@ leaves the machine or reaches a message. The written command cannot exit with an
 Claude Code's on Windows, which starts the engine directly. It runs `drover-engine report <state>`, which sets
 the state of the tab named by `DROVER_TAB` (a program's own OSC 7501 reports win over it), or, for
 Claude Code, `drover-engine said`, which reads the end-of-turn event on its input and hands only
-`last_assistant_message` to the engine for that tab. Neither does anything else. Claude Code's entry
-is a file of Drover's own under `~/.claude/skills/drover/`; its settings are not edited.
+`last_assistant_message` to the engine for that tab, and nothing when `CLAUDE_CODE_ENTRYPOINT`
+starts with `sdk` or the message has no letter or digit. Neither does anything else. Claude Code's
+entry is a file of Drover's own under `~/.claude/skills/drover/`; its settings are not edited.
 
 **The Windows engine brings Microsoft's console host, pinned**
 

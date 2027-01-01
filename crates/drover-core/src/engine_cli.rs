@@ -8,6 +8,7 @@ pub const CONTRACT: u32 = 1;
 pub const NEEDED: Version = (0, 29, 0);
 pub const CONVERSING: Version = (0, 29, 0);
 pub const REPLYING: Version = (0, 31, 1);
+pub const RECOMMENDED: Version = (0, 32, 2);
 pub const HISTORY_MAX: u32 = 100_000;
 pub const VERSION_MARKER: &str = "__drover_engine";
 pub const FAILED_MARKER: &str = "__drover_engine_failed";
@@ -552,7 +553,13 @@ mod tests {
     #[test]
     fn no_floor_asks_for_an_engine_newer_than_the_one_this_version_carries() {
         let carried = offered_version(env!("CARGO_PKG_VERSION")).unwrap();
-        for floor in [NEEDED, CONVERSING, REPLYING, crate::windows_cli::NEEDED] {
+        for floor in [
+            NEEDED,
+            CONVERSING,
+            REPLYING,
+            RECOMMENDED,
+            crate::windows_cli::NEEDED,
+        ] {
             assert!(floor <= carried, "{floor:?}");
         }
     }

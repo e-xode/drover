@@ -1,5 +1,5 @@
 use crate::ask::Reply;
-use crate::engine_cli::{self, REPLYING, VERSION_MARKER};
+use crate::engine_cli::{self, Version, RECOMMENDED, REPLYING, VERSION_MARKER};
 use serde::{Deserialize, Serialize};
 
 pub const MARKER: &str = "//hook";
@@ -103,6 +103,7 @@ pub struct Hooks {
     pub engine: HooksEngine,
     pub refused: Option<&'static str>,
     pub replies: bool,
+    pub behind: bool,
     pub hooks: Vec<Hook>,
 }
 
@@ -134,11 +135,10 @@ fn read_hook(line: &str) -> Option<Hook> {
     })
 }
 
-fn gives_replies(line: &str) -> bool {
+fn told_version(line: &str) -> Option<Version> {
     line.strip_prefix(VERSION_MARKER)
         .and_then(|rest| rest.strip_prefix('|'))
         .and_then(|version| engine_cli::read_version(version).ok())
-        .is_some_and(|version| version >= REPLYING)
 }
 
 fn refusal(code: &str) -> &'static str {
@@ -172,10 +172,14 @@ pub fn read(output: &str) -> Hooks {
         .find(|code| !UNKNOWN_WORDS.contains(code))
         .map(|code| refusal(code))
         .or(hooks.is_empty().then_some(FAILED));
+    let version = lines()
+        .find_map(told_version)
+        .filter(|_| engine == HooksEngine::Ready);
     Hooks {
         engine,
         refused: refused.filter(|_| engine == HooksEngine::Ready),
-        replies: engine == HooksEngine::Ready && lines().any(gives_replies),
+        replies: version.is_some_and(|version| version >= REPLYING),
+        behind: version.is_some_and(|version| version < RECOMMENDED),
         hooks: if engine == HooksEngine::Ready {
             hooks
         } else {
@@ -203,7 +207,7 @@ mod tests {
         assert_eq!(read_some.hooks.len(), 1);
         assert_eq!(read_some.hooks[0].agent, HookAgent::Grok);
         let written = serde_json::to_string(&read_all).unwrap();
-        assert!(written.starts_with(r#"{"engine":"ready","refused":null,"replies":false,"hooks":[{"agent":"copilot","standing":"installed","file":"~/.copilot/hooks/drover.json"},"#));
+        assert!(written.starts_with(r#"{"engine":"ready","refused":null,"replies":false,"behind":false,"hooks":[{"agent":"copilot","standing":"installed","file":"~/.copilot/hooks/drover.json"},"#));
     }
 
     #[test]
@@ -248,6 +252,26 @@ mod tests {
         assert!(!read(LISTED).replies);
         let old = "__drover_engine|drover-engine 0.31.1 contract 1\ndrover-engine: usage\n";
         assert!(!read(old).replies);
+    }
+
+    #[test]
+    fn an_engine_below_the_recommended_one_is_behind_and_still_gives_replies() {
+        let listed = |version: &str| {
+            let version = versioned(&Ok(format!("drover-engine {version}\n")));
+            read(&format!("{version}//hook|claude|installed\n"))
+        };
+        for (version, replies, behind) in [
+            ("0.31.1 contract 1", true, true),
+            ("0.32.1 contract 1 build 26100", true, true),
+            ("0.32.2 contract 1", true, false),
+            ("0.33.0 contract 1", true, false),
+            ("0.32.1 contract 2", false, false),
+            ("soon contract 1", false, false),
+        ] {
+            let read = listed(version);
+            assert_eq!((read.replies, read.behind), (replies, behind), "{version}");
+        }
+        assert!(!read(LISTED).behind);
     }
 
     #[test]

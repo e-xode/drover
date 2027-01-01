@@ -6,6 +6,22 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.2] - 2027-01-01
+
+### Fixed
+
+- The reply of a Claude Code started by a program inside a tab, `claude -p` for example, is no
+  longer read aloud as the tab's own. This needs « Update » in the window of the machine, without
+  closing your tabs. An interactive Claude Code started inside a tab is still read.
+- A reply that is only a dash or dots is no longer read, and no longer takes the place of one that
+  waits.
+- A slow or lost connection, or one bad reading of the hooks, is less likely to lose a reply or to
+  stop the reading.
+- The notice shown when a turn gives no text to read no longer supposes that another device took
+  it.
+
+  The whole path was not tried with a real Claude Code, nor anything on Windows or on a phone.
+
 ## [0.32.1] - 2027-01-01
 
 ### Fixed

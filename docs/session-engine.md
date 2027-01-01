@@ -235,28 +235,33 @@ user's click the engine writes one plugin file of its own,
 `~/.claude/skills/drover/.claude-plugin/plugin.json` (`hooks.rs`), with one asynchronous hook that
 runs `drover-engine said`. Claude Code loads it at its next start; its settings are not edited.
 
-`said` (`reply.rs`) reads at most 4 MiB on its input, keeps `last_assistant_message` of a `Stop`
-event and nothing else, cuts it at 16 KiB, and sends it to the daemon for the tab named by
-`DROVER_TAB`. It prints nothing, always exits 0 and never starts a daemon. A tab keeps that text
+`said` (`cli.rs`, `reply.rs`) reads at most 4 MiB on its input, keeps `last_assistant_message` of a
+`Stop` event and nothing else, cuts it at 16 KiB, and sends it to the daemon for the tab named by
+`DROVER_TAB`. It sends nothing when `CLAUDE_CODE_ENTRYPOINT` starts with `sdk`, which is a Claude
+Code started by a program (`claude -p`, the agent SDK), nor a message without a letter or a digit.
+An interactive Claude Code started inside a tab is not told apart and is still read. It prints
+nothing, always exits 0 and never starts a daemon. A tab keeps that text
 only while the client armed it (`reply <tab> arm`), one text, the last one, in memory: `take`
 returns it once and forgets it, and `off`, the tab's end and the last window detaching forget it. A
-text received more than 2 s before the current finished state began is dropped, so that a `claude -p`
-started inside the tab is not read as the tab's answer. That rule does not apply while the tab is
-working, and the client also takes then: a reply said by such a nested run may be read before the
-tab's own. The contract stays 1: words were only added.
+text received more than 2 s before the current finished state began is dropped. That rule does not
+apply while the tab is working, and the client also takes then. The contract stays 1: words were
+only added.
 While one tab of an older daemon is left, that daemon keeps them all, the new ones included, and
 none has a reply; `tmux` tabs have no `DROVER_TAB`.
 
 ### When a click replaces an engine
 
-"Older than the core needs" depends on what the click is for:
+"Older than the core needs", or than it recommends, depends on what the click is for:
 
 | Constant | Applies to |
 | --- | --- |
 | `engine_cli::NEEDED` | a Linux machine |
 | `windows_cli::NEEDED` | a Windows engine |
 | `engine_cli::CONVERSING` | this computer, on Linux |
-| `engine_cli::REPLYING` | the update offered with the hooks, spoken replies included (`engine_update`) |
+| `engine_cli::RECOMMENDED` | the update offered with the hooks, spoken replies included (`engine_update`) |
+
+`engine_cli::REPLYING` is the floor for spoken replies: an engine between it and
+`engine_cli::RECOMMENDED` gives replies, and the update is offered, not required.
 
 ### An elevated engine on Windows
 

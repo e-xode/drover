@@ -69,4 +69,13 @@ describe('spoken replies in the preview', () => {
     await after(older.engineUpdate('m1'))
     expect((await after(older.hooksList('m1'))).value.replies).toBe(true)
   })
+
+  it('offer an update to an engine that is behind, until it is done', async () => {
+    const behind = createMockBackend('?hooks=behind')
+    const listed = (await after(behind.hooksList('m1'))).value
+    expect([listed.replies, listed.behind]).toEqual([true, true])
+    await after(behind.engineUpdate('m1'))
+    expect((await after(behind.hooksList('m1'))).value.behind).toBe(false)
+    expect((await after(createMockBackend('').hooksList('m1'))).value.behind).toBe(false)
+  })
 })
