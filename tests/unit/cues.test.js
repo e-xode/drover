@@ -14,7 +14,18 @@ function fakeContext(resume = async () => {}) {
     context.tones.push(tone)
     return tone
   }
-  context.createGain = () => ({ gain: { value: 0 }, connect: () => {} })
+  context.gains = []
+  context.createGain = () => {
+    const ramps = []
+    const gain = {
+      value: 0,
+      setValueAtTime: (value, at) => ramps.push(['set', value, at]),
+      linearRampToValueAtTime: (value, at) => ramps.push(['linear', value, at]),
+      exponentialRampToValueAtTime: (value, at) => ramps.push(['exponential', value, at])
+    }
+    context.gains.push({ gain, ramps })
+    return { gain, connect: () => {} }
+  }
   return context
 }
 
@@ -24,7 +35,35 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('the sounds of hands-free', () => {
+describe('the sounds of voice to text', () => {
+  it('beeps once at the start, softer, rising in 4 ms and fading out', async () => {
+    const context = fakeContext()
+    const played = createCues(() => context).play('start')
+    await vi.runAllTimersAsync()
+    await played
+    expect(context.tones.map((tone) => [tone.frequency.value, tone.from, tone.to])).toEqual([[1047, 0, 0.08]])
+    expect(context.gains[0].ramps).toEqual([
+      ['set', 0, 0],
+      ['linear', 0.25, 0.004],
+      ['exponential', 0.001, 0.08]
+    ])
+  })
+
+  it.each([
+    ['heard', [660, 990]],
+    ['sent', [880, 1175, 1568]],
+    ['cancelled', [660, 440]],
+    ['unsent', [330, 330, 262]],
+    ['ended', [660, 523, 392]]
+  ])('keeps the notes and the loudness of « %s »', async (name, frequencies) => {
+    const context = fakeContext()
+    const played = createCues(() => context).play(name)
+    await vi.runAllTimersAsync()
+    await played
+    expect(context.tones.map((tone) => tone.frequency.value)).toEqual(frequencies)
+    expect(context.gains.map(({ gain, ramps }) => [gain.value, ramps])).toEqual(frequencies.map(() => [0.4, []]))
+  })
+
   it('opens one context, woken by the tap that starts', async () => {
     const context = fakeContext()
     const open = vi.fn(() => context)

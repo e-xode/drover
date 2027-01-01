@@ -15,6 +15,7 @@ import SessionPane from './components/SessionPane.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import SideBar from './components/SideBar.vue'
 import ThemeEditor from './components/ThemeEditor.vue'
+import TipLayer from './components/TipLayer.vue'
 import { resolveLocale } from './i18n'
 import { demo, enterDemo, quitDemo } from './shared/demo'
 import { errorKey } from './shared/errors'
@@ -216,6 +217,7 @@ onBeforeUnmount(() => {
     <HostKeyDialog v-if="dialog?.name === 'host-key'" :machine="dialog.machine" @close="dialog = null" />
     <DeleteSessionDialog v-if="dialog?.name === 'delete-session'" :session="dialog.session" @close="dialog = null" />
   </div>
+  <TipLayer />
 </template>
 
 <style lang="scss" scoped src="./App.scss"></style>

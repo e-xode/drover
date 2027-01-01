@@ -240,6 +240,22 @@
     font-size: $font-size-small;
   }
 
+  &__identity {
+    display: flex;
+    align-items: center;
+    gap: $space-4;
+  }
+
+  &__logo {
+    flex: none;
+    width: $identity-logo-size;
+    height: $identity-logo-size;
+  }
+
+  &__names {
+    min-width: 0;
+  }
+
   &__product {
     margin: 0;
     font-size: $font-size-large;

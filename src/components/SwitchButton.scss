@@ -1,0 +1,65 @@
+@use '../styles/variables' as *;
+
+.switch {
+  position: relative;
+  flex: none;
+  width: $switch-width;
+  height: $touch-target;
+  padding: 0;
+  border: 0;
+  background: transparent;
+
+  &::before,
+  &::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    margin: auto 0;
+    content: '';
+  }
+
+  &::before {
+    right: 0;
+    left: 0;
+    height: $switch-height;
+    border: 1px solid $color-border-strong;
+    border-radius: $switch-height;
+    background: $color-surface-raised;
+  }
+
+  &::after {
+    left: $switch-inset;
+    width: $switch-knob;
+    height: $switch-knob;
+    border-radius: 50%;
+    background: $color-text-muted;
+    transition: transform $transition-fast;
+  }
+
+  &[aria-checked='true']::before {
+    border-color: $color-accent;
+    background: $color-accent;
+  }
+
+  &[aria-checked='true']::after {
+    background: $color-accent-contrast;
+    transform: translateX($switch-width - $switch-knob - 2 * $switch-inset);
+  }
+
+  &:focus-visible {
+    border-radius: $radius-small;
+    outline: 2px solid $color-accent;
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: $opacity-lost;
+    cursor: default;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch::after {
+    transition: none;
+  }
+}

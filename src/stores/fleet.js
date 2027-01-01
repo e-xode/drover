@@ -18,6 +18,7 @@ import { readQuiet, writeQuiet } from '../shared/quiet'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { listsEngineTabs, withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
+import { readSoundSettings, writeSoundSettings } from '../shared/sounds'
 import { customOf, shippedAppearance } from '../shared/theme'
 import { CUSTOM, DEFAULT_THEME } from '../shared/themes'
 
@@ -50,6 +51,7 @@ export const fleet = reactive({
   peeked: [],
   quiet: readQuiet(),
   noticeSettings: readNoticeSettings(),
+  sounds: readSoundSettings(),
   dictationLanguage: readDictationLanguage(),
   keyword: readKeyword(),
   shortcut: readDictateShortcut(),
@@ -272,6 +274,11 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   function setNotices(change) {
     state.noticeSettings = { ...state.noticeSettings, ...change }
     writeNoticeSettings(state.noticeSettings, storage)
+  }
+
+  function setSounds(change) {
+    state.sounds = { ...state.sounds, ...change }
+    writeSoundSettings(state.sounds, storage)
   }
 
   function setDictationLanguage(language) {
@@ -1099,6 +1106,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     openNotice,
     closeNotice,
     setNotices,
+    setSounds,
     setDictationLanguage,
     setKeyword,
     setShortcut,

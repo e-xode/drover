@@ -1,8 +1,11 @@
 import { within } from './within'
 
-const LEVEL = 0.4
+const HELD_LEVEL = 0.4
+const ATTACK_S = 0.004
+const FLOOR = 0.001
 const RESUME_MS = 500
 const CUES = {
+  start: [[1047, 0.08, 0.25]],
   heard: [[660, 0.09], [990, 0.12]],
   sent: [[880, 0.09], [1175, 0.09], [1568, 0.16]],
   cancelled: [[660, 0.12], [440, 0.18]],
@@ -10,14 +13,24 @@ const CUES = {
   ended: [[660, 0.15], [523, 0.15], [392, 0.25]]
 }
 
+function shape(gain, at, seconds, peak) {
+  if (!peak) {
+    gain.value = HELD_LEVEL
+    return
+  }
+  gain.setValueAtTime(0, at)
+  gain.linearRampToValueAtTime(peak, at + ATTACK_S)
+  gain.exponentialRampToValueAtTime(FLOOR, at + seconds)
+}
+
 function schedule(context, tones) {
   let at = context.currentTime
-  for (const [frequency, seconds] of tones) {
+  for (const [frequency, seconds, peak] of tones) {
     if (frequency) {
       const oscillator = context.createOscillator()
       const gain = context.createGain()
       oscillator.frequency.value = frequency
-      gain.gain.value = LEVEL
+      shape(gain.gain, at, seconds, peak)
       oscillator.connect(gain)
       gain.connect(context.destination)
       oscillator.start(at)

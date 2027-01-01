@@ -21,7 +21,7 @@ const { arriving, strokeEnded } = useArrival(
 </script>
 
 <template>
-  <span class="state-mark" :class="[`state-mark--${name}`, { 'state-mark--arriving': arriving }]" role="img" :aria-label="label" :title="label" @animationend="strokeEnded"><AppIcon :name="stateShape(name)" /></span>
+  <span class="state-mark" :class="[`state-mark--${name}`, { 'state-mark--arriving': arriving }]" role="img" :aria-label="label" :data-tip="label" @animationend="strokeEnded"><AppIcon :name="stateShape(name)" /></span>
 </template>
 
 <style lang="scss" scoped src="./StateMark.scss"></style>

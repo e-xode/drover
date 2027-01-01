@@ -6,6 +6,14 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A « Sounds » page in the settings**: all sounds on or off, then one by one, each with a button
+  to hear it. The sound heard after the hands-free keyword follows only the switch for all sounds.
+- **A short beep when a dictation starts recording**.
+- **The application logo in « About »**.
+- **Tooltips in the colours of the theme**.
+
 ### Changed
 
 - **Hands-free opens after a two-second hold, without letting go**: the window appears while your
