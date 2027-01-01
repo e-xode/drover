@@ -7,3 +7,12 @@
   font-size: $font-size-small;
   font-weight: 400;
 }
+
+.speech__switch,
+.speech__check {
+  margin-left: auto;
+}
+
+.speech__checked {
+  flex-basis: $voice-field-width;
+}

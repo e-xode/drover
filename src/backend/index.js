@@ -25,12 +25,12 @@ export function keepingTranscripts(chosen, remember) {
       discards += 1
       return chosen.dictationCancel()
     },
-    listenFreely(language, events = {}) {
+    listenFreely(language, events = {}, options) {
       const sentence = (text) => {
         remember(text)
         events.sentence?.(text)
       }
-      return chosen.listenFreely(language, { ...events, sentence })
+      return chosen.listenFreely(language, { ...events, sentence }, options)
     }
   }
 }

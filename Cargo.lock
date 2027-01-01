@@ -1297,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "drover"
-version = "0.32.2"
+version = "0.32.3"
 dependencies = [
  "base64 0.22.1",
  "dirs",
@@ -1314,7 +1314,7 @@ dependencies = [
 
 [[package]]
 name = "drover-core"
-version = "0.32.2"
+version = "0.32.3"
 dependencies = [
  "android-native-keyring-store",
  "keyring",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "drover-engine"
-version = "0.32.2"
+version = "0.32.3"
 dependencies = [
  "drover-core",
  "drover-winsys",
@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "drover-voice"
-version = "0.32.2"
+version = "0.32.3"
 dependencies = [
  "android-native-keyring-store",
  "cpal",
@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "drover-winsys"
-version = "0.32.2"
+version = "0.32.3"
 dependencies = [
  "windows",
  "windows-core",

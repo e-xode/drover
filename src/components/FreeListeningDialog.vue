@@ -7,7 +7,8 @@ import BaseDialog from './BaseDialog.vue'
 defineProps({
   host: { type: String, default: '' },
   desk: { type: Boolean, default: false },
-  spoken: { type: Boolean, default: false }
+  spoken: { type: Boolean, default: false },
+  watched: { type: Boolean, default: false }
 })
 const emit = defineEmits(['start', 'close'])
 const { t } = useI18n()
@@ -22,7 +23,7 @@ onMounted(() => cancel.value.focus())
   <BaseDialog :title="t('listening.title')" @close="emit('close')">
     <p>{{ t('listening.how') }}</p>
     <p v-if="host">{{ t('listening.host', { host }) }}</p>
-    <p v-if="spoken">{{ t('listening.spoken') }}</p>
+    <p v-if="spoken">{{ t(watched ? 'listening.spokenWatched' : 'listening.spoken') }}</p>
     <p class="muted">{{ t(desk ? 'listening.endDesktop' : 'listening.end') }}</p>
     <template #actions>
       <button ref="cancel" class="button" type="button" @click="emit('close')">{{ t('common.cancel') }}</button>

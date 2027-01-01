@@ -901,9 +901,26 @@ one fixed sentence, never the question's text.
 
 The microphone is closed while the voice speaks and opens again shortly after it ends, through the
 same pause path as a dialog or another tab, so that the reply can never come back as a sentence for
-the agent. A tap on the speaker stops the voice. A sentence the user is saying, or one being
+the agent, unless the user turned on stopping the voice by speaking (below). A tap on the speaker
+stops the voice. A sentence the user is saying, or one being
 written or sent, comes first: the reply waits, and is dropped if the sentence is sent
 (`hearing` on the listening channel says when speech starts and ends).
+
+**Stopping the voice by speaking** is off until the user turns it on (`drover.interrupting`). Before
+a reading, `useSpokenReplies.js` asks the core for the audio output (`voice_output`) and, on a
+headset, or on speakers with echo cancellation and a check passed for that voice and output, opens a
+watch (`listening_start` with `watch`), waits for it one second at most, then reads. The watch
+listens on the device only (`speech.rs`, `Watch`), holds at most the last 1.5 seconds and tells the
+best stretch of voice it heard. A confirmed voice stops the reading and drops what waits to be
+read: with « Online » the held sound is sent with the sentence and free listening goes on; with the
+phone's speech service the watch ends and free listening opens again, so the first words are lost.
+The end of the reading, a failure, a tab left, waiting, covered or busy closes the watch; one that
+cannot open leaves the reading as it is. The first sentence after an interruption is compared with
+the text that was read (`echo.js`): an echo stays unsent on the tab, and readings are watched no
+more until free listening restarts. The check of the speakers (`speakerCheck.js`) reads a fixed
+sentence with a watch open, and passes only if nothing was heard until its end on the same output.
+Windows takes the microphone through its echo canceller (`drover-winsys`, `capture.rs`), Android
+through `AcousticEchoCanceler`; Linux does not tell its output, so the setting is not shown there.
 
 With « Online », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
 `<address>/audio/speech` over HTTPS with the user's key, follows no redirection, keeps at most 8 MiB

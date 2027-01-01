@@ -1,9 +1,12 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
+import { NO_INTERRUPTING, NO_OUTPUT, readingWay } from './interrupting'
 import { spokenText } from './spokenText'
 import { spokenFailureKey } from './voiceOut'
+import { within } from './within'
 
 export const TAKE_AGAIN_MS = [700, 2000, 4000]
 export const SETTLE_MS = 500
+export const WATCH_WAIT_MS = 1000
 const LATE_ARM_MS = 2000
 const SPOKEN_KIND = 'claude'
 const NOTICES = { reply_engine: 'setup', reply_tmux: 'tmux', reply_restart: 'restart' }
@@ -17,7 +20,7 @@ function lacksHook(listed) {
   return listed.engine !== 'ready' || !listed.replies || !listed.hooks.some((hook) => hook.agent === SPOKEN_KIND && hook.standing === 'installed')
 }
 
-export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed, selected, speaker, reply, hooks, voice, hold, locale, phrases, report }) {
+export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed, selected, speaker, reply, hooks, voice, hold, locale, phrases, report, interrupting = () => NO_INTERRUPTING, output = async () => NO_OUTPUT, noted = () => {} }) {
   const speaking = ref(false)
   const notice = ref('')
   let pending = []
@@ -113,14 +116,35 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     utterance.stop().catch((err) => console.error(err))
   }
 
-  async function play(next, spokenBy) {
+  async function watchOver(spokenBy, text, still) {
+    try {
+      const way = readingWay(interrupting(), spokenBy, await output())
+      if (!way || !still()) {
+        return
+      }
+      if (way === 'watch') {
+        await free.overhear(hush, text)
+      } else {
+        noted({ why: 'unchecked' })
+      }
+    } catch (err) {
+      console.error(err)
+      noted({ why: 'closed' })
+    }
+  }
+
+  async function play(next, spokenBy, text) {
     const mine = (voiceTurn += 1)
     const release = hold()
+    let reading = true
     playing = true
     utterance = next
     speaking.value = true
     try {
       await free.closed()
+      if (mine === voiceTurn && interrupting().on) {
+        await within(watchOver(spokenBy, text, () => reading && mine === voiceTurn), WATCH_WAIT_MS)
+      }
       if (mine === voiceTurn) {
         await next.play()
       }
@@ -130,6 +154,8 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
         report(spokenFailureKey(err, spokenBy))
       }
     }
+    reading = false
+    free.unwatch()
     playing = false
     release()
     if (mine === voiceTurn) {
@@ -159,7 +185,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     }
     if (item.utterance) {
       pending = pending.slice(1)
-      await play(item.utterance, item.spokenBy)
+      await play(item.utterance, item.spokenBy, item.text)
     } else {
       await prepare(item)
     }

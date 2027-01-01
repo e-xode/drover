@@ -239,6 +239,8 @@ runs `drover-engine said`. Claude Code loads it at its next start; its settings 
 `Stop` event and nothing else, cuts it at 16 KiB, and sends it to the daemon for the tab named by
 `DROVER_TAB`. It sends nothing when `CLAUDE_CODE_ENTRYPOINT` starts with `sdk`, which is a Claude
 Code started by a program (`claude -p`, the agent SDK), nor a message without a letter or a digit.
+An engine older than 0.32.2, listed as behind and offered the update, does not make that check:
+until the user updates it, the reply of a nested `claude -p` is still read as the tab's own.
 An interactive Claude Code started inside a tab is not told apart and is still read. It prints
 nothing, always exits 0 and never starts a daemon. A tab keeps that text
 only while the client armed it (`reply <tab> arm`), one text, the last one, in memory: `take`

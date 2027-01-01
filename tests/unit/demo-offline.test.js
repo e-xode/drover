@@ -56,6 +56,7 @@ const CALLS = {
   voiceAddress: [{ address: 'https://voice.example.test/v1', model: '' }],
   voiceKey: ['example-key', 'https://voice.example.test/v1'],
   voiceTest: [],
+  voiceOutput: [],
   watchMinimised: [() => {}],
   dictate: ['en'],
   dictationStop: [],
@@ -206,6 +207,12 @@ describe('the demonstration stays on the device', () => {
       expect([name, commands]).toEqual([name, DEVICE[name] ?? []])
     }
     expect((await backend.voiceGet()).transcriber).toBe('device')
+  })
+
+  it('says in the demonstration that the output is not known, so that no reading is watched', async () => {
+    const { backend, reached } = await opened(true, { invoked: { voice_get: PHONE_VOICE } })
+    expect(await backend.voiceOutput()).toEqual({ kind: 'unknown', cancels: false, name: '' })
+    expect(commandsOf(reached)).toEqual(['voice_get'])
   })
 
   it.each([

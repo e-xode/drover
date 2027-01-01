@@ -79,3 +79,52 @@ describe('spoken replies in the preview', () => {
     expect((await after(createMockBackend('').hooksList('m1'))).value.behind).toBe(false)
   })
 })
+
+describe('stopping the reading by voice in the preview', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it.each([
+    ['', { kind: 'unknown', cancels: false, name: '' }],
+    ['?output=headset', { kind: 'headset', cancels: true, name: 'Example headset' }],
+    ['?output=speakers', { kind: 'speakers', cancels: true, name: 'Example speakers' }]
+  ])('gives the output of %s', async (query, output) => {
+    expect((await after(createMockBackend(query).voiceOutput())).value).toEqual(output)
+  })
+
+  async function watched(query, watch = 'reading') {
+    const backend = createMockBackend(query)
+    const told = []
+    const events = Object.fromEntries(['ready', 'watched', 'interrupted', 'sentence'].map((name) => [name, (...args) => told.push([name, ...args])]))
+    backend.speechSpeak('I fixed the export: it wrote nothing when the list was empty.', 'en')
+    const ended = backend.listenFreely('en', events, { watch }).then(
+      (value) => value,
+      (error) => error.code
+    )
+    await vi.advanceTimersByTimeAsync(30_000)
+    await backend.listenFreelyStop()
+    return { told, names: told.map(([name]) => name), outcome: await ended }
+  }
+
+  const ONLINE = '?output=headset&voice=server'
+
+  it('hears a voice and goes on with a sentence for a reading, and ends a check', async () => {
+    const online = await watched(`${ONLINE}&interrupt=voice`)
+    expect(online.names).toEqual(['ready', 'watched', 'watched', 'interrupted', 'sentence'])
+    expect(online.told.at(-1)).toEqual(['sentence', 'run the tests again, then show me the diff'])
+    const phone = await watched(`${ONLINE}&interrupt=voice`, 'check')
+    expect(phone.names).not.toContain('sentence')
+    expect(phone.outcome).toBe('stopped')
+  })
+
+  it('hears its own voice with « echo »', async () => {
+    const echo = await watched(`${ONLINE}&interrupt=echo`)
+    expect(echo.told.at(-1)).toEqual(['sentence', 'I fixed the export: it wrote nothing when the list was empty.'])
+  })
+
+  it('hears too little with « short », and refuses the watch with « refused »', async () => {
+    const short = await watched(`${ONLINE}&interrupt=short`)
+    expect(short.told).toEqual([['ready'], ['watched', 0], ['watched', 300]])
+    expect((await watched(`${ONLINE}&interrupt=refused`)).outcome).toBe('microphone_unavailable')
+  })
+})
