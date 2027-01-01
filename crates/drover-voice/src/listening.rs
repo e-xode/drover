@@ -2,6 +2,7 @@ use crate::dictation::{Dictation, Started, Take, STALL, TICK};
 use crate::gate::{Gate, Turnstile};
 use crate::microphone::{Block, Guard, Microphone};
 use crate::service::Service;
+use crate::settings::Transcriber;
 use crate::speech::{hush_samples, Ears, Listening, Turn, Watch, Way};
 use crate::wav;
 use drover_core::settings::Language;
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant};
 
 const MOST_WAITING: usize = 5;
 const WATCHED_STEP_MS: u32 = 100;
+const LONGEST_WATCH: Duration = Duration::from_secs(180);
 
 #[derive(Debug)]
 pub enum End {
@@ -42,11 +44,12 @@ struct Watching {
     watch: Watch,
     goes_on: bool,
     same_output: Box<dyn Fn() -> bool + Send>,
+    longest: Duration,
 }
 
 enum Overheard {
     Voice(Vec<i16>),
-    Elsewhere,
+    GivenUp,
     Over,
 }
 
@@ -176,10 +179,14 @@ fn overhear(
     blocks: &Receiver<Block>,
     stall: Duration,
 ) -> Overheard {
-    let mut last = Instant::now();
+    let since = Instant::now();
+    let mut last = since;
     let mut told = 0;
     session.tell(Told::Watched(told));
     while !session.over() {
+        if since.elapsed() >= watching.longest {
+            return Overheard::GivenUp;
+        }
         let Some(block) = next_block(session, blocks, &mut last, stall) else {
             continue;
         };
@@ -194,7 +201,7 @@ fn overhear(
             return if (watching.same_output)() {
                 Overheard::Voice(sound)
             } else {
-                Overheard::Elsewhere
+                Overheard::GivenUp
             };
         }
     }
@@ -243,7 +250,7 @@ fn follow(
                 session.end(End::Stopped);
             }
         }
-        Overheard::Elsewhere => {
+        Overheard::GivenUp => {
             drop(open);
             session.end(End::Stopped);
         }
@@ -283,6 +290,7 @@ pub struct FreeListening {
     ears: fn(Listening) -> Ears,
     watches: fn(Way) -> Watch,
     stall: Duration,
+    longest_watch: Duration,
 }
 
 impl FreeListening {
@@ -296,6 +304,7 @@ impl FreeListening {
             ears: Ears::new,
             watches: Watch::new,
             stall: STALL,
+            longest_watch: LONGEST_WATCH,
         }
     }
 
@@ -380,6 +389,7 @@ impl FreeListening {
             watch: (self.watches)(reading.way),
             goes_on: reading.goes_on,
             same_output: reading.same_output,
+            longest: self.longest_watch,
         };
         self.start(session, microphone, Some(watching))
     }
@@ -408,6 +418,9 @@ impl FreeListening {
         watching: Option<Watching>,
     ) -> Result<Started, CoreError> {
         let goes_on = watching.as_ref().is_none_or(|watching| watching.goes_on);
+        if watching.is_some() && self.service.transcriber()? == Transcriber::Off {
+            return Err(CoreError::DictationUnavailable);
+        }
         if goes_on {
             self.service.ready()?;
         }
@@ -474,7 +487,6 @@ impl FreeListening {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::Transcriber;
     use crate::speech::tests::{loud, loud_watch, BUTTON};
     use crate::stub::{speech, Answer, Cell, Server, Voice, KEY};
     use drover_core::keys::Secret;
@@ -977,7 +989,11 @@ mod tests {
     #[test]
     fn a_watch_that_does_not_go_on_closes_the_microphone_before_it_ends() {
         let set = set(Answer::text("yes"));
-        set.dictation.choose(Transcriber::Off).expect("a choice");
+        set.dictation
+            .service
+            .set_key(None, &set.server.address)
+            .expect("no key");
+        assert!(set.dictation.service.ready().is_err());
         let microphone = Hand::default();
         let told = overheard(&set, &microphone, Way::HEADSET, false, true);
         microphone.push(voice(600, 5_000));
@@ -1006,6 +1022,38 @@ mod tests {
             Ok(Started::Cancelled)
         ));
         assert!(!microphone.open_now());
+    }
+
+    #[test]
+    fn voice_to_text_turned_off_after_the_watch_was_asked_opens_nothing() {
+        let set = set(Answer::text("yes"));
+        let (session, _told) = begun(&set);
+        set.dictation.choose(Transcriber::Off).expect("a choice");
+        let microphone = Hand::default();
+        let reading = Reading {
+            way: Way::HEADSET,
+            goes_on: false,
+            same_output: Box::new(|| true),
+        };
+        assert!(matches!(
+            set.free.open_watching(&session, &microphone, reading),
+            Err(CoreError::DictationUnavailable)
+        ));
+        assert!(!microphone.open_now());
+    }
+
+    #[test]
+    fn a_watch_ends_and_closes_the_microphone_after_its_longest_time() {
+        let mut set = set(Answer::text("yes"));
+        assert_eq!(set.free.longest_watch, Duration::from_secs(180));
+        set.free.longest_watch = Duration::from_millis(300);
+        let microphone = Hand::default();
+        let told = overheard(&set, &microphone, Way::HEADSET, true, true);
+        assert!(matches!(
+            after_watching(&told),
+            (Told::Ended(End::Stopped), false)
+        ));
+        assert!(set.server.requests().is_empty());
     }
 
     #[test]

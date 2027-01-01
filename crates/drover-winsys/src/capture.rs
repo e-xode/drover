@@ -31,20 +31,21 @@ const SYSTEM_MODE: PROPERTYKEY = PROPERTYKEY {
 const SINGLE_CHANNEL_AEC: i32 = 0;
 const RATE: u32 = 16_000;
 const SAMPLE_BYTES: u16 = 2;
-const BUFFER_BYTES: usize = RATE as usize * SAMPLE_BYTES as usize;
+const BUFFER_SAMPLES: usize = RATE as usize;
+const BUFFER_BYTES: usize = BUFFER_SAMPLES * SAMPLE_BYTES as usize;
 const PERIOD: Duration = Duration::from_millis(10);
 const PATIENCE: Duration = Duration::from_secs(5);
 
 #[implement(IMediaBuffer)]
 struct Buffer {
-    data: UnsafeCell<[u8; BUFFER_BYTES]>,
+    data: UnsafeCell<[i16; BUFFER_SAMPLES]>,
     length: AtomicU32,
 }
 
 impl Buffer {
     fn empty() -> Self {
         Self {
-            data: UnsafeCell::new([0; BUFFER_BYTES]),
+            data: UnsafeCell::new([0; BUFFER_SAMPLES]),
             length: AtomicU32::new(0),
         }
     }
@@ -52,12 +53,7 @@ impl Buffer {
     fn samples(&self) -> Vec<i16> {
         let length = self.length.load(Ordering::SeqCst) as usize;
         let data = unsafe { &*self.data.get() };
-        data[..length]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| i16::from_le_bytes(*pair))
-            .collect()
+        data[..length / usize::from(SAMPLE_BYTES)].to_vec()
     }
 }
 
@@ -156,8 +152,8 @@ impl Canceller {
         })
     }
 
-    fn drain(&self, sink: &mut impl FnMut(&[i16])) -> io::Result<()> {
-        loop {
+    fn drain(&self, over: &AtomicBool, sink: &mut impl FnMut(&[i16])) -> io::Result<()> {
+        while !over.load(Ordering::SeqCst) {
             self.held.length.store(0, Ordering::SeqCst);
             let mut output = [DMO_OUTPUT_DATA_BUFFER {
                 pBuffer: ManuallyDrop::new(Some(self.buffer.clone())),
@@ -172,9 +168,10 @@ impl Canceller {
                 sink(&samples);
             }
             if output[0].dwStatus & DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE.0 as u32 == 0 {
-                return Ok(());
+                break;
             }
         }
+        Ok(())
     }
 }
 
@@ -204,7 +201,7 @@ fn run(mut sink: impl FnMut(&[i16]), over: &AtomicBool, ready: SyncSender<io::Re
     }
     drop(ready);
     while !over.load(Ordering::SeqCst) {
-        if let Err(err) = canceller.drain(&mut sink) {
+        if let Err(err) = canceller.drain(over, &mut sink) {
             eprintln!("{err}");
             return;
         }
