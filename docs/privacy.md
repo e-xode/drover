@@ -1,6 +1,6 @@
 # Drover privacy policy
 
-Last updated: 2026-12-31. [Version française](#politique-de-confidentialité-de-drover) below.
+Last updated: 2027-01-01. [Version française](#politique-de-confidentialité-de-drover) below.
 
 Drover is published by **E-XODE**, which you can reach through <https://www.e-xode.net>. This policy
 covers the Drover application on Android (`net.e_xode.drover`), Windows and Linux. It describes what
@@ -39,7 +39,7 @@ type.
   Android Keystore that does not ask for your fingerprint. Drover never shows it again.
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
   the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`), the width you gave the column (`drover.columnWidth`) and the names of the sessions you hid from the
-  column, in the local storage of the application (`drover.hidden`). The states you want a notice
+  column, the sounds you turned off (`drover.sounds`), in the local storage of the application (`drover.hidden`). The states you want a notice
   for (`drover.notices`) and the machines you muted (`drover.quiet`) are kept there too; the notices
   themselves are made on the device, from the state of your sessions, and are not kept.
   Removing a machine, or changing its address or its account, erases the names hidden for it.
@@ -211,7 +211,7 @@ public.
 
 # Politique de confidentialité de Drover
 
-Dernière mise à jour : 2026-12-31.
+Dernière mise à jour : 2027-01-01.
 
 Drover est édité par **E-XODE**, que vous pouvez joindre par <https://www.e-xode.net>. Cette
 politique porte sur l'application Drover pour Android (`net.e_xode.drover`), Windows et Linux. Elle
@@ -252,7 +252,7 @@ HTTPS à l'adresse que vous saisissez.
   chiffrée par une clé du Keystore d'Android qui ne demande pas votre empreinte. Drover ne la
   réaffiche jamais.
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
-  sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
+  sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), les sons que vous avez coupés (`drover.sounds`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
   dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
   avis (`drover.notices`) et les machines mises en silence (`drover.quiet`) y sont aussi gardés ;
   les avis eux-mêmes sont faits sur l'appareil, d'après l'état de vos sessions, et ne sont pas

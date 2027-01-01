@@ -6,6 +6,13 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A « Sounds » page in the settings**: all sounds on or off, then one by one, each with a button
+  to hear it.
+- **A short beep when a dictation starts recording**.
+- **The application logo in « About »**.
+
 ### Changed
 
 - **Settings, Voice to text**: the note that says where your voice goes now sits right under the

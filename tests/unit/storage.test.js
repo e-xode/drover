@@ -11,7 +11,8 @@ const REAL = {
   'drover.theme': '{"scheme":"dark","variables":{}}',
   'drover.keys': '{"agent":true,"shell":false}',
   'drover.keySkipped': 'missing',
-  'drover.dictation': 'fr'
+  'drover.dictation': 'fr',
+  'drover.sounds': '{"on":false,"off":[]}'
 }
 
 function storageOf(entries) {
@@ -34,6 +35,7 @@ async function useEverything() {
   const keyRow = await import('../../src/shared/keyRow')
   const keySkipped = await import('../../src/shared/keySkipped')
   const dictation = await import('../../src/shared/dictationLanguage')
+  const sounds = await import('../../src/shared/sounds')
   const read = [collapsed.readCollapsed(), hidden.readHidden(), seen.readSeen(), quiet.readQuiet(), keySkipped.readKeySkipped(), dictation.readDictationLanguage()]
   collapsed.writeCollapsed(['m3'])
   hidden.writeHidden(['m3/nightly'])
@@ -44,6 +46,7 @@ async function useEverything() {
   keyRow.toggleRow('claude')
   keySkipped.writeKeySkipped(false)
   dictation.writeDictationLanguage('en')
+  sounds.writeSoundSettings({ on: true, off: ['sent'] })
   return { read, after: collapsed.readCollapsed() }
 }
 

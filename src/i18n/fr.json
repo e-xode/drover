@@ -358,6 +358,7 @@
       "general": "Général",
       "appearance": "Apparence",
       "notifications": "Notifications",
+      "sounds": "Sons",
       "keyboard": "Clavier",
       "voice": "Dictée vocale",
       "deviceKey": "Clé de Drover",
@@ -532,6 +533,20 @@
       "delete": "Suppr",
       "space": "Espace"
     },
+    "sounds": {
+      "all": "Tous les sons",
+      "play": "Écouter : {sound}",
+      "on": "Activés",
+      "off": "Coupés",
+      "some": "{count} sur {total}",
+      "names": {
+        "start": "Début de l’enregistrement",
+        "sent": "Message envoyé",
+        "cancelled": "Dictée abandonnée",
+        "unsent": "Message non envoyé",
+        "ended": "Mains libres arrêtées sans vous"
+      }
+    },
     "notices": {
       "when": "Prévenir quand une session",
       "states": {
@@ -577,7 +592,7 @@
     "publisher": "Drover est édité par E-XODE, que vous pouvez joindre par www.e-xode.net.",
     "summary": "Drover n'a ni compte, ni publicité, ni mesure d'audience. E-XODE n'exploite aucun serveur pour Drover et ne reçoit aucune donnée de l'application. Drover se connecte directement, en SSH, aux machines que vous ajoutez et, seulement si vous choisissez « Mon serveur » pour la dictée, en HTTPS à l'adresse que vous saisissez.",
     "deviceTitle": "Ce qui est gardé sur cet appareil",
-    "device": "La clé SSH de l'appareil et les clés que vous importez, dans le trousseau du système ; sur Android, dans le stockage privé de l'application, chiffrées par une clé du Keystore d'Android que seuls votre empreinte ou le code du téléphone ouvrent, et qu'Android efface si le verrouillage de l'écran est retiré. Là où Drover n'a ni l'un ni l'autre, sur certains ordinateurs et sur un téléphone sans verrouillage d'écran ou avant Android 11, la clé de l'appareil est dans le fichier device_key du dossier de données de l'application, chiffrée par votre phrase de passe, qui n'est jamais enregistrée. La liste de vos machines : nom, adresse, port, utilisateur et clé d'hôte vérifiée. Les réglages, les machines repliées, les sessions terminées déjà consultées, les avis choisis et les machines mises en silence, la ligne de touches dépliée ou non et le nom des sessions que vous avez masquées. Les réglages de la dictée vocale : qui transcrit et l'adresse de votre serveur, et la clé de ce serveur, dans le trousseau du système (sur Android, chiffrée par une clé du Keystore d'Android qui ne demande pas votre empreinte), que Drover ne réaffiche jamais ; la langue de dictée, le mot-clé et le raccourci de dictée. Le contenu des terminaux, et le texte que vous n'avez pas encore envoyé, ne sont gardés qu'en mémoire. Sur Android, rien de cela n'entre dans la sauvegarde du système ni dans un transfert vers un autre appareil.",
+    "device": "La clé SSH de l'appareil et les clés que vous importez, dans le trousseau du système ; sur Android, dans le stockage privé de l'application, chiffrées par une clé du Keystore d'Android que seuls votre empreinte ou le code du téléphone ouvrent, et qu'Android efface si le verrouillage de l'écran est retiré. Là où Drover n'a ni l'un ni l'autre, sur certains ordinateurs et sur un téléphone sans verrouillage d'écran ou avant Android 11, la clé de l'appareil est dans le fichier device_key du dossier de données de l'application, chiffrée par votre phrase de passe, qui n'est jamais enregistrée. La liste de vos machines : nom, adresse, port, utilisateur et clé d'hôte vérifiée. Les réglages, les machines repliées, les sessions terminées déjà consultées, les avis choisis, les machines mises en silence et les sons coupés, la ligne de touches dépliée ou non et le nom des sessions que vous avez masquées. Les réglages de la dictée vocale : qui transcrit et l'adresse de votre serveur, et la clé de ce serveur, dans le trousseau du système (sur Android, chiffrée par une clé du Keystore d'Android qui ne demande pas votre empreinte), que Drover ne réaffiche jamais ; la langue de dictée, le mot-clé et le raccourci de dictée. Le contenu des terminaux, et le texte que vous n'avez pas encore envoyé, ne sont gardés qu'en mémoire. Sur Android, rien de cela n'entre dans la sauvegarde du système ni dans un transfert vers un autre appareil.",
     "sentTitle": "Ce qui est envoyé, et à qui",
     "sent": "Aux machines que vous avez ajoutées, par une connexion SSH chiffrée : votre nom d'utilisateur, la clé publique et une signature, jamais la clé privée ; ce que vous tapez ou collez dans un terminal ; les images que vous collez, copiées dans ~/.cache/drover/images sur la machine ; les commandes qui gèrent vos sessions ; et le moteur de sessions de Drover, quand vous demandez son installation. Sur la machine, le moteur garde la liste de vos onglets ouverts (nom, ordre, titre, dossier, agent et identifiant de sa conversation) pour les rouvrir après un redémarrage ; la liste y reste, lisible par votre seul compte, et ne contient rien de ce qu'affichent les terminaux. Pour une machine désignée par un nom, l'appareil demande son adresse à son service DNS habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse saisie pour lire sa clé d'hôte, puis s'y connecte avec votre nom d'utilisateur et la clé de l'appareil, pour vérifier que la machine l'accepte. Les liens de la page « À propos » des réglages ouvrent le navigateur du système à une adresse fixe, sur github.com ou www.e-xode.net, seulement quand vous cliquez : Drover lui-même n'y envoie rien, et le site reçoit alors ce que tout site reçoit de votre navigateur. Un lien web écrit dans un terminal s'ouvre aussi dans ce navigateur, seulement quand vous faites Ctrl+clic dessus ou que vous le touchez ; quand son adresse n'est pas écrite ainsi à l'écran, Drover vous la montre d'abord. Sur un écran tactile, Drover ne lit le presse-papiers que lorsque vous touchez « Coller » ; son texte va dans ce terminal.",
     "sharingTitle": "Partage",
