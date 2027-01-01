@@ -1,10 +1,12 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { LENGTHS, SILENCES } from '../shared/dictationLimits'
 import { errorKey, normalizeError } from '../shared/errors'
-import { KEYWORDS } from '../shared/keyword'
+import { transcripts } from '../shared/transcripts'
 import { dictatesWith, onServer } from '../shared/voice'
 import { actions, fleet } from '../stores/fleet'
+import AppIcon from './AppIcon.vue'
 
 const LANGUAGES = ['auto', 'en', 'fr']
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
@@ -13,12 +15,14 @@ const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
 defineProps({
   demo: { type: Boolean, default: false }
 })
+const emit = defineEmits(['transcripts'])
 const { t } = useI18n()
 const address = ref('')
 const key = ref('')
 const test = ref('')
 const error = ref('')
 let queue = Promise.resolve()
+transcripts.purge()
 
 const dictates = computed(() => dictatesWith(fleet.voice))
 const server = computed(() => onServer(fleet.voice))
@@ -30,9 +34,14 @@ const testFailed = computed(() => !(testState.value in TEST_TEXTS))
 const testable = computed(() => Boolean(fleet.voice.address) && fleet.voice.hasKey && !BLOCKED.includes(testState.value))
 const serviceHint = computed(() => {
   const sent = server.value ? 'settings.voice.hint.server' : 'settings.voice.hint.device'
-  const confirmed = fleet.voice.keyword ? ['settings.voice.hint.handsFree'] : []
-  return [sent, ...confirmed]
+  return [sent, 'settings.voice.hint.listening']
 })
+const silenceHints = computed(() => (server.value ? [] : ['settings.voice.hint.silencePhone']))
+const longestHints = computed(() => {
+  const sizeable = server.value && fleet.dictationLimits.longest === LENGTHS.at(-1)
+  return [...(sizeable ? ['settings.voice.hint.longestServer'] : []), 'settings.voice.hint.ownPauses']
+})
+const transcriptsListed = computed(() => dictates.value || transcripts.entries.value.length > 0)
 const closingHint = computed(() => {
   if (!dictates.value) {
     return phone.value ? 'settings.voice.hint.offPhone' : 'settings.voice.hint.offDesktop'
@@ -164,15 +173,32 @@ onMounted(() => run(() => actions.readVoice()))
           </button>
         </span>
       </div>
-      <div v-if="fleet.voice.keyword" class="voice__row">
-        <span class="voice__label">{{ t('settings.voice.keyword') }}</span>
-        <span class="choices" role="group" :aria-label="t('settings.voice.keyword')">
-          <button v-for="keyword in KEYWORDS" :key="keyword" class="choice" type="button" :aria-pressed="keyword === fleet.keyword" @click="actions.setKeyword(keyword)">
-            {{ keyword }}
+      <div class="voice__row">
+        <span class="voice__label voice__label--long">{{ t('settings.voice.silence') }}</span>
+        <span class="choices" role="group" :aria-label="t('settings.voice.silence')">
+          <button v-for="seconds in SILENCES" :key="seconds" class="choice" type="button" :aria-pressed="seconds === fleet.dictationLimits.silence" @click="actions.setDictationLimits({ silence: seconds })">
+            {{ t('settings.voice.seconds', { count: seconds }) }}
           </button>
         </span>
+        <p v-if="silenceHints.length" class="voice__hint voice__hint--under">{{ say(silenceHints) }}</p>
+      </div>
+      <div class="voice__row">
+        <span class="voice__label voice__label--long">{{ t('settings.voice.longest') }}</span>
+        <span class="choices" role="group" :aria-label="t('settings.voice.longest')">
+          <button v-for="seconds in LENGTHS" :key="seconds" class="choice" type="button" :aria-pressed="seconds === fleet.dictationLimits.longest" @click="actions.setDictationLimits({ longest: seconds })">
+            {{ t('settings.voice.minutes', { count: seconds / 60 }) }}
+          </button>
+        </span>
+        <p class="voice__hint voice__hint--under">{{ say(longestHints) }}</p>
       </div>
     </template>
+    <div v-if="transcriptsListed" class="voice__row">
+      <button class="voice__open" type="button" @click="emit('transcripts')">
+        <span class="voice__open-name">{{ t('transcripts.title') }}</span>
+        <span class="voice__open-value">{{ t('transcripts.kept') }}</span>
+        <AppIcon class="voice__open-mark" name="chevron" />
+      </button>
+    </div>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <p v-if="closingHint && !demo" class="voice__hint">{{ t(closingHint) }}</p>
   </div>

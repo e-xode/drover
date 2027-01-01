@@ -161,12 +161,29 @@ describe('what covers the session pane', () => {
   })
 })
 
-describe('the mic while hands-free listens', () => {
+describe('the mic while free listening is on', () => {
   it('turns it off, and stays usable on a tab that cannot take words', async () => {
     const html = await bar({ awake: true, frozen: true })
     expect(html).toContain('control-bar__mic--awake')
-    expect(html).toContain('aria-label="Stop hands-free"')
+    expect(html).toContain('aria-label="Stop free listening"')
     expect(html).not.toMatch(/control-bar__mic[^>]*disabled/)
+    expect(html).not.toContain('control-bar__mic--hushed')
+  })
+
+  it('stops its halo while the microphone is closed', async () => {
+    expect(await bar({ awake: true, hushed: true })).toContain('control-bar__mic--hushed')
+  })
+
+  it('stays beside the answer keys, alone', async () => {
+    const html = await bar({ awake: true, hushed: true, answering: true, sendable: true, paired: true })
+    expect(html).toContain('answer-keys')
+    expect(html).toContain('control-bar__mic--awake')
+    expect(html).not.toContain('control-bar__send')
+    expect(html).not.toContain('control-bar__empty')
+  })
+
+  it('leaves the answer keys alone when it is off', async () => {
+    expect(await bar({ answering: true })).not.toContain('control-bar__mic')
   })
 
   it('still stops a dictation first', async () => {
@@ -233,7 +250,7 @@ describe('the mic held for two seconds', () => {
     return { acted, presses, fire, scope }
   }
 
-  it('opens hands-free under the finger, and the release starts nothing', () => {
+  it('opens free listening under the finger, and the release starts nothing', () => {
     const { acted, fire, scope } = held({ holds: true })
     fire('touchstart')
     vi.advanceTimersByTime(HOLD_MS)
@@ -243,7 +260,7 @@ describe('the mic held for two seconds', () => {
     scope.stop()
   })
 
-  it('stays a tap where there is nothing to hold: no hands-free, recording, awake or transcribing', () => {
+  it('stays a tap where there is nothing to hold: no free listening, recording, awake or transcribing', () => {
     const cases = [
       [{}, 'dictate'],
       [{ holds: true, recording: true }, 'stop'],

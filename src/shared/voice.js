@@ -1,4 +1,4 @@
-export const NO_VOICE = Object.freeze({ transcriber: 'off', choices: Object.freeze(['off']), address: '', hasKey: false, refused: false, keyword: false })
+export const NO_VOICE = Object.freeze({ transcriber: 'off', choices: Object.freeze(['off']), address: '', hasKey: false, refused: false })
 
 export function dictatesWith(voice) {
   return voice.transcriber !== 'off'

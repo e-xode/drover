@@ -26,7 +26,7 @@ describe('the sounds kept on the device', () => {
     expect(readSoundSettings(memory())).toEqual({ on: true, off: [] })
   })
 
-  it.each(['nonsense', 'null', '{"on":"no","off":"sent"}', '{"off":["heard","other"]}'])('are all on when the value kept is %s', (value) => {
+  it.each(['nonsense', 'null', '{"on":"no","off":"sent"}', '{"off":["other"]}'])('are all on when the value kept is %s', (value) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(readSoundSettings(memory({ 'drover.sounds': value }))).toEqual(DEFAULT_SOUNDS)
   })
@@ -43,20 +43,20 @@ describe('the sounds kept on the device', () => {
 
   it('play unless they, or all of them, are off', () => {
     expect([plays({ on: true, off: ['sent'] }, 'sent'), plays({ on: true, off: ['sent'] }, 'start'), plays({ on: false, off: [] }, 'start')]).toEqual([false, true, false])
-    expect([plays({ on: true, off: SOUNDS }, 'heard'), plays({ on: false, off: [] }, 'heard')]).toEqual([true, false])
+    expect([plays({ on: true, off: SOUNDS }, 'other'), plays({ on: false, off: [] }, 'other')]).toEqual([true, false])
   })
 
-  it('are asked again at each sound of hands-free', async () => {
+  it('are asked again at each sound of free listening', async () => {
     const played = []
     let settings = { on: true, off: [] }
     const play = audible(async (name) => played.push(name), () => settings)
     await play('sent')
     settings = { on: true, off: ['sent'] }
     await play('sent')
-    await play('heard')
+    await play('ended')
     settings = { on: false, off: [] }
-    await play('heard')
-    expect(played).toEqual(['sent', 'heard'])
+    await play('ended')
+    expect(played).toEqual(['sent', 'ended'])
   })
 })
 
@@ -93,7 +93,7 @@ describe('the beep at the start of a recording', () => {
     expect(cues.done).toEqual(['wake', 'start', 'rest'])
   })
 
-  it('leaves the output alone while hands-free is on', async () => {
+  it('leaves the output alone while free listening is on', async () => {
     expect((await dictation(DEFAULT_SOUNDS, { awake: true }))[1]).toEqual(['wake', 'asked', 'hush start', 'start'])
   })
 
@@ -110,7 +110,7 @@ describe('the page of the sounds', () => {
     actions.setSounds(change)
     i18n.global.locale.value = 'fr'
     const html = await renderToString(createSSRApp(SoundSettings).use(i18n))
-    return [...html.matchAll(/<button[^>]*role="switch"[^>]*>/g)].map(([tag]) => [tag.match(/aria-label="([^"]*)"/)[1], tag.includes('aria-checked="true"'), / disabled/.test(tag)]).concat([[html.match(/aria-label="Écouter/g).length, html.match(/<button[^>]*title="Écouter[^>]*disabled/) === null]])
+    return [...html.matchAll(/<button[^>]*role="switch"[^>]*>/g)].map(([tag]) => [tag.match(/aria-label="([^"]*)"/)[1], tag.includes('aria-checked="true"'), / disabled/.test(tag)]).concat([[html.match(/aria-label="Écouter/g).length, html.match(/<button[^>]*data-tip="Écouter[^>]*disabled/) === null]])
   }
 
   afterEach(() => actions.setSounds(DEFAULT_SOUNDS))
@@ -122,7 +122,7 @@ describe('the page of the sounds', () => {
       ['Message envoyé', false, false],
       ['Dictée abandonnée', true, false],
       ['Message non envoyé', true, false],
-      ['Mains libres arrêtées sans vous', true, false],
+      ['Écoute libre arrêtée sans vous', true, false],
       [5, true]
     ])
   })

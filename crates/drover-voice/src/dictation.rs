@@ -260,8 +260,9 @@ impl Dictation {
                 let Some(samples) = sound else {
                     return Ok(None);
                 };
-                let text = service
-                    .transcribe_if(&wav::encode(&samples), take.language, || !take.cancelled())?;
+                let sound = wav::encode(&samples);
+                drop(samples);
+                let text = service.transcribe_if(sound, take.language, || !take.cancelled())?;
                 Ok(Some(text).filter(|text| !text.is_empty()))
             });
             take.settle(heard);
@@ -317,7 +318,7 @@ impl Dictation {
 mod tests {
     use super::*;
     use crate::phone::Line;
-    use crate::speech::tests::loud;
+    use crate::speech::tests::{loud, BUTTON};
     use crate::stub::{speech, Answer, Cell, Server, Voice, KEY};
     use drover_core::keys::Secret;
     use std::sync::mpsc::Sender;
@@ -349,14 +350,14 @@ mod tests {
     }
 
     fn start(set: &Set, microphone: &Voice) -> Result<Started, CoreError> {
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         set.dictation.open(&take, microphone, || {})
     }
 
     fn told(set: &Set, microphone: &Voice) -> Receiver<usize> {
         let (ending, endings) = channel();
         let watched = microphone.clone();
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         let started = set.dictation.open(&take, microphone, move || {
             let _ = ending.send(watched.open_now());
         });
@@ -398,7 +399,7 @@ mod tests {
 
     fn on_a_phone(set: &Set) -> Line {
         let phone = Phone::default();
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         let started = set.dictation.open(&take, &phone, || {});
         assert!(matches!(started, Ok(Started::Recording)));
         let line = phone.line();
@@ -447,7 +448,7 @@ mod tests {
     fn a_hushed_dictation_does_not_hear_what_comes_during_the_hush() {
         let set = set(Answer::text("yes"));
         let phone = Phone::default();
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         let started = set.dictation.open(&take, &phone, || {});
         assert!(matches!(started, Ok(Started::Recording)));
         set.dictation.hush(500);
@@ -588,7 +589,7 @@ mod tests {
     fn a_cancel_before_the_microphone_opens_leaves_it_closed() {
         let set = set(Answer::text("yes"));
         let microphone = Voice::says(speech());
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         set.dictation.cancel();
         let started = set.dictation.open(&take, &microphone, || {});
         assert!(matches!(started, Ok(Started::Cancelled)));

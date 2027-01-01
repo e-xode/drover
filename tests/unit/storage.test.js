@@ -12,7 +12,9 @@ const REAL = {
   'drover.keys': '{"agent":true,"shell":false}',
   'drover.keySkipped': 'missing',
   'drover.dictation': 'fr',
-  'drover.sounds': '{"on":false,"off":[]}'
+  'drover.sounds': '{"on":false,"off":[]}',
+  'drover.dictationLimits': '{"silence":3,"longest":600}',
+  'drover.transcripts': '[{"id":1,"at":4102444800000,"text":"kept words"}]'
 }
 
 function storageOf(entries) {
@@ -36,7 +38,9 @@ async function useEverything() {
   const keySkipped = await import('../../src/shared/keySkipped')
   const dictation = await import('../../src/shared/dictationLanguage')
   const sounds = await import('../../src/shared/sounds')
-  const read = [collapsed.readCollapsed(), hidden.readHidden(), seen.readSeen(), quiet.readQuiet(), keySkipped.readKeySkipped(), dictation.readDictationLanguage()]
+  const limits = await import('../../src/shared/dictationLimits')
+  const { transcripts } = await import('../../src/shared/transcripts')
+  const read = [collapsed.readCollapsed(), hidden.readHidden(), seen.readSeen(), quiet.readQuiet(), keySkipped.readKeySkipped(), dictation.readDictationLanguage(), limits.readDictationLimits().silence]
   collapsed.writeCollapsed(['m3'])
   hidden.writeHidden(['m3/nightly'])
   seen.writeSeen({ 'm3/drv_nightly_claude_1': 2 })
@@ -47,6 +51,8 @@ async function useEverything() {
   keySkipped.writeKeySkipped(false)
   dictation.writeDictationLanguage('en')
   sounds.writeSoundSettings({ on: true, off: ['sent'] })
+  limits.writeDictationLimits({ silence: 10, longest: 120 })
+  transcripts.remember('new words')
   return { read, after: collapsed.readCollapsed() }
 }
 
@@ -71,7 +77,7 @@ describe('what the interface keeps on the device', () => {
   it('is left byte for byte as it was by the demonstration, which keeps its own in memory', async () => {
     const { local, read, after } = await demonstrationOr(true)
     expect(Object.fromEntries(local.kept)).toEqual(REAL)
-    expect(read).toEqual([[], [], {}, [], false, 'auto'])
+    expect(read).toEqual([[], [], {}, [], false, 'auto', 6])
     expect(after).toEqual(['m3'])
   })
 
@@ -82,6 +88,9 @@ describe('what the interface keeps on the device', () => {
     expect(local.kept.has('drover.keySkipped')).toBe(false)
     expect(read[5]).toBe('fr')
     expect(local.kept.get('drover.dictation')).toBe('en')
+    expect(read[6]).toBe(3)
+    expect(local.kept.get('drover.dictationLimits')).toBe('{"silence":10,"longest":120}')
+    expect(local.kept.get('drover.transcripts')).toContain('new words')
   })
 
   it('is reached through one module only', () => {

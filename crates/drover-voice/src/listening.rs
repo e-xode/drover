@@ -139,8 +139,9 @@ fn transcribe(session: &Session, service: &Service, sentences: &Receiver<Vec<i16
     let mut next = sentences.recv().ok();
     while let Some(samples) = next.filter(|_| !session.over()) {
         session.tell(Told::Transcribing(true));
-        let heard =
-            service.transcribe_if(&wav::encode(&samples), session.language, || !session.over());
+        let sound = wav::encode(&samples);
+        drop(samples);
+        let heard = service.transcribe_if(sound, session.language, || !session.over());
         next = sentences.try_recv().ok();
         if next.is_none() {
             session.tell(Told::Transcribing(false));
@@ -318,7 +319,7 @@ impl FreeListening {
 mod tests {
     use super::*;
     use crate::settings::Transcriber;
-    use crate::speech::tests::loud;
+    use crate::speech::tests::{loud, BUTTON};
     use crate::stub::{speech, Answer, Cell, Server, Voice, KEY};
     use drover_core::keys::Secret;
     use std::sync::mpsc::Sender;
@@ -409,7 +410,7 @@ mod tests {
 
     fn dictating(set: &Set) -> Arc<Take> {
         set.free
-            .begin_dictation(&set.dictation, Listening::Button, Language::Auto)
+            .begin_dictation(&set.dictation, BUTTON, Language::Auto)
     }
 
     fn listen(set: &Set, microphone: &dyn Microphone) -> Receiver<Told> {

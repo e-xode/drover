@@ -1,0 +1,71 @@
+@use '../styles/variables' as *;
+
+.transcripts {
+  :deep(.dialog__actions) {
+    padding-top: $space-3;
+    border-top: 1px solid $color-border;
+  }
+
+  &__note,
+  &__empty {
+    margin: 0;
+    color: $color-text-muted;
+  }
+
+  &__note {
+    font-size: $font-size-small;
+  }
+
+  &__empty {
+    padding: $space-5 0;
+    text-align: center;
+  }
+
+  &__heading {
+    margin: $space-4 0 $space-1;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+    font-weight: 600;
+  }
+
+  &__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__entry {
+    display: flex;
+    align-items: flex-start;
+    gap: $space-2;
+    padding: $space-2 0;
+    border-bottom: 1px solid $color-border;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+
+  &__time {
+    flex: 0 0 $time-width;
+    padding-top: $space-1;
+    color: $color-text-muted;
+    font-size: $font-size-small;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding-top: $space-1;
+    overflow-wrap: anywhere;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  &__ask {
+    flex: 1 1 100%;
+    margin: 0;
+  }
+}

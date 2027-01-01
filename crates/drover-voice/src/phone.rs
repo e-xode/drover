@@ -57,7 +57,7 @@ impl Line {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::speech::LONGEST;
+    use crate::speech::Limits;
     use crate::wav::SAMPLE_RATE;
     use std::sync::mpsc::channel;
 
@@ -136,6 +136,7 @@ mod tests {
             .and_then(|(_, rest)| rest.lines().next())
             .and_then(|number| number.replace('_', "").parse().ok())
             .expect("the limit of the phone");
-        assert!(blocks * (SAMPLE_RATE as usize / 10) > LONGEST);
+        let longest = SAMPLE_RATE as usize * Limits::MOST_SECONDS as usize;
+        assert!(blocks * (SAMPLE_RATE as usize / 10) > longest);
     }
 }

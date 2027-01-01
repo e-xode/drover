@@ -11,6 +11,8 @@ const SETTLE_MS = 400
 const WAIT_MS = 8000
 const STEP_MS = 50
 const ABOVE_THE_BAR_PX = 6
+const HELD_MS = 2300
+const DESKTOP = { width: 1280, height: 800 }
 const DICTATED = 'run the tests again, then show me the diff'
 
 const own = process.env.DROVER_BROWSER
@@ -19,8 +21,16 @@ let browser = null
 
 const squeezed = (text) => text.replace(/\s+/g, '')
 
-async function phone() {
-  const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, deviceScaleFactor: 2, locale: 'en-US' })
+const HANDSET = { viewport: PHONE, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
+
+async function opened({ device = HANDSET, query = 'lang=en', transcripts = 0 } = {}) {
+  const context = await browser.newContext({ locale: 'en-US', ...device })
+  if (transcripts) {
+    await context.addInitScript((count) => {
+      const kept = Array.from({ length: count }, (unused, index) => ({ id: index + 1, at: Date.now() - (count - index) * 1000, text: `kept sentence ${index + 1}` }))
+      localStorage.setItem('drover.transcripts', JSON.stringify(kept))
+    }, transcripts)
+  }
   const page = await context.newPage()
   const failures = []
   page.on('pageerror', (error) => failures.push(error.message))
@@ -64,17 +74,58 @@ async function phone() {
     await page.touchscreen.tap(x, y)
   }
 
+  const dialog = page.getByRole('dialog', { name: 'Free listening on this tab' })
+  const label = () => mic.getAttribute('aria-label')
+  const labelBecomes = (wanted) => until(label, (found) => found === wanted, `the mic should read « ${wanted} »`)
+  const has = (name) => mic.evaluate((button, wanted) => button.classList.contains(wanted), `control-bar__mic--${name}`)
+
+  async function holdMic(during) {
+    await page.waitForTimeout(GUARD_MS)
+    const finger = await context.newCDPSession(page)
+    const touch = (type, touchPoints) => finger.send('Input.dispatchTouchEvent', { type, touchPoints })
+    await touch('touchStart', [await middleOf(mic)])
+    await page.waitForTimeout(HELD_MS)
+    await during()
+    await touch('touchEnd', [])
+    await finger.detach()
+  }
+
+  async function idle() {
+    await page.waitForTimeout(SETTLE_MS)
+    assert.deepEqual([await label(), await has('awake'), await has('recording')], ['Dictate', false, false])
+  }
+
   async function resize(size) {
     await page.setViewportSize(size)
     await page.waitForTimeout(SETTLE_MS)
   }
 
-  await page.goto(`${server.resolvedUrls.local[0]}?lang=en`)
-  await page.locator('.session', { hasText: 'api' }).first().tap()
+  await page.goto(`${server.resolvedUrls.local[0]}?${query}`)
+  const session = page.locator('.session', { hasText: 'api' }).first()
+  await (device.hasTouch ? session.tap() : session.click())
   await shows('Welcome to Claude Code', 'the terminal should be drawn')
+
+  async function openTranscripts() {
+    await page.waitForTimeout(GUARD_MS)
+    await page.locator(`.session-pane__menu:visible`).tap()
+    await page.locator('.sidebar__settings').tap()
+    await page.getByRole('tab', { name: 'Voice to text' }).tap()
+    await page.locator('.voice__open').tap()
+    const transcripts = page.getByRole('dialog', { name: 'Transcripts' })
+    await transcripts.waitFor()
+    return transcripts
+  }
 
   return {
     page,
+    openTranscripts,
+    dialog,
+    labelBecomes,
+    has,
+    holdMic,
+    idle,
+    until,
+    screen,
     terminal,
     bar,
     mic,
@@ -110,6 +161,8 @@ async function phone() {
   }
 }
 
+const phone = () => opened()
+
 describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 }, () => {
   before(async () => {
     server = await preview({ logLevel: 'error', preview: { port: 4317, strictPort: false, host: '127.0.0.1' } })
@@ -121,8 +174,8 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
     await server?.close()
   })
 
-  async function walk(story) {
-    const app = await phone()
+  async function walk(story, how) {
+    const app = await (how ? opened(how) : phone())
     try {
       await story(app)
       assert.deepEqual(app.failures, [])
@@ -230,4 +283,161 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
       await key('abc').tap()
       await app.keyboardIs('asked for')
     }))
+
+  async function startListening(app) {
+    await app.holdMic(async () => assert.equal(await app.dialog.isVisible(), true))
+    await app.page.waitForTimeout(GUARD_MS)
+    await app.dialog.getByRole('button', { name: 'Start' }).tap()
+    await app.labelBecomes('Stop free listening')
+  }
+
+  it('asks once, under the finger, before free listening, and records nothing at the release', () =>
+    walk(async (app) => {
+      await app.holdMic(async () => assert.equal(await app.dialog.isVisible(), true, 'the dialog should be there while the finger is down'))
+      await app.page.waitForTimeout(SETTLE_MS)
+      assert.equal(await app.dialog.isVisible(), true)
+      await app.idle()
+      await app.nothingSent()
+    }))
+
+  it('sends a sentence by itself and listens on, then starts under the finger without asking again', () =>
+    walk(async (app) => {
+      await startListening(app)
+      await app.until(app.sent, Boolean, 'the sentence should be sent by itself')
+      assert.deepEqual([await app.has('awake'), await app.has('recording')], [true, false])
+      await app.page.waitForTimeout(GUARD_MS)
+      await app.mic.tap()
+      await app.idle()
+      await app.holdMic(async () => {
+        assert.equal(await app.dialog.count(), 0)
+        assert.equal(await app.has('awake'), true, 'free listening should start under the finger')
+      })
+      await app.labelBecomes('Stop free listening')
+      assert.equal(await app.has('recording'), false)
+      await app.page.waitForTimeout(GUARD_MS)
+      await app.mic.tap()
+      await app.idle()
+    }))
+
+  it('keeps the red square for a short tap', () =>
+    walk(async (app) => {
+      await app.page.waitForTimeout(GUARD_MS)
+      await app.mic.tap()
+      await app.labelBecomes('Stop dictating')
+      assert.deepEqual([await app.has('recording'), await app.has('awake')], [true, false])
+      assert.equal(await app.dialog.count(), 0)
+    }))
+
+  it('keeps what was dictated where the settings show it, to copy or to erase once confirmed', () =>
+    walk(async (app) => {
+      await app.page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+      await app.dictate()
+      const transcripts = await app.openTranscripts()
+      const texts = () => transcripts.locator('.transcripts__text').allTextContents()
+      const button = (name) => transcripts.getByRole('button', { name, exact: true })
+      await app.until(texts, (found) => found.join() === DICTATED, 'the dictated words should be listed')
+      await button('Copy').tap()
+      await app.until(() => transcripts.getByRole('status').textContent(), (found) => found.trim() === 'Copied', 'the copy should be announced')
+      assert.equal(await app.page.evaluate(() => navigator.clipboard.readText()), DICTATED)
+      await button('Erase all').tap()
+      await button('Cancel').tap()
+      assert.deepEqual(await texts(), [DICTATED])
+      await button('Erase all').tap()
+      assert.equal(await transcripts.getByText('Erase all transcripts?').isVisible(), true)
+      await button('Erase').tap()
+      await app.until(() => transcripts.getByText('No transcript in the last 24 hours.').count(), (found) => found === 1, 'the list should be empty')
+      assert.equal(await app.page.evaluate(() => localStorage.getItem('drover.transcripts')), null)
+    }))
+
+  it('scrolls a list of 500 transcripts down to the oldest, above its footer', () =>
+    walk(
+      async (app) => {
+        const transcripts = await app.openTranscripts()
+        const texts = transcripts.locator('.transcripts__text')
+        assert.equal(await texts.count(), 500)
+        assert.equal(await texts.first().textContent(), 'kept sentence 500')
+        const oldest = texts.last()
+        const footer = transcripts.getByRole('button', { name: 'Erase all' })
+        assert.equal(await footer.isVisible(), true)
+        await oldest.scrollIntoViewIfNeeded()
+        const [last, action] = [await oldest.boundingBox(), await footer.boundingBox()]
+        assert.ok(last.y >= 0 && last.y + last.height <= action.y, `the oldest should be in view above the footer, found: ${JSON.stringify([last, action])}`)
+        assert.ok(action.y + action.height <= PHONE.height, 'the footer should stay on screen')
+      },
+      { transcripts: 500 }
+    ))
+
+  it('puts the answer keys beside the mic while the agent waits, and sends nothing more', () =>
+    walk(
+      async (app) => {
+        await startListening(app)
+        await app.until(app.sent, Boolean, 'the sentence should be sent by itself')
+        const keys = app.page.locator('.answer-keys')
+        await app.until(() => keys.count(), (found) => found === 1, 'the answer keys should show')
+        await app.until(() => app.has('hushed'), Boolean, 'the halo should stop')
+        assert.equal(await app.has('awake'), true)
+        assert.equal(await app.arrow.count(), 0)
+        const before = await app.screen()
+        await app.page.waitForTimeout(SETTLE_MS * 4)
+        assert.equal(await app.screen(), before, 'nothing more should be written')
+      },
+      { query: 'lang=en&asks&free=again' }
+    ))
+
+  it('does the same with a mouse and with the shortcut on a computer', () =>
+    walk(
+      async (app) => {
+        const { page, mic } = app
+        const held = async (down, up, during) => {
+          await page.waitForTimeout(GUARD_MS)
+          await down()
+          await page.waitForTimeout(HELD_MS)
+          await during()
+          await up()
+        }
+        const keys = ['Control', 'Shift', 'KeyD']
+        const press = async () => {
+          for (const key of keys) {
+            await page.keyboard.down(key)
+          }
+        }
+        const release = async () => {
+          for (const key of [...keys].reverse()) {
+            await page.keyboard.up(key)
+          }
+        }
+        const middle = await app.middleOf(mic)
+        await held(
+          async () => {
+            await page.mouse.move(middle.x, middle.y)
+            await page.mouse.down()
+          },
+          () => page.mouse.up(),
+          async () => assert.equal(await app.dialog.isVisible(), true)
+        )
+        await page.waitForTimeout(GUARD_MS)
+        await app.dialog.getByRole('button', { name: 'Start' }).click()
+        await app.labelBecomes('Stop free listening')
+        await page.waitForTimeout(GUARD_MS)
+        await press()
+        await release()
+        await app.idle()
+        await page.waitForTimeout(GUARD_MS)
+        await press()
+        await release()
+        await app.labelBecomes('Stop dictating')
+        assert.equal(await app.has('awake'), false)
+        await page.waitForTimeout(GUARD_MS)
+        await press()
+        await release()
+        await app.labelBecomes('Dictate')
+        await held(press, release, async () => assert.equal(await app.has('awake'), true, 'free listening should start while the keys are down'))
+        await app.labelBecomes('Stop free listening')
+        await page.waitForTimeout(GUARD_MS)
+        await press()
+        await release()
+        await app.labelBecomes('Dictate')
+      },
+      { device: { viewport: DESKTOP }, query: 'lang=en&voice=server' }
+    ))
 })

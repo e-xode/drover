@@ -16,8 +16,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 drover-core = { path = "../drover-core", features = ["keyring-store"] }
-libloading = "=0.9.1"
-sha2 = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 pulseaudio = "=0.3.2"

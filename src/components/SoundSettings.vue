@@ -1,5 +1,6 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
+import { backend } from '../backend'
 import { cues } from '../shared/cues'
 import { SOUNDS } from '../shared/sounds'
 import { actions, fleet } from '../stores/fleet'
@@ -12,7 +13,7 @@ const nameOf = (sound) => t(`settings.sounds.names.${sound}`)
 
 async function preview(sound) {
   cues.wake()
-  await cues.play(sound)
+  await cues.play(sound, backend.listenFreelyHush)
   await cues.rest()
 }
 
@@ -31,7 +32,7 @@ function toggle(sound) {
     <ul class="sounds__list">
       <li v-for="sound in SOUNDS" :key="sound" class="sounds__row" :class="{ 'sounds__row--muted': !fleet.sounds.on }">
         <span class="sounds__name">{{ nameOf(sound) }}</span>
-        <button class="button button--ghost button--icon" type="button" :title="t('settings.sounds.play', { sound: nameOf(sound) })" :aria-label="t('settings.sounds.play', { sound: nameOf(sound) })" @click="preview(sound)"><AppIcon name="play" /></button>
+        <button class="button button--ghost button--icon" type="button" :data-tip="t('settings.sounds.play', { sound: nameOf(sound) })" :aria-label="t('settings.sounds.play', { sound: nameOf(sound) })" @click="preview(sound)"><AppIcon name="play" /></button>
         <SwitchButton :on="!fleet.sounds.off.includes(sound)" :label="nameOf(sound)" :disabled="!fleet.sounds.on" @toggle="toggle(sound)" />
       </li>
     </ul>

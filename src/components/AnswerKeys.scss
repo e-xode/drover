@@ -20,6 +20,10 @@
     }
   }
 
+  &--beside &__key:last-child {
+    flex-grow: $escape-key-share;
+  }
+
   &__face {
     display: flex;
     flex: 1;

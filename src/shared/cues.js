@@ -7,7 +7,6 @@ const RESUME_MS = 500
 const HUSH_MARGIN_MS = 250
 const CUES = {
   start: [[740, 0.05, 0.25], [1109, 0.08, 0.25]],
-  heard: [[660, 0.09], [990, 0.12]],
   sent: [[1047, 0.1, 0.25, 1568]],
   cancelled: [[880, 0.06, 0.25], [659, 0.08, 0.25]],
   unsent: [[988, 0.06, 0.25], [740, 0.06, 0.25], [587, 0.14, 0.25]],
@@ -74,11 +73,12 @@ export function createCues(open = () => new AudioContext()) {
     return playing
   }
 
-  async function silence(name, hush) {
+  async function hushed(name, hush) {
     try {
-      await hush?.(cueMilliseconds(name) + HUSH_MARGIN_MS)
+      return (await hush?.(cueMilliseconds(name) + HUSH_MARGIN_MS)) !== false
     } catch (err) {
       console.error(err)
+      return true
     }
   }
 
@@ -86,7 +86,9 @@ export function createCues(open = () => new AudioContext()) {
     try {
       context = context || open()
       await within(context.resume(), RESUME_MS)
-      await silence(name, hush)
+      if (!(await hushed(name, hush))) {
+        return
+      }
       const length = schedule(context, CUES[name])
       await new Promise((resolve) => setTimeout(resolve, length))
     } catch (err) {

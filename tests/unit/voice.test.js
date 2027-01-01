@@ -3,13 +3,14 @@ import { renderToString } from 'vue/server-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockBackend } from '../../src/backend/mock'
 import { createVoice } from '../../src/backend/voice'
+import { DEFAULT_LIMITS } from '../../src/shared/dictationLimits'
 import VoiceSettings from '../../src/components/VoiceSettings.vue'
 import { i18n } from '../../src/i18n'
 import { DEFAULT_DICTATE, comboOf, isDefaultShortcut, pressesCombo, readDictateShortcut, refusalOf, writeDictateShortcut } from '../../src/shared/shortcuts'
 import { NO_VOICE, dictatesWith, hostOf } from '../../src/shared/voice'
-import { createFleetActions, fleet } from '../../src/stores/fleet'
+import { actions, createFleetActions, fleet } from '../../src/stores/fleet'
 
-const SERVER = { transcriber: 'server', choices: ['off', 'server'], address: 'https://voice.example.test/v1', hasKey: true, refused: false, keyword: true }
+const SERVER = { transcriber: 'server', choices: ['off', 'server'], address: 'https://voice.example.test/v1', hasKey: true, refused: false }
 
 function memory(entries = {}) {
   const kept = new Map(Object.entries(entries))
@@ -23,17 +24,15 @@ function store(query) {
   return { state, storage, api, actions: createFleetActions(api, state, storage) }
 }
 
-async function dictated(api, { handsFree = false, stop = true } = {}) {
+async function dictated(api) {
   const seen = []
-  const done = api.dictate('en', { recording: () => seen.push('recording'), ending: () => seen.push('ending') }, { handsFree })
+  const done = api.dictate('en', { recording: () => seen.push('recording'), ending: () => seen.push('ending') })
   const outcome = done.then(
     (text) => ({ text }),
     (error) => ({ code: error.code })
   )
   await vi.advanceTimersByTimeAsync(100)
-  if (stop) {
-    await api.dictationStop()
-  }
+  await api.dictationStop()
   await vi.advanceTimersByTimeAsync(10000)
   return { ...(await outcome), seen }
 }
@@ -128,11 +127,6 @@ describe('voice to text in the preview', () => {
     expect((await dictated(api)).text).toBe('')
   })
 
-  it('ends a hands-free recording by itself', async () => {
-    const { api } = store('?voice=server')
-    expect((await dictated(api, { handsFree: true, stop: false })).seen).toEqual(['recording', 'ending'])
-  })
-
   it('drops the reply of a dictation that is cancelled while it is written', async () => {
     const { api } = store('?voice=server')
     const done = api.dictate('en', {})
@@ -169,22 +163,20 @@ describe('the voice page of the settings', () => {
     expect(html).toContain('Désactivée')
     expect(html).toContain('Vous avez votre propre logiciel de dictée')
     expect(html).not.toContain('Adresse')
-    expect(html).not.toContain('Mot-clé')
   })
 
-  it('asks for an address and a key with a server, and offers the three keywords', async () => {
+  it('asks for an address and a key with a server, and offers no keyword', async () => {
     const html = await page(SERVER)
     expect(html).toContain('type="password"')
     expect(html).toContain('placeholder="Enregistrée"')
     expect(html).toContain('Pas encore testé.')
-    expect(html).toContain('ok capitaine')
-    expect(html).toContain('>majordome')
+    expect(html).toContain('En écoute libre, chaque phrase part à l’agent sans confirmation.')
+    expect(html).not.toContain('Mot-clé')
   })
 
-  it('leaves the server out when the phone transcribes, and the keyword out without a detector', async () => {
+  it('leaves the server out when the phone transcribes', async () => {
     const device = { ...SERVER, transcriber: 'device', choices: ['off', 'device', 'server'] }
     expect(await page(device)).not.toContain('type="password"')
-    expect(await page({ ...device, keyword: false })).not.toContain('Mot-clé')
   })
 
   it('says a refused key stops everything', async () => {
@@ -198,12 +190,76 @@ describe('the voice page of the settings', () => {
   })
 })
 
-describe('what is said of the end of hands-free', () => {
+describe('the two settings of a dictation', () => {
+  afterEach(() => {
+    actions.setDictationLimits(DEFAULT_LIMITS)
+    fleet.voice = NO_VOICE
+    i18n.global.locale.value = 'en'
+  })
+
+  const rows = async (voice, limits = {}) => {
+    actions.setDictationLimits(limits)
+    fleet.voice = voice
+    i18n.global.locale.value = 'fr'
+    return renderToString(createSSRApp(VoiceSettings).use(i18n))
+  }
+
+  const pressed = (html) => [...html.matchAll(/aria-pressed="true"[^>]*>([^<]*)</g)].map(([, text]) => text.trim())
+
+  it('show the usual silence and length', async () => {
+    const html = await rows(SERVER)
+    expect(html).toContain('S’arrêter après un silence de')
+    expect(html).toContain('Durée maximum')
+    expect(pressed(html)).toEqual(expect.arrayContaining(['6 s', '5 min']))
+    expect(html).toContain('L’écoute libre garde ses propres pauses.')
+    expect(html).not.toContain('Environ 19 Mo')
+    expect(html).not.toContain('peut s’arrêter plus tôt')
+  })
+
+  it('warn of the size of ten minutes sent to a server', async () => {
+    const html = await rows(SERVER, { longest: 600, silence: 10 })
+    expect(pressed(html)).toEqual(expect.arrayContaining(['10 s', '10 min']))
+    expect(html).toContain('Environ 19 Mo à envoyer : votre serveur doit les accepter.')
+  })
+
+  it('warn that the speech service of a phone may stop sooner, and say no size there', async () => {
+    const html = await rows({ ...SERVER, transcriber: 'device', choices: ['off', 'device', 'server'] }, { longest: 600 })
+    expect(html).toContain('Le service vocal du téléphone peut s’arrêter plus tôt.')
+    expect(html).not.toContain('Environ 19 Mo')
+  })
+
+  it('are not shown with voice to text off', async () => {
+    expect(await rows({ ...SERVER, transcriber: 'off' })).not.toContain('Durée maximum')
+  })
+})
+
+describe('the dictation of the preview', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
   it.each([
-    ['en', 'another window'],
-    ['fr', 'autre fenêtre']
-  ])('says in %s that another window does not stop it on a computer', (language, said) => {
-    expect(i18n.global.t('handsFree.limitsDesktop', {}, { locale: language })).toContain(said)
+    [{ silence: 3, longest: 300 }, 1200 + 3000],
+    [{ silence: 10, longest: 300 }, 1200 + 10000]
+  ])('ends by itself %o after the words', async (limits, after) => {
+    const api = createMockBackend('?voice=server')
+    let heard = ''
+    const done = api.dictate('en', {}, limits).then((text) => (heard = text))
+    await vi.advanceTimersByTimeAsync(after - 100)
+    expect(heard).toBe('')
+    await vi.advanceTimersByTimeAsync(5000)
+    await done
+    expect(heard).toBe('run the tests again, then show me the diff')
+  })
+})
+
+describe('what is said of free listening', () => {
+  it.each([
+    ['en', 'another window', 'ten minutes at most'],
+    ['fr', 'autre fenêtre', 'dix minutes au plus']
+  ])('says in %s that neither another window nor silence stops it', (language, window, longest) => {
+    const sharing = i18n.global.t('privacy.sharing', {}, { locale: language })
+    expect(sharing).toContain(window)
+    expect(sharing).toContain(longest)
   })
 })
 

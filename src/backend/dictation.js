@@ -2,34 +2,31 @@ export function createDictation(invoke, openChannel) {
   let sheetNext = false
   const sheet = (language) => invoke('dictate', { language })
 
-  async function heard(handsFree) {
+  async function heard() {
     try {
       return await invoke('dictation_heard')
     } catch (err) {
-      sheetNext = !handsFree && err?.code === 'dictation_failed'
+      sheetNext = err?.code === 'dictation_failed'
       throw err
     }
   }
 
   return {
     forgetSheet: () => (sheetNext = false),
-    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, { handsFree = false } = {}) {
-      if (sheetNext && !handsFree) {
+    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, limits = {}) {
+      if (sheetNext) {
         sheetNext = false
         return sheet(language)
       }
       const live = openChannel((message) => (message.ending ? ending() : partial(message.text)))
       const detach = () => (live.onmessage = () => {})
-      const state = await invoke('dictation_start', { language, live, ...(handsFree && { handsFree }) })
+      const state = await invoke('dictation_start', { language, live, ...limits })
       if (state === 'recording') {
         recording()
-        return heard(handsFree).finally(detach)
+        return heard().finally(detach)
       }
       detach()
       if (state === 'sheet') {
-        if (handsFree) {
-          throw Object.assign(new Error('dictation_failed'), { code: 'dictation_failed' })
-        }
         return sheet(language)
       }
       dropped()

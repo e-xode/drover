@@ -105,30 +105,16 @@ describe('dictation through the core', () => {
     expect(await backend.dictate('en')).toBe('again')
   })
 
+  it('says the chosen silence and length to the core', async () => {
+    const backend = core({ dictation_start: ['recording'], dictation_heard: ['hello'] })
+    await backend.dictate('fr', {}, { silence: 3, longest: 600 })
+    expect(backend.calls[0]).toEqual(['dictation_start', { language: 'fr', live: backend.channels[0], silence: 3, longest: 600 }])
+  })
+
   it('stops and cancels with a command of their own', async () => {
     const backend = core({})
     await backend.dictationStop()
     await backend.dictationCancel()
     expect(backend.commands()).toEqual(['dictation_stop', 'dictation_cancel'])
-  })
-})
-
-describe('dictation asked by hands-free', () => {
-  it('says so to the core', async () => {
-    const backend = core({ dictation_start: ['recording'], dictation_heard: ['hello'] })
-    await backend.dictate('fr', {}, { handsFree: true })
-    expect(backend.calls[0]).toEqual(['dictation_start', { language: 'fr', live: backend.channels[0], handsFree: true }])
-  })
-
-  it('never opens the speech window of the phone', async () => {
-    const backend = core({ dictation_start: ['sheet'] })
-    await expect(backend.dictate('fr', {}, { handsFree: true })).rejects.toMatchObject({ code: 'dictation_failed' })
-    expect(backend.commands()).toEqual(['dictation_start'])
-  })
-
-  it('does not send the next tap to the speech window after a failure', async () => {
-    const backend = core({ dictation_start: ['recording', 'recording'], dictation_heard: [refusal('dictation_failed'), 'hello'] })
-    await expect(backend.dictate('fr', {}, { handsFree: true })).rejects.toMatchObject({ code: 'dictation_failed' })
-    expect(await backend.dictate('fr')).toBe('hello')
   })
 })

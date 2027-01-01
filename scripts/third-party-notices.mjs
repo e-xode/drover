@@ -42,18 +42,6 @@ const BUNDLED_WITH_INSTALLERS = [
   { name: 'Microsoft Windows console host, conpty.dll and OpenConsole.exe of the package Microsoft.Windows.Console.ConPTY 1.25.261218001, unmodified and signed by Microsoft (carried by every package, installed on Windows machines only)', licence: 'MIT', source: 'https://github.com/microsoft/terminal and https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261218001', files: ['conpty'] },
   { name: 'Microsoft WebView2 loader (Windows)', licence: 'BSD-3-Clause', source: 'https://www.nuget.org/packages/Microsoft.Web.WebView2', files: ['webview2-loader'] },
   { name: 'NSIS (Windows installer)', licence: 'Zlib AND bzip2-1.0.6 AND CPL-1.0', source: 'https://nsis.sourceforge.io', files: ['nsis'] },
-  { name: 'Vosk 0.3.75 speech recognition library and its French model vosk-model-small-fr-0.22 (Android, keyword detector)', licence: 'Apache-2.0', source: 'https://github.com/alphacep/vosk-api and https://alphacephei.com/vosk/models', files: ['Apache-2.0'] },
-  { name: 'Vosk 0.3.45 speech recognition library, of its Python packages on PyPI, and its French model vosk-model-small-fr-0.22 (Linux and Windows, keyword detector)', licence: 'Apache-2.0', source: 'https://github.com/alphacep/vosk-api, https://pypi.org/project/vosk/0.3.45 and https://alphacephei.com/vosk/models', files: ['Apache-2.0'] },
-  { name: 'Kaldi (linked into Vosk)', licence: 'Apache-2.0', source: 'https://github.com/alphacep/kaldi', files: ['Apache-2.0'] },
-  { name: 'OpenFst 1.8.0 (linked into Vosk)', licence: 'Apache-2.0', source: 'https://github.com/alphacep/openfst', files: ['Apache-2.0'] },
-  { name: 'OpenBLAS 0.3.20 (linked into Vosk)', licence: 'BSD-3-Clause', source: 'https://github.com/OpenMathLib/OpenBLAS', files: ['openblas'] },
-  { name: 'CLAPACK 3.2.1 (linked into Vosk)', licence: 'BSD-3-Clause', source: 'https://github.com/alphacep/clapack', files: ['clapack'] },
-  { name: 'libf2c (linked into Vosk)', licence: 'HPND', source: 'https://www.netlib.org/f2c', files: ['libf2c'] },
-  { name: 'GCC runtime libraries libgcc and libstdc++ 10 (libgcc_s_seh-1.dll and libstdc++-6.dll, Windows, used by Vosk)', licence: 'GPL-3.0-or-later WITH GCC-exception-3.1', source: 'https://gcc.gnu.org and https://packages.debian.org/source/bullseye/gcc-mingw-w64', files: ['gcc-runtime'] },
-  { name: 'winpthreads (libwinpthread-1.dll, Windows, used by Vosk)', licence: 'MIT AND BSD-3-Clause', source: 'https://github.com/mingw-w64/mingw-w64/tree/master/mingw-w64-libraries/winpthreads', files: ['winpthreads'] },
-  { name: 'MinGW-w64 runtime (linked into the Windows files of Vosk)', licence: 'ZPL-2.1 and the other licences of its text', source: 'https://github.com/mingw-w64/mingw-w64', files: ['mingw-w64-runtime'] },
-  { name: 'Java Native Access 5.18.1 (Android, used by Vosk), taken under the Apache licence', licence: 'Apache-2.0', source: 'https://github.com/java-native-access/jna', files: ['Apache-2.0'] },
-  { name: 'libffi (linked into Java Native Access, Android)', licence: 'MIT', source: 'https://github.com/libffi/libffi', files: ['libffi'] },
   { name: 'AndroidX, Material Components and Kotlin libraries (Android)', licence: 'Apache-2.0', source: 'https://maven.google.com and https://github.com/JetBrains/kotlin', files: ['Apache-2.0'] }
 ]
 

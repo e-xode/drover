@@ -50,7 +50,8 @@ class Recording(
   private val started: () -> Unit,
   private val heardSoFar: (String) -> Unit,
   private val ended: (Ending, String) -> Unit,
-  private val free: Boolean = false
+  private val free: Boolean = false,
+  private val longestMs: Long = LONGEST_MS
 ) {
   private var recognizer: SpeechRecognizer = heardBy(SpeechRecognizer.createSpeechRecognizer(context))
   private val clock = Handler(Looper.getMainLooper())
@@ -66,7 +67,6 @@ class Recording(
   private var left = false
   private var over = false
   private val quiet = Runnable { if (spoke || said.isNotEmpty()) stop() else settle(false) }
-  private val handsFree = quietMs > 0L
   var begun = false
     private set
 
@@ -96,7 +96,7 @@ class Recording(
 
   fun leave() {
     left = true
-    if (begun && !handsFree) stop() else cancel()
+    if (begun && !free) stop() else cancel()
   }
 
   fun giveWay() {
@@ -172,7 +172,7 @@ class Recording(
   }
 
   private fun fail() {
-    if (handsFree && heardWords()) return settle(true)
+    if (free && heardWords()) return settle(true)
     if (!fallBack()) settle(true)
   }
 
@@ -184,14 +184,13 @@ class Recording(
     if (over || begun) return
     begun = true
     clock.removeCallbacksAndMessages(null)
-    clock.postDelayed({ if (handsFree && !free) finish(Ending.FAILED, "") else stop() }, LONGEST_MS)
-    if (handsFree) clock.postDelayed({ if (!heardWords()) settle(false) }, NOTHING_SAID_MS)
-    if (!free) awaitQuiet(NO_SPEECH_MS)
+    clock.postDelayed({ stop() }, longestMs)
+    if (free) clock.postDelayed({ if (!heardWords()) settle(false) }, NOTHING_SAID_MS)
     started()
   }
 
   private fun awaitQuiet(wait: Long = quietMs) {
-    if (quietMs == 0L || over || stopping) return
+    if (over || stopping || !(free || partials)) return
     clock.removeCallbacks(quiet)
     clock.postDelayed(quiet, wait)
   }
@@ -212,7 +211,7 @@ class Recording(
 
   private fun settle(failed: Boolean) {
     if (over) return
-    if (failed && handsFree && cutShort()) return finish(Ending.FAILED, "")
+    if (failed && free && cutShort()) return finish(Ending.FAILED, "")
     keep(partial)
     val text = said.joinToString(" ")
     val ending = when {
@@ -277,9 +276,10 @@ class Recording(
       if (text.isNotBlank()) {
         spoke = true
         unfinished = true
-        if (text != partial) awaitQuiet()
-        partial = text
+        val changed = text != partial
         partials = true
+        if (changed) awaitQuiet()
+        partial = text
         tell()
       }
     }
@@ -314,7 +314,7 @@ class Recording(
       if (!current) return
       if (asking) return useOnDevice(emptyList())
       val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-      if (silence) settle(handsFree && !stopping && partial.isNotBlank()) else fail()
+      if (silence) settle(free && !stopping && partial.isNotBlank()) else fail()
     }
 
     override fun onRmsChanged(rmsdB: Float) {}

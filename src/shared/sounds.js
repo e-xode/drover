@@ -39,7 +39,7 @@ export function plays(settings, name) {
 }
 
 export function audible(play, settings) {
-  return (name) => (plays(settings(), name) ? play(name) : Promise.resolve())
+  return (name, hush) => (plays(settings(), name) ? play(name, hush) : Promise.resolve())
 }
 
 export async function withStartSound(cues, settings, dictate, awake, hush) {

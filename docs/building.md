@@ -165,29 +165,6 @@ run. `check.sh` never fetches the console host and needs none of these files.
 
 The Rust target is added with `rustup target add x86_64-unknown-linux-musl` when it is missing.
 
-## The keyword detector of the desktop packages
-
-The Linux and Windows packages carry the detector that listens for the keyword: the Vosk 0.3.45
-library, taken from its Python packages on PyPI, and the French model
-`vosk-model-small-fr-0.22`. Nothing of it is in the repository:
-
-- `tauri.linux.conf.json` and `tauri.windows.conf.json` build the front end with
-  `npm run build:desktop`, which runs `scripts/fetch-voice.mjs` first. That script downloads the
-  package of the system and the model, checks each against the SHA-256 written in it, keeps the
-  downloads in `target/voice/`, and writes the library files and the model into
-  `src-tauri/voice/`, whose content git ignores apart from its `README`;
-- that folder is a resource of both packages. Each adds about 26 MB of library (about 55 MB on
-  Windows, with the GCC and winpthreads files) and 66 MB of model once installed;
-- the application hashes each library file before it loads it and refuses one that differs: the
-  digests are in `crates/drover-voice/src/vosk.rs`, and a test compares the two lists;
-- `check.sh` downloads nothing and builds with the `README` alone. To have the keyword in
-  `npm run tauri dev`, run `node scripts/fetch-voice.mjs` once. To try the real library and
-  model: `DROVER_VOICE_DIR=<absolute path of src-tauri/voice> cargo test -p drover-voice --lib
-  the_real_library -- --ignored`.
-
-The job that signs the Windows installer runs that script again and leaves these DLLs unsigned,
-byte for byte; it fails if an installed one differs from its pinned SHA-256.
-
 ## Without a toolchain: the container route
 
 `./scripts/check.sh` and `./scripts/build-linux.sh` need Rust, a C compiler and the WebKit
@@ -303,10 +280,8 @@ package does not say so. It also replaces the generated activity so that the app
 above the on-screen keyboard. The same script makes the package target API level 36, and the build
 fails if it targets another.
 
-It also copies the Kotlin files of dictation, of the microphone read for the user's own
-transcription service and of the hands-free keyword, the keyword detector
-(Vosk, JNA and the French model, fetched at build time and checked against pinned SHA-256 by
-`scripts/fetch-keyword.sh`, never committed), and adds what dictation needs to the manifest: the
+It also copies the Kotlin files of dictation, of free listening and of the microphone read for the
+user's own transcription service, and adds what dictation needs to the manifest: the
 `RECORD_AUDIO` permission, the microphone declared optional, and the right to see the phone's speech
 service. The build fails if the finished package asks for any permission other than the expected
 ones, listed in `scripts/build-android.sh`.
