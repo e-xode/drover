@@ -44,6 +44,7 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const events = []
   vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} })
   const onScreen = ref(ID)
+  const covered = ref(false)
   const chosen = ref(voice)
   const session = reactive({ tabs: [{ tmuxName: 'tab-1', kind, state: null }, { tmuxName: 'tab-2', kind: 'claude', state: null }] })
   const panes = ref({ 'tab-1': fakePane(events), 'tab-2': fakePane(events) })
@@ -53,7 +54,7 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const mic = { open: false, slow: null }
   const voiceState = { sounding: false, end: () => {} }
   const answers = [...replies]
-  const engine = { kept: null, slow: 0, failures: [] }
+  const engine = { kept: null, slow: 0, failures: [], armFailures: [] }
   const listing = shallowRef({ state: 'ok' })
   const tabNamed = (name) => session.tabs.find((tab) => tab.tmuxName === name)
   const report = (key) => key && reports.push(key)
@@ -147,7 +148,8 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
     })
     const spoken = useSpokenReplies({
       free,
-      shown: () => onScreen.value,
+      shown: () => (covered.value ? '' : onScreen.value),
+      selected: () => onScreen.value,
       idOf: (name) => draftId('m1', name),
       tabNamed,
       attached: (name) => Boolean(panes.value[name]?.attached),
@@ -161,7 +163,7 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
         if (action === 'off') {
           return null
         }
-        const failure = action === 'take' ? engine.failures.shift() : null
+        const failure = (action === 'take' ? engine.failures : engine.armFailures).shift()
         if (failure) {
           throw { code: failure }
         }
@@ -208,7 +210,7 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const of = (name) => events.filter(([event]) => event === name)
   const said = () => opened.at(-1).said
 
-  return { ...made, engine, events, of, state, list, finish, turn, said, opened, mic, onScreen, chosen, panes, reports, scope, voiceState, aloud, tabNamed }
+  return { ...made, engine, events, of, state, list, finish, turn, said, opened, mic, onScreen, covered, chosen, panes, reports, scope, voiceState, aloud, tabNamed }
 }
 
 const takes = (world) => world.of('reply').filter(([, action]) => action === 'take').length
@@ -736,18 +738,77 @@ describe('when the reply is asked and read', () => {
     expect(world.of('voice')).toEqual([])
   })
 
-  it('has the engine forget before the Enter, never after, so that the new reply is kept', async () => {
+  it('does not hold the Enter for a take that hangs, and has the engine forget only after it', async () => {
     const world = await started()
     await world.state('working')
-    world.engine.slow = 3000
+    world.engine.slow = 30_000
     await world.list()
     const from = world.events.length
     world.said().sentence('and add a test')
-    await pass(2000)
-    expect(world.of('enter')).toEqual([])
-    await pass(2000)
+    await flush()
+    expect(world.of('enter')).toHaveLength(1)
+    await pass(30_000)
     const since = world.events.slice(from).filter(([event, action]) => event === 'enter' || action === 'arm')
-    expect(since).toEqual([['reply', 'arm', 'tab-1'], ['enter']])
+    expect(since).toEqual([['enter'], ['reply', 'arm', 'tab-1']])
+  })
+
+  it('leaves the old reply readable when the Enter is refused', async () => {
+    const world = await started()
+    await world.state('working')
+    world.panes.value['tab-1'].submit = () => false
+    world.engine.kept = 'Old.'
+    world.said().sentence('and add a test')
+    await pass(SETTLE_MS)
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['Old.'])
+  })
+
+  it('does not read the old reply when the engine could not be made to forget it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.state('working')
+    world.engine.kept = 'Old.'
+    world.engine.armFailures = ['timeout']
+    world.said().sentence('and add a test')
+    await pass(SETTLE_MS)
+    await world.list()
+    await world.state('working')
+    await pass(10_000)
+    expect(world.of('voice')).toEqual([])
+    world.engine.kept = 'New.'
+    await world.list()
+    expect(spoken(world)).toEqual(['New.'])
+  })
+
+  it('keeps a reply that arrived while a dialog, the settings or the menu covered the tab', async () => {
+    const world = await started()
+    await world.state('working')
+    world.covered.value = true
+    await flush()
+    world.engine.kept = 'Kept.'
+    world.covered.value = false
+    await pass(REOPEN_MS)
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['Kept.'])
+  })
+
+  it('forgets the reply when he went to another tab under a cover', async () => {
+    const world = await started()
+    await world.state('working')
+    world.covered.value = true
+    await flush()
+    world.onScreen.value = draftId('m1', 'tab-2')
+    await flush()
+    world.covered.value = false
+    await flush()
+    world.engine.kept = 'Old.'
+    world.onScreen.value = ID
+    await pass(REOPEN_MS)
+    await world.list()
+    await pass(10_000)
+    expect(world.of('voice')).toEqual([])
   })
 
   it('never reads after his return the reply of a turn that ended while another tab was shown', async () => {

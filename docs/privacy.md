@@ -165,7 +165,8 @@ Spoken replies are off until you choose a voice. During free listening, when Cla
 tab on screen, the engine on that machine gives its last reply to Drover, which speaks it without
 its code blocks and tables, up to 700 characters. While that tab still shows Claude at work, for
 instance with a background task running, Drover also asks the engine at each refresh and reads the
-reply of a turn that has ended. The engine and Drover keep that text in memory only. With
+reply of a turn that has ended. While a tab is working, a reply from a Claude Code started inside it
+may be read before the tab's own, and with « Online » its text goes to your speech server. The engine and Drover keep that text in memory only. With
 « This phone » or « This computer », the voice of your system speaks; on Android that service may
 send the text to its publisher, under its own rules. With « Online », the text is sent over HTTPS
 to the address you typed, with your key, and the sound comes back. The microphone is closed while
@@ -419,7 +420,9 @@ Les réponses parlées sont désactivées tant que vous n'avez pas choisi de voi
 libre, quand Claude termine dans l'onglet affiché, le moteur de cette machine donne sa dernière
 réponse à Drover, qui la lit sans les blocs de code ni les tableaux, jusqu'à 700 caractères. Tant que
 cet onglet montre encore Claude au travail, par exemple avec une tâche en arrière-plan, Drover
-interroge aussi le moteur à chaque actualisation et lit la réponse d'un tour terminé. Le moteur et
+interroge aussi le moteur à chaque actualisation et lit la réponse d'un tour terminé. Tant qu'un onglet
+travaille, la réponse d'un Claude Code lancé à l'intérieur peut être lue avant celle de l'onglet, et
+avec « En ligne » son texte part vers votre serveur vocal. Le moteur et
 Drover ne gardent ce texte qu'en mémoire. Avec « Ce téléphone » ou « Cet ordinateur », la voix du
 système parle ; sur Android, ce service peut envoyer le texte à son éditeur, selon ses propres
 règles. Avec « En ligne », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec

@@ -14,6 +14,8 @@ All notable changes to Drover are documented here. The format follows
   Claude already works again is now read, and Drover says when none reached this device.
 - Replies are now read even while Claude has a task running in the background.
   Neither fix was tried on a real phone.
+- While a tab is working, a reply from a Claude Code started inside it may be read before the tab's
+  own, and with « Online » its text goes to your speech server.
 
 ## [0.32.0] - 2027-01-01
 

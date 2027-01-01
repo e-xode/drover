@@ -17,7 +17,7 @@ function lacksHook(listed) {
   return listed.engine !== 'ready' || !listed.replies || !listed.hooks.some((hook) => hook.agent === SPOKEN_KIND && hook.standing === 'installed')
 }
 
-export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed, speaker, reply, hooks, voice, hold, locale, phrases, report }) {
+export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed, selected, speaker, reply, hooks, voice, hold, locale, phrases, report }) {
   const speaking = ref(false)
   const notice = ref('')
   let pending = []
@@ -32,6 +32,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
   let heardTurn = -1
   let taking = 0
   let away = false
+  let uncleared = false
   let answered = false
   let silenceTold = false
   let askedSince = null
@@ -43,10 +44,11 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     return name && speaker() !== 'off' && tabNamed(name)?.kind === SPOKEN_KIND ? name : ''
   })
   const onScreen = computed(() => Boolean(armed.value) && shown() === idOf(armed.value))
+  const chosen = computed(() => Boolean(armed.value) && selected() === idOf(armed.value))
   const held = computed(() => free.talking.value || free.transcribing.value || free.sending.value)
 
-  function order(name, action) {
-    const sent = orders.then(() => reply(name, action))
+  function order(name, action, barred = () => false) {
+    const sent = orders.then(() => (barred() ? null : reply(name, action)))
     orders = sent.catch(() => {})
     return sent
   }
@@ -157,9 +159,15 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     return () => asked === epoch && armed.value === name
   }
 
-  function takeInTurn(name) {
+  function takeInTurn(name, barred) {
     taking += 1
-    return order(name, 'take').finally(() => (taking -= 1))
+    return order(name, 'take', barred).finally(() => (taking -= 1))
+  }
+
+  function rearm(name) {
+    return order(name, 'arm').then(() => {
+      uncleared = false
+    })
   }
 
   async function take(name) {
@@ -206,7 +214,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
   async function recover(name, askedFor) {
     const kept = keptSince(name)
     try {
-      const text = await takeInTurn(name)
+      const text = await takeInTurn(name, () => uncleared)
       if (text && kept()) {
         receive(text, askedFor)
       }
@@ -221,12 +229,15 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     if (onScreen.value) {
       recover(name, claudeTurn - 1)
     }
-    order(name, 'arm').catch((err) => failed(name, err))
+    rearm(name).catch((err) => failed(name, err))
   }
 
   function supersede(name) {
     heardTurn = claudeTurn
-    return order(name, 'arm').catch((err) => failed(name, err))
+    return rearm(name).catch((err) => {
+      uncleared = true
+      failed(name, err)
+    })
   }
 
   function lookWhileWorking(name) {
@@ -262,7 +273,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
 
   async function arm(name) {
     try {
-      await order(name, 'arm')
+      await rearm(name)
       const listed = await hooks()
       if (armed.value !== name) {
         return
@@ -294,6 +305,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     claudeTurn = 0
     heardTurn = -1
     away = false
+    uncleared = false
     arm(name)
   }
 
@@ -352,7 +364,6 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
   watch(onScreen, (on) => {
     if (!on) {
       hush()
-      away = Boolean(armed.value)
       return
     }
     if (away) {
@@ -365,11 +376,17 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     attempt()
   })
 
+  watch(chosen, (on) => {
+    if (!on) {
+      away = Boolean(armed.value)
+    }
+  })
+
   watch(speaker, hush)
-  watch(free.turns, forget)
-  free.beforeEnter(async (name) => {
-    if (name === armed.value) {
-      await supersede(name)
+  watch(free.turns, () => {
+    forget()
+    if (armed.value) {
+      supersede(armed.value)
     }
   })
   watch(held, (on) => {

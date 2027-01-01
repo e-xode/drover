@@ -309,6 +309,7 @@ const {
   tabNamed,
   attached: (tmuxName) => Boolean(panes.value[tmuxName]?.attached),
   listed: () => fleet.status[props.machine.id],
+  selected: () => (props.visible ? tabId(props.activeTab) : ''),
   speaker: () => fleet.speech.voice,
   reply: (tmuxName, action) => backend.tabReply(props.machine.id, tmuxName, action),
   hooks: () => actions.listHooks(props.machine.id),

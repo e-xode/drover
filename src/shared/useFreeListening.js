@@ -35,7 +35,6 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
   let unwatch = null
   let closing = Promise.resolve()
   let stale = null
-  let forgotten = async () => {}
 
   const awake = computed(() => target.value?.tmuxName ?? '')
   const wanted = () => Boolean(target.value) && shown() === target.value.id && !waits(target.value.tmuxName) && !busy() && !muted()
@@ -304,12 +303,7 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
     if (left() || touched() || !panes()[tmuxName]?.sendable) {
       return false
     }
-    await forgotten(tmuxName)
     return submit(tmuxName, { still: () => !left() && !touched(), known: true, wait: SEND_WAIT_MS })
-  }
-
-  function beforeEnter(act) {
-    forgotten = act
   }
 
   function onVisibility() {
@@ -331,5 +325,5 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
     end()
   })
 
-  return { awake, phase, transcribing, sending, talking, turns, closed, start, end, beforeEnter }
+  return { awake, phase, transcribing, sending, talking, turns, closed, start, end }
 }
