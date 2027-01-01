@@ -13,7 +13,10 @@ function memory(entries = {}) {
 
 function fakeCues() {
   const done = []
-  return { done, wake: () => done.push('wake'), play: async (name) => done.push(name), rest: async () => done.push('rest') }
+  return { done, wake: () => done.push('wake'), play: async (name, hush) => {
+    await hush?.(name)
+    done.push(name)
+  }, rest: async () => done.push('rest') }
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -70,29 +73,28 @@ describe('the beep at the start of a recording', () => {
         }
         return 'kept'
       },
-      () => awake
+      () => awake,
+      async (name) => cues.done.push(`hush ${name}`)
     )
     return [outcome, cues.done]
   }
 
   it('is woken by the tap, played once the microphone records, then the output rests', async () => {
-    expect(await dictation(DEFAULT_SOUNDS)).toEqual(['kept', ['wake', 'asked', 'start', 'rest']])
+    expect(await dictation(DEFAULT_SOUNDS)).toEqual(['kept', ['wake', 'asked', 'hush start', 'start', 'rest']])
   })
 
   it('is not played when nothing records', async () => {
     expect((await dictation(DEFAULT_SOUNDS, { records: false }))[1]).toEqual(['wake', 'asked', 'rest'])
   })
 
-  it('asks for a microphone deaf to the beep, only when the beep plays', async () => {
-    const asked = []
-    const dictate = async (...given) => asked.push(given)
-    await withStartSound(fakeCues(), DEFAULT_SOUNDS, dictate, () => false)
-    await withStartSound(fakeCues(), { on: false, off: [] }, dictate, () => false)
-    expect(asked.map((given) => given.slice(1))).toEqual([[300], []])
+  it('rests the output only after the beep, even when the dictation ends first', async () => {
+    const cues = fakeCues()
+    await withStartSound(cues, DEFAULT_SOUNDS, async (began) => void began(), () => false, async () => {})
+    expect(cues.done).toEqual(['wake', 'start', 'rest'])
   })
 
   it('leaves the output alone while hands-free is on', async () => {
-    expect((await dictation(DEFAULT_SOUNDS, { awake: true }))[1]).toEqual(['wake', 'asked', 'start'])
+    expect((await dictation(DEFAULT_SOUNDS, { awake: true }))[1]).toEqual(['wake', 'asked', 'hush start', 'start'])
   })
 
   it.each([

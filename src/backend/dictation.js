@@ -13,19 +13,19 @@ export function createDictation(invoke, openChannel) {
 
   return {
     forgetSheet: () => (sheetNext = false),
-    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, { handsFree = false, deaf = 0 } = {}) {
+    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, { handsFree = false } = {}) {
       if (sheetNext && !handsFree) {
         sheetNext = false
         return sheet(language)
       }
       const live = openChannel((message) => (message.ending ? ending() : partial(message.text)))
-      const deafen = () => (live.onmessage = () => {})
-      const state = await invoke('dictation_start', { language, live, ...(handsFree && { handsFree }), ...(deaf && { deaf }) })
+      const detach = () => (live.onmessage = () => {})
+      const state = await invoke('dictation_start', { language, live, ...(handsFree && { handsFree }) })
       if (state === 'recording') {
         recording()
-        return heard(handsFree).finally(deafen)
+        return heard(handsFree).finally(detach)
       }
-      deafen()
+      detach()
       if (state === 'sheet') {
         if (handsFree) {
           throw Object.assign(new Error('dictation_failed'), { code: 'dictation_failed' })

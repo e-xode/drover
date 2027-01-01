@@ -1,7 +1,6 @@
 import { defaultStorage } from './storage'
 
 const KEY = 'drover.sounds'
-const START_DEAF_MS = 300
 
 export const SOUNDS = ['start', 'sent', 'cancelled', 'unsent', 'ended']
 export const DEFAULT_SOUNDS = Object.freeze({ on: true, off: Object.freeze([]) })
@@ -43,13 +42,15 @@ export function audible(play, settings) {
   return (name) => (plays(settings(), name) ? play(name) : Promise.resolve())
 }
 
-export async function withStartSound(cues, settings, dictate, awake) {
+export async function withStartSound(cues, settings, dictate, awake, hush) {
   if (!plays(settings, 'start')) {
     return dictate()
   }
   cues.wake()
-  const outcome = await dictate(() => cues.play('start'), START_DEAF_MS)
+  let beeping = Promise.resolve()
+  const outcome = await dictate(() => (beeping = cues.play('start', hush)))
   if (!awake()) {
+    await beeping
     await cues.rest()
   }
   return outcome

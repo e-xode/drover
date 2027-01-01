@@ -289,7 +289,7 @@ const { awake, hearing } = handsFree
 
 function dictateOnDemand() {
   const tmuxName = props.activeTab
-  return withStartSound(cues, fleet.sounds, (began, deaf) => listen(tmuxName, { began, deaf }), () => awake.value)
+  return withStartSound(cues, fleet.sounds, (began) => listen(tmuxName, { began }), () => awake.value, backend.listenFreelyHush)
 }
 
 const holds = computed(() => dictates.value && fleet.voice.keyword && offersSend(activeKind.value))

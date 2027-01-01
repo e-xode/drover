@@ -83,6 +83,34 @@ describe('the sounds of voice to text', () => {
     expect(context.gains.map(({ gain, ramps }) => [gain.value, ramps])).toEqual([[0.4, []], [0.4, []]])
   })
 
+  it('hushes the microphone once the output is awake, for the length of the sound and a margin', async () => {
+    const done = []
+    const context = fakeContext(async () => done.push('awake'))
+    let hushed = null
+    const played = createCues(() => context).play('start', (milliseconds) => {
+      done.push(`hush ${Math.round(milliseconds)}`)
+      return new Promise((resolve) => (hushed = resolve))
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(done).toEqual(['awake', 'hush 280'])
+    expect(context.tones).toHaveLength(0)
+    hushed()
+    await vi.runAllTimersAsync()
+    await played
+    expect(context.tones).toHaveLength(2)
+  })
+
+  it('still plays, and reports it, when the microphone cannot be hushed', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const failure = new Error('voice_failed')
+    const context = fakeContext()
+    const played = createCues(() => context).play('start', () => Promise.reject(failure))
+    await vi.runAllTimersAsync()
+    await played
+    expect(context.tones).toHaveLength(2)
+    expect(reported).toHaveBeenCalledWith(failure)
+  })
+
   it('opens one context, woken by the tap that starts', async () => {
     const context = fakeContext()
     const open = vi.fn(() => context)

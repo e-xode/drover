@@ -185,7 +185,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     }
   }
 
-  async function listen(tmuxName, { handsFree = false, deaf = 0, began: onBegan = () => {} } = {}) {
+  async function listen(tmuxName, { handsFree = false, began: onBegan = () => {} } = {}) {
     if (phase.value) {
       return 'failed'
     }
@@ -226,8 +226,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
           }
         }
       }
-      const options = { ...(handsFree && { handsFree }), ...(deaf && { deaf }) }
-      const heard = await (handsFree || deaf ? dictate(events, options) : dictate(events))
+      const heard = await (handsFree ? dictate(events, { handsFree }) : dictate(events))
       if (heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS) {
         report('errors.dictation_failed')
         outcome = 'failed'
