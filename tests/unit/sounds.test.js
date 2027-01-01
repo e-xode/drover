@@ -83,6 +83,14 @@ describe('the beep at the start of a recording', () => {
     expect((await dictation(DEFAULT_SOUNDS, { records: false }))[1]).toEqual(['wake', 'asked', 'rest'])
   })
 
+  it('asks for a microphone deaf to the beep, only when the beep plays', async () => {
+    const asked = []
+    const dictate = async (...given) => asked.push(given)
+    await withStartSound(fakeCues(), DEFAULT_SOUNDS, dictate, () => false)
+    await withStartSound(fakeCues(), { on: false, off: [] }, dictate, () => false)
+    expect(asked.map((given) => given.slice(1))).toEqual([[300], []])
+  })
+
   it('leaves the output alone while hands-free is on', async () => {
     expect((await dictation(DEFAULT_SOUNDS, { awake: true }))[1]).toEqual(['wake', 'asked', 'start'])
   })
