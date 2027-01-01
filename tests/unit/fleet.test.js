@@ -58,6 +58,18 @@ function counted(api, name) {
 }
 
 describe('fleet store', () => {
+  it('gives a machine a new status at each listing, which spoken replies follow', async () => {
+    const { state, actions } = setup()
+    await actions.start()
+    const [machine] = state.machines
+    await actions.refreshSessions(machine.id)
+    const before = state.status[machine.id]
+    await actions.refreshSessions(machine.id)
+    expect(before.state).toBe('ok')
+    expect(state.status[machine.id].state).toBe('ok')
+    expect(state.status[machine.id]).not.toBe(before)
+  })
+
   it('keeps the chosen dictation language on the device', () => {
     const storage = memory()
     const { state, actions } = setup('', storage)

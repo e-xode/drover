@@ -373,6 +373,7 @@
     "setup": "Les réponses parlées ne sont pas installées sur cette machine.",
     "setUp": "Installer",
     "silent": "Claude n’a donné aucun texte à lire. Relancez Claude Code dans cet onglet.",
+    "missed": "Aucun texte de réponse n’est arrivé sur cet appareil. Un autre appareil à l’écoute de cet onglet l’a peut-être reçu.",
     "tmux": "Les réponses parlées demandent un onglet du moteur de Drover.",
     "noSound": "Le service en ligne n’a pas donné de son.",
     "deviceFailed": "La voix de cet appareil n’a pas pu parler.",

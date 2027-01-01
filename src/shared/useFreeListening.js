@@ -247,8 +247,18 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
   }
 
   async function deliver(tmuxName, current) {
-    const id = idOf(tmuxName)
     sending.value = true
+    try {
+      await sendAndTell(tmuxName, current)
+    } finally {
+      if (current()) {
+        sending.value = false
+      }
+    }
+  }
+
+  async function sendAndTell(tmuxName, current) {
+    const id = idOf(tmuxName)
     const sent = await send(tmuxName, current)
     if (!sent) {
       abandon(tmuxName)
@@ -264,9 +274,6 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
       await sound('cancelled')
     } else {
       await refuse(unsent(tmuxName))
-    }
-    if (current()) {
-      sending.value = false
     }
   }
 

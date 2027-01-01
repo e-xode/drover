@@ -2,11 +2,14 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { spokenText } from './spokenText'
 import { spokenFailureKey } from './voiceOut'
 
-export const TAKE_AGAIN_MS = [700, 2000]
+export const TAKE_AGAIN_MS = [700, 2000, 4000]
 export const SETTLE_MS = 500
 const SPOKEN_KIND = 'claude'
 const NOTICES = { reply_engine: 'setup', reply_tmux: 'tmux', reply_restart: 'restart' }
 const RECHECKED = ['setup', 'restart']
+const UNANSWERABLE = ['setup', 'tmux', 'restart']
+const CLEARED_BY_A_READING = ['silent', 'missed']
+const PASSING = ['timeout', 'link_lost', 'unreachable', 'engine_unreachable']
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -14,16 +17,22 @@ function lacksHook(listed) {
   return listed.engine !== 'ready' || !listed.replies || !listed.hooks.some((hook) => hook.agent === SPOKEN_KIND && hook.standing === 'installed')
 }
 
-export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speaker, reply, hooks, voice, hold, locale, phrases, report }) {
+export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed, selected, speaker, reply, hooks, voice, hold, locale, phrases, report }) {
   const speaking = ref(false)
   const notice = ref('')
-  let pending = null
+  let pending = []
   let utterance = null
-  let preparing = false
+  let preparing = null
   let playing = false
   let settling = null
   let takeTurn = 0
   let voiceTurn = 0
+  let epoch = 0
+  let claudeTurn = 0
+  let heardTurn = -1
+  let taking = 0
+  let away = false
+  let uncleared = false
   let answered = false
   let silenceTold = false
   let askedSince = null
@@ -35,10 +44,11 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
     return name && speaker() !== 'off' && tabNamed(name)?.kind === SPOKEN_KIND ? name : ''
   })
   const onScreen = computed(() => Boolean(armed.value) && shown() === idOf(armed.value))
+  const chosen = computed(() => Boolean(armed.value) && selected() === idOf(armed.value))
   const held = computed(() => free.talking.value || free.transcribing.value || free.sending.value)
 
-  function order(name, action) {
-    const sent = orders.then(() => reply(name, action))
+  function order(name, action, barred = () => false) {
+    const sent = orders.then(() => (barred() ? null : reply(name, action)))
     orders = sent.catch(() => {})
     return sent
   }
@@ -56,16 +66,26 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
     }
   }
 
-  function drop() {
+  function stopRetrying() {
     takeTurn += 1
-    pending = null
-    if (preparing) {
+  }
+
+  function unqueue(kind) {
+    pending = pending.filter((item) => item.kind !== kind)
+    if (preparing?.kind === kind) {
       voice.cancel().catch((err) => console.error(err))
     }
   }
 
+  function forget() {
+    epoch += 1
+    stopRetrying()
+    unqueue('reply')
+    unqueue('waiting')
+  }
+
   function hush() {
-    drop()
+    forget()
     if (!speaking.value) {
       return
     }
@@ -99,27 +119,27 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
   }
 
   async function prepare(item) {
-    preparing = true
+    preparing = item
     item.spokenBy = speaker()
     try {
       item.utterance = await voice.utterance(item.spokenBy, item.text, locale())
     } catch (err) {
       console.error(err)
-      if (pending === item) {
-        pending = null
+      if (pending.includes(item)) {
+        pending = pending.filter((other) => other !== item)
         report(spokenFailureKey(err, item.spokenBy))
       }
     }
-    preparing = false
+    preparing = null
   }
 
   async function attempt() {
-    if (!pending || preparing || playing || settling || held.value || !onScreen.value) {
+    const item = pending[0]
+    if (!item || preparing || playing || settling || held.value || !onScreen.value) {
       return
     }
-    const item = pending
     if (item.utterance) {
-      pending = null
+      pending = pending.slice(1)
       await play(item.utterance, item.spokenBy)
     } else {
       await prepare(item)
@@ -128,46 +148,121 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
   }
 
   function say(text, kind) {
-    pending = { text, kind }
+    const others = pending.filter((item) => item.kind !== kind)
+    const item = { text, kind }
+    pending = kind === 'reply' ? [item, ...others] : [...others, item]
     attempt()
+  }
+
+  function keptSince(name) {
+    const asked = epoch
+    return () => asked === epoch && armed.value === name
+  }
+
+  function takeInTurn(name, barred) {
+    taking += 1
+    return order(name, 'take', barred).finally(() => (taking -= 1))
+  }
+
+  function rearm(name) {
+    return order(name, 'arm').then(() => {
+      uncleared = false
+    })
   }
 
   async function take(name) {
     const mine = (takeTurn += 1)
-    const current = () => mine === takeTurn && armed.value === name
-    let text = null
+    const askedFor = claudeTurn
+    const kept = keptSince(name)
+    const retrying = () => mine === takeTurn && kept()
+    let failure = null
     for (const delay of [0, ...TAKE_AGAIN_MS]) {
       if (delay) {
         await pause(delay)
       }
-      if (!current()) {
+      if (!retrying()) {
         return
       }
       try {
-        text = await order(name, 'take')
+        const text = await takeInTurn(name)
+        failure = null
+        if (text) {
+          if (kept()) {
+            receive(text, askedFor)
+          }
+          return
+        }
       } catch (err) {
-        failed(name, err)
-        return
-      }
-      if (text) {
-        break
+        if (!PASSING.includes(err?.code)) {
+          failed(name, err)
+          return
+        }
+        console.error(err)
+        failure = err
       }
     }
-    if (current()) {
-      receive(text)
+    if (!retrying()) {
+      return
+    }
+    if (failure) {
+      failed(name, failure)
+    } else {
+      missed(askedFor)
     }
   }
 
-  function receive(text) {
-    if (!text) {
-      if (!answered && !silenceTold && !notice.value) {
-        silenceTold = true
-        notice.value = 'silent'
+  async function recover(name, askedFor) {
+    const kept = keptSince(name)
+    try {
+      const text = await takeInTurn(name, () => uncleared)
+      if (text && kept()) {
+        receive(text, askedFor)
       }
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  function startTurn(name) {
+    claudeTurn += 1
+    stopRetrying()
+    if (onScreen.value) {
+      recover(name, claudeTurn - 1)
+    }
+    rearm(name).catch((err) => failed(name, err))
+  }
+
+  function supersede(name) {
+    heardTurn = claudeTurn
+    return rearm(name).catch((err) => {
+      uncleared = true
+      failed(name, err)
+    })
+  }
+
+  function lookWhileWorking(name) {
+    const readable = onScreen.value && globalThis.document?.visibilityState !== 'hidden' && !UNANSWERABLE.includes(notice.value)
+    if (readable && !taking) {
+      recover(name, claudeTurn)
+    }
+  }
+
+  function missed(askedFor) {
+    if (heardTurn >= askedFor) {
       return
     }
+    if (answered) {
+      notice.value ||= 'missed'
+    } else if (!silenceTold && !notice.value) {
+      silenceTold = true
+      notice.value = 'silent'
+    }
+  }
+
+  function receive(text, askedFor) {
+    heardTurn = Math.max(heardTurn, askedFor)
     answered = true
-    if (notice.value === 'silent') {
+    if (CLEARED_BY_A_READING.includes(notice.value)) {
       notice.value = ''
     }
     const spoken = spokenText(text, phrases(locale()))
@@ -178,7 +273,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
 
   async function arm(name) {
     try {
-      await order(name, 'arm')
+      await rearm(name)
       const listed = await hooks()
       if (armed.value !== name) {
         return
@@ -207,6 +302,10 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
     answered = false
     silenceTold = false
     askedSince = null
+    claudeTurn = 0
+    heardTurn = -1
+    away = false
+    uncleared = false
     arm(name)
   }
 
@@ -216,14 +315,14 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
     }
     askedSince = since
     if (entering || onScreen.value) {
-      takeTurn += 1
+      stopRetrying()
       say(phrases(locale()).waiting, 'waiting')
     }
   }
 
   watch(
-    [armed, () => tabNamed(armed.value)?.state?.name ?? '', () => tabNamed(armed.value)?.state?.since ?? null],
-    ([name, state, since], [before = '', was = '', wasSince = null]) => {
+    [armed, () => tabNamed(armed.value)?.state?.name ?? '', () => tabNamed(armed.value)?.state?.since ?? null, listed],
+    ([name, state, since, listing], [before = '', was = '', wasSince = null, wasListing]) => {
       const entering = name !== before
       if (entering) {
         leave()
@@ -238,11 +337,13 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
         ask(since, entering)
         return
       }
-      if (pending?.kind === 'waiting' || state === 'working') {
-        drop()
-      }
-      if (state === 'working' && was !== 'working' && !entering) {
-        order(name, 'arm').catch((err) => failed(name, err))
+      unqueue('waiting')
+      if (state === 'working' && !entering) {
+        if (was !== 'working' || since !== wasSince) {
+          startTurn(name)
+        } else if (listing !== wasListing && listing?.state === 'ok') {
+          lookWhileWorking(name)
+        }
       }
       if (state === 'done' && !entering && was && since !== wasSince && onScreen.value) {
         take(name)
@@ -265,14 +366,29 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, speake
       hush()
       return
     }
+    if (away) {
+      away = false
+      supersede(armed.value)
+    }
     if (RECHECKED.includes(notice.value)) {
       arm(armed.value)
     }
     attempt()
   })
 
+  watch(chosen, (on) => {
+    if (!on) {
+      away = Boolean(armed.value)
+    }
+  })
+
   watch(speaker, hush)
-  watch(free.turns, drop)
+  watch(free.turns, () => {
+    forget()
+    if (armed.value) {
+      supersede(armed.value)
+    }
+  })
   watch(held, (on) => {
     clearTimeout(settling)
     settling = null
