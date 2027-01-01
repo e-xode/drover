@@ -112,11 +112,3 @@ describe('dictation through the core', () => {
     expect(backend.commands()).toEqual(['dictation_stop', 'dictation_cancel'])
   })
 })
-
-describe('dictation told how long to stay deaf', () => {
-  it('says it to the core beside the language', async () => {
-    const backend = core({ dictation_start: ['recording'], dictation_heard: ['hello'] })
-    await backend.dictate('fr', {}, { deaf: 250 })
-    expect(backend.calls[0]).toEqual(['dictation_start', { language: 'fr', live: backend.channels[0], deaf: 250 }])
-  })
-})

@@ -7,7 +7,6 @@ import { until } from './until'
 
 export { SEND_WAIT_MS }
 export const MOST_FAILURES = 2
-export const HUSH_MARGIN_MS = 150
 export const REDRAW_WAIT_MS = 3000
 const REDRAW_STEP_MS = 100
 const BLOCKING = ['waiting', 'agent', 'terminal', 'prompt', 'screen', 'unread', 'typed', 'unsent']
@@ -17,7 +16,7 @@ let leaveOwner = () => {}
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export function useFreeListening({ listen, halt, hush, watchAway = () => () => {}, play, soundLength, rest, accept, hear, submit, abandon, typed, panes, shown, idOf, kindOf, waits, busy = () => false, keptFor, report }) {
+export function useFreeListening({ listen, halt, hush, watchAway = () => () => {}, play, rest, accept, hear, submit, abandon, typed, panes, shown, idOf, kindOf, waits, busy = () => false, keptFor, report }) {
   const target = shallowRef(null)
   const phase = ref('off')
   const mode = ref(0)
@@ -40,21 +39,17 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
     halt(over).catch((err) => console.error(err))
   }
 
-  async function sound(name) {
-    const length = soundLength(name)
-    if (!length) {
-      return
-    }
+  function sound(name) {
     const asked = mode.value
-    try {
-      await hush(length + HUSH_MARGIN_MS)
-    } catch (err) {
-      console.error(err)
-      return
-    }
-    if (asked === mode.value) {
-      await play(name)
-    }
+    return play(name, async (milliseconds) => {
+      try {
+        await hush(milliseconds)
+      } catch (err) {
+        console.error(err)
+        return false
+      }
+      return asked === mode.value
+    })
   }
 
   function refuse(reason) {
@@ -82,7 +77,7 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
       report(reason)
     }
     if (audible) {
-      play('ended')
+      play('ended', hush)
     }
     if (resting) {
       rest()

@@ -113,8 +113,9 @@ or press the dictation shortcut, and until you stop, you stay silent or five min
 free listening, for as long as it is on. The sound is kept in memory, never written to disk, and
 sent over HTTPS to the address you typed, with your key and, when you chose French or English, that
 language. The text comes back. A recording where no speech is heard is not sent, Drover follows no
-redirection, and « Test » sends one second of silence. Who runs that server, and what it keeps, is
-between you and them.
+redirection, and « Test » sends one second of silence. Drover leaves its own beeps out of what it
+records; with an audio output that is very late, a Bluetooth one for instance, a beep can still get
+in. Who runs that server, and what it keeps, is between you and them.
 
 An HTTP proxy of the system, named by its environment variables (`ALL_PROXY`, `HTTPS_PROXY`,
 `HTTP_PROXY`, with `NO_PROXY` for the exceptions), is used for this call: it learns the host and
@@ -330,13 +331,15 @@ qui est compris jusque-là s’affiche en gris à l’endroit de la saisie, sur 
 ce n’est ni conservé ni envoyé à votre machine.
 
 Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que
+Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que
 vous l'avez touché ou fait le raccourci de dictée, et jusqu'à ce que vous l'arrêtiez, que vous
 gardiez le silence ou que cinq minutes soient passées ; en écoute libre, tant qu'elle est active. Le
 son est gardé en mémoire, jamais écrit sur le disque, et envoyé en HTTPS à l'adresse que vous avez
 saisie, avec votre clé et, si vous avez choisi le français ou l'anglais, cette langue. Le texte
 revient. Un enregistrement où aucune parole n'est entendue n'est pas envoyé, Drover ne suit aucune
-redirection, et « Tester » envoie une seconde de silence. Qui exploite ce serveur, et ce qu'il en
-garde, se décide entre vous et lui.
+redirection, et « Tester » envoie une seconde de silence. Drover écarte ses propres bips de ce qu'il
+enregistre ; avec une sortie audio très en retard, en Bluetooth par exemple, un bip peut encore y
+entrer. Qui exploite ce serveur, et ce qu'il en garde, se décide entre vous et lui.
 
 Un proxy HTTP du système, désigné par ses variables d'environnement (`ALL_PROXY`, `HTTPS_PROXY`,
 `HTTP_PROXY`, avec `NO_PROXY` pour les exceptions), est utilisé pour cet appel : il apprend le nom

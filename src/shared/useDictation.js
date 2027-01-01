@@ -227,7 +227,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     return said ? 'kept' : 'nothing'
   }
 
-  async function listen(tmuxName, { deaf = 0, began: onBegan = () => {} } = {}) {
+  async function listen(tmuxName, { began: onBegan = () => {} } = {}) {
     if (phase.value) {
       return 'failed'
     }
@@ -264,8 +264,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
           }
         }
       }
-      const options = { ...(deaf && { deaf }) }
-      const heard = await (deaf ? dictate(events, options) : dictate(events))
+      const heard = await dictate(events)
       const unanswered = heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS
       if (unanswered) {
         report('errors.dictation_failed')

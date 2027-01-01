@@ -112,13 +112,11 @@ pub async fn record(
     voice: &Arc<Voice>,
     webview: Webview,
     language: Language,
-    deaf: usize,
     live: Channel,
 ) -> Result<Started, CoreError> {
     let take = voice
         .free
         .begin_dictation(&voice.dictation, Listening::Button, language);
-    take.deafen(deaf);
     let voice = voice.clone();
     blocking(move || {
         let ending = move || tell(&live, ENDING.to_string());
@@ -133,14 +131,11 @@ pub async fn listen_freely(
     voice: &Arc<Voice>,
     webview: Webview,
     language: Language,
-    deaf: usize,
     ticket: usize,
     live: Channel,
 ) -> Result<(), CoreError> {
     let report = move |told| pass_on(&live, told);
-    let begun = voice
-        .free
-        .begin(&voice.dictation, ticket, language, deaf, report);
+    let begun = voice.free.begin(&voice.dictation, ticket, language, report);
     let Some(session) = begun else {
         return Ok(());
     };

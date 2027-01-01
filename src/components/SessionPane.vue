@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from '../backend'
 import { paneFor } from '../panes'
-import { cueLength, cues } from '../shared/cues'
+import { cues } from '../shared/cues'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey } from '../shared/errors'
 import { lineState } from '../shared/lineState'
@@ -18,7 +18,7 @@ import { createHoldRead } from '../shared/holdRead'
 import { draftId, keepDraft } from '../shared/prompt'
 import { offersSend } from '../shared/promptControl'
 import { byCreation } from '../shared/sessions'
-import { audible, plays, withStartSound } from '../shared/sounds'
+import { audible, withStartSound } from '../shared/sounds'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useAgentControls } from '../shared/useAgentControls'
 import { useBackLayer } from '../shared/useBackLayer'
@@ -239,7 +239,7 @@ const {
   abandon,
   hasTyped
 } = useDictation({
-  dictate: (events, options) => backend.dictate(language(), events, options),
+  dictate: (events) => backend.dictate(language(), events),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
   shown: shownTab,
@@ -274,7 +274,6 @@ const free = useFreeListening({
   hush: (milliseconds) => backend.listenFreelyHush(milliseconds),
   watchAway: (left) => backend.watchMinimised(left),
   play: audible(cues.play, () => fleet.sounds),
-  soundLength: (name) => (plays(fleet.sounds, name) ? cueLength(name) : 0),
   rest: cues.rest,
   accept,
   hear,
@@ -296,7 +295,7 @@ const hearing = computed(() => listeningPhase.value === 'listening' || freeSendi
 
 function dictateOnDemand() {
   const tmuxName = props.activeTab
-  return withStartSound(cues, fleet.sounds, (began, deaf) => listen(tmuxName, { began, deaf }), () => awake.value)
+  return withStartSound(cues, fleet.sounds, (began) => listen(tmuxName, { began }), () => awake.value, backend.listenFreelyHush)
 }
 
 const holds = computed(() => dictates.value && offersSend(activeKind.value))

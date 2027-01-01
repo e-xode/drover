@@ -7,13 +7,8 @@ const KEPT_BEFORE: usize = SECOND * 3 / 10;
 const VOICE_SCORE: f32 = 0.5;
 const ONSET_FRAMES: usize = 3;
 const LEAST_VOICED: usize = SECOND * 3 / 10;
-const LONGEST_DEAF_MS: u32 = 500;
 const LONGEST_HUSH_MS: u32 = 2_000;
 pub(crate) const LONGEST: usize = SECOND * 300;
-
-pub fn deaf_samples(millis: u32) -> usize {
-    SECOND / 1_000 * millis.min(LONGEST_DEAF_MS) as usize
-}
 
 pub(crate) fn hush_samples(millis: u32) -> usize {
     SECOND / 1_000 * millis.min(LONGEST_HUSH_MS) as usize
@@ -59,7 +54,7 @@ pub struct Ears {
     voiced_in_all: usize,
     silent: usize,
     speaking: bool,
-    deaf: usize,
+    hushed: usize,
     muted: usize,
 }
 
@@ -83,23 +78,18 @@ impl Ears {
             voiced_in_all: 0,
             silent: 0,
             speaking: false,
-            deaf: 0,
+            hushed: 0,
             muted: 0,
         }
     }
 
-    pub fn deafened(mut self, samples: usize) -> Self {
-        self.hush(samples);
-        self
-    }
-
     pub(crate) fn hush(&mut self, samples: usize) {
-        self.deaf = self.deaf.max(samples);
+        self.hushed = self.hushed.max(samples);
     }
 
     pub fn feed(&mut self, block: &[i16]) -> Turn {
-        let muted = self.deaf.min(block.len());
-        self.deaf -= muted;
+        let muted = self.hushed.min(block.len());
+        self.hushed -= muted;
         self.muted += muted;
         let start = self.held.len();
         self.held.extend_from_slice(block);
@@ -334,14 +324,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn deaf_samples_never_start_speech() {
+    fn hushed_samples_never_start_speech() {
         for listening in [Listening::Button, Listening::Free] {
-            let mut ears = loud(listening).deafened(deaf_samples(250));
+            let mut ears = loud(listening);
+            ears.hush(hush_samples(250));
             assert!(matches!(ears.feed(&sound(15, 5_000)), Turn::Going));
-            assert!(matches!(ears.stop(), Turn::Nothing), "deaf");
+            assert!(matches!(ears.stop(), Turn::Nothing), "hushed");
         }
-        assert_eq!(deaf_samples(250), SECOND / 4);
-        assert_eq!(deaf_samples(9_000), SECOND / 2);
+        assert_eq!(hush_samples(250), SECOND / 4);
     }
 
     #[test]
@@ -374,7 +364,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_detector_takes_none_of_the_sounds_of_the_application_for_a_sentence() {
+    fn a_hush_as_long_as_each_sound_of_the_application_keeps_it_from_the_detector() {
         let start: &[(u32, f32)] = &[(740, 0.05), (1109, 0.08)];
         let sent: &[(u32, f32)] = &[(1047, 0.05), (1568, 0.05)];
         let cancelled: &[(u32, f32)] = &[(880, 0.06), (659, 0.08)];

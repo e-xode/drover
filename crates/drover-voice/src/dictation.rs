@@ -2,7 +2,7 @@ use crate::gate::{Gate, Turnstile};
 use crate::microphone::{Block, Guard, Microphone};
 use crate::service::{Service, VoiceState};
 use crate::settings::Transcriber;
-use crate::speech::{Ears, Listening, Turn};
+use crate::speech::{hush_samples, Ears, Listening, Turn};
 use crate::wav;
 use drover_core::settings::Language;
 use drover_core::CoreError;
@@ -37,7 +37,7 @@ enum Outcome {
 pub struct Take {
     listening: Listening,
     language: Language,
-    deaf: AtomicUsize,
+    hush: AtomicUsize,
     stopped: AtomicBool,
     cancelled: AtomicBool,
     outcome: Mutex<Outcome>,
@@ -45,10 +45,6 @@ pub struct Take {
 }
 
 impl Take {
-    pub fn deafen(&self, samples: usize) {
-        self.deaf.store(samples, Ordering::SeqCst);
-    }
-
     fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
@@ -132,6 +128,11 @@ impl Captured {
     }
 }
 
+fn hear(take: &Take, ears: &mut Ears, block: &[i16]) -> Turn {
+    ears.hush(take.hush.swap(0, Ordering::SeqCst));
+    ears.feed(block)
+}
+
 fn capture(take: &Take, mut ears: Ears, blocks: &Receiver<Block>, stall: Duration) -> Captured {
     let mut last = Instant::now();
     loop {
@@ -140,7 +141,7 @@ fn capture(take: &Take, mut ears: Ears, blocks: &Receiver<Block>, stall: Duratio
         }
         if take.stopped.load(Ordering::SeqCst) {
             while let Ok(block) = blocks.try_recv() {
-                match ears.feed(&block) {
+                match hear(take, &mut ears, &block) {
                     Turn::Going => {}
                     over => return Captured::asked(said(over)),
                 }
@@ -150,7 +151,7 @@ fn capture(take: &Take, mut ears: Ears, blocks: &Receiver<Block>, stall: Duratio
         match blocks.recv_timeout(TICK) {
             Ok(block) => {
                 last = Instant::now();
-                match ears.feed(&block) {
+                match hear(take, &mut ears, &block) {
                     Turn::Going => {}
                     over => return Captured::by_itself(over),
                 }
@@ -190,7 +191,7 @@ impl Dictation {
         let take = Arc::new(Take {
             listening,
             language,
-            deaf: AtomicUsize::new(0),
+            hush: AtomicUsize::new(0),
             stopped: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
             outcome: Mutex::new(Outcome::Pending),
@@ -244,8 +245,7 @@ impl Dictation {
 
     fn listen(&self, take: Arc<Take>, open: Open, blocks: Receiver<Block>, ending: Ending) {
         let service = self.service.clone();
-        let deaf = take.deaf.load(Ordering::SeqCst);
-        let ears = (self.ears)(take.listening).deafened(deaf);
+        let ears = (self.ears)(take.listening);
         let stall = self.stall;
         std::thread::spawn(move || {
             let _answered = Answered(take.clone());
@@ -277,6 +277,12 @@ impl Dictation {
         let heard = take.wait();
         self.drop_take(&take);
         Some(heard)
+    }
+
+    pub fn hush(&self, millis: u32) {
+        if let Some(take) = self.current() {
+            take.hush.fetch_max(hush_samples(millis), Ordering::SeqCst);
+        }
     }
 
     pub fn stop(&self) -> bool {
@@ -396,11 +402,15 @@ mod tests {
         let started = set.dictation.open(&take, &phone, || {});
         assert!(matches!(started, Ok(Started::Recording)));
         let line = phone.line();
+        say(&line);
+        line
+    }
+
+    fn say(line: &Line) {
         for block in speech() {
             let sound: Vec<u8> = block.iter().flat_map(|s| s.to_le_bytes()).collect();
             line.sound(&sound);
         }
-        line
     }
 
     #[test]
@@ -430,6 +440,20 @@ mod tests {
             set.dictation.cancel();
         });
         assert_eq!(code(set.dictation.heard()), "microphone_unavailable");
+        assert!(set.server.requests().is_empty());
+    }
+
+    #[test]
+    fn a_hushed_dictation_does_not_hear_what_comes_during_the_hush() {
+        let set = set(Answer::text("yes"));
+        let phone = Phone::default();
+        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let started = set.dictation.open(&take, &phone, || {});
+        assert!(matches!(started, Ok(Started::Recording)));
+        set.dictation.hush(500);
+        say(&phone.line());
+        set.dictation.stop();
+        assert_eq!(code(set.dictation.heard()), "dictation_nothing");
         assert!(set.server.requests().is_empty());
     }
 

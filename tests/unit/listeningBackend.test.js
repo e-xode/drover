@@ -31,13 +31,13 @@ const refusal = (code) => Object.assign(new Error(code), { code })
 const settled = () => new Promise((resolve) => setTimeout(resolve))
 
 describe('free listening through the core', () => {
-  it('asks with the language, a channel and the deaf time, and is ready once the core has answered', async () => {
+  it('asks with the language and a channel, and is ready once the core has answered', async () => {
     const backend = core()
     const { told, events } = heard()
-    const done = backend.listenFreely('fr', events, { deaf: 250 })
+    const done = backend.listenFreely('fr', events)
     expect(told).toEqual([])
     await settled()
-    expect(backend.calls).toEqual([['listening_start', { language: 'fr', live: backend.channels[0], deaf: 250 }]])
+    expect(backend.calls).toEqual([['listening_start', { language: 'fr', live: backend.channels[0] }]])
     expect(told).toEqual([['ready']])
     await backend.listenFreelyStop(true)
     expect(await done).toBe('stopped')

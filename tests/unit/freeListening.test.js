@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetFormerListening, readListeningAsked, writeListeningAsked } from '../../src/shared/listeningAsked'
 import { draftId, draftOf, keepDraft } from '../../src/shared/prompt'
 import { useDictation } from '../../src/shared/useDictation'
-import { HUSH_MARGIN_MS, REDRAW_WAIT_MS, SEND_WAIT_MS, useFreeListening } from '../../src/shared/useFreeListening'
+import { REDRAW_WAIT_MS, SEND_WAIT_MS, useFreeListening } from '../../src/shared/useFreeListening'
 import { useSend } from '../../src/shared/useSend'
 import { within } from '../../src/shared/within'
 
@@ -120,8 +120,11 @@ function setup({ lateReady = false, refused = '', silent = [] } = {}) {
           away.push(left)
           return () => away.splice(away.indexOf(left), 1)
         },
-        play: async (name) => events.push(['play', name]),
-        soundLength: (name) => (silent.includes(name) ? 0 : SOUND_MS),
+        play: async (name, hush) => {
+          if (!silent.includes(name) && (await hush?.(SOUND_MS)) !== false) {
+            events.push(['play', name])
+          }
+        },
         rest: async () => events.push(['rest']),
         accept: dictation.accept,
         hear: dictation.hear,
@@ -507,6 +510,7 @@ describe('what ends free listening', () => {
   it('ends when Drover is hidden', async () => {
     const run = await listening()
     run.page.hide()
+    await flush()
     expect(ending(run)).toEqual(['', 'listening.left', 'ended'])
   })
 
@@ -515,6 +519,7 @@ describe('what ends free listening', () => {
     run.onScreen.value = ''
     await flush()
     run.page.hide()
+    await flush()
     expect(ending(run)).toEqual(['', 'listening.left', 'ended'])
   })
 
@@ -525,6 +530,7 @@ describe('what ends free listening', () => {
     await flush()
     expect(run.away).toHaveLength(1)
     run.away[0]()
+    await flush()
     expect([...ending(run), run.away.length]).toEqual(['', 'listening.left', 'ended', 0])
   })
 
@@ -601,7 +607,7 @@ describe('the sounds of free listening', () => {
   it('deafens the microphone for the length of each sound before it plays it', async () => {
     const run = await listening()
     await run.say('run the tests')
-    const hush = ['hush', SOUND_MS + HUSH_MARGIN_MS]
+    const hush = ['hush', SOUND_MS]
     expect(sounds(run)).toEqual([hush, ['play', 'start'], hush, ['play', 'sent']])
   })
 

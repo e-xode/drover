@@ -19,7 +19,6 @@ use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
 use drover_voice::dictation::Started;
 use drover_voice::listening::End;
 use drover_voice::settings::Transcriber;
-use drover_voice::speech::deaf_samples;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -539,7 +538,6 @@ async fn dictation_start(
     voice: voice::Shared<'_>,
     language: Language,
     live: tauri::ipc::Channel,
-    deaf: Option<u32>,
 ) -> Result<RecordingState, CoreError> {
     match voice.transcriber()? {
         Transcriber::Off => Err(CoreError::DictationUnavailable),
@@ -547,15 +545,12 @@ async fn dictation_start(
             voice.dictation.forget();
             start_recording(webview, language, live).await
         }
-        Transcriber::Server => {
-            let deaf = deaf_samples(deaf.unwrap_or(0));
-            voice::record(voice.inner(), webview, language, deaf, live)
-                .await
-                .map(|started| match started {
-                    Started::Recording => RecordingState::Recording,
-                    Started::Cancelled => RecordingState::Cancelled,
-                })
-        }
+        Transcriber::Server => voice::record(voice.inner(), webview, language, live)
+            .await
+            .map(|started| match started {
+                Started::Recording => RecordingState::Recording,
+                Started::Cancelled => RecordingState::Cancelled,
+            }),
     }
 }
 
@@ -628,7 +623,6 @@ async fn listening_start(
     voice: voice::Shared<'_>,
     language: Language,
     live: tauri::ipc::Channel,
-    deaf: Option<u32>,
 ) -> Result<(), CoreError> {
     let ticket = voice.free.ticket();
     match voice.transcriber()? {
@@ -640,8 +634,7 @@ async fn listening_start(
             start_phone_listening(webview, language, live).await
         }
         Transcriber::Server => {
-            let deaf = deaf_samples(deaf.unwrap_or(0));
-            voice::listen_freely(voice.inner(), webview, language, deaf, ticket, live).await
+            voice::listen_freely(voice.inner(), webview, language, ticket, live).await
         }
     }
 }
@@ -658,6 +651,7 @@ async fn listening_stop(
 
 #[tauri::command]
 async fn listening_hush(voice: voice::Shared<'_>, milliseconds: u32) -> Result<(), CoreError> {
+    voice.dictation.hush(milliseconds);
     voice.free.hush(milliseconds);
     Ok(())
 }

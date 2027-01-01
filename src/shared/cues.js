@@ -4,6 +4,7 @@ const HELD_LEVEL = 0.4
 const ATTACK_S = 0.004
 const FLOOR = 0.001
 const RESUME_MS = 500
+const HUSH_MARGIN_MS = 250
 const CUES = {
   start: [[740, 0.05, 0.25], [1109, 0.08, 0.25]],
   sent: [[1047, 0.1, 0.25, 1568]],
@@ -12,8 +13,8 @@ const CUES = {
   ended: [[1047, 0.2, 0.25, 698]]
 }
 
-export function cueLength(name) {
-  return Math.ceil(CUES[name].reduce((total, [, seconds]) => total + seconds, 0) * 1000)
+function cueMilliseconds(name) {
+  return CUES[name].reduce((total, [, seconds]) => total + seconds * 1000, 0)
 }
 
 function shape(gain, at, seconds, peak) {
@@ -66,16 +67,28 @@ export function createCues(open = () => new AudioContext()) {
     }
   }
 
-  function play(name) {
+  function play(name, hush) {
     turn += 1
-    playing = sound(name)
+    playing = sound(name, hush)
     return playing
   }
 
-  async function sound(name) {
+  async function hushed(name, hush) {
+    try {
+      return (await hush?.(cueMilliseconds(name) + HUSH_MARGIN_MS)) !== false
+    } catch (err) {
+      console.error(err)
+      return true
+    }
+  }
+
+  async function sound(name, hush) {
     try {
       context = context || open()
       await within(context.resume(), RESUME_MS)
+      if (!(await hushed(name, hush))) {
+        return
+      }
       const length = schedule(context, CUES[name])
       await new Promise((resolve) => setTimeout(resolve, length))
     } catch (err) {

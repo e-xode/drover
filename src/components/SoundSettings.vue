@@ -1,5 +1,6 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
+import { backend } from '../backend'
 import { cues } from '../shared/cues'
 import { SOUNDS } from '../shared/sounds'
 import { actions, fleet } from '../stores/fleet'
@@ -12,7 +13,7 @@ const nameOf = (sound) => t(`settings.sounds.names.${sound}`)
 
 async function preview(sound) {
   cues.wake()
-  await cues.play(sound)
+  await cues.play(sound, backend.listenFreelyHush)
   await cues.rest()
 }
 

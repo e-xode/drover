@@ -56,13 +56,13 @@ export function createListening(invoke, openChannel) {
   }
 
   return {
-    async listenFreely(language, events = {}, { deaf = 0 } = {}) {
+    async listenFreely(language, events = {}) {
       latest?.end('stopped')
       const session = (latest = openSession())
       const live = openChannel((message) => hear(session, message, events))
       let reason
       try {
-        await holdBack(unanswered.then(() => start(session, { language, live, deaf })))
+        await holdBack(unanswered.then(() => start(session, { language, live })))
         if (session.reason === null) {
           events.ready?.()
         }

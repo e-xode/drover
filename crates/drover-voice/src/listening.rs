@@ -32,7 +32,6 @@ type Tell = Box<dyn Fn(Told) + Send + Sync>;
 
 pub struct Session {
     language: Language,
-    deaf: usize,
     hush: AtomicUsize,
     over: Mutex<bool>,
     teller: Tell,
@@ -221,13 +220,11 @@ impl FreeListening {
         dictation: &Dictation,
         ticket: usize,
         language: Language,
-        deaf: usize,
         tell: impl Fn(Told) + Send + Sync + 'static,
     ) -> Option<Arc<Session>> {
         let _one_at_a_time = self.swapping();
         let session = Arc::new(Session {
             language,
-            deaf,
             hush: AtomicUsize::new(0),
             over: Mutex::new(false),
             teller: Box::new(tell),
@@ -281,7 +278,7 @@ impl FreeListening {
 
     fn listen(&self, session: Arc<Session>, open: Open, blocks: Receiver<Block>) {
         let (sentences, waiting) = sync_channel(MOST_WAITING);
-        let ears = (self.ears)(Listening::Free).deafened(session.deaf);
+        let ears = (self.ears)(Listening::Free);
         let stall = self.stall;
         let captured = session.clone();
         std::thread::spawn(move || {
@@ -321,7 +318,6 @@ impl FreeListening {
 mod tests {
     use super::*;
     use crate::settings::Transcriber;
-    use crate::speech::deaf_samples;
     use crate::speech::tests::loud;
     use crate::stub::{speech, Answer, Cell, Server, Voice, KEY};
     use drover_core::keys::Secret;
@@ -399,12 +395,12 @@ mod tests {
         sound
     }
 
-    fn begun(set: &Set, deaf: usize) -> (Arc<Session>, Receiver<Told>) {
+    fn begun(set: &Set) -> (Arc<Session>, Receiver<Told>) {
         let (sender, told) = channel();
         let ticket = set.free.ticket();
         let session = set
             .free
-            .begin(&set.dictation, ticket, Language::Auto, deaf, move |told| {
+            .begin(&set.dictation, ticket, Language::Auto, move |told| {
                 let _ = sender.send(told);
             })
             .expect("a session");
@@ -416,8 +412,8 @@ mod tests {
             .begin_dictation(&set.dictation, Listening::Button, Language::Auto)
     }
 
-    fn listen(set: &Set, deaf: usize, microphone: &dyn Microphone) -> Receiver<Told> {
-        let (session, told) = begun(set, deaf);
+    fn listen(set: &Set, microphone: &dyn Microphone) -> Receiver<Told> {
+        let (session, told) = begun(set);
         assert!(matches!(
             set.free.open(&session, microphone),
             Ok(Started::Recording)
@@ -454,7 +450,7 @@ mod tests {
         let mut sound = sentence();
         sound.extend(sentence());
         let microphone = Voice::says(sound);
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         assert_eq!(next_sentence(&told), "yes");
         assert_eq!(next_sentence(&told), "yes");
         assert_eq!(microphone.opened(), 1);
@@ -467,7 +463,7 @@ mod tests {
     fn a_sentence_spoken_during_a_transcription_arrives_second() {
         let set = set(Answer::late_text("first"));
         let microphone = Hand::default();
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         microphone.push(sentence());
         set.server.wait_for_a_request();
         set.server.answers(Answer::text("second"));
@@ -481,7 +477,7 @@ mod tests {
     fn the_sixth_waiting_sentence_is_refused() {
         let set = set(Answer::Silence);
         let microphone = Hand::default();
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         microphone.push(sentence());
         set.server.wait_for_a_request();
         for _ in 0..MOST_WAITING + 1 {
@@ -497,7 +493,7 @@ mod tests {
     fn a_stop_during_a_transcription_tells_nothing_more() {
         let set = set(Answer::late_text("too late"));
         let microphone = Hand::default();
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         microphone.push(sentence());
         assert!(matches!(next(&told), Told::Transcribing(true)));
         set.server.wait_for_a_request();
@@ -511,7 +507,7 @@ mod tests {
     fn an_interruption_says_why_once() {
         let set = set(Answer::text("yes"));
         let microphone = Hand::default();
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         assert!(set.free.interrupt(End::Left));
         assert!(!set.free.interrupt(End::Stopped));
         assert!(matches!(next(&told), Told::Ended(End::Left)));
@@ -523,7 +519,7 @@ mod tests {
     fn a_refused_key_ends_the_listening() {
         let set = set(Answer::status(401));
         let microphone = Hand::default();
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         microphone.push(sentence());
         assert!(matches!(next(&told), Told::Transcribing(true)));
         assert!(matches!(next(&told), Told::Transcribing(false)));
@@ -538,7 +534,7 @@ mod tests {
     fn another_failure_is_said_and_the_listening_goes_on() {
         let set = set(Answer::status(500));
         let microphone = Hand::default();
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         microphone.push(sentence());
         assert!(matches!(next(&told), Told::Transcribing(true)));
         assert!(matches!(next(&told), Told::Transcribing(false)));
@@ -554,7 +550,7 @@ mod tests {
         let mut set = set(Answer::text("yes"));
         set.free.stall = Duration::from_millis(200);
         let microphone = Voice::says(Vec::new());
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         assert!(matches!(
             next(&told),
             Told::Ended(End::Failed(CoreError::MicrophoneUnavailable))
@@ -566,7 +562,7 @@ mod tests {
     fn a_dictation_started_during_free_listening_gets_the_microphone() {
         let set = set(Answer::text("yes"));
         let free = Hand::default();
-        let told = listen(&set, 0, &free);
+        let told = listen(&set, &free);
         let take = dictating(&set);
         assert!(matches!(next(&told), Told::Ended(End::Stopped)));
         let microphone = Voice::says(speech());
@@ -583,7 +579,7 @@ mod tests {
         let set = set(Answer::text("yes"));
         let take = dictating(&set);
         let free = Hand::default();
-        let _told = listen(&set, 0, &free);
+        let _told = listen(&set, &free);
         let microphone = Voice::says(speech());
         assert!(matches!(
             set.dictation.open(&take, &microphone, || {}),
@@ -597,7 +593,7 @@ mod tests {
     #[test]
     fn a_listening_overtaken_by_a_dictation_does_not_wait_for_the_microphone() {
         let set = set(Answer::text("yes"));
-        let (session, _told) = begun(&set, 0);
+        let (session, _told) = begun(&set);
         let take = dictating(&set);
         assert!(matches!(
             set.dictation.open(&take, &Voice::says(speech()), || {}),
@@ -616,7 +612,7 @@ mod tests {
     fn a_stop_before_the_microphone_opens_leaves_it_closed() {
         let set = set(Answer::text("yes"));
         let microphone = Voice::says(speech());
-        let (session, _told) = begun(&set, 0);
+        let (session, _told) = begun(&set);
         set.free.stop();
         assert!(matches!(
             set.free.open(&session, &microphone),
@@ -633,7 +629,7 @@ mod tests {
         assert!(!set.free.still_wanted(ticket));
         assert!(set
             .free
-            .begin(&set.dictation, ticket, Language::Auto, 0, |_| {})
+            .begin(&set.dictation, ticket, Language::Auto, |_| {})
             .is_none());
     }
 
@@ -641,7 +637,7 @@ mod tests {
     fn a_transcriber_turned_off_ends_the_listening() {
         let set = set(Answer::text("yes"));
         let microphone = Hand::default();
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         set.dictation.choose(Transcriber::Off).expect("a choice");
         microphone.push(sentence());
         assert!(matches!(next(&told), Told::Transcribing(true)));
@@ -657,24 +653,13 @@ mod tests {
     fn a_hushed_microphone_hears_nothing_and_then_hears_again() {
         let set = set(Answer::text("yes"));
         let microphone = Hand::default();
-        let told = listen(&set, 0, &microphone);
+        let told = listen(&set, &microphone);
         set.free.hush(500);
         microphone.push(sentence());
         assert!(told.recv_timeout(Duration::from_millis(500)).is_err());
         microphone.push(sentence());
         assert_eq!(next_sentence(&told), "yes");
         assert_eq!(set.server.requests().len(), 1);
-        set.free.stop();
-    }
-
-    #[test]
-    fn deaf_samples_are_never_transcribed_as_speech() {
-        let set = set(Answer::text("yes"));
-        let microphone = Hand::default();
-        let told = listen(&set, deaf_samples(500), &microphone);
-        microphone.push(sentence());
-        assert!(told.recv_timeout(Duration::from_millis(500)).is_err());
-        assert!(set.server.requests().is_empty());
         set.free.stop();
     }
 }
