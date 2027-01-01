@@ -10,7 +10,10 @@ function fakeContext(resume = async () => {}) {
   context.suspended = 0
   context.suspend = async () => (context.suspended += 1)
   context.createOscillator = () => {
-    const tone = { frequency: { value: 0 }, connect: () => {}, start: (at) => (tone.from = at), stop: (at) => (tone.to = at) }
+    const frequency = { value: 0, ramps: [] }
+    frequency.setValueAtTime = (value, at) => ((frequency.value = value), frequency.ramps.push(['set', value, at]))
+    frequency.exponentialRampToValueAtTime = (value, at) => frequency.ramps.push(['exponential', value, at])
+    const tone = { frequency, connect: () => {}, start: (at) => (tone.from = at), stop: (at) => (tone.to = at) }
     context.tones.push(tone)
     return tone
   }
@@ -36,32 +39,48 @@ afterEach(() => {
 })
 
 describe('the sounds of voice to text', () => {
-  it('beeps once at the start, softer, rising in 4 ms and fading out', async () => {
-    const context = fakeContext()
-    const played = createCues(() => context).play('start')
-    await vi.runAllTimersAsync()
-    await played
-    expect(context.tones.map((tone) => [tone.frequency.value, tone.from, tone.to])).toEqual([[1047, 0, 0.08]])
-    expect(context.gains[0].ramps).toEqual([
-      ['set', 0, 0],
-      ['linear', 0.25, 0.004],
-      ['exponential', 0.001, 0.08]
-    ])
-  })
-
   it.each([
-    ['heard', [660, 990]],
-    ['sent', [880, 1175, 1568]],
-    ['cancelled', [660, 440]],
-    ['unsent', [330, 330, 262]],
-    ['ended', [660, 523, 392]]
-  ])('keeps the notes and the loudness of « %s »', async (name, frequencies) => {
+    ['start', [740, 1109]],
+    ['cancelled', [880, 659]],
+    ['unsent', [988, 740, 587]]
+  ])('plays the notes of « %s », rising in 4 ms and fading out', async (name, frequencies) => {
     const context = fakeContext()
     const played = createCues(() => context).play(name)
     await vi.runAllTimersAsync()
     await played
     expect(context.tones.map((tone) => tone.frequency.value)).toEqual(frequencies)
-    expect(context.gains.map(({ gain, ramps }) => [gain.value, ramps])).toEqual(frequencies.map(() => [0.4, []]))
+    for (const [index, { ramps }] of context.gains.entries()) {
+      const { from, to } = context.tones[index]
+      expect(ramps).toEqual([
+        ['set', 0, from],
+        ['linear', 0.25, from + 0.004],
+        ['exponential', 0.001, to]
+      ])
+    }
+  })
+
+  it.each([
+    ['sent', 1047, 1568, 0.1],
+    ['ended', 1047, 698, 0.2]
+  ])('slides one note for « %s »', async (name, from, to, seconds) => {
+    const context = fakeContext()
+    const played = createCues(() => context).play(name)
+    await vi.runAllTimersAsync()
+    await played
+    expect(context.tones).toHaveLength(1)
+    expect(context.tones[0].frequency.ramps).toEqual([
+      ['set', from, 0],
+      ['exponential', to, seconds]
+    ])
+  })
+
+  it('keeps the notes and the loudness of the keyword sound', async () => {
+    const context = fakeContext()
+    const played = createCues(() => context).play('heard')
+    await vi.runAllTimersAsync()
+    await played
+    expect(context.tones.map((tone) => tone.frequency.value)).toEqual([660, 990])
+    expect(context.gains.map(({ gain, ramps }) => [gain.value, ramps])).toEqual([[0.4, []], [0.4, []]])
   })
 
   it('opens one context, woken by the tap that starts', async () => {
@@ -69,20 +88,11 @@ describe('the sounds of voice to text', () => {
     const open = vi.fn(() => context)
     const cues = createCues(open)
     cues.wake()
-    const played = cues.play('sent')
+    const played = cues.play('cancelled')
     await vi.runAllTimersAsync()
     await played
     expect(open).toHaveBeenCalledOnce()
-    expect(context.tones.map((tone) => tone.frequency.value)).toEqual([880, 1175, 1568])
-  })
-
-  it('leaves the silences of « not sent » silent', async () => {
-    const context = fakeContext()
-    const played = createCues(() => context).play('unsent')
-    await vi.runAllTimersAsync()
-    await played
-    expect(context.tones).toHaveLength(3)
-    expect(context.tones[1].from).toBeGreaterThan(context.tones[0].to)
+    expect(context.tones.map((tone) => tone.frequency.value)).toEqual([880, 659])
   })
 
   it('never fails when there is no sound', async () => {
