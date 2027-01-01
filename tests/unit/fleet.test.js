@@ -102,6 +102,18 @@ describe('fleet store', () => {
     expect(state.status.m3.error.code).toBe('host_key_changed')
   })
 
+  it('reads who speaks at start-up, and asks for the voice of the device only when a page needs it', async () => {
+    const api = createMockBackend('?speech=device')
+    const asked = vi.spyOn(api, 'speechDevice')
+    const { state } = setup()
+    const actions = createFleetActions(api, state)
+    await actions.start()
+    await vi.waitFor(() => expect(state.speech.voice).toBe('device'))
+    expect(asked).not.toHaveBeenCalled()
+    await actions.readSpeechDevice()
+    expect([asked.mock.calls.length, state.speechDevice]).toEqual([1, true])
+  })
+
   it('shows the machines without waiting for the slowest one to answer', async () => {
     const api = createMockBackend('')
     const answering = api.sessionsList

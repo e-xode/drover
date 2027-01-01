@@ -1,4 +1,4 @@
-import { createSSRApp, effectScope, nextTick, ref } from 'vue'
+import { createSSRApp, effectScope, nextTick, reactive, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BaseDialog from '../../src/components/BaseDialog.vue'
@@ -7,6 +7,7 @@ import { i18n } from '../../src/i18n'
 import { paneCovered, useCover } from '../../src/shared/overlays'
 import { HOLD_MS } from '../../src/shared/press'
 import { offersSend } from '../../src/shared/promptControl'
+import { SWAP_GUARD_MS } from '../../src/shared/tapGuard'
 import { useAgentControls } from '../../src/shared/useAgentControls'
 import { useBarPresses } from '../../src/shared/useBarPresses'
 
@@ -278,5 +279,60 @@ describe('the mic held for two seconds', () => {
       expect(acted).toEqual([expected])
       scope.stop()
     }
+  })
+})
+
+describe('the mic while a reply is read', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }))
+  afterEach(() => vi.useRealTimers())
+
+  it('shows the speaker on the filled disc, without its halo', async () => {
+    const html = await bar({ awake: true, speaking: true, hushed: true })
+    expect(html).toContain('aria-label="Stop the voice"')
+    expect(html).toContain('app-icon--speaker')
+    expect(html).toContain('control-bar__mic--awake')
+    expect(html).toContain('control-bar__mic--hushed')
+  })
+
+  function speakingBar() {
+    const acted = []
+    const live = reactive({ place: true, awake: true, speaking: true })
+    const scope = effectScope()
+    const presses = scope.run(() =>
+      useBarPresses({
+        live: () => ({ ...live }),
+        dictate: () => {},
+        stop: () => {},
+        send: () => {},
+        sleep: () => acted.push('sleep'),
+        hold: () => {},
+        abandon: () => {},
+        hush: () => acted.push('hush')
+      })
+    )
+    return { acted, live, presses, scope }
+  }
+
+  it('stops the voice with a first tap and ends the listening with a second one', () => {
+    const { acted, live, presses, scope } = speakingBar()
+    presses.key()
+    live.speaking = false
+    presses.shown.value
+    presses.key()
+    expect(acted).toEqual(['hush', 'sleep'])
+    scope.stop()
+  })
+
+  it('ignores for a moment a tap meant for a voice that just ended by itself', () => {
+    const { acted, live, presses, scope } = speakingBar()
+    presses.shown.value
+    live.speaking = false
+    presses.shown.value
+    presses.key()
+    expect(acted).toEqual([])
+    vi.advanceTimersByTime(SWAP_GUARD_MS)
+    presses.key()
+    expect(acted).toEqual(['sleep'])
+    scope.stop()
   })
 })

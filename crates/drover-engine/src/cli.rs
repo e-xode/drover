@@ -11,6 +11,7 @@ use crate::names::{valid_token, TOKEN_VARIABLE};
 use crate::protocol::{directory, history, number, position, tab_name, title, Request, Size};
 #[cfg(target_os = "linux")]
 use crate::pty::{become_shell, OWN_EXECUTABLE, SHELL_COMMAND};
+use crate::reply::{self, SAID_COMMAND};
 use crate::runtime::GENERATION;
 use crate::status::Reported;
 use crate::tab::now;
@@ -18,8 +19,7 @@ use crate::CONTRACT;
 #[cfg(windows)]
 use drover_winsys::{run_lowered, Identity};
 use std::env;
-#[cfg(any(windows, test))]
-use std::io;
+use std::io::{self, Read};
 use std::process::ExitCode;
 
 pub const NOW_MARKER: &str = "__drover_now";
@@ -165,6 +165,7 @@ pub fn parse(arguments: &[&str]) -> Result<Command, Failure> {
         ["rename", names @ ..] => renaming(names)?,
         ["hooks", "status"] => crate::protocol::hooks("status", "")?,
         ["hooks", action, agent] => crate::protocol::hooks(action, agent)?,
+        ["reply", name, action] => crate::protocol::reply(name, action)?,
         _ => return Err(Failure::Usage),
     };
     Ok(Command::Ask(request))
@@ -383,10 +384,26 @@ fn tell(words: &[&str]) {
     }
 }
 
+pub fn said(tab: Option<String>, input: impl Read) -> Option<Request> {
+    let tab = tab.filter(|tab| valid_token(tab))?;
+    let text = reply::heard(input)?;
+    Some(Request::Said { tab, text })
+}
+
+fn pass_on_what_was_said() {
+    if let Some(request) = said(env::var(TOKEN_VARIABLE).ok(), io::stdin().lock()) {
+        drop(Daemons::locate().and_then(|daemons| daemons.ask(&request)));
+    }
+}
+
 pub fn run(arguments: Vec<String>) -> ExitCode {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    if let [REPORT_COMMAND, said @ ..] = &words[..] {
-        tell(said);
+    if let [REPORT_COMMAND, told @ ..] = &words[..] {
+        tell(told);
+        return ExitCode::SUCCESS;
+    }
+    if let [SAID_COMMAND, ..] = &words[..] {
+        pass_on_what_was_said();
         return ExitCode::SUCCESS;
     }
     let outcome = match parse(&words) {
@@ -539,7 +556,7 @@ mod tests {
             &["hooks"],
             &["hooks", "install"],
             &["hooks", "remove", ""],
-            &["hooks", "install", "claude"],
+            &["hooks", "install", "codex"],
             &["hooks", "install", "copilot", "/tmp/file"],
             &["hooks", "install", "../copilot"],
             &["hooks", "write", "copilot"],
@@ -575,6 +592,45 @@ mod tests {
         for words in refused {
             assert_eq!(told(words, tab()), None, "{words:?}");
         }
+    }
+
+    #[test]
+    fn a_reply_is_asked_for_a_tab_by_a_word_of_the_list() {
+        use crate::reply::Action;
+
+        for action in [Action::Arm, Action::Take, Action::Off] {
+            let asked = Request::Reply {
+                name: "drv_api_claude_1".into(),
+                action,
+            };
+            let words = ["reply", "drv_api_claude_1", action.as_str()];
+            assert_eq!(parse(&words), Ok(Command::Ask(asked)));
+        }
+        let refused: [&[&str]; 6] = [
+            &["reply"],
+            &["reply", "drv_a_bash_1"],
+            &["reply", "drv_a_bash_1", "read"],
+            &["reply", "drv_a_bash_1;id", "take"],
+            &["reply", "drv_a_bash_1", "take", "more"],
+            &["said"],
+        ];
+        for arguments in refused {
+            assert!(parse(arguments).is_err(), "{arguments:?}");
+        }
+    }
+
+    #[test]
+    fn what_was_said_needs_a_tab_of_the_engine_and_a_stop_event() {
+        let tab = || Some("18a5-3f-0".to_string());
+        let stop = &br#"{"hook_event_name":"Stop","last_assistant_message":"done"}"#[..];
+        let expected = Request::Said {
+            tab: "18a5-3f-0".into(),
+            text: crate::reply::Text::new("done").unwrap(),
+        };
+        assert_eq!(said(tab(), stop), Some(expected));
+        assert_eq!(said(None, stop), None);
+        assert_eq!(said(Some("18a5;id".into()), stop), None);
+        assert_eq!(said(tab(), &b"not json"[..]), None);
     }
 
     #[test]

@@ -138,6 +138,10 @@ impl Ears {
         }
     }
 
+    pub(crate) fn speaking(&self) -> bool {
+        self.speaking
+    }
+
     pub(crate) fn hush(&mut self, samples: usize) {
         self.hushed = self.hushed.max(samples);
     }

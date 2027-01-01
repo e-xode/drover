@@ -30,8 +30,8 @@ code, tests, docs or commits. Examples use `*.example.test`.
 
 **No secret in clear, ever** — the device key exists unencrypted only in memory and in the system
 keychain. Nothing writes it, a passphrase or a password to a file, a log, an event or an error
-message. The interface never receives the private key. The key of the user's transcription service
-follows the same rule: typed once, handed to the core, never shown again.
+message. The interface never receives the private key. The keys of the user's transcription and
+speech services follow the same rule: typed once, handed to the core, never shown again.
 
 **The host key is checked before anything is sent** — no connection path skips
 `ssh::Connection::open`'s comparison, and no code accepts a new or changed host key without the
@@ -74,11 +74,13 @@ interface sends names and choices, never shell text.
 - The engine writes one file of its own, the list of its tabs: name, order, title, folder, agent
   word, conversation identifier. It never writes terminal content, a command line or an environment
   to disk or logs; of a status report (OSC 7501) it keeps the state, its kind and its identifier,
-  never its text.
+  never its text. The last reply of Claude Code is kept in memory only, at most 16 KiB, only for a
+  tab the interface armed, until it is taken, disarmed or left by its last window; it is never
+  written to disk or logged.
 - A tab leaves that list only when the user closes or deletes it or ends its shell, with the last
   tab of its session when that one is closed, when a new tab or a rename takes its name, or on
   `stop`. A tab ended by a shutdown, a logout or a crash is restored when the engine next starts,
-  which any request but `stop` and `report` does: its agent starts again without a click at the
+  which any request but `stop`, `report` and `said` does: its agent starts again without a click at the
   first such request, a plain listing included. After three short lives in a row, `list` and `has`
   no longer do.
 - To know a conversation, the engine runs the Claude Code already in the tab with `agents --json`,
@@ -119,9 +121,12 @@ Two exceptions, and no other:
 user-level file of an agent (`crates/drover-engine/src/hooks.rs`) after the click for that machine
 and that agent, never at a listing, an install or an update. It never touches a file that does not
 parse, leaves the user's entries as they are, removes only its own, and nothing read from that file
-leaves the machine or reaches a message. The written command cannot exit with an error. It runs
-`drover-engine report <state>`, which sets the state of the tab named by `DROVER_TAB` and does
-nothing else; a program's own OSC 7501 reports win over it.
+leaves the machine or reaches a message. The written command cannot exit with an error, except
+Claude Code's on Windows, which starts the engine directly. It runs `drover-engine report <state>`, which sets
+the state of the tab named by `DROVER_TAB` (a program's own OSC 7501 reports win over it), or, for
+Claude Code, `drover-engine said`, which reads the end-of-turn event on its input and hands only
+`last_assistant_message` to the engine for that tab. Neither does anything else. Claude Code's entry
+is a file of Drover's own under `~/.claude/skills/drover/`; its settings are not edited.
 
 **The Windows engine brings Microsoft's console host, pinned**
 
@@ -140,7 +145,7 @@ nothing else; a program's own OSC 7501 reports win over it.
   script of `windows_cli.rs` that then checks and places it; where there is none, as lines to
   PowerShell.
 
-**Voice goes to the phone's speech service or to the user's server, nowhere else**
+**Voice goes to the device's speech service or to the user's server, nowhere else**
 (`crates/drover-voice`, `src-tauri/android`)
 
 - With « My server », Drover sends the sound over HTTPS to the address the user saved, and nowhere
@@ -157,6 +162,10 @@ nothing else; a program's own OSC 7501 reports win over it.
   after 2 seconds of silence, but never into a tab known to be waiting, never when the states could
   not be read, and never words that start with `!` or `/`. An agent that reports no state is not
   known to wait.
+- Spoken replies, off by default and only in free listening: the last reply of the Claude Code tab
+  on screen, cleaned and cut, is spoken by the device's own voice, or sent over HTTPS to the speech
+  address the user saved, with the same rules (no redirection, key handed once and never shown). The
+  microphone is closed meanwhile. Neither the reply nor its sound is logged or written to disk.
 - With voice to text off, there is no microphone anywhere.
 
 **Core without Tauri** — `crates/drover-core` and `crates/drover-voice` must build and be tested

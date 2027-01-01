@@ -1,4 +1,6 @@
 use crate::failure::Failure;
+use crate::json::{self, Value};
+use crate::reply::SAID_COMMAND;
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -10,6 +12,12 @@ const FILE_MAX: u64 = 1 << 20;
 const TIMEOUT_SECONDS: u32 = 5;
 const OWN_FILE: &str = "drover.json";
 const HOOKS_FOLDER: &str = "hooks";
+const SKILLS_FOLDER: &str = "skills";
+const SKILL_FOLDER: &str = "drover";
+const PLUGIN_FOLDER: &str = ".claude-plugin";
+const PLUGIN_FILE: &str = "plugin.json";
+const PLUGIN_DESCRIPTION: &str = "Gives Claude's last reply to Drover, to be spoken";
+const PROGRAM_NAMES: [&str; 2] = ["drover-engine", "drover-engine.exe"];
 const REPORTERS: [&str; 5] = [
     "/drover-engine report ",
     "drover-engine' report ",
@@ -60,15 +68,17 @@ const GROK_EVENTS: [(&str, &str); 4] = [
 ];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Agent {
+    Claude,
     Copilot,
     Grok,
 }
 
-pub const AGENTS: [Agent; 2] = [Agent::Copilot, Agent::Grok];
+pub const AGENTS: [Agent; 3] = [Agent::Claude, Agent::Copilot, Agent::Grok];
 
 impl Agent {
     pub fn as_str(self) -> &'static str {
         match self {
+            Agent::Claude => "claude",
             Agent::Copilot => "copilot",
             Agent::Grok => "grok",
         }
@@ -80,13 +90,21 @@ impl Agent {
 
     fn folder(self) -> &'static str {
         match self {
+            Agent::Claude => ".claude",
             Agent::Copilot => ".copilot",
             Agent::Grok => ".grok",
         }
     }
 
     fn supported(self) -> bool {
-        cfg!(not(windows)) || self == Agent::Copilot
+        cfg!(not(windows)) || self != Agent::Grok
+    }
+
+    fn own_folders(self) -> usize {
+        match self {
+            Agent::Claude => 2,
+            Agent::Copilot | Agent::Grok => 1,
+        }
     }
 }
 
@@ -219,6 +237,102 @@ pub fn grok_file(engine: &str) -> Option<String> {
     ))
 }
 
+fn word_for_sh(program: &str) -> Option<String> {
+    if !program.starts_with('/') || program.chars().any(char::is_control) {
+        return None;
+    }
+    Some(plain_for_a_shell(program).map_or_else(
+        || format!("'{}'", program.replace('\'', "'\\''")),
+        str::to_string,
+    ))
+}
+
+fn said_by_sh() -> String {
+    format!(" {SAID_COMMAND} {QUIET}")
+}
+
+pub fn claude_file_on(engine: &str, windows: bool) -> Option<String> {
+    let run = if windows {
+        let program = json_text(engine)?;
+        format!("\"command\": \"{program}\", \"args\": [\"{SAID_COMMAND}\"]")
+    } else {
+        let command = json_text(&format!("{}{}", word_for_sh(engine)?, said_by_sh()))?;
+        format!("\"command\": \"{command}\"")
+    };
+    Some(format!(
+        "{{\n  \"name\": \"drover\",\n  \"description\": \"{PLUGIN_DESCRIPTION}\",\n  \"hooks\": {{\n    \"Stop\": [\n      {{ \"hooks\": [ {{ \"type\": \"command\", {run}, \"async\": true, \"timeout\": {TIMEOUT_SECONDS} }} ] }}\n    ]\n  }}\n}}\n"
+    ))
+}
+
+pub fn claude_file(engine: &str) -> Option<String> {
+    claude_file_on(engine, cfg!(windows))
+}
+
+fn member(value: Value, wanted: &str) -> Option<Value> {
+    let Value::Object(fields) = value else {
+        return None;
+    };
+    fields
+        .into_iter()
+        .find_map(|(name, value)| (name == wanted).then_some(value))
+}
+
+fn first(value: Value) -> Option<Value> {
+    let Value::List(items) = value else {
+        return None;
+    };
+    items.into_iter().next()
+}
+
+fn command_of_the_stop_hook(text: &str) -> Option<String> {
+    let stop = member(member(json::read(text)?, "hooks")?, "Stop")?;
+    let hook = first(member(first(stop)?, "hooks")?)?;
+    match member(hook, "command")? {
+        Value::Text(command) => Some(command),
+        _ => None,
+    }
+}
+
+fn program_in(command: &str, windows: bool) -> Option<String> {
+    if windows {
+        return Some(command.to_string());
+    }
+    let word = command.strip_suffix(&said_by_sh())?;
+    let quoted = word
+        .strip_prefix('\'')
+        .and_then(|rest| rest.strip_suffix('\''));
+    Some(quoted.map_or_else(|| word.to_string(), |inner| inner.replace("'\\''", "'")))
+}
+
+pub fn is_of_the_speaker_on(text: &str, windows: bool) -> bool {
+    let Some(program) =
+        command_of_the_stop_hook(text).and_then(|command| program_in(&command, windows))
+    else {
+        return false;
+    };
+    let named = program
+        .rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|name| PROGRAM_NAMES.contains(&name));
+    named && claude_file_on(&program, windows).as_deref() == Some(text)
+}
+
+fn holds_only_our_folder(skill: &Path) -> Result<bool, Failure> {
+    let entries = match fs::read_dir(skill) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let ours = entry.file_name() == PLUGIN_FOLDER && entry.file_type()?.is_dir();
+        if !ours || fs::read_dir(entry.path())?.next().is_some() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn names_an_event(line: &str) -> bool {
     let name = line
         .strip_prefix('"')
@@ -235,6 +349,13 @@ pub fn is_of_the_reporter(text: &str) -> bool {
         .filter(|line| !line.contains(ENTRY))
         .all(|line| FRAME.contains(&line) || names_an_event(line));
     framed && entries().count() > 0 && entries().all(reports)
+}
+
+fn is_of_drover(agent: Agent, text: &str) -> bool {
+    match agent {
+        Agent::Claude => is_of_the_speaker_on(text, cfg!(windows)),
+        Agent::Copilot | Agent::Grok => is_of_the_reporter(text),
+    }
 }
 
 enum Held {
@@ -315,12 +436,22 @@ impl Hooks {
         self.home.join(agent.folder())
     }
 
+    fn skill_folder(&self) -> PathBuf {
+        self.folder(Agent::Claude)
+            .join(SKILLS_FOLDER)
+            .join(SKILL_FOLDER)
+    }
+
     fn file(&self, agent: Agent) -> PathBuf {
-        self.folder(agent).join(HOOKS_FOLDER).join(OWN_FILE)
+        match agent {
+            Agent::Claude => self.skill_folder().join(PLUGIN_FOLDER).join(PLUGIN_FILE),
+            Agent::Copilot | Agent::Grok => self.folder(agent).join(HOOKS_FOLDER).join(OWN_FILE),
+        }
     }
 
     fn own_file(&self, agent: Agent) -> Option<String> {
         match agent {
+            Agent::Claude => claude_file(&self.engine),
             Agent::Copilot => copilot_file(&self.engine),
             Agent::Grok => grok_file(&self.engine),
         }
@@ -331,7 +462,7 @@ impl Hooks {
             Held::Nothing => Standing::Absent,
             Held::Unreadable => Standing::Other,
             Held::Text(text) if Some(text) == self.own_file(agent).as_ref() => Standing::Installed,
-            Held::Text(text) if is_of_the_reporter(text) => Standing::Installed,
+            Held::Text(text) if is_of_drover(agent, text) => Standing::Installed,
             Held::Text(_) => Standing::Other,
         }
     }
@@ -343,17 +474,28 @@ impl Hooks {
         if !self.folder(agent).is_dir() {
             return Ok(Standing::NoAgent);
         }
+        if agent == Agent::Claude {
+            return self.claude_standing();
+        }
         Ok(self.written(agent, &held(&self.file(agent))?))
+    }
+
+    fn claude_standing(&self) -> Result<Standing, Failure> {
+        let skill = self.skill_folder();
+        if skill.exists() && !skill.is_dir() {
+            return Ok(Standing::Other);
+        }
+        match held(&self.file(Agent::Claude))? {
+            Held::Nothing if !holds_only_our_folder(&skill)? => Ok(Standing::Other),
+            held => Ok(self.written(Agent::Claude, &held)),
+        }
     }
 
     fn write_own_file(&self, agent: Agent) -> Result<(), Failure> {
         let text = self.own_file(agent).ok_or(Failure::HookUnsupported)?;
         let file = self.file(agent);
         if let Some(folder) = file.parent() {
-            match fs::create_dir(folder) {
-                Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error.into()),
-                _ => {}
-            }
+            fs::create_dir_all(folder)?;
         }
         match create(&file, &text) {
             Err(Failure::Io(ErrorKind::AlreadyExists)) => Err(Failure::HookTaken),
@@ -374,7 +516,7 @@ impl Hooks {
     fn take_back(&self, agent: Agent) -> Result<(), Failure> {
         let file = self.file(agent);
         fs::remove_file(&file)?;
-        if let Some(folder) = file.parent() {
+        for folder in file.ancestors().skip(1).take(agent.own_folders()) {
             let _ = fs::remove_dir(folder);
         }
         Ok(())
@@ -488,8 +630,7 @@ mod tests {
     fn a_hook_file_is_created_once_never_replaced_and_removed_only_as_written() {
         let home = with_agents();
         let hooks = hooks(&home);
-        let own_files = [Agent::Copilot, Agent::Grok];
-        for agent in own_files.into_iter().filter(|agent| agent.supported()) {
+        for agent in AGENTS.into_iter().filter(|agent| agent.supported()) {
             let file = hooks.file(agent);
             assert_eq!(hooks.standing(agent), Ok(Standing::Absent));
             assert_eq!(hooks.remove(agent), Ok(()));
@@ -507,8 +648,12 @@ mod tests {
             assert_eq!(hooks.remove(agent), Ok(()));
             assert!(!file.exists());
             assert!(!file.parent().unwrap().exists());
-            fs::create_dir(file.parent().unwrap()).unwrap();
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file.with_file_name("theirs.json"), "{}\n").unwrap();
+            if agent == Agent::Claude {
+                assert_eq!(hooks.install(agent), Err(Failure::HookTaken));
+                fs::write(&file, hooks.own_file(agent).unwrap()).unwrap();
+            }
             assert_eq!(hooks.install(agent), Ok(()));
             assert_eq!(hooks.remove(agent), Ok(()));
             assert!(file.with_file_name("theirs.json").exists());
@@ -549,6 +694,84 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_claude_plugin_holds_one_stop_hook_that_hands_the_reply_over() {
+        let expected = "{\n  \"name\": \"drover\",\n  \"description\": \"Gives Claude's last reply to Drover, to be spoken\",\n  \"hooks\": {\n    \"Stop\": [\n      { \"hooks\": [ { \"type\": \"command\", \"command\": \"/home/dev/.local/share/drover/engine/drover-engine said >/dev/null 2>&1 || :\", \"async\": true, \"timeout\": 5 } ] }\n    ]\n  }\n}\n";
+        assert_eq!(claude_file_on(ENGINE, false).as_deref(), Some(expected));
+        let windows = claude_file_on(r"C:\Users\dev one\drover-engine.exe", true).unwrap();
+        assert!(windows.contains(r#""command": "C:\\Users\\dev one\\drover-engine.exe", "args": ["said"], "async": true, "timeout": 5"#));
+        assert!(!windows.contains("/dev/null"));
+        assert!(is_of_the_speaker_on(&windows, true));
+        assert_eq!(claude_file_on("relative/drover-engine", false), None);
+        assert_eq!(claude_file_on("/home/a\nb/drover-engine", false), None);
+        assert_eq!(claude_file_on("C:\\a\nb\\drover-engine.exe", true), None);
+    }
+
+    #[test]
+    fn a_path_with_quotes_and_spaces_reaches_the_shell_as_one_word() {
+        for program in [
+            "/home/dev one/drover-engine",
+            "/home/it's me/drover-engine",
+            "/home/dev/$(id)/;&\"x/drover-engine",
+        ] {
+            let file = claude_file_on(program, false).unwrap();
+            assert!(is_of_the_speaker_on(&file, false), "{program}");
+            let command = command_of_the_stop_hook(&file).unwrap();
+            assert_eq!(program_in(&command, false).as_deref(), Some(program));
+            assert!(command.starts_with('\''), "{command}");
+            #[cfg(unix)]
+            {
+                let word = command.strip_suffix(&said_by_sh()).unwrap();
+                let said = std::process::Command::new("sh")
+                    .args(["-c", &format!("printf %s {word}")])
+                    .output()
+                    .unwrap();
+                assert_eq!(said.stdout, program.as_bytes(), "{program}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_plugin_that_is_not_exactly_ours_is_never_taken_for_it() {
+        let ours = claude_file_on(ENGINE, false).unwrap();
+        assert!(is_of_the_speaker_on(&ours, false));
+        for theirs in [
+            "{}\n".to_string(),
+            "not json".to_string(),
+            ours.replace("drover-engine said", "notify said"),
+            ours.replace(" said ", " stop "),
+            ours.replace("|| :", "|| :; id"),
+            ours.replace("\"async\": true", "\"async\": false"),
+            ours.replace("\"Stop\": [", "\"SessionStart\": [],\n    \"Stop\": ["),
+            format!("{ours} "),
+        ] {
+            assert!(!is_of_the_speaker_on(&theirs, false), "{theirs}");
+        }
+    }
+
+    #[test]
+    fn a_skill_of_the_user_under_our_name_is_left_alone() {
+        let home = with_agents();
+        let hooks = hooks(&home);
+        let skill = hooks.skill_folder();
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), "mine").unwrap();
+        assert_eq!(hooks.standing(Agent::Claude), Ok(Standing::Other));
+        assert_eq!(hooks.install(Agent::Claude), Err(Failure::HookTaken));
+        assert_eq!(hooks.remove(Agent::Claude), Err(Failure::HookTaken));
+        assert!(!skill.join(PLUGIN_FOLDER).exists());
+        fs::remove_dir_all(&skill).unwrap();
+        fs::write(&skill, "mine").unwrap();
+        assert_eq!(hooks.install(Agent::Claude), Err(Failure::HookTaken));
+        assert_eq!(fs::read_to_string(&skill).unwrap(), "mine");
+        fs::remove_file(&skill).unwrap();
+        fs::create_dir_all(skill.join(PLUGIN_FOLDER)).unwrap();
+        assert_eq!(hooks.install(Agent::Claude), Ok(()));
+        assert_eq!(hooks.remove(Agent::Claude), Ok(()));
+        assert!(!skill.exists());
+        assert!(skill.parent().unwrap().is_dir());
+    }
+
     #[cfg(unix)]
     #[test]
     fn one_file_that_cannot_be_read_does_not_hide_the_others() {
@@ -557,7 +780,7 @@ mod tests {
         fs::create_dir_all(hooks.file(Agent::Copilot)).unwrap();
         assert_eq!(
             hooks.perform(Action::Status, None).as_deref(),
-            Ok("//hook|copilot|other\n//hook|grok|absent\n")
+            Ok("//hook|claude|absent\n//hook|copilot|other\n//hook|grok|absent\n")
         );
     }
 
@@ -575,7 +798,7 @@ mod tests {
             hooks.perform(Action::Install, None),
             Err(Failure::InvalidInput)
         );
-        assert_eq!(Agent::parse("claude"), None);
+        assert_eq!(Agent::parse("codex"), None);
         assert_eq!(Agent::parse("copilot; id"), None);
         assert_eq!(Action::parse("run"), None);
     }

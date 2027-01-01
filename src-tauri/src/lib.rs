@@ -1,9 +1,10 @@
+mod speaking;
 mod voice;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use drover_core::config::ConfigStore;
-use drover_core::engine_cli::REPORTING;
+use drover_core::engine_cli::REPLYING;
 use drover_core::hooks::{HookAction, HookAgent, Hooks};
 use drover_core::key_file::{KeyCandidate, KeyPick};
 #[cfg(target_os = "android")]
@@ -11,6 +12,7 @@ use drover_core::keys::KeyState;
 use drover_core::keys::{DeviceKeyVault, KeyStatus, SecretStore, SelectedStore};
 use drover_core::machines::{Machine, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
+use drover_core::reply::ReplyAction;
 use drover_core::settings::{Language, Settings};
 use drover_core::ssh::Probe;
 use drover_core::theme::{Appearance, CustomTheme, ThemeName};
@@ -895,7 +897,7 @@ async fn engine_install(drover: Shared<'_>, machine_id: String) -> Result<(), Co
 
 #[tauri::command]
 async fn engine_update(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
-    drover.engine_install_needing(&machine_id, REPORTING).await
+    drover.engine_install_needing(&machine_id, REPLYING).await
 }
 
 #[tauri::command]
@@ -1011,6 +1013,16 @@ async fn tab_rename(
 }
 
 #[tauri::command]
+async fn tab_reply(
+    drover: Shared<'_>,
+    machine_id: String,
+    tab: String,
+    action: ReplyAction,
+) -> Result<Option<String>, CoreError> {
+    drover.tab_reply(&machine_id, &tab, action).await
+}
+
+#[tauri::command]
 async fn tab_kill(
     drover: Shared<'_>,
     machine_id: String,
@@ -1116,10 +1128,14 @@ pub fn run() {
             let drover = with_this_computer(app, drover)?;
             app.manage(Arc::new(with_machine_keys(drover, &data_dir)));
             voice::setup(app, &data_dir);
+            speaking::setup(app, &data_dir);
             Ok(())
         })
         .on_page_load(|webview, payload| {
             let loading = payload.event() == PageLoadEvent::Started;
+            if loading {
+                speaking::leave(webview);
+            }
             if let Some(voice) = webview.try_state::<Arc<voice::Voice>>().filter(|_| loading) {
                 voice.leave();
                 #[cfg(target_os = "android")]
@@ -1168,6 +1184,7 @@ pub fn run() {
             session_create,
             tab_create,
             tab_rename,
+            tab_reply,
             tab_kill,
             terminal_open,
             terminal_write,
@@ -1186,6 +1203,16 @@ pub fn run() {
             voice::voice_address,
             voice::voice_key,
             voice::voice_test,
+            speaking::speech_get,
+            speaking::speech_choose,
+            speaking::speech_address,
+            speaking::speech_key,
+            speaking::speech_test,
+            speaking::speech_fetch,
+            speaking::speech_cancel,
+            speaking::speech_speak,
+            speaking::speech_hush,
+            speaking::speech_device,
             window_fullscreen,
             terminal_resize,
             terminal_close

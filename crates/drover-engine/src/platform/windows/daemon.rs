@@ -8,6 +8,7 @@ use crate::kept::{self, spelled, Entry, Word, KEPT_ROW, UNSAVED_ROW};
 use crate::names::{tab_kind, TabKind};
 use crate::outbox::{locked, Batch, Outbox, Pace};
 use crate::protocol::{read_frame, read_line, write_reply, Frame, Request, Size};
+use crate::reply::Text;
 use crate::runtime::Runtime;
 use crate::shell::launch_word;
 use crate::status::Reported;
@@ -246,13 +247,21 @@ impl Engine {
             .ok_or(Failure::UnknownTab)
     }
 
-    fn told(&self, token: &str, state: Reported) -> Result<(), Failure> {
-        let found = locked(&self.state)
+    fn of_token(&self, token: &str) -> Result<Arc<Tab>, Failure> {
+        locked(&self.state)
             .tabs
             .values()
             .find(|tab| tab.token() == token)
-            .cloned();
-        found.map(|tab| tab.told(state)).ok_or(Failure::UnknownTab)
+            .cloned()
+            .ok_or(Failure::UnknownTab)
+    }
+
+    fn told(&self, token: &str, state: Reported) -> Result<(), Failure> {
+        self.of_token(token).map(|tab| tab.told(state))
+    }
+
+    fn said(&self, token: &str, text: Text) -> Result<(), Failure> {
+        self.of_token(token).map(|tab| tab.said(text))
     }
 
     fn list(&self) -> String {
@@ -577,6 +586,8 @@ impl Engine {
             Request::Rename(pairs) => self.rename(&pairs)?,
             Request::Stop => self.stop(),
             Request::Report { tab, state } => self.told(&tab, state)?,
+            Request::Said { tab, text } => self.said(&tab, text)?,
+            Request::Reply { name, action } => return Ok(self.find(&name)?.reply(action)),
             Request::Attach { .. } | Request::Hooks { .. } => return Err(Failure::Protocol),
         }
         Ok(String::new())

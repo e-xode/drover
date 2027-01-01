@@ -44,6 +44,7 @@ fn tell(live: &Channel, message: String) {
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Said {
+    Hearing(bool),
     Transcribing(bool),
     Sentence(String),
     Failed(&'static str),
@@ -53,6 +54,7 @@ enum Said {
 impl From<Told> for Said {
     fn from(told: Told) -> Self {
         match told {
+            Told::Hearing(on) => Said::Hearing(on),
             Told::Transcribing(on) => Said::Transcribing(on),
             Told::Sentence(text) => Said::Sentence(text),
             Told::Failed(err) => Said::Failed(err.code()),
@@ -76,7 +78,7 @@ fn key_cell(identifier: &str) -> Box<dyn KeyCell> {
 
 #[cfg(target_os = "android")]
 fn key_cell(_identifier: &str) -> Box<dyn KeyCell> {
-    Box::new(drover_voice::key::AndroidCell)
+    Box::new(drover_voice::key::AndroidCell::VOICE)
 }
 
 pub fn setup(app: &tauri::App, data_dir: &Path) {

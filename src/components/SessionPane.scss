@@ -108,6 +108,11 @@
     font-size: $font-size-small;
   }
 
+  &__told {
+    flex: 1;
+    min-width: 0;
+  }
+
   &__body {
     position: relative;
     flex: 1;

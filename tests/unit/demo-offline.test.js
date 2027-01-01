@@ -15,7 +15,11 @@ const DEVICE = {
   dictationCancel: ['dictation_cancel'],
   listenFreely: ['listening_start'],
   listenFreelyStop: ['listening_stop'],
-  listenFreelyHush: ['listening_hush']
+  listenFreelyHush: ['listening_hush'],
+  speechGet: ['speech_get'],
+  speechDevice: ['speech_device'],
+  speechSpeak: ['speech_speak'],
+  speechHush: ['speech_hush']
 }
 
 const CALLS = {
@@ -61,6 +65,17 @@ const CALLS = {
   listenFreely: ['en'],
   listenFreelyStop: [true],
   listenFreelyHush: [750],
+  speechGet: [],
+  speechChoose: ['off'],
+  speechAddress: [{ address: 'https://voice.example.test/v1', model: '', name: '' }],
+  speechKey: ['example-key', 'https://voice.example.test/v1'],
+  speechTest: [],
+  speechFetch: ['The tests pass.', 'en'],
+  speechCancel: [],
+  speechSpeak: ['The tests pass.', 'en'],
+  speechHush: [],
+  speechDevice: [],
+  tabReply: ['m1', SHOP, 'arm'],
   windowFullscreen: [true],
   engineInstall: ['m1'],
   engineUpdate: ['m1'],

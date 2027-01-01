@@ -118,7 +118,7 @@ describe('the demonstration opened with machines added', () => {
     invented.actions.setQuiet('m2', true)
     await invented.actions.pollOnce()
     await invented.actions.resumed()
-    expect(machine.commands()).toEqual(['voice_get'])
+    expect(machine.commands()).toEqual(['voice_get', 'speech_get'])
     expect([...local.kept]).toEqual(kept)
 
     machine.asked.length = 0
@@ -222,7 +222,7 @@ describe('the settings', () => {
 
   it('keep what concerns the voice on its own page, not in General', async () => {
     const { html } = await general()
-    expect(html).toContain('Dictée vocale')
+    expect(html).toContain('>Voix<')
     expect(html).not.toContain('Mot-clé')
   })
 

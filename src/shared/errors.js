@@ -55,6 +55,10 @@ export const KNOWN = new Set([
   'voice_failed',
   'voice_too_long',
   'microphone_unavailable',
+  'speech_long',
+  'reply_engine',
+  'reply_tmux',
+  'reply_restart',
   'io',
   'ssh'
 ])

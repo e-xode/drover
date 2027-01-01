@@ -7,6 +7,7 @@ use crate::outbox::{locked, Outbox};
 use crate::procfs::{agent_of, directory_of, group_lives_in, input_is_taken, ours, printable};
 use crate::protocol::Size;
 use crate::pty::{set_size, start_shell};
+use crate::reply::{Action, Replies, Text};
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use rustix::event::Timespec;
 use rustix::event::{poll, PollFd, PollFlags};
@@ -78,6 +79,7 @@ pub struct Tab {
     settled: Condvar,
     facts: Mutex<Facts>,
     status: Mutex<Records>,
+    replies: Mutex<Replies>,
     typing: Mutex<bool>,
     answered: AtomicI32,
     activity: AtomicU64,
@@ -138,6 +140,7 @@ impl Tab {
                 order,
             }),
             status: Mutex::new(Records::default()),
+            replies: Mutex::default(),
             typing: Mutex::new(false),
             answered: AtomicI32::new(NOBODY),
             activity: AtomicU64::new(now()),
@@ -313,6 +316,17 @@ impl Tab {
         locked(&self.status).apply(Report::from_a_hook(state), front, at);
     }
 
+    pub fn said(&self, text: Text) {
+        locked(&self.replies).said(text, now_in_milliseconds());
+    }
+
+    pub fn reply(&self, action: Action) -> String {
+        let front = self.foreground();
+        let done = locked(&self.status).done_since(front);
+        let mirror = locked(&self.mirror);
+        locked(&self.replies).answer(action, done, !mirror.clients.is_empty())
+    }
+
     fn first_query_of(&self, front: i32) -> bool {
         self.answered.swap(front, Ordering::Relaxed) != front
     }
@@ -405,7 +419,12 @@ impl Tab {
     }
 
     pub fn unsubscribe(&self, outbox: &Arc<Outbox>) {
-        self.arrange(|mirror| mirror.unsubscribe(outbox));
+        self.arrange(|mirror| {
+            mirror.unsubscribe(outbox);
+            if mirror.clients.is_empty() {
+                locked(&self.replies).disarm();
+            }
+        });
     }
 
     pub fn snapshot_for(&self, outbox: &Outbox) -> Vec<u8> {
@@ -429,6 +448,7 @@ impl Tab {
             return;
         }
         self.attached.store(0, Ordering::Relaxed);
+        locked(&self.replies).disarm();
         self.settled.notify_all();
         let master = locked(&self.master).take();
         let foreground = master.and_then(|master| tcgetpgrp(&*master).ok());

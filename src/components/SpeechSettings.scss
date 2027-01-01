@@ -1,0 +1,9 @@
+@use './VoiceSettings';
+@use '../styles/variables' as *;
+
+.speech__title {
+  margin: $space-5 0 $space-1;
+  color: $color-text-muted;
+  font-size: $font-size-small;
+  font-weight: 400;
+}

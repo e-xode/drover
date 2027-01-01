@@ -87,6 +87,12 @@ pub enum CoreError {
     EngineConfined,
     #[error("the session engine could not give up its administrator rights")]
     EngineNotLowered,
+    #[error("the session engine on the machine cannot give replies")]
+    ReplyEngine,
+    #[error("the session engine still running on the machine is older than the installed one")]
+    ReplyRestart,
+    #[error("this tab is not a tab of the session engine")]
+    ReplyTmux,
     #[error("this device has no speech service")]
     DictationUnavailable,
     #[error("the speech service did not answer")]
@@ -109,6 +115,8 @@ pub enum CoreError {
     VoiceFailed,
     #[error("the voice service refuses a recording this long")]
     VoiceTooLong,
+    #[error("the voice service gave a sound that is too long")]
+    SpeechTooLong,
     #[error("the microphone cannot be used")]
     MicrophoneUnavailable,
     #[error("unknown terminal")]
@@ -164,6 +172,9 @@ impl CoreError {
             CoreError::EngineLost => "engine_lost",
             CoreError::EngineConfined => "engine_confined",
             CoreError::EngineNotLowered => "engine_not_lowered",
+            CoreError::ReplyEngine => "reply_engine",
+            CoreError::ReplyRestart => "reply_restart",
+            CoreError::ReplyTmux => "reply_tmux",
             CoreError::DictationUnavailable => "dictation_unavailable",
             CoreError::DictationFailed => "dictation_failed",
             CoreError::DictationNothing => "dictation_nothing",
@@ -175,6 +186,7 @@ impl CoreError {
             CoreError::VoiceUnreachable => "voice_unreachable",
             CoreError::VoiceFailed => "voice_failed",
             CoreError::VoiceTooLong => "voice_too_long",
+            CoreError::SpeechTooLong => "speech_long",
             CoreError::MicrophoneUnavailable => "microphone_unavailable",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",

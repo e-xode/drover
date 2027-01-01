@@ -322,14 +322,23 @@ impl Records {
         }
     }
 
+    fn shown(&self, front: Option<i32>) -> Option<&Record> {
+        self.kept
+            .iter()
+            .filter(|record| record.front == front || !record.state.ends_with_its_program())
+            .max_by_key(|record| (record.state.rank(), record.since))
+    }
+
+    pub fn done_since(&self, front: Option<i32>) -> Option<u64> {
+        self.shown(front)
+            .filter(|record| matches!(record.state, Kept::Done { .. }))
+            .map(|record| record.since)
+    }
+
     pub fn line(&mut self, name: &str, front: Option<i32>) -> String {
         self.kept
             .retain(|record| record.front == front || !record.state.ends_with_its_program());
-        let shown = self
-            .kept
-            .iter()
-            .max_by_key(|record| (record.state.rank(), record.since));
-        shown.map_or_else(String::new, |record| {
+        self.shown(front).map_or_else(String::new, |record| {
             format!(
                 "{STATE_MARKER}|{name}|{}|{}|{}\n",
                 record.state.word(),

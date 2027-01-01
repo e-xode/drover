@@ -23,7 +23,7 @@ function core(answers = {}) {
 
 function heard() {
   const told = []
-  const events = Object.fromEntries(['ready', 'transcribing', 'partial', 'sentence', 'failed'].map((name) => [name, (...args) => told.push([name, ...args])]))
+  const events = Object.fromEntries(['ready', 'transcribing', 'hearing', 'partial', 'sentence', 'failed'].map((name) => [name, (...args) => told.push([name, ...args])]))
   return { told, events }
 }
 
@@ -51,7 +51,7 @@ describe('free listening through the core', () => {
     await settled()
     const [live] = backend.channels
     const { onmessage } = live
-    for (const message of [{ text: 'run' }, { transcribing: true }, { transcribing: false }, { sentence: 'run the tests' }, { failed: 'voice_failed' }, { ended: 'left' }]) {
+    for (const message of [{ text: 'run' }, { hearing: true }, { hearing: false }, { transcribing: true }, { transcribing: false }, { sentence: 'run the tests' }, { failed: 'voice_failed' }, { ended: 'left' }]) {
       onmessage(message)
     }
     onmessage({ sentence: 'too late' })
@@ -59,6 +59,8 @@ describe('free listening through the core', () => {
     expect(told).toEqual([
       ['ready'],
       ['partial', 'run'],
+      ['hearing', true],
+      ['hearing', false],
       ['transcribing', true],
       ['transcribing', false],
       ['sentence', 'run the tests'],
@@ -130,6 +132,20 @@ describe('free listening through the core', () => {
     backend.listenFreelyStop(true)
     answer()
     expect(await done).toBe('stopped')
+    expect(backend.commands()).toEqual(['listening_start', 'listening_stop', 'listening_stop'])
+  })
+
+  it('answers a stop only once a start still on its way has been stopped too', async () => {
+    const { backend, answer } = slow()
+    backend.listenFreely('en')
+    await settled()
+    let closed = false
+    backend.listenFreelyStop(false).then(() => (closed = true))
+    await settled()
+    expect(closed).toBe(false)
+    answer()
+    await settled()
+    expect(closed).toBe(true)
     expect(backend.commands()).toEqual(['listening_start', 'listening_stop', 'listening_stop'])
   })
 

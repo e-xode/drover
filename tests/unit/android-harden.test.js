@@ -105,12 +105,13 @@ describe('the dictation plugin', () => {
     expect(read('src-tauri/src/lib.rs')).toContain(`const ANDROID_PACKAGE: &str = "${identifier}";`)
   })
 
-  it('asks for the microphone, leaves it optional and sees the speech service, once', () => {
+  it('asks for the microphone, leaves it optional and sees the speech and voice services, once', () => {
     const allowed = allowDictation(GENERATED)
     const count = (part) => allowed.split(part).length - 1
     expect(count('<uses-permission android:name="android.permission.RECORD_AUDIO" />')).toBe(1)
     expect(count('<uses-feature android:name="android.hardware.microphone" android:required="false" />')).toBe(1)
     expect(count('<queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>')).toBe(1)
+    expect(count('<queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>')).toBe(1)
     expect(count('<uses-permission')).toBe(2)
     expect(allowed.indexOf('RECORD_AUDIO')).toBeLessThan(allowed.indexOf('<application'))
     expect(allowDictation(allowed)).toBe(allowed)
@@ -308,6 +309,42 @@ describe('free listening on the phone', () => {
     const stream = read('src-tauri/android/MicrophoneStream.kt')
     expect(stream).toContain('if (!free) sent++')
     expect(read('src-tauri/android/DictationPlugin.kt')).toContain('}, asked.free)')
+  })
+})
+
+describe('the voice of the phone', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  it('is driven by a source copied with the others, which logs nothing', () => {
+    expect(read('scripts/android-harden.mjs')).toContain("'Speaking.kt'")
+    const speaking = read('src-tauri/android/Speaking.kt')
+    expect(speaking).toContain('package net.e_xode.drover\n')
+    expect(speaking).not.toMatch(/\bLog\.|println/)
+  })
+
+  it('answers the three commands, and releases the engine with the activity', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    for (const command of ['speak', 'stopSpeaking', 'speechAvailable']) {
+      expect(plugin).toMatch(new RegExp(`@Command\\s*fun ${command}\\(invoke: Invoke\\)`))
+    }
+    expect(plugin).toMatch(/override fun onDestroy\(activity: AppCompatActivity\) \{[^}]*speaking\.release\(\)/)
+    expect(read('src-tauri/android/Speaking.kt')).toContain('engine?.shutdown()')
+  })
+
+  it('stops speaking before the microphone opens, and when the application is left', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    for (const method of ['dictate', 'startRecording', 'startMicrophone', 'startFree']) {
+      expect(plugin).toMatch(new RegExp(`fun ${method}\\(invoke: Invoke\\) \\{[^}]*speaking\\.hush\\(\\)`))
+    }
+    expect(plugin).toMatch(/override fun onPause\(activity: AppCompatActivity\) \{[^}]*speaking\.hush\(\)/)
+  })
+
+  it('prefers a voice of the phone, takes the audio focus and gives it back, and cuts a long text', () => {
+    const speaking = read('src-tauri/android/Speaking.kt')
+    expect(speaking).toContain('!it.isNetworkConnectionRequired')
+    expect(speaking).toContain('audio.requestAudioFocus(request)')
+    expect(speaking).toContain('audio.abandonAudioFocusRequest(it)')
+    expect(speaking).toContain('TextToSpeech.getMaxSpeechInputLength()')
   })
 })
 
