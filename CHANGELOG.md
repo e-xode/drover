@@ -6,11 +6,6 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- **In the demonstration, the agent's screen is drawn again when its size changes**, as a real agent
-  does: its input box is no longer lost after the keyboard of a phone has been shown and hidden.
-
 ## [0.31.0] - 2026-12-31
 
 ### Fixed
