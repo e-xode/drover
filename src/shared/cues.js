@@ -4,7 +4,7 @@ const HELD_LEVEL = 0.4
 const ATTACK_S = 0.004
 const FLOOR = 0.001
 const RESUME_MS = 500
-const HUSH_MARGIN_MS = 150
+const HUSH_MARGIN_MS = 250
 const CUES = {
   start: [[740, 0.05, 0.25], [1109, 0.08, 0.25]],
   heard: [[660, 0.09], [990, 0.12]],

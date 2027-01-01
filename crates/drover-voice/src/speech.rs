@@ -373,12 +373,14 @@ pub(crate) mod tests {
     #[test]
     fn a_hush_as_long_as_each_sound_of_the_application_keeps_it_from_the_detector() {
         let start: &[(u32, f32)] = &[(740, 0.05), (1109, 0.08)];
+        let heard: &[(u32, f32)] = &[(660, 0.09), (990, 0.12)];
         let sent: &[(u32, f32)] = &[(1047, 0.05), (1568, 0.05)];
         let cancelled: &[(u32, f32)] = &[(880, 0.06), (659, 0.08)];
         let unsent: &[(u32, f32)] = &[(988, 0.06), (740, 0.06), (587, 0.14)];
         let ended: &[(u32, f32)] = &[(1047, 0.1), (698, 0.1)];
         for (name, notes) in [
             ("start", start),
+            ("heard", heard),
             ("sent", sent),
             ("cancelled", cancelled),
             ("unsent", unsent),

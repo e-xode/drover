@@ -92,7 +92,7 @@ describe('the sounds of voice to text', () => {
       return new Promise((resolve) => (hushed = resolve))
     })
     await vi.advanceTimersByTimeAsync(0)
-    expect(done).toEqual(['awake', 'hush 280'])
+    expect(done).toEqual(['awake', 'hush 380'])
     expect(context.tones).toHaveLength(0)
     hushed()
     await vi.runAllTimersAsync()

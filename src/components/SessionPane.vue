@@ -269,7 +269,7 @@ const handsFree = useHandsFree({
   stopKeyword: (forget) => backend.keywordStop(forget),
   watchAway: (left) => backend.watchMinimised(left),
   keyword: () => fleet.keyword,
-  play: audible(cues.play, () => fleet.sounds),
+  play: audible((name) => cues.play(name, name === 'heard' ? backend.listenFreelyHush : undefined), () => fleet.sounds),
   rest: cues.rest,
   listen,
   cancel: cancelDictation,

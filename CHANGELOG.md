@@ -15,6 +15,8 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
+- **New sounds** for a message sent, dropped or not sent, and for the end of hands-free, softer than
+  before.
 - **Hands-free opens after a two-second hold, without letting go**: the window appears while your
   finger or the mouse button is still down, instead of at the release after one second. Holding the
   dictation shortcut for two seconds does the same; a short press of the shortcut dictates, now from
