@@ -11,7 +11,8 @@ the code of the application does; the code is public, in this repository.
 Drover has no account, no advertising and no analytics. E-XODE runs no server for Drover and
 receives no data from the application. The application connects directly, over SSH, to the machines
 you add and, only if you choose « My server », for voice to text or for spoken replies, over HTTPS
-to the address you type.
+to the address you type. With the voice of your device for spoken replies, the text goes to the
+text-to-speech service of the system, which on Android may send it to its publisher.
 
 ## What is kept on your device
 
@@ -245,7 +246,8 @@ décrit ce que fait le code de l'application ; ce code est public, dans ce dép�
 Drover n'a ni compte, ni publicité, ni mesure d'audience. E-XODE n'exploite aucun serveur pour
 Drover et ne reçoit aucune donnée de l'application. L'application se connecte directement, en SSH,
 aux machines que vous ajoutez et, seulement si vous choisissez « Mon serveur », pour la dictée ou
-pour les réponses parlées, en HTTPS à l'adresse que vous saisissez.
+pour les réponses parlées, en HTTPS à l'adresse que vous saisissez. Avec la voix de votre appareil pour les réponses parlées, le
+texte va au service de synthèse vocale du système, qui sur Android peut l'envoyer à son éditeur.
 
 ## Ce qui est gardé sur votre appareil
 

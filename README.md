@@ -58,8 +58,7 @@ What it installs, what runs, how to update or remove it:
 
 ## Agents
 
-Claude Code and OpenCode open in one click. Any other agent is typed in a shell tab, which then
-carries its name:
+Type an agent in a tab, and the tab carries its name:
 
 Claude Code · OpenCode · Codex · GitHub Copilot CLI · Qwen Code · Grok Build · Kimi Code · Pi ·
 oh-my-pi · Hermes Agent · Mastra Code · Kilo Code · Qoder · Factory Droid · Devin · Cursor Agent ·
