@@ -633,13 +633,15 @@ to the other resizes nothing that stays hidden. The mouse keeps the focus in the
 
 `fleet.voice` is what `voice_get` answers (`src/backend/voice.js`): who transcribes (`off`,
 `device`, the phone's own service, or `server`, a service of the user's), the choices of this system,
-the address, and whether a key is saved or was refused. It is
+the address, the model name (empty unless one was typed), and whether a key is saved or was refused. It is
 read at start-up, without holding it back, and each time the settings page opens. The key goes to the
 core, with the address typed beside it, and never comes back: the core refuses a key for another
 address than the saved one, and the page keeps the key field read-only while the two differ.
 Choosing another transcriber drops the recording and ends free listening, and
 the core sends nothing unless the transcriber is `server`. The call uses an HTTP proxy named by the
-environment and is refused where that proxy is a SOCKS one (`service.rs`). A computer starts off, a
+environment and is refused where that proxy is a SOCKS one (`service.rs`). The call posts the sound as
+`file`, with `language` and `model` only when they are set; the model is checked when it is saved and
+again before each call. A computer starts off, a
 phone with `device`. With `off` no mic is drawn,
 no screen is watched for a prompt and no shortcut is taken. `VoiceSettings.vue` is the page.
 

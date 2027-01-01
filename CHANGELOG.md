@@ -33,6 +33,8 @@ All notable changes to Drover are documented here. The format follows
 - **The demonstration shows the views of the application**: five invented machines with their
   sessions and states, a permission to answer, adding and editing a machine, every settings page
   and full screen, all simulated. Not tried on a phone or in a built application.
+- **A « Model » field for voice to text « Online »**, optional: for services that ask for one, such
+  as OpenAI or Groq. Left empty, nothing changes. Not tried with a real service.
 
 ### Changed
 

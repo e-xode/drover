@@ -10,7 +10,7 @@ import { DEFAULT_DICTATE, comboOf, isDefaultShortcut, pressesCombo, readDictateS
 import { NO_VOICE, dictatesWith, hostOf } from '../../src/shared/voice'
 import { actions, createFleetActions, fleet } from '../../src/stores/fleet'
 
-const SERVER = { transcriber: 'server', choices: ['off', 'server'], address: 'https://voice.example.test/v1', hasKey: true, refused: false }
+const SERVER = { transcriber: 'server', choices: ['off', 'server'], address: 'https://voice.example.test/v1', model: '', hasKey: true, refused: false }
 
 function memory(entries = {}) {
   const kept = new Map(Object.entries(entries))
@@ -43,11 +43,11 @@ describe('the voice commands', () => {
     const voice = createVoice(async (...call) => calls.push(call))
     await voice.voiceGet()
     await voice.voiceChoose('server')
-    await voice.voiceAddress('https://voice.example.test')
+    await voice.voiceAddress({ address: 'https://voice.example.test', model: 'own-model' })
     await voice.voiceKey('a-key', 'https://voice.example.test')
     await voice.voiceKey(null)
     await voice.voiceTest()
-    expect(calls).toEqual([['voice_get'], ['voice_choose', { transcriber: 'server' }], ['voice_address', { address: 'https://voice.example.test' }], ['voice_key', { key: 'a-key', address: 'https://voice.example.test' }], ['voice_key', { key: null }], ['voice_test']])
+    expect(calls).toEqual([['voice_get'], ['voice_choose', { transcriber: 'server' }], ['voice_address', { address: 'https://voice.example.test', model: 'own-model' }], ['voice_key', { key: 'a-key', address: 'https://voice.example.test' }], ['voice_key', { key: null }], ['voice_test']])
   })
 
   it('says when the transcriber is chosen', async () => {
@@ -76,10 +76,10 @@ describe('voice to text in the preview', () => {
   it('takes an https address only, and forgets the key when the server changes', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { state, actions } = store('?voice=server')
-    await expect(actions.setVoiceAddress('http://voice.example.test')).rejects.toMatchObject({ code: 'voice_address' })
-    await actions.setVoiceAddress('https://voice.example.test/v2/')
-    expect([state.voice.address, state.voice.hasKey]).toEqual(['https://voice.example.test/v2', true])
-    await actions.setVoiceAddress('https://other.example.test')
+    await expect(actions.setVoiceAddress({ address: 'http://voice.example.test', model: '' })).rejects.toMatchObject({ code: 'voice_address' })
+    await actions.setVoiceAddress({ address: 'https://voice.example.test/v2/', model: 'own-model' })
+    expect([state.voice.address, state.voice.model, state.voice.hasKey]).toEqual(['https://voice.example.test/v2', 'own-model', true])
+    await actions.setVoiceAddress({ address: 'https://other.example.test', model: '' })
     expect(state.voice.hasKey).toBe(false)
   })
 
@@ -172,6 +172,16 @@ describe('the voice page of the settings', () => {
     expect(html).toContain('Pas encore testé.')
     expect(html).toContain('En écoute libre, chaque phrase part à l’agent sans confirmation.')
     expect(html).not.toContain('Mot-clé')
+  })
+
+  it('offers an optional model with a server only', async () => {
+    const html = await page(SERVER)
+    expect(html).toContain('Modèle')
+    expect(html).toContain('placeholder="Facultatif"')
+    for (const transcriber of ['device', 'off']) {
+      const other = await page({ ...SERVER, transcriber, choices: ['off', 'device', 'server'] })
+      expect(other).not.toContain('voice-model')
+    }
   })
 
   it('leaves the server out when the phone transcribes', async () => {

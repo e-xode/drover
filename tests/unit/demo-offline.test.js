@@ -54,7 +54,7 @@ const CALLS = {
   imageUpload: ['m1', new Uint8Array([1])],
   voiceGet: [],
   voiceChoose: ['device'],
-  voiceAddress: ['https://voice.example.test/v1'],
+  voiceAddress: [{ address: 'https://voice.example.test/v1', model: '' }],
   voiceKey: ['example-key'],
   voiceTest: [],
   watchMinimised: [() => {}],

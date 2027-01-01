@@ -1,6 +1,6 @@
 use crate::address::{same_origin, Address};
 use crate::key::{check_key, KeyCell};
-use crate::settings::{SettingsFile, Transcriber, VoiceSettings};
+use crate::settings::{word, SettingsFile, Transcriber, VoiceSettings};
 use crate::wav;
 use drover_core::keys::Secret;
 use drover_core::settings::Language;
@@ -35,6 +35,7 @@ pub struct VoiceState {
     pub transcriber: Transcriber,
     pub choices: &'static [Transcriber],
     pub address: String,
+    pub model: String,
     pub has_key: bool,
     pub refused: bool,
 }
@@ -55,6 +56,7 @@ pub(crate) struct Line {
 
 struct Call {
     address: Address,
+    model: String,
     key: Secret,
     changes: u64,
 }
@@ -152,7 +154,7 @@ fn clean(text: &str) -> String {
         .collect()
 }
 
-fn form(mut wav: Vec<u8>, language: Language) -> (String, Vec<u8>) {
+fn form(mut wav: Vec<u8>, language: Language, model: &str) -> (String, Vec<u8>) {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
@@ -161,7 +163,7 @@ fn form(mut wav: Vec<u8>, language: Language) -> (String, Vec<u8>) {
         "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n\
          Content-Type: audio/wav\r\n\r\n"
     );
-    wav.reserve(head.len() + boundary.len() * 2 + TAIL_ROOM);
+    wav.reserve(head.len() + boundary.len() * 3 + model.len() + TAIL_ROOM);
     wav.splice(0..0, head.into_bytes());
     let mut body = wav;
     let chosen = match language {
@@ -173,6 +175,14 @@ fn form(mut wav: Vec<u8>, language: Language) -> (String, Vec<u8>) {
         body.extend_from_slice(
             format!(
                 "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n{code}"
+            )
+            .as_bytes(),
+        );
+    }
+    if !model.is_empty() {
+        body.extend_from_slice(
+            format!(
+                "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model}"
             )
             .as_bytes(),
         );
@@ -250,7 +260,7 @@ impl Line {
         let url = format!("{}{ROUTE}", call.address.as_str());
         let proxy = self.proxy_for(&url)?;
         let waited = patience(&wav);
-        let (content_type, body) = form(wav, language);
+        let (content_type, body) = form(wav, language, &call.model);
         let mut response = self
             .agent(proxy, waited)
             .post(url)
@@ -336,6 +346,7 @@ impl Service {
             transcriber: settings.transcriber,
             choices: Transcriber::CHOICES,
             address: settings.address,
+            model: settings.model,
             has_key,
             refused,
         })
@@ -358,8 +369,9 @@ impl Service {
         self.state()
     }
 
-    pub fn set_address(&self, address: &str) -> Result<VoiceState, CoreError> {
+    pub fn set_address(&self, address: &str, model: &str) -> Result<VoiceState, CoreError> {
         let address = Address::parse(address)?;
+        let model = word(model, "model")?;
         {
             let mut memory = self.memory();
             let mut settings = self.settings.load()?;
@@ -370,6 +382,7 @@ impl Service {
                 memory.changes += 1;
             }
             settings.address = address.as_str().to_string();
+            settings.model = model;
             self.settings.save(&settings)?;
         }
         self.state()
@@ -469,6 +482,7 @@ impl Service {
         may_call(&settings, &memory)?;
         Ok(Call {
             address: Address::parse(&settings.address)?,
+            model: word(&settings.model, "model")?,
             key: self.key.load()?.ok_or(CoreError::VoiceKeyMissing)?,
             changes: memory.changes,
         })
@@ -478,7 +492,7 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::VOICE_FILE;
+    use crate::settings::{MAX_WORD, VOICE_FILE};
     use crate::speech::Limits;
     use crate::stub::{Answer, Cell, Server, KEY};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -496,7 +510,7 @@ mod tests {
         let cell = Cell::default();
         let server = Server::start(answer);
         let service = server.service(folder.path(), &cell);
-        service.set_address(&server.address).expect("an address");
+        service.set_address(&server.address, "").expect("an address");
         service
             .set_key(Some(secret(KEY)), &server.address)
             .expect("a key");
@@ -558,6 +572,66 @@ mod tests {
         let requests = set.server.requests();
         assert!(requests[0].holds(b"name=\"language\"\r\n\r\nfr\r\n--"));
         assert!(requests[1].holds(b"name=\"language\"\r\n\r\nen\r\n--"));
+    }
+
+    #[test]
+    fn sends_the_model_that_was_typed() {
+        let set = set(Answer::text("yes"));
+        let address = &set.server.address;
+        let state = set
+            .service
+            .set_address(address, " own-model ")
+            .expect("a state");
+        assert!(state.has_key);
+        assert_eq!(state.model, "own-model");
+        assert_eq!(code(call(&set.service)), "");
+        set.service
+            .set_address(address, "a \"quoted\" model")
+            .expect("a state");
+        assert_eq!(code(call(&set.service)), "");
+        set.service.set_address(address, "  ").expect("a state");
+        assert_eq!(code(call(&set.service)), "");
+        let requests = set.server.requests();
+        assert!(requests[0].holds(b"name=\"model\"\r\n\r\nown-model\r\n--"));
+        assert!(requests[1].holds(b"name=\"model\"\r\n\r\na \"quoted\" model\r\n--"));
+        assert!(!requests[2].holds(b"name=\"model\""));
+    }
+
+    #[test]
+    fn refuses_a_model_that_could_break_the_form() {
+        let set = set(Answer::text("yes"));
+        set.service
+            .set_address(&set.server.address, "own-model")
+            .expect("a state");
+        for model in ["a\r\n--b", "a\nb", &"m".repeat(MAX_WORD + 1)] {
+            let changed = set.service.set_address("https://other.example.test", model);
+            assert_eq!(code(changed), "invalid_input", "{model}");
+        }
+        let kept = set.service.state().expect("a state");
+        assert!(kept.has_key);
+        assert_eq!(kept.model, "own-model");
+        assert_eq!(kept.address, set.server.address);
+        let file = set.folder.path().join(VOICE_FILE);
+        let settings = VoiceSettings {
+            transcriber: Transcriber::Server,
+            address: set.server.address.clone(),
+            model: "a\r\n--b".to_string(),
+            refused: false,
+            refusals: Vec::new(),
+        };
+        std::fs::write(&file, serde_json::to_vec(&settings).expect("json")).expect("written");
+        assert_eq!(code(call(&set.service)), "invalid_input");
+        assert!(set.server.requests().is_empty());
+    }
+
+    #[test]
+    fn another_model_does_not_lift_a_refusal() {
+        let set = set(Answer::status(401));
+        assert_eq!(code(call(&set.service)), "voice_key_refused");
+        let state = set.service.set_address(&set.server.address, "own-model");
+        assert!(state.is_ok_and(|state| state.refused && state.has_key));
+        assert_eq!(code(call(&set.service)), "voice_key_refused");
+        assert_eq!(set.server.requests().len(), 1);
     }
 
     #[test]
@@ -640,6 +714,7 @@ mod tests {
         let settings = VoiceSettings {
             transcriber: Transcriber::Server,
             address: set.server.address.clone(),
+            model: String::new(),
             refused: false,
             refusals: vec![old; 3],
         };
@@ -714,7 +789,7 @@ mod tests {
         set.cell.watch(&file);
         let state = set
             .service
-            .set_address("https://other.example.test/private-path");
+            .set_address("https://other.example.test/private-path", "");
         assert!(state.is_ok_and(|state| !state.has_key));
         assert!(set.cell.seen_at_clear().contains(&set.server.address));
         assert!(set.cell.held().is_none());
@@ -725,7 +800,7 @@ mod tests {
         let set = set(Answer::text("yes"));
         let state = set
             .service
-            .set_address(&format!("{}/v2/", set.server.address));
+            .set_address(&format!("{}/v2/", set.server.address), "");
         assert!(state.is_ok_and(|state| state.has_key && state.address.ends_with("/v2")));
     }
 
@@ -733,7 +808,7 @@ mod tests {
     fn the_address_stays_when_the_key_cannot_be_removed() {
         let set = set(Answer::text("yes"));
         set.cell.break_clear();
-        let changed = set.service.set_address("https://other.example.test");
+        let changed = set.service.set_address("https://other.example.test", "");
         assert_eq!(code(changed), "key_store");
         assert!(set
             .service
@@ -749,7 +824,7 @@ mod tests {
         assert_eq!(code(set.service.state()), "config_invalid");
         assert_eq!(code(set.service.choose(Transcriber::Off)), "config_invalid");
         assert_eq!(
-            code(set.service.set_address("https://other.example.test")),
+            code(set.service.set_address("https://other.example.test", "")),
             "config_invalid"
         );
         assert_eq!(

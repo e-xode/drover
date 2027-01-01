@@ -35,7 +35,7 @@ text-to-speech service of the system, which on Android may send it to its publis
   are the dictation language (`drover.dictation`), the silence that ends a dictation and its longest
   time (`drover.dictationLimits`), where you confirmed free listening, the phone or the host of the online service (`drover.listening`)
   and the keyboard shortcut that dictates (`drover.shortcuts`).
-- The voice to text settings: who transcribes and the address you typed, in the file
+- The voice to text settings: who transcribes, the address and the model you typed, in the file
   `voice.json` of the application data folder. The key of that server is kept in the system keychain
   on a computer, and on Android in the application's private storage, encrypted with a key of the
   Android Keystore that does not ask for your fingerprint. Drover never shows it again.
@@ -122,8 +122,8 @@ the phone only: those words in progress are not kept and not sent to your machin
 With « Online », on a computer or a phone, Drover reads the microphone itself, after you tap it
 or press the dictation shortcut, and until you stop, you stay silent or the longest time you chose,
 ten minutes at most, has passed; in free listening, for as long as it is on. The sound is kept in
-memory, never written to disk, and sent over HTTPS to the address you typed, with your key and, when
-you chose French or English, that language. The text comes back. A recording where no speech is
+memory, never written to disk, and sent over HTTPS to the address you typed, with your key, the
+model name if you typed one and, when you chose French or English, that language. The text comes back. A recording where no speech is
 heard is not sent, Drover follows no redirection, and « Test » sends one second of silence. Drover
 leaves its own beeps out of what it records; with an audio output that is very late, a Bluetooth one
 for instance, a beep can still get in. Who runs that server, and what it keeps, is between you and
@@ -273,7 +273,7 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   démarrage, de même que la langue de dictée (`drover.dictation`), le silence qui termine une dictée
   et sa durée maximum (`drover.dictationLimits`), l'endroit où vous avez confirmé l'écoute libre, le téléphone ou l'hôte du service en ligne
   (`drover.listening`) et le raccourci clavier qui dicte (`drover.shortcuts`).
-- Les réglages de la dictée vocale : qui transcrit et l'adresse que vous avez saisie, dans le fichier
+- Les réglages de la dictée vocale : qui transcrit, l'adresse et le modèle que vous avez saisis, dans le fichier
   `voice.json` du dossier de données de l'application. La clé de ce serveur est gardée dans le
   trousseau du système sur un ordinateur, et sur Android dans le stockage privé de l'application,
   chiffrée par une clé du Keystore d'Android qui ne demande pas votre empreinte. Drover ne la
@@ -372,8 +372,8 @@ Avec « En ligne », sur un ordinateur ou un téléphone, Drover lit lui-même l
 vous l'avez touché ou fait le raccourci de dictée, et jusqu'à ce que vous l'arrêtiez, que vous
 gardiez le silence ou que la durée maximum choisie, dix minutes au plus, soit passée ; en écoute
 libre, tant qu'elle est active. Le son est gardé en mémoire, jamais écrit sur le disque, et envoyé
-en HTTPS à l'adresse que vous avez saisie, avec votre clé et, si vous avez choisi le français ou
-l'anglais, cette langue. Le texte revient. Un enregistrement où aucune parole n'est entendue n'est
+en HTTPS à l'adresse que vous avez saisie, avec votre clé, le nom du modèle si vous en avez saisi un
+et, si vous avez choisi le français ou l'anglais, cette langue. Le texte revient. Un enregistrement où aucune parole n'est entendue n'est
 pas envoyé, Drover ne suit aucune redirection, et « Tester » envoie une seconde de silence. Drover
 écarte ses propres bips de ce qu'il enregistre ; avec une sortie audio très en retard, en Bluetooth
 par exemple, un bip peut encore y entrer. Qui exploite ce serveur, et ce qu'il en garde, se décide

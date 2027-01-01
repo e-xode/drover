@@ -93,7 +93,7 @@ function say(key, named = {}, options = {}) {
 function demoVoiceState(real, phone) {
   const transcriber = phone ? real.transcriber : 'server'
   const server = transcriber === 'server'
-  return { transcriber, choices: [...real.choices], address: server ? VOICE_ADDRESS : '', hasKey: server, refused: false }
+  return { transcriber, choices: [...real.choices], address: server ? VOICE_ADDRESS : '', model: '', hasKey: server, refused: false }
 }
 
 function demoWorld(settings, voice) {

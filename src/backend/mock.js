@@ -171,6 +171,7 @@ function previewVoice(params) {
     transcriber: off ? 'off' : server ? 'server' : touch ? 'device' : 'off',
     choices: touch ? ['off', 'device', 'server'] : ['off', 'server'],
     address: server ? VOICE_ADDRESS : '',
+    model: '',
     hasKey: server,
     refused: asked === 'refused'
   }
@@ -959,13 +960,13 @@ export function createMockBackend(search, world = {}) {
     async voiceChoose(transcriber) {
       return voice.choices.includes(transcriber) ? changed({ transcriber }) : fail('invalid_input')
     },
-    async voiceAddress(text) {
+    async voiceAddress({ address: text, model }) {
       const address = voiceAddressOf(text)
       if (!address) {
         return fail('voice_address')
       }
       const moved = !voice.address || new URL(voice.address).origin !== address.origin
-      return changed({ address: address.href.replace(/\/$/, ''), hasKey: voice.hasKey && !moved })
+      return changed({ address: address.href.replace(/\/$/, ''), model, hasKey: voice.hasKey && !moved })
     },
     async voiceKey(key, address) {
       if (key === null) {
