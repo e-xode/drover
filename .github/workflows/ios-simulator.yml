@@ -1,0 +1,131 @@
+name: ios simulator
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS image that builds and runs the application
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - xcode-27
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      XCODE: /Applications/Xcode_${{ inputs.runner == 'xcode-27' && '27.2' || '26.6' }}.app
+      SIMULATOR_DEVICE: ${{ inputs.runner == 'xcode-27' && 'iPhone 18 Pro' || 'iPhone 17 Pro' }}
+      SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-${{ inputs.runner == 'xcode-27' && '27-2' || '26-5' }}
+      APP: src-tauri/gen/apple/build/arm64-sim/Drover.app
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: ios-${{ inputs.runner }}
+          cache-on-failure: true
+          save-if: false
+
+      - name: Select Xcode
+        run: |
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+          df -h /
+
+      - name: Build the interface
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Check the Rust code for the simulator
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          cargo check --locked --keep-going --lib -p drover --target aarch64-apple-ios-sim
+
+      - name: Generate the Xcode project
+        run: |
+          npm run tauri -- ios init --ci --skip-targets-install
+          npm run tauri -- icon src-tauri/icons/icon.png
+          git checkout -- src-tauri/icons
+
+      - name: Build the application with the tour of the demonstration
+        run: |
+          npm run tauri -- ios build --debug --target aarch64-sim --no-sign --ci --config '{"build":{"beforeBuildCommand":"node scripts/ios-tour.mjs"}}'
+          test -d "$APP"
+          git diff --exit-code -- Cargo.lock
+
+      - name: Start the application in the simulator
+        timeout-minutes: 20
+        run: |
+          udid=$(xcrun simctl list -j devices available | jq -r --arg runtime "$SIMULATOR_RUNTIME" --arg device "$SIMULATOR_DEVICE" 'first(.devices[$runtime][]? | select(.name == $device) | .udid) // empty')
+          if [ -z "$udid" ]; then
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time 9:41
+          xcrun simctl install "$udid" "$APP"
+          launched=$(xcrun simctl launch "$udid" net.e-xode.drover)
+          echo "$launched"
+          echo "APP_PID=${launched##*: }" >> "$GITHUB_ENV"
+
+      - name: Capture the screen while the tour runs
+        timeout-minutes: 15
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios/shots"
+          last=
+          for number in $(seq -w 1 36); do
+            sleep 10
+            kill -0 "$APP_PID"
+            shot="$RUNNER_TEMP/ios/shots/$number.png"
+            xcrun simctl io "$UDID" screenshot --type=png "$shot"
+            if [ -n "$last" ] && cmp -s "$last" "$shot"; then
+              rm "$shot"
+            else
+              last=$shot
+            fi
+          done
+
+      - name: Collect the logs and the crash reports
+        if: always()
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios"
+          if [ -d "$HOME/Library/Logs/DiagnosticReports" ]; then
+            find "$HOME/Library/Logs/DiagnosticReports" -name 'Drover*' -exec cp {} "$RUNNER_TEMP/ios/" \;
+          fi
+          if [ -n "${UDID:-}" ]; then
+            xcrun simctl spawn "$UDID" log show --last 15m --predicate 'process == "Drover"' > "$RUNNER_TEMP/ios/drover.log" || echo "no log of the application"
+            xcrun simctl shutdown "$UDID" || echo "the simulator was not running"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: drover-ios-simulator-${{ env.VERSION }}
+          path: ${{ runner.temp }}/ios/
+          retention-days: 7
+          overwrite: true
