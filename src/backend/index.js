@@ -55,8 +55,8 @@ async function voiceAtOpening(usual) {
 
 async function demoBackend(usual) {
   const { createDemoBackend } = await import('./demo')
-  const { clipboardRead, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechDevice, speechSpeak, speechHush, windowFullscreen } = usual
-  const device = { clipboardRead, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechDevice, speechSpeak, speechHush, windowFullscreen }
+  const { clipboardRead, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechDevice, windowFullscreen } = usual
+  const device = { clipboardRead, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechDevice, windowFullscreen }
   return createDemoBackend(demo, device, await voiceAtOpening(usual))
 }
 

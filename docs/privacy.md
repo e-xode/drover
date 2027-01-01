@@ -421,9 +421,10 @@ système parle ; sur Android, ce service peut envoyer le texte à son éditeur, 
 règles. Avec « En ligne », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec
 votre clé, et le son revient. Le micro est fermé pendant que la voix parle.
 
-Dans la démonstration, sur Android, le micro et la transcription fonctionnent comme vous les avez
-réglés, mais le texte reste dans Drover et n'atteint aucune machine. Un ordinateur n'y a pas de
-micro. « Coller » y lit le presse-papiers de la même façon, pour la démonstration seulement.
+Dans la démonstration, le micro ne s'ouvre que sur Android, quand votre réglage et celui choisi
+dans la démonstration sont tous deux « Ce téléphone » ; sinon la dictée y est simulée et aucun son
+n'est enregistré. Le texte reste dans Drover et n'atteint aucune machine. « Coller » y lit le
+presse-papiers de la même façon, pour la démonstration seulement.
 
 Les programmes que vous lancez sur vos machines, un agent de code par exemple, suivent les règles
 de leurs propres éditeurs.

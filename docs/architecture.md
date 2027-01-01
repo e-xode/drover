@@ -935,8 +935,9 @@ drawn as the boxes of Claude Code and OpenCode, so that the send arrow appears a
 session. Two things happen by themselves, once: an agent finishes after 20 s, another asks for a
 permission after 60 s. A laptop stops answering after its first listing until « Retry ».
 
-What still reaches the device: « Paste » reads the clipboard, the spoken replies of « This device »
-are said by its voice, full screen is the window's, left before quitting, and the microphone below.
+What still reaches the device: « Paste » reads the clipboard, the core says whether the device has
+a voice, full screen is the window's, left before quitting, and the microphone below. Spoken replies
+are simulated, without sound.
 `src/backend/index.js` asks the core `voiceGet` once, at opening, for the platform and the saved
 transcriber; the settings changed in the demonstration stay in it. The three dictation calls
 (`dictate`, `dictationStop`, `dictationCancel`) and the three of free listening (`listenFreely`,

@@ -16,8 +16,6 @@ const DEVICE = {
   listenFreelyStop: ['listening_stop'],
   listenFreelyHush: ['listening_hush'],
   speechDevice: ['speech_device'],
-  speechSpeak: ['speech_speak'],
-  speechHush: ['speech_hush'],
   windowFullscreen: ['window_fullscreen']
 }
 

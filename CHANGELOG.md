@@ -12,7 +12,8 @@ All notable changes to Drover are documented here. The format follows
 
 - **Claude's replies read aloud** in free listening, off by default: Settings, Voice, « Who
   speaks », your device's voice or an online service, on phone and computer. It needs the click
-  « Install » for Claude Code in the window of the machine, which updates the engine there; then
+  « Install » for Claude Code in the window of the machine, which updates the engine there; writing Drover's own plugin in
+  `~/.claude/skills/drover/`; then
   close every tab of that machine and open new ones, or restart it. The microphone is closed while the voice speaks. Code blocks
   and tables are not read. Tried on a phone; not on Windows or with an online service. OpenCode: not
   supported.
