@@ -142,3 +142,87 @@ describe('the sound of the server', () => {
     expect(context.events).toEqual(['resume', 'resume', 'start'])
   })
 })
+
+describe('a sound that comes in pieces', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  function reading(pieces, decode = async (bytes) => ({ duration: 1, name: bytes.name })) {
+    const context = fakeContext()
+    context.decodeAudioData = (bytes) => {
+      context.events.push(`decode ${bytes.name}`)
+      return decode(bytes)
+    }
+    const player = createPlayer(() => context)
+    const more = vi.fn(async () => pieces.shift() ?? null)
+    const outcome = { done: false, failure: null }
+    player.play({ name: 'one' }, more).then(
+      () => (outcome.done = true),
+      (err) => (outcome.failure = err)
+    )
+    const end = async () => {
+      context.sources.at(-1).onended()
+      await flush()
+    }
+    return { context, player, more, outcome, end }
+  }
+
+  const played = (context) => context.sources.map((source) => source.buffer.name)
+
+  it('plays them in turn, decodes the next during the current one, and rests once at the end', async () => {
+    const { context, more, outcome, end } = reading([{ name: 'two' }, { name: 'three' }])
+    await flush()
+    expect(more).toHaveBeenCalledTimes(1)
+    expect(context.events).toEqual(['resume', 'decode one', 'start', 'decode two'])
+    await end()
+    expect(more).toHaveBeenCalledTimes(2)
+    await end()
+    expect(outcome.done).toBe(false)
+    await end()
+    expect(outcome.done).toBe(true)
+    expect(played(context)).toEqual(['one', 'two', 'three'])
+    expect(context.events.filter((event) => event === 'suspend')).toEqual(['suspend'])
+    expect(context.events.at(-1)).toBe('suspend')
+  })
+
+  it('waits for a piece that is not there yet without resting, and can be cut meanwhile', async () => {
+    const context = fakeContext()
+    const player = createPlayer(() => context)
+    let done = false
+    player.play(new ArrayBuffer(1), () => new Promise(() => {})).then(() => (done = true))
+    await flush()
+    context.sources[0].onended()
+    await flush()
+    expect([done, context.events.includes('suspend')]).toEqual([false, false])
+    player.stop()
+    await flush()
+    expect([done, context.events.at(-1)]).toEqual([true, 'suspend'])
+  })
+
+  it('asks and plays nothing more once stopped', async () => {
+    const { context, player, more, outcome } = reading([{ name: 'two' }, { name: 'three' }])
+    await flush()
+    player.stop()
+    await flush()
+    expect(outcome.done).toBe(true)
+    expect(more).toHaveBeenCalledTimes(1)
+    expect(played(context)).toEqual(['one'])
+  })
+
+  it('lets the current sound finish before it fails for a piece that cannot be had', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const failing = { duration: 1 }
+    const { context, outcome, end } = reading([{ name: 'two' }], async (bytes) => {
+      if (bytes.name === 'two') {
+        throw new Error('not a sound')
+      }
+      return failing
+    })
+    await flush()
+    expect([outcome.done, outcome.failure]).toEqual([false, null])
+    await end()
+    expect(outcome.failure?.message).toBe('not a sound')
+    expect(context.events.at(-1)).toBe('suspend')
+    vi.restoreAllMocks()
+  })
+})

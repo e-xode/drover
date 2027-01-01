@@ -50,7 +50,8 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
   })
   const onScreen = computed(() => Boolean(armed.value) && shown() === idOf(armed.value))
   const chosen = computed(() => Boolean(armed.value) && selected() === idOf(armed.value))
-  const held = computed(() => free.talking.value || free.transcribing.value || free.sending.value)
+  const withheld = () => free.transcribing.value || free.sending.value
+  const held = computed(() => free.talking.value || withheld())
 
   async function send(name, action) {
     try {
@@ -180,14 +181,16 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
 
   async function attempt() {
     const item = pending[0]
-    if (!item || preparing || playing || settling || held.value || !onScreen.value) {
+    if (!item || preparing || playing || withheld() || !onScreen.value) {
       return
     }
-    if (item.utterance) {
+    if (!item.utterance) {
+      await prepare(item)
+    } else if (settling || free.talking.value) {
+      return
+    } else {
       pending = pending.slice(1)
       await play(item.utterance, item.spokenBy, item.text)
-    } else {
-      await prepare(item)
     }
     await attempt()
   }
