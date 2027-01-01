@@ -1,6 +1,9 @@
 import { demo } from '../shared/demo'
+import { within } from '../shared/within'
 import { transcripts } from '../shared/transcripts'
 import { createTauriBackend } from './tauri'
+
+const VOICE_BOUND_MS = 2000
 
 export const isNative = Boolean(globalThis.__TAURI_INTERNALS__)
 
@@ -41,11 +44,12 @@ async function usualBackend() {
 }
 
 async function voiceAtOpening(usual) {
+  const unread = { transcriber: 'off', choices: ['off', 'server'] }
   try {
-    return await usual.voiceGet()
+    return await within(usual.voiceGet(), VOICE_BOUND_MS, unread)
   } catch (err) {
     console.error(err)
-    return { transcriber: 'off', choices: ['off', 'server'] }
+    return unread
   }
 }
 

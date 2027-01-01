@@ -257,6 +257,15 @@ describe('the demonstration stays on the device', () => {
     logged.mockRestore()
   })
 
+  it('opens without waiting for ever for a voice setting that is never answered', async () => {
+    vi.useFakeTimers()
+    const opening = opened(true, { invoked: { voice_get: new Promise(() => {}) } })
+    await vi.advanceTimersByTimeAsync(2000)
+    const { backend, reached } = await opening
+    await useTheMicrophone(backend)
+    expect(commandsOf(reached)).toEqual(['voice_get'])
+  })
+
   it('would be seen calling the core without the demonstration', async () => {
     const { backend, reached } = await opened(false)
     await backend.keyStatus()
