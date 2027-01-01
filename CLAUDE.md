@@ -148,7 +148,7 @@ is a file of Drover's own under `~/.claude/skills/drover/`; its settings are not
 **Voice goes to the device's speech service or to the user's server, nowhere else**
 (`crates/drover-voice`, `src-tauri/android`)
 
-- With « My server », Drover sends the sound over HTTPS to the address the user saved, and nowhere
+- With « Online », Drover sends the sound over HTTPS to the address the user saved, and nowhere
   else; no redirection is followed and the key goes to that address only. With « This phone »
   (Android, the default there), the phone's own speech service listens and Drover gets its text.
   Drover itself opens the microphone only to send the sound to the user's server: for one dictation

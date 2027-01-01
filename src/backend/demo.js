@@ -240,7 +240,7 @@ function createTerminals({ machines, sessions }) {
       ...rows.map((row) => `${BOX_PREFIX}${row}`),
       BOX_EDGE,
       dimmed(`${BOX_PREFIX}${say('model')}`.slice(0, scene.view.cols - 1)),
-      `  ╹${'▀'.repeat(Math.max(3, scene.view.cols - BOX_MARGIN))}`
+      dimmed(`  ╹${'▀'.repeat(Math.max(3, scene.view.cols - BOX_MARGIN))}`)
     ]
     return { text: drawn.join('\r\n') + cursorTo(3, BOX_PREFIX.length + [...rows.at(-1)].length), up: rows.length }
   }

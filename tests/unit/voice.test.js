@@ -219,7 +219,7 @@ describe('the two settings of a dictation', () => {
   it('warn of the size of ten minutes sent to a server', async () => {
     const html = await rows(SERVER, { longest: 600, silence: 10 })
     expect(pressed(html)).toEqual(expect.arrayContaining(['10 s', '10 min']))
-    expect(html).toContain('Environ 19 Mo à envoyer : votre serveur doit les accepter.')
+    expect(html).toContain('Environ 19 Mo à envoyer : le service en ligne doit les accepter.')
   })
 
   it('warn that the speech service of a phone may stop sooner, and say no size there', async () => {

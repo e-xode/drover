@@ -240,7 +240,7 @@ describe('the demonstration stays on the device', () => {
   })
 
   it.each([
-    ['a phone saved on « My server »', ANDROID, { transcriber: 'server', choices: ['off', 'device', 'server'] }],
+    ['a phone saved on « Online »', ANDROID, { transcriber: 'server', choices: ['off', 'device', 'server'] }],
     ['a phone saved with voice to text off', ANDROID, { transcriber: 'off', choices: ['off', 'device', 'server'] }],
     ['a computer with a server set up', DESKTOP, { transcriber: 'server', choices: ['off', 'server'] }],
     ['a computer with voice to text off', DESKTOP, { transcriber: 'off', choices: ['off', 'server'] }],

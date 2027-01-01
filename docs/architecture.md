@@ -377,8 +377,7 @@ A tab names the program in front by its command word, from one closed list that 
 (`names::AGENT_WORDS`) and the core (`names::AGENT_COMMANDS`) hold and a test compares: `claude`,
 `opencode`, `opencode2`, `codex`, `copilot`, `pi`, `omp`, `qwen`, `hermes`, `kimi`, `grok`,
 `mastracode`, `kilo`, `kilocode`, `qodercli`, `qoder`, `droid`, `devin`, `cursor-agent`, `agy`.
-A new tab is still started for Claude Code, OpenCode or a shell only; the others are typed in a
-shell tab. An agent that writes OSC 7501 itself is read as above, whichever it is.
+The interface opens shell tabs only: an agent is typed there. An agent that writes OSC 7501 itself is read as above, whichever it is.
 
 For an agent that reports nothing, the engine can be told by the agent's own hooks:
 
@@ -716,7 +715,7 @@ what is in view from an `IntersectionObserver`; no scroll listener nor timer run
 `src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
 then the backend's `dictate`, which says when it records. With the start sound on (the choices are
 kept in `drover.sounds`, `src/shared/sounds.js`; the tones are in `src/shared/cues.js`), it is
-played at that moment. With « My server », the microphone is first hushed for as long as the beep
+played at that moment. With « Online », the microphone is first hushed for as long as the beep
 lasts and 250 ms more (`listening_hush`), so that the beep is not taken for speech; on
 « This phone » the phone's speech service listens and nothing of Drover's is sent. The square, a change of tab or
 session, the pane going away and anything that covers it (the list of sessions on a narrow screen,
@@ -735,7 +734,7 @@ fast.
 A dictation has two limits of the user's (`drover.dictationLimits`,
 `src/shared/dictationLimits.js`): the silence that ends it, 3, 6 (usual) or 10 seconds, and its
 longest time, 2, 5 (usual) or 10 minutes. `dictation_start` receives both in seconds and the core
-bounds them (`Limits`, `crates/drover-voice/src/speech.rs`) before either route. With « My server »,
+bounds them (`Limits`, `crates/drover-voice/src/speech.rs`) before either route. With « Online »,
 Drover waits at least 6 seconds for a first word, and a server that refuses a long recording (HTTP
 413) gives `voice_too_long`; the call may last 1830 seconds, the patience for ten minutes of sound.
 Free listening keeps its own two seconds and five minutes.
@@ -771,7 +770,7 @@ error detail is logged.
 Free listening (`src/shared/useFreeListening.js`) keeps one tab of Claude Code or OpenCode listening
 until the user taps the mic. A hold of two seconds on the mic, or on the dictation shortcut, starts
 it, after a confirmation the first time for a destination, this phone or a server's host (`drover.listening`); one instance across the
-panes owns the mode. With « My server » the core keeps the microphone open (`listening.rs`):
+panes owns the mode. With « Online » the core keeps the microphone open (`listening.rs`):
 `listening_start` opens a session, a sentence is cut after two seconds of silence, each one is
 transcribed in turn, at most five wait, and the channel tells `transcribing`, `sentence`, `failed`
 and `ended`. With « This phone », `FreeListening.kt` chains one `Recording` after the other with two
@@ -884,7 +883,7 @@ the agent. A tap on the speaker stops the voice. A sentence the user is saying, 
 written or sent, comes first: the reply waits, and is dropped if the sentence is sent
 (`hearing` on the listening channel says when speech starts and ends).
 
-With « My server », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
+With « Online », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
 `<address>/audio/speech` over HTTPS with the user's key, follows no redirection, keeps at most 8 MiB
 and gives up after 60 s; the bytes (mp3, wav on Linux) come to the interface and are played with
 Web Audio, so the content security policy is unchanged. Its settings are in `speech.json` and its key
