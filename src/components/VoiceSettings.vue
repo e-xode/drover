@@ -28,17 +28,20 @@ const testState = computed(() => (fleet.voice.refused && test.value !== 'voice_p
 const testText = computed(() => TEST_TEXTS[testState.value] || `settings.voice.test.${testState.value}`)
 const testFailed = computed(() => !(testState.value in TEST_TEXTS))
 const testable = computed(() => Boolean(fleet.voice.address) && fleet.voice.hasKey && !BLOCKED.includes(testState.value))
-const hints = computed(() => {
-  if (!dictates.value) {
-    return [phone.value ? 'settings.voice.hint.offPhone' : 'settings.voice.hint.offDesktop']
-  }
+const serviceHint = computed(() => {
   const sent = server.value ? 'settings.voice.hint.server' : 'settings.voice.hint.device'
   const confirmed = fleet.voice.keyword ? ['settings.voice.hint.handsFree'] : []
-  return [[sent, ...confirmed], ...(phone.value ? ['settings.voice.hint.keyboard'] : [])]
+  return [sent, ...confirmed]
+})
+const closingHint = computed(() => {
+  if (!dictates.value) {
+    return phone.value ? 'settings.voice.hint.offPhone' : 'settings.voice.hint.offDesktop'
+  }
+  return phone.value ? 'settings.voice.hint.keyboard' : ''
 })
 
 function say(keys) {
-  return [keys].flat().map((name) => t(name)).join(' ')
+  return keys.map((name) => t(name)).join(' ')
 }
 
 function report(err) {
@@ -132,11 +135,13 @@ onMounted(() => run(() => actions.readVoice()))
           {{ t(`settings.voice.choices.${name}`) }}
         </button>
       </span>
+      <p v-if="dictates && !server" class="voice__hint voice__hint--under">{{ say(serviceHint) }}</p>
     </div>
     <template v-if="server && !demo">
       <div class="voice__row">
         <label class="voice__label" for="voice-address">{{ t('settings.voice.address') }}</label>
         <input id="voice-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveAddress" />
+        <p class="voice__hint voice__hint--under voice__hint--field">{{ say(serviceHint) }}</p>
       </div>
       <div class="voice__row">
         <label class="voice__label" for="voice-key">{{ t('settings.voice.key') }}</label>
@@ -169,9 +174,7 @@ onMounted(() => run(() => actions.readVoice()))
       </div>
     </template>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-    <template v-if="!demo">
-      <p v-for="(hint, index) in hints" :key="index" class="voice__hint">{{ say(hint) }}</p>
-    </template>
+    <p v-if="closingHint && !demo" class="voice__hint">{{ t(closingHint) }}</p>
   </div>
 </template>
 
