@@ -148,7 +148,8 @@ export function piecesOf(text) {
   const pieces = []
   for (const sentence of [...cutWhenLong(first), ...others]) {
     const piece = pieces.at(-1)
-    if (piece && nearerTarget(piece, sentence, pieces.length)) {
+    const unsayable = !SAYABLE.test(sentence) || !SAYABLE.test(piece)
+    if (piece && (unsayable || nearerTarget(piece, sentence, pieces.length))) {
       pieces[pieces.length - 1] = `${piece} ${sentence}`
     } else {
       pieces.push(sentence)

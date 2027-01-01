@@ -129,6 +129,16 @@ describe('the pieces a reply is sent in', () => {
     expect(early[0].length).toBeGreaterThan(40)
   })
 
+  it('never sends a piece that holds no letter and no digit', () => {
+    const question = 'Before the checks that follow, I ask you : « Voulez-vous continuer ? »'
+    expect(whole(question)).toEqual([question])
+    for (const mark of ['!', '...']) {
+      const text = `${sentence(90)} ${mark} ${sentence(90)}`
+      expect(whole(text)).toEqual([`${sentence(90)} ${mark}`, sentence(90)])
+    }
+    expect(whole(`... ${sentence(90)}`)).toEqual([`... ${sentence(90)}`])
+  })
+
   it('keeps a word that cannot be cut', () => {
     expect(whole(`${'x'.repeat(300)}.`)).toHaveLength(1)
   })

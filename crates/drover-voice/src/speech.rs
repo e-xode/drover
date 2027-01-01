@@ -137,6 +137,7 @@ pub struct Ears {
     voiced_in_a_row: usize,
     voiced_in_all: usize,
     silent: usize,
+    since_voice: usize,
     speaking: bool,
     hushed: usize,
     muted: usize,
@@ -161,6 +162,7 @@ impl Ears {
             voiced_in_a_row: 0,
             voiced_in_all: 0,
             silent: 0,
+            since_voice: 0,
             speaking: false,
             hushed: 0,
             muted: 0,
@@ -204,8 +206,10 @@ impl Ears {
         self.muted -= muted;
         self.silent += FRAME - muted;
         self.voiced_in_a_row = if voice { self.voiced_in_a_row + 1 } else { 0 };
+        self.since_voice += FRAME;
         if voice {
             self.voiced_in_all += FRAME;
+            self.since_voice = 0;
         }
         if self.voiced_in_a_row >= ONSET_FRAMES {
             self.speaking = true;
@@ -242,7 +246,7 @@ impl Ears {
             Vec::new()
         };
         let mut sentence = std::mem::replace(&mut self.held, later);
-        let tail = self.silent.saturating_sub(KEPT_AFTER);
+        let tail = self.since_voice.saturating_sub(KEPT_AFTER);
         sentence.truncate(sentence.len().saturating_sub(tail));
         let said = self.speaking && (!free || self.voiced_in_all >= LEAST_VOICED);
         self.analysed = 0;
@@ -250,6 +254,7 @@ impl Ears {
         self.voiced_in_a_row = 0;
         self.voiced_in_all = 0;
         self.silent = 0;
+        self.since_voice = 0;
         self.speaking = false;
         if said {
             Turn::Done(sentence)
@@ -480,6 +485,23 @@ pub(crate) mod tests {
             assert!(matches!(ears.feed(&sound(20, 5_000)), Turn::Going));
             assert!(matches!(ears.feed(&sound(silent, 0)), Turn::Going));
             assert_eq!(spoken(ears.stop()).len(), 20 * FRAME + kept);
+        }
+    }
+
+    #[test]
+    fn a_soft_ending_is_sent_whole_and_does_not_delay_the_end() {
+        for (listening, millis) in [(BUTTON, 6_000), (FREE, 1_500)] {
+            let mut ears = loud(listening);
+            assert!(matches!(ears.feed(&sound(20, 5_000)), Turn::Going));
+            assert!(matches!(ears.feed(&sound(1, 0)), Turn::Going));
+            for _ in 0..10 {
+                assert!(matches!(ears.feed(&sound(2, 7_000)), Turn::Going));
+                assert!(matches!(ears.feed(&sound(1, 0)), Turn::Going));
+            }
+            let (silence, over) = until_over(&mut ears, 0);
+            let wanted = SECOND / 1_000 * millis - 31 * FRAME;
+            assert!((wanted..wanted + FRAME).contains(&silence), "{millis}");
+            assert_eq!(spoken(over).len(), 50 * FRAME + KEPT_AFTER, "{millis}");
         }
     }
 

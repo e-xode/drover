@@ -22,7 +22,8 @@ All notable changes to Drover are documented here. The format follows
 
 - With « Online », a reply is read from its first sentence while the rest is prepared, and is
   prepared while a noise delays it. The connection stays open between calls during free listening,
-  and closes after one minute unused; of the silence that ends a sentence, only 0.3 s is still sent.
+  and closes after one minute unused. In free listening and in dictation with the button, only 0.3 s
+  of the silence after your last words is still sent.
 
   Nothing of this was tried on a real computer, a real phone or a real speech server.
 
