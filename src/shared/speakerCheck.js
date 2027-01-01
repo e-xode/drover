@@ -1,4 +1,12 @@
-const DENIED = 'dictation_denied'
+const MICROPHONE_FAILURES = {
+  dictation_denied: 'errors.microphone_denied',
+  microphone_unavailable: 'errors.microphone_unavailable',
+  dictation_unavailable: 'errors.dictation_unavailable'
+}
+
+export function checkFailureKey(error) {
+  return MICROPHONE_FAILURES[error?.code] ?? ''
+}
 
 export function checkSpeakers({ listen, halt, sample, unchanged }) {
   let heard = false
@@ -36,10 +44,7 @@ export function checkSpeakers({ listen, halt, sample, unchanged }) {
     if (cancelled || !failure) {
       return ''
     }
-    if (failure.code === DENIED) {
-      throw failure
-    }
-    return 'failed'
+    throw failure
   }
 
   async function outcome() {

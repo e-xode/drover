@@ -153,8 +153,8 @@ entry is a file of Drover's own under `~/.claude/skills/drover/`; its settings a
 - With « Online », Drover sends the sound over HTTPS to the address the user saved, and nowhere
   else; no redirection is followed and the key goes to that address only. With « This phone »
   (Android, the default there), the phone's own speech service listens and Drover gets its text.
-  Drover itself opens the microphone only for that detection during a reading, or to send the sound
-  to the user's server: for one dictation
+  Drover itself opens the microphone only to notice a voice, on the device, while a reply is read
+  aloud or the speakers are checked, or to send the sound to the user's server: for one dictation
   or, in free listening, for as long as the user leaves it on, where every sentence heard is sent.
   The sound is never logged or written to disk. Words are never logged; the final texts of the last
   24 hours are kept on the device that dictated, in the interface's local storage
@@ -172,7 +172,8 @@ entry is a file of Drover's own under `~/.claude/skills/drover/`; its settings a
   the device only, and at most the last 1.5 seconds are held in memory. Nothing is sent before a
   voice is confirmed; with « Online » the held 1.5 seconds are then sent with what follows, as a
   sentence of free listening, and with the phone's speech service they are dropped. On speakers
-  this needs the system's echo cancellation and a check passed on that device. Neither the reply nor its sound is logged or written to disk.
+  this needs the system's echo cancellation and a check passed on that device. The check of the speakers
+  listens too, on the device, and sends nothing of what it hears. Neither the reply nor its sound is logged or written to disk.
 - With voice to text off, there is no microphone anywhere.
 
 **Core without Tauri** — `crates/drover-core` and `crates/drover-voice` must build and be tested

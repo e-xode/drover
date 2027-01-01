@@ -7,7 +7,7 @@ import { aloud } from '../shared/aloud'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey, normalizeError } from '../shared/errors'
 import { checkKey } from '../shared/interrupting'
-import { checkSpeakers } from '../shared/speakerCheck'
+import { checkFailureKey, checkSpeakers } from '../shared/speakerCheck'
 import { spokenFailureKey, voiceOut } from '../shared/voiceOut'
 import { actions, fleet } from '../stores/fleet'
 
@@ -138,6 +138,16 @@ function failed(err) {
   }
 }
 
+function checkFailed(err) {
+  const key = checkFailureKey(err)
+  if (key) {
+    test.value = ''
+    error.value = t(key)
+  } else {
+    failed(err)
+  }
+}
+
 const spokenLocale = () => resolveLocale(spokenLanguage(fleet.dictationLanguage, fleet.settings.language))
 
 function sampleOf(key) {
@@ -196,7 +206,7 @@ async function check() {
   } catch (err) {
     console.error(err)
     if (mine === asked) {
-      failed(err)
+      checkFailed(err)
     }
   }
   if (mine === asked) {

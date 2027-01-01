@@ -169,15 +169,19 @@ tab on screen, the engine on that machine gives its last reply to Drover, which 
 its code blocks and tables, up to 700 characters. While that tab still shows Claude at work, for
 instance with a background task running, Drover also asks the engine at each refresh and reads the
 reply of a turn that has ended. While a tab is working, a reply from a Claude Code started inside it
-may be read before the tab's own, and with « Online » its text goes to your speech server. The engine and Drover keep that text in memory only. With
-« This phone » or « This computer », the voice of your system speaks; on Android that service may
-send the text to its publisher, under its own rules. With « Online », the text is sent over HTTPS
-to the address you typed, with your key, and the sound comes back. The microphone is closed while
-the voice speaks, unless you turned on « Stop when I speak »: Drover then listens during the
-reading, on the device only, to notice that someone speaks. It keeps at most the last 1.5 seconds
-in memory and sends nothing until it hears a voice; the voice then stops and what is said is handled
-as in free listening. With « Online », those held 1.5 seconds, which may end with a little of the
-reply being read, are then sent with the sentence.
+may be read before the tab's own, and with « Online » its text goes to your speech server. The
+engine and Drover keep that text in memory only. With « This phone » or « This computer », the voice
+of your system speaks; on Android that service may send the text to its publisher, under its own
+rules. With « Online », the text is sent over HTTPS to the address you typed, with your key, and the
+sound comes back. The microphone is closed while the voice speaks, unless you turned on « Stop when
+I speak »: Drover then listens during the reading, on the device only, to notice that someone
+speaks. It keeps at most the last 1.5 seconds in memory and sends nothing until it hears a voice;
+the voice then stops and what is said is handled as in free listening. With « Online », those held
+1.5 seconds are then sent with the sentence; they may hold some of the reply being read, or nothing
+but the reply when what was heard was its echo. A first sentence that sounds like the reply stays on
+the tab, unsent, and is not kept among the texts of the last 24 hours. « Check the speakers » also
+opens the microphone, while a fixed sentence is read, to hear whether Drover picks up its own voice:
+this happens on the device, and nothing the microphone hears is sent or kept.
 
 In the demonstration, the microphone opens only on Android, when your setting and the one chosen in
 the demonstration are both « This phone »; otherwise dictation there is simulated and no sound is
@@ -428,20 +432,24 @@ l'arrête pas : le micro continue d'écouter.
 
 Les réponses parlées sont désactivées tant que vous n'avez pas choisi de voix. Pendant l'écoute
 libre, quand Claude termine dans l'onglet affiché, le moteur de cette machine donne sa dernière
-réponse à Drover, qui la lit sans les blocs de code ni les tableaux, jusqu'à 700 caractères. Tant que
-cet onglet montre encore Claude au travail, par exemple avec une tâche en arrière-plan, Drover
-interroge aussi le moteur à chaque actualisation et lit la réponse d'un tour terminé. Tant qu'un onglet
-travaille, la réponse d'un Claude Code lancé à l'intérieur peut être lue avant celle de l'onglet, et
-avec « En ligne » son texte part vers votre serveur vocal. Le moteur et
-Drover ne gardent ce texte qu'en mémoire. Avec « Ce téléphone » ou « Cet ordinateur », la voix du
-système parle ; sur Android, ce service peut envoyer le texte à son éditeur, selon ses propres
-règles. Avec « En ligne », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec
-votre clé, et le son revient. Le micro est fermé pendant que la voix parle, sauf si vous avez activé
-« S'arrêter quand je parle » : Drover écoute alors pendant la lecture, sur l'appareil seulement,
-pour remarquer que quelqu'un parle. Il garde au plus la dernière seconde et demie en mémoire et
-n'envoie rien tant qu'il n'entend pas de voix ; la voix s'arrête alors et ce qui est dit est traité
-comme en écoute libre. Avec « En ligne », cette dernière seconde et demie, qui peut contenir un peu
-de la réponse lue, part alors avec la phrase.
+réponse à Drover, qui la lit sans les blocs de code ni les tableaux, jusqu'à 700 caractères. Tant
+que cet onglet montre encore Claude au travail, par exemple avec une tâche en arrière-plan, Drover
+interroge aussi le moteur à chaque actualisation et lit la réponse d'un tour terminé. Tant qu'un
+onglet travaille, la réponse d'un Claude Code lancé à l'intérieur peut être lue avant celle de
+l'onglet, et avec « En ligne » son texte part vers votre serveur vocal. Le moteur et Drover ne
+gardent ce texte qu'en mémoire. Avec « Ce téléphone » ou « Cet ordinateur », la voix du système
+parle ; sur Android, ce service peut envoyer le texte à son éditeur, selon ses propres règles. Avec
+« En ligne », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec votre clé, et le
+son revient. Le micro est fermé pendant que la voix parle, sauf si vous avez activé « S'arrêter
+quand je parle » : Drover écoute alors pendant la lecture, sur l'appareil seulement, pour remarquer
+que quelqu'un parle. Il garde au plus la dernière seconde et demie en mémoire et n'envoie rien tant
+qu'il n'entend pas de voix ; la voix s'arrête alors et ce qui est dit est traité comme en écoute
+libre. Avec « En ligne », cette dernière seconde et demie part alors avec la phrase ; elle peut
+contenir un peu de la réponse lue, ou n'être que la réponse quand ce qui a été entendu était son
+écho. Une première phrase qui ressemble à la réponse reste sur l'onglet, sans être envoyée, et n'est
+pas gardée parmi les textes des dernières 24 heures. « Vérifier les haut-parleurs » ouvre aussi le
+micro, pendant la lecture d'une phrase fixe, pour savoir si Drover capte sa propre voix : cela se
+passe sur l'appareil, et rien de ce que le micro entend n'est envoyé ni gardé.
 
 Dans la démonstration, le micro ne s'ouvre que sur Android, quand votre réglage et celui choisi
 dans la démonstration sont tous deux « Ce téléphone » ; sinon la dictée y est simulée et aucun son

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { checkSpeakers } from '../../src/shared/speakerCheck'
+import { checkFailureKey, checkSpeakers } from '../../src/shared/speakerCheck'
 
 const refusal = (code) => Object.assign(new Error(code), { code })
 const settled = () => new Promise((resolve) => setTimeout(resolve))
@@ -65,16 +65,20 @@ describe('the check of the speakers', () => {
     expect(named(world.log)).toContain('voice stopped')
   })
 
-  it('fails without reading anything when the microphone could not listen', async () => {
-    const world = setup({ refused: 'microphone_unavailable' })
-    expect(await world.check.run()).toBe('failed')
+  it.each([
+    ['microphone_unavailable', 'errors.microphone_unavailable'],
+    ['dictation_denied', 'errors.microphone_denied'],
+    ['dictation_unavailable', 'errors.dictation_unavailable']
+  ])('records nothing and says why when the watch is refused with %s', async (code, key) => {
+    const world = setup({ refused: code })
+    const refused = await world.check.run().catch((err) => err)
+    expect(refused).toMatchObject({ code })
+    expect(checkFailureKey(refused)).toBe(key)
     expect(named(world.log)).not.toContain('play')
   })
 
-  it('records nothing and says why when the microphone is not allowed', async () => {
-    const world = setup({ refused: 'dictation_denied' })
-    await expect(world.check.run()).rejects.toMatchObject({ code: 'dictation_denied' })
-    expect(named(world.log)).not.toContain('play')
+  it('leaves a failure of the voice to be told as one', () => {
+    expect(checkFailureKey(refusal('voice_failed'))).toBe('')
   })
 
   it('records nothing when the output changed and the watch ended by itself', async () => {

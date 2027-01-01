@@ -1,4 +1,5 @@
 import { demo } from '../shared/demo'
+import { ECHO } from '../shared/echo'
 import { within } from '../shared/within'
 import { transcripts } from '../shared/transcripts'
 import { createTauriBackend } from './tauri'
@@ -27,8 +28,9 @@ export function keepingTranscripts(chosen, remember) {
     },
     listenFreely(language, events = {}, options) {
       const sentence = (text) => {
-        remember(text)
-        events.sentence?.(text)
+        if (events.sentence?.(text) !== ECHO) {
+          remember(text)
+        }
       }
       return chosen.listenFreely(language, { ...events, sentence }, options)
     }

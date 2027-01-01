@@ -15,18 +15,19 @@ All notable changes to Drover are documented here. The format follows
   the device. With « Online », what you say goes on as a sentence, with the last 1.5 seconds held;
   with the phone's speech service, the first words are lost. On Windows and Android, and on Linux
   with a headset only: with speakers there, the settings say to use a headset or the button.
-- On speakers, « Check the speakers » reads a sentence first: your voice stops the reading only
-  after that check passed for that voice and that output.
-- If the first sentence after an interruption sounds like the reply being read, it is not sent, and
-  readings are no longer watched until free listening restarts.
+- On speakers, « Check the speakers » reads a sentence first, with the microphone listening on the
+  device: your voice stops the reading only after that check passed for that voice and that output.
+- If the first sentence after an interruption sounds like the reply being read, even two words of
+  it, it is not sent nor kept among your transcripts, and readings are no longer watched until free
+  listening restarts.
 - The settings say what happened to the voice detection during the last reading.
 
   Nothing of this was tried on a real Windows computer, on a real Linux computer or on a real phone.
 
 ### Changed
 
-- With spoken replies on, opening the window of a machine reads the agent hooks of that machine, to
-  offer its engine update.
+- Not said in 0.32.2, which already does it: with spoken replies on, opening the window of a
+  machine reads the agent hooks of that machine, to offer its engine update.
 
 ## [0.32.2] - 2027-01-01
 

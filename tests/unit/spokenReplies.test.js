@@ -1161,6 +1161,22 @@ describe('stopping the reading by voice', () => {
     expect(watches(world)).toHaveLength(2)
   })
 
+  it('takes two words of the reply for an echo, and says so to who keeps the transcripts', async () => {
+    const world = await reading({ replies: ['I fixed the export and all the tests pass now.'] })
+    await interrupt(world)
+    expect(watches(world)[0].said.sentence('tests pass')).toBe('echo')
+    await pass(10_000)
+    expect(world.of('enter')).toEqual([])
+    expect(world.reports).toContain('listening.unsentEcho')
+    expect(world.readings.at(-1)).toEqual({ why: 'echo' })
+  })
+
+  it('marks no other sentence as an echo', async () => {
+    const world = await reading()
+    await interrupt(world)
+    expect(watches(world)[0].said.sentence('oui')).not.toBe('echo')
+  })
+
   it('looks for an echo in the first sentence only', async () => {
     const reply = 'I fixed the export and all the tests pass now.'
     const world = await reading({ replies: [reply] })

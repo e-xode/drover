@@ -1,5 +1,9 @@
+export const ECHO = 'echo'
+
 const RUN = 5
-const FEWEST_WORDS = 4
+const FEWEST_WORDS = 2
+const SHORT_WORDS = 4
+const SHORT_KNOWN = 3
 const SHARED_PAIRS = 0.6
 
 function wordsOf(text) {
@@ -18,8 +22,18 @@ function sharedRuns(heard, spoken, length) {
 export function echoes(heard, spoken) {
   const said = wordsOf(heard)
   const read = wordsOf(spoken)
+  if (said.length < FEWEST_WORDS) {
+    return false
+  }
+  if (said.length < SHORT_WORDS) {
+    return sharedRuns(said, read, said.length) > 0
+  }
   if (sharedRuns(said, read, RUN)) {
     return true
   }
-  return said.length >= FEWEST_WORDS && sharedRuns(said, read, 2) >= (said.length - 1) * SHARED_PAIRS
+  const pairs = sharedRuns(said, read, 2)
+  if (said.length === SHORT_WORDS) {
+    return pairs > 0 && sharedRuns(said, read, 1) >= SHORT_KNOWN
+  }
+  return pairs >= (said.length - 1) * SHARED_PAIRS
 }

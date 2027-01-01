@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { echoes } from './echo'
+import { ECHO, echoes } from './echo'
 import { errorKey } from './errors'
 import { SEND_WAIT_MS } from './holdRead'
 import { draftOf } from './prompt'
@@ -286,9 +286,11 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
       sentence: whileCurrent((text) => {
         failures = 0
         heardPartly(false)
-        sentences.push({ tmuxName: target.value.tmuxName, text, echo: Boolean(echoOf) && echoes(text, echoOf) })
+        const echo = Boolean(echoOf) && echoes(text, echoOf)
+        sentences.push({ tmuxName: target.value.tmuxName, text, echo })
         echoOf = ''
         serve()
+        return echo ? ECHO : ''
       }),
       failed: whileCurrent((code) => {
         heardPartly(false)
