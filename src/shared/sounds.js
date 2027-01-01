@@ -1,6 +1,7 @@
 import { defaultStorage } from './storage'
 
 const KEY = 'drover.sounds'
+const START_DEAF_MS = 300
 
 export const SOUNDS = ['start', 'sent', 'cancelled', 'unsent', 'ended']
 export const DEFAULT_SOUNDS = Object.freeze({ on: true, off: Object.freeze([]) })
@@ -47,7 +48,7 @@ export async function withStartSound(cues, settings, dictate, awake) {
     return dictate()
   }
   cues.wake()
-  const outcome = await dictate(() => cues.play('start'))
+  const outcome = await dictate(() => cues.play('start'), START_DEAF_MS)
   if (!awake()) {
     await cues.rest()
   }

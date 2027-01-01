@@ -5,12 +5,12 @@ const ATTACK_S = 0.004
 const FLOOR = 0.001
 const RESUME_MS = 500
 const CUES = {
-  start: [[1047, 0.08, 0.25]],
+  start: [[740, 0.05, 0.25], [1109, 0.08, 0.25]],
   heard: [[660, 0.09], [990, 0.12]],
-  sent: [[880, 0.09], [1175, 0.09], [1568, 0.16]],
-  cancelled: [[660, 0.12], [440, 0.18]],
-  unsent: [[330, 0.2], [0, 0.1], [330, 0.2], [0, 0.1], [262, 0.35]],
-  ended: [[660, 0.15], [523, 0.15], [392, 0.25]]
+  sent: [[1047, 0.1, 0.25, 1568]],
+  cancelled: [[880, 0.06, 0.25], [659, 0.08, 0.25]],
+  unsent: [[988, 0.06, 0.25], [740, 0.06, 0.25], [587, 0.14, 0.25]],
+  ended: [[1047, 0.2, 0.25, 698]]
 }
 
 function shape(gain, at, seconds, peak) {
@@ -23,19 +23,26 @@ function shape(gain, at, seconds, peak) {
   gain.exponentialRampToValueAtTime(FLOOR, at + seconds)
 }
 
+function pitch(parameter, at, seconds, frequency, glide) {
+  if (!glide) {
+    parameter.value = frequency
+    return
+  }
+  parameter.setValueAtTime(frequency, at)
+  parameter.exponentialRampToValueAtTime(glide, at + seconds)
+}
+
 function schedule(context, tones) {
   let at = context.currentTime
-  for (const [frequency, seconds, peak] of tones) {
-    if (frequency) {
-      const oscillator = context.createOscillator()
-      const gain = context.createGain()
-      oscillator.frequency.value = frequency
-      shape(gain.gain, at, seconds, peak)
-      oscillator.connect(gain)
-      gain.connect(context.destination)
-      oscillator.start(at)
-      oscillator.stop(at + seconds)
-    }
+  for (const [frequency, seconds, peak, glide] of tones) {
+    const oscillator = context.createOscillator()
+    const gain = context.createGain()
+    pitch(oscillator.frequency, at, seconds, frequency, glide)
+    shape(gain.gain, at, seconds, peak)
+    oscillator.connect(gain)
+    gain.connect(context.destination)
+    oscillator.start(at)
+    oscillator.stop(at + seconds)
     at += seconds
   }
   return (at - context.currentTime) * 1000
