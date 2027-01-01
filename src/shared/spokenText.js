@@ -12,6 +12,7 @@ const SENTENCE_END = /[.!?…]["'»”)\]]*(?=\s)/g
 const ADDRESS = /https?:\/\/[^\s<>()[\]`"']+[^\s<>()[\]`"'.,;:!?]/g
 const PATH = /(?<![\w.~/\\-])(?:~|\.{1,2})?[\\/]?(?:[\w.@+-]+[\\/])+[\w.@+-]*/g
 const HELD = '\u0001'
+const SAYABLE = /[\p{L}\p{N}]/u
 
 function closingFence(mark) {
   return new RegExp(`^\\s*${mark[0]}{${mark.length},}\\s*$`)
@@ -121,5 +122,5 @@ export function spokenText(reply, phrases) {
     .map((block) => (block.kind === 'line' ? spokenLine(block.line) : phrases[block.kind]))
     .filter(Boolean)
     .join(' ')
-  return shortened(said, phrases.rest)
+  return SAYABLE.test(said) ? shortened(said, phrases.rest) : ''
 }

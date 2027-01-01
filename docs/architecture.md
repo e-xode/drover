@@ -412,7 +412,9 @@ For an agent that reports nothing, the engine can be told by the agent's own hoo
 The core sends the two words of a closed list (`hooks::HookAction`, `hooks::HookAgent`) through
 `engine_cli::hooks_command` or `ask::hooks`, and reads back only `//hook|agent|standing` lines.
 An engine that does not know the command answers `usage`: the interface then offers the update
-(`engine_cli::REPLYING`), which is the user's click like any other engine update.
+(`engine_cli::RECOMMENDED`), which is the user's click like any other engine update. The same update
+is offered for an engine older than that version (`behind` in the listing). When spoken replies are
+on, the window of a machine reads the hooks by itself and shows them if there is an update to offer.
 
 ### States of a Claude Code tab in tmux
 
@@ -882,14 +884,19 @@ although each of its turns ends and hands a reply: as long as the tab on screen 
 is visible, each new listing of its machine also takes, one take at a time, without a timer of its
 own, and an empty answer changes nothing. A text once taken waits its turn to be read, and of two
 that wait while another is spoken only the newest is: a tap on the speaker, leaving the tab or the
-listening, changing the voice and a sentence sent by voice drop it too. Once the Enter of a
+listening, changing the voice and a sentence sent by voice drop it too. An order refused because of
+the machine (no engine, a `tmux` tab, an older daemon) stops the takes at listings until an arm
+succeeds; a reading of the hooks that finds none does not. Once the Enter of a
 sentence sent by voice has gone, without waiting for it, and on coming back from another tab or
 session, not from a dialog, the settings or the menu, the interface arms again, so that the engine
-forgets the reply that no longer counts. If that fails, nothing is taken while the tab works until
-an arm succeeds. Once a reply has been read, a later turn that ends with
-no text says so, since another device listening to the same tab may have taken it. `spokenText.js`
-cleans the text: code blocks and tables are named, not read, marks are removed, and it is cut at a
-sentence end before 700 characters. Only the tab on screen speaks. A tab known to be waiting gets
+forgets the reply that no longer counts. An arm that waited more than 2 s behind a take which has
+answered since is not sent: that take emptied the engine, and the arm could erase a newer reply. If
+the arm fails, nothing is taken while the tab works until one succeeds, and it is asked again at the
+next listing. Once a reply has been read, a later turn that ends with
+no text says that there is nothing to read: its reply had no letter or digit, or another device
+listening to the same tab took it. `spokenText.js`
+cleans the text: code blocks and tables are named, not read, marks are removed, it is cut at a
+sentence end before 700 characters, and a text left without a letter or a digit is not read. Only the tab on screen speaks. A tab known to be waiting gets
 one fixed sentence, never the question's text.
 
 The microphone is closed while the voice speaks and opens again shortly after it ends, through the

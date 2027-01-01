@@ -627,11 +627,12 @@ export function createMockBackend(search, world = {}) {
   let hooksEngine = ['outdated', 'absent'].includes(params.get('hooks')) ? params.get('hooks') : 'ready'
 
   let olderEngine = params.get('hooks') === 'older'
+  let behindEngine = params.get('hooks') === 'behind'
 
   function hooksOf(refused) {
     const ready = hooksEngine === 'ready'
     const known = HOOKS.filter((hook) => !(olderEngine && hook.agent === 'claude'))
-    return { engine: hooksEngine, refused: ready ? refused : null, hooks: ready ? known.map((hook) => ({ ...hook })) : [], replies: ready && !olderEngine }
+    return { engine: hooksEngine, refused: ready ? refused : null, hooks: ready ? known.map((hook) => ({ ...hook })) : [], replies: ready && !olderEngine, behind: ready && (olderEngine || behindEngine) }
   }
 
   let speech = previewSpeech(params)
@@ -1142,6 +1143,7 @@ export function createMockBackend(search, world = {}) {
       await wait()
       hooksEngine = 'ready'
       olderEngine = false
+      behindEngine = false
     },
     async hooksList() {
       await wait()

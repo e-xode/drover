@@ -73,4 +73,11 @@ describe('the reply as it is read aloud', () => {
     expect(said('   \n![image](https://example.test/a.png)\n***')).toBe('')
     expect(said(null)).toBe('')
   })
+
+  it('says nothing for a reply that holds no letter and no digit', () => {
+    for (const reply of ['\u2014', '\u2026', '**\u2014**', '- ...']) {
+      expect([reply, said(reply)]).toEqual([reply, ''])
+    }
+    expect(said('42')).toBe('42')
+  })
 })

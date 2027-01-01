@@ -4,7 +4,7 @@ mod voice;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use drover_core::config::ConfigStore;
-use drover_core::engine_cli::REPLYING;
+use drover_core::engine_cli::RECOMMENDED;
 use drover_core::hooks::{HookAction, HookAgent, Hooks};
 use drover_core::key_file::{KeyCandidate, KeyPick};
 #[cfg(target_os = "android")]
@@ -897,7 +897,9 @@ async fn engine_install(drover: Shared<'_>, machine_id: String) -> Result<(), Co
 
 #[tauri::command]
 async fn engine_update(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
-    drover.engine_install_needing(&machine_id, REPLYING).await
+    drover
+        .engine_install_needing(&machine_id, RECOMMENDED)
+        .await
 }
 
 #[tauri::command]

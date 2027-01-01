@@ -39,10 +39,13 @@ account at its next start (a folder set with `CLAUDE_CONFIG_DIR` is not read). T
 account's settings folder: it applies to every Claude Code of that account on the machine, and a
 home folder shared between machines shares it. It holds one asynchronous `Stop` hook that runs `drover-engine said`:
 the engine reads the end-of-turn event and keeps only the last reply, in memory, for a tab in free
-listening. Your Claude Code settings are not edited. It works in tabs of Drover's engine, not in
+listening. The reply of a Claude Code started by a program (`claude -p`, the agent SDK) is not
+passed on; an interactive one started inside a tab is still read. Your Claude Code settings are not
+edited. It works in tabs of Drover's engine, not in
 `tmux`, and not when hooks are disabled. **After the engine update it needs, close every tab of the
 machine and open new ones, or restart the machine**: while one tab opened before the update is
-left, the old engine keeps them all. Tried with Claude Code
+left, the old engine keeps them all. A later update offered for an engine that already gives replies
+keeps your tabs open, with nothing to restart. Tried with Claude Code
 2.1.358 on Linux; not tried on Windows. OpenCode: spoken replies are not supported.
 
 **The hook of Copilot and Grok.** These agents can run a command of yours when a turn
