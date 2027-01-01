@@ -880,8 +880,11 @@ interface takes what is kept before it arms again, which recovers an end that fe
 listings. Claude Code stays working, with the same start, while a background task or agent runs,
 although each of its turns ends and hands a reply: as long as the tab on screen works and the window
 is visible, each new listing of its machine also takes, one take at a time, without a timer of its
-own, and an empty answer changes nothing. A text once taken is read: only a tap on the speaker, leaving the tab or the listening, changing the
-voice and a sentence sent by voice drop it. Once a reply has been read, a later turn that ends with
+own, and an empty answer changes nothing. A text once taken waits its turn to be read, and of two
+that wait while another is spoken only the newest is: a tap on the speaker, leaving the tab or the
+listening, changing the voice and a sentence sent by voice drop it too. Before the Enter of a
+sentence sent by voice, and on coming back to a tab that was left, the interface arms again, so that
+the engine forgets the reply that no longer counts. Once a reply has been read, a later turn that ends with
 no text says so, since another device listening to the same tab may have taken it. `spokenText.js`
 cleans the text: code blocks and tables are named, not read, marks are removed, and it is cut at a
 sentence end before 700 characters. Only the tab on screen speaks. A tab known to be waiting gets

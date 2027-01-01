@@ -241,7 +241,9 @@ event and nothing else, cuts it at 16 KiB, and sends it to the daemon for the ta
 only while the client armed it (`reply <tab> arm`), one text, the last one, in memory: `take`
 returns it once and forgets it, and `off`, the tab's end and the last window detaching forget it. A
 text received more than 2 s before the current finished state began is dropped, so that a `claude -p`
-started inside the tab is not read as the tab's answer. The contract stays 1: words were only added.
+started inside the tab is not read as the tab's answer. That rule does not apply while the tab is
+working, and the client also takes then: a reply said by such a nested run may be read before the
+tab's own. The contract stays 1: words were only added.
 While one tab of an older daemon is left, that daemon keeps them all, the new ones included, and
 none has a reply; `tmux` tabs have no `DROVER_TAB`.
 

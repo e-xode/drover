@@ -54,7 +54,7 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const voiceState = { sounding: false, end: () => {} }
   const answers = [...replies]
   const engine = { kept: null, slow: 0, failures: [] }
-  const listing = shallowRef({})
+  const listing = shallowRef({ state: 'ok' })
   const tabNamed = (name) => session.tabs.find((tab) => tab.tmuxName === name)
   const report = (key) => key && reports.push(key)
   const readHold = async (name) => (tabNamed(name)?.state?.name === 'waiting' ? 'waiting' : '')
@@ -186,12 +186,12 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   async function state(name, tmuxName = 'tab-1') {
     since += 1
     tabNamed(tmuxName).state = { name, kind: null, since }
-    listing.value = {}
+    listing.value = { state: 'ok' }
     await flush()
   }
 
-  async function list() {
-    listing.value = {}
+  async function list(status = 'ok') {
+    listing.value = { state: status }
     await flush()
   }
 
@@ -709,6 +709,84 @@ describe('when the reply is asked and read', () => {
     await world.list()
     await world.list()
     expect(takes(world)).toBe(before)
+  })
+
+  it('asks at a listing only once the machine has answered it', async () => {
+    const world = await started()
+    await world.state('working')
+    const before = takes(world)
+    for (const status of ['error', 'busy', 'loading']) {
+      await world.list(status)
+    }
+    expect(takes(world)).toBe(before)
+    await world.list()
+    expect(takes(world)).toBe(before + 1)
+  })
+
+  it('never reads a reply that a sentence sent by voice has replaced', async () => {
+    const world = await started()
+    await world.state('working')
+    world.engine.kept = 'Old.'
+    world.said().sentence('and add a test')
+    await flush()
+    await world.state('working')
+    await world.list()
+    await pass(10_000)
+    expect(world.of('enter')).toHaveLength(1)
+    expect(world.of('voice')).toEqual([])
+  })
+
+  it('has the engine forget before the Enter, never after, so that the new reply is kept', async () => {
+    const world = await started()
+    await world.state('working')
+    world.engine.slow = 3000
+    await world.list()
+    const from = world.events.length
+    world.said().sentence('and add a test')
+    await pass(2000)
+    expect(world.of('enter')).toEqual([])
+    await pass(2000)
+    const since = world.events.slice(from).filter(([event, action]) => event === 'enter' || action === 'arm')
+    expect(since).toEqual([['reply', 'arm', 'tab-1'], ['enter']])
+  })
+
+  it('never reads after his return the reply of a turn that ended while another tab was shown', async () => {
+    const world = await started()
+    await world.state('working')
+    world.onScreen.value = draftId('m1', 'tab-2')
+    await flush()
+    await world.finish('Old.')
+    world.onScreen.value = ID
+    await flush()
+    await world.state('working')
+    await world.list()
+    await pass(10_000)
+    expect(world.of('voice')).toEqual([])
+  })
+
+  it('says nothing of a miss when the end of a turn he was away for is listed after his return', async () => {
+    const world = await started()
+    await world.turn()
+    await pass(SPEAK_MS + REOPEN_MS)
+    await world.state('working')
+    world.onScreen.value = ''
+    await flush()
+    world.onScreen.value = ID
+    await flush()
+    await world.finish(null)
+    await pass(EVERY_RETRY_MS)
+    expect(world.spoken.notice.value).toBe('')
+  })
+
+  it('reads only the newest of two replies that wait while another is spoken', async () => {
+    const world = await started()
+    await world.state('working')
+    for (const words of ['First.', 'Second.', 'Third.']) {
+      world.engine.kept = words
+      await world.list()
+    }
+    await pass(3 * (SPEAK_MS + REOPEN_MS))
+    expect(spoken(world)).toEqual(['First.', 'Third.'])
   })
 
   it('asks nothing at a listing of a tab that waits or is done', async () => {

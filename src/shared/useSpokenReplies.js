@@ -31,6 +31,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
   let claudeTurn = 0
   let heardTurn = -1
   let taking = 0
+  let away = false
   let answered = false
   let silenceTold = false
   let askedSince = null
@@ -223,6 +224,11 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     order(name, 'arm').catch((err) => failed(name, err))
   }
 
+  function supersede(name) {
+    heardTurn = claudeTurn
+    return order(name, 'arm').catch((err) => failed(name, err))
+  }
+
   function lookWhileWorking(name) {
     const readable = onScreen.value && globalThis.document?.visibilityState !== 'hidden' && !UNANSWERABLE.includes(notice.value)
     if (readable && !taking) {
@@ -287,6 +293,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     askedSince = null
     claudeTurn = 0
     heardTurn = -1
+    away = false
     arm(name)
   }
 
@@ -322,7 +329,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
       if (state === 'working' && !entering) {
         if (was !== 'working' || since !== wasSince) {
           startTurn(name)
-        } else if (listing !== wasListing) {
+        } else if (listing !== wasListing && listing?.state === 'ok') {
           lookWhileWorking(name)
         }
       }
@@ -345,7 +352,12 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
   watch(onScreen, (on) => {
     if (!on) {
       hush()
+      away = Boolean(armed.value)
       return
+    }
+    if (away) {
+      away = false
+      supersede(armed.value)
     }
     if (RECHECKED.includes(notice.value)) {
       arm(armed.value)
@@ -355,6 +367,11 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
 
   watch(speaker, hush)
   watch(free.turns, forget)
+  free.beforeEnter(async (name) => {
+    if (name === armed.value) {
+      await supersede(name)
+    }
+  })
   watch(held, (on) => {
     clearTimeout(settling)
     settling = null
