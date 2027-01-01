@@ -144,8 +144,8 @@ and that tab is on screen, the transcription you chose listens without a keyword
 mic. Everything said near the device can be heard: with « This phone », by the phone's speech
 service; with « My server », every sentence is sent to your server. After two seconds of silence
 Drover sends the words to the agent of that tab and presses Enter by itself, unless you end with
-« annule ». The microphone is closed while the agent waits for an answer, and while another tab or a
-dialog is in front. Drover sends nothing while the agent waits, when its state cannot be read or
+« annule ». The microphone is closed while the agent is known to wait for an answer, and while another tab or a
+dialog is in front. Drover sends nothing while the agent is known to wait (an agent that reports no state is not), when its state cannot be read or
 when its input is in shell mode, nor words that start with « ! » or « / ». A sentence not sent yet
 when the agent starts to wait is dropped; other words Drover cannot send stay on the tab, in memory,
 until you send or discard them. Those words, the dropped sentences and those you end with « annule »
@@ -154,7 +154,7 @@ voice: anyone near the device can send words to that agent, and nobody reviews t
 sent. With « My server », whatever text the server returns is typed and sent. A server that is
 compromised, or a voice near the device, can therefore give the agent orders, with the rights that
 agent has on the machine. Free listening stops when Drover is hidden, which locking a phone does,
-or, on a computer, when the window is minimised. It has no time limit, and silence does not end it.
+or, on a computer, when the window is minimised. Locking the session of a computer may not stop it: tap the mic before you leave. It has no time limit, and silence does not end it.
 On a computer, switching to another window does not stop it: the microphone keeps listening.
 
 In the demonstration, on Android, the microphone and the transcription work as you set them, but the
@@ -381,8 +381,8 @@ avez choisie écoute sans mot-clé, jusqu'à ce que vous touchiez le micro. Tout
 l'appareil peut être entendu : avec « Ce téléphone », par le service vocal du téléphone ; avec « Mon
 serveur », chaque phrase est envoyée à votre serveur. Après deux secondes de silence, Drover envoie
 les mots à l'agent de cet onglet et appuie de lui-même sur Entrée, sauf si vous terminez par
-« annule ». Le micro est fermé tant que l'agent attend une réponse, et quand un autre onglet ou une
-fenêtre de dialogue est devant. Drover n'envoie rien tant que l'agent attend, quand son état ne peut
+« annule ». Le micro est fermé tant que l'on sait que l'agent attend une réponse, et quand un autre onglet ou une
+fenêtre de dialogue est devant. Drover n'envoie rien tant que l'on sait que l'agent attend (on ne le sait pas d'un agent qui ne donne aucun état), quand son état ne peut
 pas être lu ou quand sa saisie est en mode shell, ni des mots qui commencent par « ! » ou « / ». Une
 phrase pas encore envoyée quand l'agent se met à attendre est abandonnée ; les autres mots que
 Drover ne peut pas envoyer restent sur l'onglet, en mémoire, jusqu'à ce que vous les envoyiez ou les
@@ -392,7 +392,7 @@ voix : toute personne près de l'appareil peut envoyer des mots à cet agent, et
 avant leur envoi. Avec « Mon serveur », tout texte que le serveur renvoie est saisi et envoyé. Un
 serveur compromis, ou une voix près de l'appareil, peut donc donner des ordres à l'agent, avec les
 droits de cet agent sur la machine. L'écoute libre s'arrête quand Drover est masqué, ce que fait le
-verrouillage d'un téléphone, ou, sur un ordinateur, quand la fenêtre est réduite. Elle n'a pas de
+verrouillage d'un téléphone, ou, sur un ordinateur, quand la fenêtre est réduite. Verrouiller la session d'un ordinateur peut ne pas l'arrêter : touchez le micro avant de vous éloigner. Elle n'a pas de
 limite de durée et le silence ne l'arrête pas. Sur un ordinateur, passer à une autre fenêtre ne
 l'arrête pas : le micro continue d'écouter.
 

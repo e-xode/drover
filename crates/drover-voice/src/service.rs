@@ -702,7 +702,7 @@ mod tests {
         let set = set(Answer::text("yes"));
         let kept = set
             .service
-            .transcribe_if(b"sound", Language::Auto, || false);
+            .transcribe_if(b"sound".to_vec(), Language::Auto, || false);
         assert!(kept.is_err());
         assert!(set.server.requests().is_empty());
     }
@@ -846,7 +846,7 @@ mod tests {
                 let sound = wav::encode(&[0; 160]);
                 code(
                     set.service
-                        .transcribe_if(&sound, Language::Auto, || wanted.load(Ordering::SeqCst)),
+                        .transcribe_if(sound, Language::Auto, || wanted.load(Ordering::SeqCst)),
                 )
             });
             set.server.wait_for_a_request();
@@ -866,7 +866,9 @@ mod tests {
         std::thread::scope(|scope| {
             let given_up = scope.spawn(|| {
                 set.service
-                    .transcribe_if(b"sound", Language::Auto, || wanted.load(Ordering::SeqCst))
+                    .transcribe_if(b"sound".to_vec(), Language::Auto, || {
+                        wanted.load(Ordering::SeqCst)
+                    })
             });
             set.server.wait_for_a_request();
             wanted.store(false, Ordering::SeqCst);
