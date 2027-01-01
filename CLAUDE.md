@@ -148,7 +148,10 @@ nothing else; a program's own OSC 7501 reports win over it.
   (Android, the default there), the phone's own speech service listens and Drover gets its text.
   Drover itself opens the microphone only to send the sound to the user's server: for one dictation
   or, in free listening, for as long as the user leaves it on, where every sentence heard is sent.
-  Neither sound nor words are logged or written to disk.
+  The sound is never logged or written to disk. Words are never logged; the final texts of the last
+  24 hours are kept on the device that dictated, in the interface's local storage
+  (`src/shared/transcripts.js`, bounded in number and size), and go nowhere else. The user can erase
+  them at any time.
 - A dictated text is pasted once, without Enter. Only the user sends it, except in free listening,
   turned on for one tab, after a confirmation the first time on a device: each sentence is then sent
   after 2 seconds of silence, but never into a tab known to be waiting, never when the states could

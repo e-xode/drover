@@ -23,6 +23,7 @@ import LicencesDialog from './LicencesDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import SoundSettings from './SoundSettings.vue'
 import ThemeChooser from './ThemeChooser.vue'
+import TranscriptsDialog from './TranscriptsDialog.vue'
 import VoiceSettings from './VoiceSettings.vue'
 
 const FAMILIES = ['general', 'appearance', 'notifications', 'sounds', 'keyboard', 'voice', 'deviceKey', 'about']
@@ -278,6 +279,7 @@ onBeforeUnmount(() => {
   <DeviceKeyDialog v-if="showingKey" @close="closeKey" />
   <PrivacyDialog v-else-if="notice === 'privacy'" @close="closeNotice" />
   <LicencesDialog v-else-if="notice === 'licences'" @close="closeNotice" />
+  <TranscriptsDialog v-else-if="notice === 'transcripts'" @close="closeNotice" />
   <div v-else class="settings" :class="{ 'settings--paged': paged }" role="dialog" aria-modal="true" :aria-label="t('settings.title')">
     <div class="settings__panel">
       <header class="settings__header">
@@ -400,7 +402,7 @@ onBeforeUnmount(() => {
             </ul>
             <p class="settings__hint">{{ t('settings.shortcutsHint') }}</p>
           </section>
-          <VoiceSettings v-else-if="family === 'voice'" :demo="Boolean(demo)" />
+          <VoiceSettings v-else-if="family === 'voice'" :demo="Boolean(demo)" @transcripts="notice = 'transcripts'" />
           <section v-else-if="family === 'deviceKey'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.deviceKey.label') }}</h3>
             <div class="settings__line">

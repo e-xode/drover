@@ -23,8 +23,14 @@ const squeezed = (text) => text.replace(/\s+/g, '')
 
 const HANDSET = { viewport: PHONE, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
 
-async function opened({ device = HANDSET, query = 'lang=en' } = {}) {
+async function opened({ device = HANDSET, query = 'lang=en', transcripts = 0 } = {}) {
   const context = await browser.newContext({ locale: 'en-US', ...device })
+  if (transcripts) {
+    await context.addInitScript((count) => {
+      const kept = Array.from({ length: count }, (unused, index) => ({ id: index + 1, at: Date.now() - (count - index) * 1000, text: `kept sentence ${index + 1}` }))
+      localStorage.setItem('drover.transcripts', JSON.stringify(kept))
+    }, transcripts)
+  }
   const page = await context.newPage()
   const failures = []
   page.on('pageerror', (error) => failures.push(error.message))
@@ -99,8 +105,20 @@ async function opened({ device = HANDSET, query = 'lang=en' } = {}) {
   await (device.hasTouch ? session.tap() : session.click())
   await shows('Welcome to Claude Code', 'the terminal should be drawn')
 
+  async function openTranscripts() {
+    await page.waitForTimeout(GUARD_MS)
+    await page.locator(`.session-pane__menu:visible`).tap()
+    await page.locator('.sidebar__settings').tap()
+    await page.getByRole('tab', { name: 'Voice to text' }).tap()
+    await page.locator('.voice__open').tap()
+    const transcripts = page.getByRole('dialog', { name: 'Transcripts' })
+    await transcripts.waitFor()
+    return transcripts
+  }
+
   return {
     page,
+    openTranscripts,
     dialog,
     labelBecomes,
     has,
@@ -309,6 +327,45 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
       assert.deepEqual([await app.has('recording'), await app.has('awake')], [true, false])
       assert.equal(await app.dialog.count(), 0)
     }))
+
+  it('keeps what was dictated where the settings show it, to copy or to erase once confirmed', () =>
+    walk(async (app) => {
+      await app.page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+      await app.dictate()
+      const transcripts = await app.openTranscripts()
+      const texts = () => transcripts.locator('.transcripts__text').allTextContents()
+      const button = (name) => transcripts.getByRole('button', { name, exact: true })
+      await app.until(texts, (found) => found.join() === DICTATED, 'the dictated words should be listed')
+      await button('Copy').tap()
+      await app.until(() => transcripts.getByRole('status').textContent(), (found) => found.trim() === 'Copied', 'the copy should be announced')
+      assert.equal(await app.page.evaluate(() => navigator.clipboard.readText()), DICTATED)
+      await button('Erase all').tap()
+      await button('Cancel').tap()
+      assert.deepEqual(await texts(), [DICTATED])
+      await button('Erase all').tap()
+      assert.equal(await transcripts.getByText('Erase all transcripts?').isVisible(), true)
+      await button('Erase').tap()
+      await app.until(() => transcripts.getByText('No transcript in the last 24 hours.').count(), (found) => found === 1, 'the list should be empty')
+      assert.equal(await app.page.evaluate(() => localStorage.getItem('drover.transcripts')), null)
+    }))
+
+  it('scrolls a list of 500 transcripts down to the oldest, above its footer', () =>
+    walk(
+      async (app) => {
+        const transcripts = await app.openTranscripts()
+        const texts = transcripts.locator('.transcripts__text')
+        assert.equal(await texts.count(), 500)
+        assert.equal(await texts.first().textContent(), 'kept sentence 500')
+        const oldest = texts.last()
+        const footer = transcripts.getByRole('button', { name: 'Erase all' })
+        assert.equal(await footer.isVisible(), true)
+        await oldest.scrollIntoViewIfNeeded()
+        const [last, action] = [await oldest.boundingBox(), await footer.boundingBox()]
+        assert.ok(last.y >= 0 && last.y + last.height <= action.y, `the oldest should be in view above the footer, found: ${JSON.stringify([last, action])}`)
+        assert.ok(action.y + action.height <= PHONE.height, 'the footer should stay on screen')
+      },
+      { transcripts: 500 }
+    ))
 
   it('puts the answer keys beside the mic while the agent waits, and sends nothing more', () =>
     walk(

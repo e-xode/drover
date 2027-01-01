@@ -1,4 +1,5 @@
 import { textToBytes } from '../shared/bytes'
+import { DEFAULT_LIMITS } from '../shared/dictationLimits'
 import { suggestSessionName } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
@@ -442,7 +443,17 @@ export function createMockBackend(search, world = {}) {
     return new Promise((resolve) => (endDictation = resolve))
   }
 
-  async function serverDictation(spoken, { recording, ending }) {
+  function endsByItself({ silence, longest }) {
+    const said = PARTIALS.en.length * PARTIAL_EVERY_MS
+    const timer = setTimeout(() => endDictation(true), Math.min(said + silence * 1000, longest * 1000))
+    const end = endDictation
+    endDictation = (kept) => {
+      clearTimeout(timer)
+      end(kept)
+    }
+  }
+
+  async function serverDictation(spoken, { recording, ending }, limits) {
     const refusal = voiceRefusal()
     if (refusal) {
       return fail(refusal)
@@ -450,6 +461,7 @@ export function createMockBackend(search, world = {}) {
     await wait()
     endDictation(false)
     const stopped = held()
+    endsByItself(limits)
     recording()
     if (!(await stopped)) {
       return null
@@ -875,11 +887,11 @@ export function createMockBackend(search, world = {}) {
       return params.get('voice') === 'unreachable' ? fail('voice_unreachable') : { ...voice }
     },
     watchMinimised: () => () => {},
-    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}) {
+    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, limits = DEFAULT_LIMITS) {
       const outcome = params.get('dictate')
       const spoken = DICTATED[language] || DICTATED.en
       if (voice.transcriber === 'server' && !outcome) {
-        return serverDictation(spoken, { recording, ending })
+        return serverDictation(spoken, { recording, ending }, limits)
       }
       if (outcome === 'left') {
         await wait()
@@ -896,6 +908,7 @@ export function createMockBackend(search, world = {}) {
             resolve(kept ? spoken : null)
           }
         })
+        endsByItself(limits)
         recording()
         hushed = speak(language, partial)
         return ended

@@ -50,7 +50,8 @@ class Recording(
   private val started: () -> Unit,
   private val heardSoFar: (String) -> Unit,
   private val ended: (Ending, String) -> Unit,
-  private val free: Boolean = false
+  private val free: Boolean = false,
+  private val longestMs: Long = LONGEST_MS
 ) {
   private var recognizer: SpeechRecognizer = heardBy(SpeechRecognizer.createSpeechRecognizer(context))
   private val clock = Handler(Looper.getMainLooper())
@@ -183,13 +184,13 @@ class Recording(
     if (over || begun) return
     begun = true
     clock.removeCallbacksAndMessages(null)
-    clock.postDelayed({ stop() }, LONGEST_MS)
+    clock.postDelayed({ stop() }, longestMs)
     if (free) clock.postDelayed({ if (!heardWords()) settle(false) }, NOTHING_SAID_MS)
     started()
   }
 
   private fun awaitQuiet(wait: Long = quietMs) {
-    if (quietMs == 0L || over || stopping) return
+    if (over || stopping || !(free || partials)) return
     clock.removeCallbacks(quiet)
     clock.postDelayed(quiet, wait)
   }
@@ -275,9 +276,10 @@ class Recording(
       if (text.isNotBlank()) {
         spoke = true
         unfinished = true
-        if (text != partial) awaitQuiet()
-        partial = text
+        val changed = text != partial
         partials = true
+        if (changed) awaitQuiet()
+        partial = text
         tell()
       }
     }

@@ -31,8 +31,9 @@ type.
   a machine uses.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
   last theme is also kept in the local storage of the application, to show it from start-up, and so
-  are the dictation language (`drover.dictation`), whether you already confirmed free listening (`drover.listening`) and
-  the keyboard shortcut that dictates (`drover.shortcuts`).
+  are the dictation language (`drover.dictation`), the silence that ends a dictation and its longest
+  time (`drover.dictationLimits`), whether you already confirmed free listening (`drover.listening`)
+  and the keyboard shortcut that dictates (`drover.shortcuts`).
 - The voice to text settings: who transcribes and the address of your server, in the file
   `voice.json` of the application data folder. The key of that server is kept in the system keychain
   on a computer, and on Android in the application's private storage, encrypted with a key of the
@@ -43,11 +44,17 @@ type.
   for (`drover.notices`) and the machines you muted (`drover.quiet`) and the sounds you turned off (`drover.sounds`) are kept there too; the notices
   themselves are made on the device, from the state of your sessions, and are not kept.
   Removing a machine, or changing its address or its account, erases the names hidden for it.
+- The texts of your dictations and of free listening of the last 24 hours, with their time,
+  including those that were not sent, in `drover.transcripts` in the local storage of the
+  application, not encrypted by Drover. Beyond 500 texts or 200,000 characters, the oldest go first.
+  Those older than 24 hours are removed when Drover opens, comes back to the front and at each new
+  text. « Erase all » (Settings, Voice to text, Transcripts) removes them all.
 
-Terminal content is kept in memory only, while it is displayed; so is a dictated text that cannot
-be inserted yet (the tab waits for your answer, its connection is down, or the states of its agent
-cannot be read), until it is. On Android,
-Drover keeps all of this out of the system backup and out of a transfer to another device.
+Terminal content is kept in memory only, while it is displayed. A dictated text that cannot be
+inserted yet (the tab waits for your answer, its connection is down, or the states of its agent
+cannot be read) is kept in memory until it is; it is also among the texts of the last 24 hours
+described above. On Android, Drover keeps all of this out of the system backup and out of a transfer
+to another device.
 
 ## What is sent, and to whom
 
@@ -100,22 +107,23 @@ Off, Drover shows no microphone and opens none.
 
 With « This phone », on Android, when you tap the microphone under the terminal, Drover asks the
 phone's speech service to listen, until you tap the red square, leave Drover or stay silent, and for
-five minutes at most. In free listening, described below, it listens again after each sentence,
-until you stop it. That service may send the audio to its publisher, under its own rules and your
-settings. From Android 14, when Drover's language and the dictation language are both automatic, the
-speech service also receives the phone's preferred languages plus French and English, to tell which
-one is spoken. Drover receives the text only: it neither receives nor keeps the audio. While you
-speak, what is understood so far is shown in grey at the input, on the phone only: it is not kept
-and not sent to your machine.
+the longest time you chose, ten minutes at most. In free listening, described below, it listens
+again after each sentence, until you stop it. That service may send the audio to its publisher,
+under its own rules and your settings. From Android 14, when Drover's language and the dictation
+language are both automatic, the speech service also receives the phone's preferred languages plus
+French and English, to tell which one is spoken. Drover receives the text only: it neither receives
+nor keeps the audio. While you speak, what is understood so far is shown in grey at the input, on
+the phone only: those words in progress are not kept and not sent to your machine.
 
 With « My server », on a computer or a phone, Drover reads the microphone itself, after you tap it
-or press the dictation shortcut, and until you stop, you stay silent or five minutes have passed; in
-free listening, for as long as it is on. The sound is kept in memory, never written to disk, and
-sent over HTTPS to the address you typed, with your key and, when you chose French or English, that
-language. The text comes back. A recording where no speech is heard is not sent, Drover follows no
-redirection, and « Test » sends one second of silence. Drover leaves its own beeps out of what it
-records; with an audio output that is very late, a Bluetooth one for instance, a beep can still get
-in. Who runs that server, and what it keeps, is between you and them.
+or press the dictation shortcut, and until you stop, you stay silent or the longest time you chose,
+ten minutes at most, has passed; in free listening, for as long as it is on. The sound is kept in
+memory, never written to disk, and sent over HTTPS to the address you typed, with your key and, when
+you chose French or English, that language. The text comes back. A recording where no speech is
+heard is not sent, Drover follows no redirection, and « Test » sends one second of silence. Drover
+leaves its own beeps out of what it records; with an audio output that is very late, a Bluetooth one
+for instance, a beep can still get in. Who runs that server, and what it keeps, is between you and
+them.
 
 An HTTP proxy of the system, named by its environment variables (`ALL_PROXY`, `HTTPS_PROXY`,
 `HTTP_PROXY`, with `NO_PROXY` for the exceptions), is used for this call: it learns the host and
@@ -140,13 +148,14 @@ Drover sends the words to the agent of that tab and presses Enter by itself, unl
 dialog is in front. Drover sends nothing while the agent waits, when its state cannot be read or
 when its input is in shell mode, nor words that start with « ! » or « / ». A sentence not sent yet
 when the agent starts to wait is dropped; other words Drover cannot send stay on the tab, in memory,
-until you send or discard them. Drover does not recognise your voice: anyone near the device can
-send words to that agent, and nobody reviews them before they are sent. With « My server », whatever
-text the server returns is typed and sent. A server that is compromised, or a voice near the device,
-can therefore give the agent orders, with the rights that agent has on the machine. Free listening
-stops when Drover is hidden, which locking a phone does, or, on a computer, when the window is
-minimised. It has no time limit, and silence does not end it. On a computer, switching to another
-window does not stop it: the microphone keeps listening.
+until you send or discard them. Those words, the dropped sentences and those you end with « annule »
+are also among the texts of the last 24 hours that the device keeps. Drover does not recognise your
+voice: anyone near the device can send words to that agent, and nobody reviews them before they are
+sent. With « My server », whatever text the server returns is typed and sent. A server that is
+compromised, or a voice near the device, can therefore give the agent orders, with the rights that
+agent has on the machine. Free listening stops when Drover is hidden, which locking a phone does,
+or, on a computer, when the window is minimised. It has no time limit, and silence does not end it.
+On a computer, switching to another window does not stop it: the microphone keeps listening.
 
 In the demonstration, on Android, the microphone and the transcription work as you set them, but the
 text stays in Drover and reaches no machine. A computer has no microphone there. « Paste » there
@@ -173,14 +182,15 @@ there is no dictation; free listening does not start.
 
 ## Retention and deletion
 
-The data stays on the device for as long as you keep it. Removing a machine in Drover erases its
-record on the device; its sessions go on on the machine. On Android, clearing the application's
-data or uninstalling it deletes everything kept on the device, key included. On a computer, the
-machines and the settings are in the file `~/.drover/config.json`, the keys in the system keychain
-(entries of `dev.exode.drover`, the name Drover has kept there since its first versions) and,
-where the key is protected by a passphrase, in the application data folder:
-`~/.local/share/net.e-xode.drover` on Linux, `%APPDATA%\net.e-xode.drover` on Windows. What the
-interface remembers (folded machines, hidden sessions) is in that folder on Linux and in
+The data stays on the device for as long as you keep it, except the texts of your dictations,
+removed after 24 hours as said above. Removing a machine in Drover erases its record on the device;
+its sessions go on on the machine. On Android, clearing the application's data or uninstalling it
+deletes everything kept on the device, key included. On a computer, the machines and the settings
+are in the file `~/.drover/config.json`, the keys in the system keychain (entries of
+`dev.exode.drover`, the name Drover has kept there since its first versions) and, where the key is
+protected by a passphrase, in the application data folder: `~/.local/share/net.e-xode.drover` on
+Linux, `%APPDATA%\net.e-xode.drover` on Windows. What the interface remembers (folded machines,
+hidden sessions, the texts of the last 24 hours) is in that folder on Linux and in
 `%LOCALAPPDATA%\net.e-xode.drover` on Windows. The voice to text settings are in `voice.json` of the
 application data folder, and the key of your voice server in the system keychain, under
 `net.e-xode.drover`. Delete them to remove everything.
@@ -244,8 +254,9 @@ HTTPS à l'adresse que vous saisissez.
   clé qu'une machine utilise.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
-  démarrage, de même que la langue de dictée (`drover.dictation`), le fait d'avoir déjà confirmé l'écoute
-  libre (`drover.listening`) et le raccourci clavier qui dicte (`drover.shortcuts`).
+  démarrage, de même que la langue de dictée (`drover.dictation`), le silence qui termine une dictée
+  et sa durée maximum (`drover.dictationLimits`), le fait d'avoir déjà confirmé l'écoute libre
+  (`drover.listening`) et le raccourci clavier qui dicte (`drover.shortcuts`).
 - Les réglages de la dictée vocale : qui transcrit et l'adresse de votre serveur, dans le fichier
   `voice.json` du dossier de données de l'application. La clé de ce serveur est gardée dans le
   trousseau du système sur un ordinateur, et sur Android dans le stockage privé de l'application,
@@ -258,10 +269,17 @@ HTTPS à l'adresse que vous saisissez.
   les avis eux-mêmes sont faits sur l'appareil, d'après l'état de vos sessions, et ne sont pas
   gardés. Retirer une machine, ou changer son
   adresse ou son compte, efface les noms masqués pour elle.
+- Les textes de vos dictées et de l'écoute libre des dernières 24 heures, avec leur heure, y compris
+  ceux qui ne sont pas partis, dans `drover.transcripts`, dans le stockage local de l'application,
+  sans chiffrement de la part de Drover. Au-delà de 500 textes ou de 200 000 caractères, les plus
+  anciens partent d'abord. Ceux de plus de 24 heures sont retirés à l'ouverture de Drover, à son
+  retour au premier plan et à chaque nouveau texte. « Tout effacer » (Réglages, Dictée vocale,
+  Transcriptions) les retire tous.
 
-Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage ; le texte dicté qui ne peut pas encore être inséré
-aussi, jusqu'à son insertion. Sur Android, Drover
-tient tout cela hors de la sauvegarde du système et hors d'un transfert vers un autre appareil.
+Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage. Un texte dicté qui ne
+peut pas encore être inséré est gardé en mémoire jusqu'à son insertion ; il figure aussi parmi les
+textes des dernières 24 heures décrits ci-dessus. Sur Android, Drover tient tout cela hors de la
+sauvegarde du système et hors d'un transfert vers un autre appareil.
 
 ## Ce qui est envoyé, et à qui
 
@@ -321,25 +339,27 @@ aucun.
 
 Avec « Ce téléphone », sur Android, quand vous touchez le micro affiché sous le terminal, Drover
 demande au service vocal du téléphone d'écouter, jusqu'à ce que vous touchiez le carré rouge,
-quittiez Drover ou gardiez le silence, et cinq minutes au plus. En écoute libre, décrite plus bas,
-il écoute de nouveau après chaque phrase, jusqu'à ce que vous l'arrêtiez. Ce service peut envoyer le
-son à son éditeur, selon ses propres règles et vos réglages. À partir d'Android 14, quand la langue
-de Drover et la langue de dictée sont toutes deux automatiques, le service vocal reçoit aussi les
-langues préférées du téléphone, ainsi que le français et l'anglais, pour reconnaître celle qui est
-parlée. Drover ne reçoit que le texte : il ne reçoit ni ne garde le son. Pendant que vous parlez, ce
-qui est compris jusque-là s’affiche en gris à l’endroit de la saisie, sur le téléphone seulement :
-ce n’est ni conservé ni envoyé à votre machine.
+quittiez Drover ou gardiez le silence, et pendant la durée maximum que vous avez choisie, dix
+minutes au plus. En écoute libre, décrite plus bas, il écoute de nouveau après chaque phrase,
+jusqu'à ce que vous l'arrêtiez. Ce service peut envoyer le son à son éditeur, selon ses propres
+règles et vos réglages. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont
+toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi
+que le français et l'anglais, pour reconnaître celle qui est parlée. Drover ne reçoit que le texte :
+il ne reçoit ni ne garde le son. Pendant que vous parlez, ce qui est compris jusque-là s’affiche en
+gris à l’endroit de la saisie, sur le téléphone seulement : ces mots en cours ne sont ni conservés
+ni envoyés à votre machine.
 
 Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que
 Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que
 vous l'avez touché ou fait le raccourci de dictée, et jusqu'à ce que vous l'arrêtiez, que vous
-gardiez le silence ou que cinq minutes soient passées ; en écoute libre, tant qu'elle est active. Le
-son est gardé en mémoire, jamais écrit sur le disque, et envoyé en HTTPS à l'adresse que vous avez
-saisie, avec votre clé et, si vous avez choisi le français ou l'anglais, cette langue. Le texte
-revient. Un enregistrement où aucune parole n'est entendue n'est pas envoyé, Drover ne suit aucune
-redirection, et « Tester » envoie une seconde de silence. Drover écarte ses propres bips de ce qu'il
-enregistre ; avec une sortie audio très en retard, en Bluetooth par exemple, un bip peut encore y
-entrer. Qui exploite ce serveur, et ce qu'il en garde, se décide entre vous et lui.
+gardiez le silence ou que la durée maximum choisie, dix minutes au plus, soit passée ; en écoute
+libre, tant qu'elle est active. Le son est gardé en mémoire, jamais écrit sur le disque, et envoyé
+en HTTPS à l'adresse que vous avez saisie, avec votre clé et, si vous avez choisi le français ou
+l'anglais, cette langue. Le texte revient. Un enregistrement où aucune parole n'est entendue n'est
+pas envoyé, Drover ne suit aucune redirection, et « Tester » envoie une seconde de silence. Drover
+écarte ses propres bips de ce qu'il enregistre ; avec une sortie audio très en retard, en Bluetooth
+par exemple, un bip peut encore y entrer. Qui exploite ce serveur, et ce qu'il en garde, se décide
+entre vous et lui.
 
 Un proxy HTTP du système, désigné par ses variables d'environnement (`ALL_PROXY`, `HTTPS_PROXY`,
 `HTTP_PROXY`, avec `NO_PROXY` pour les exceptions), est utilisé pour cet appel : il apprend le nom
@@ -366,13 +386,15 @@ fenêtre de dialogue est devant. Drover n'envoie rien tant que l'agent attend, q
 pas être lu ou quand sa saisie est en mode shell, ni des mots qui commencent par « ! » ou « / ». Une
 phrase pas encore envoyée quand l'agent se met à attendre est abandonnée ; les autres mots que
 Drover ne peut pas envoyer restent sur l'onglet, en mémoire, jusqu'à ce que vous les envoyiez ou les
-abandonniez. Drover ne reconnaît pas votre voix : toute personne près de l'appareil peut envoyer des
-mots à cet agent, et personne ne les relit avant leur envoi. Avec « Mon serveur », tout texte que le
-serveur renvoie est saisi et envoyé. Un serveur compromis, ou une voix près de l'appareil, peut donc
-donner des ordres à l'agent, avec les droits de cet agent sur la machine. L'écoute libre s'arrête
-quand Drover est masqué, ce que fait le verrouillage d'un téléphone, ou, sur un ordinateur, quand la
-fenêtre est réduite. Elle n'a pas de limite de durée et le silence ne l'arrête pas. Sur un
-ordinateur, passer à une autre fenêtre ne l'arrête pas : le micro continue d'écouter.
+abandonniez. Ces mots, les phrases abandonnées et celles que vous terminez par « annule » figurent
+aussi parmi les textes des dernières 24 heures que l'appareil garde. Drover ne reconnaît pas votre
+voix : toute personne près de l'appareil peut envoyer des mots à cet agent, et personne ne les relit
+avant leur envoi. Avec « Mon serveur », tout texte que le serveur renvoie est saisi et envoyé. Un
+serveur compromis, ou une voix près de l'appareil, peut donc donner des ordres à l'agent, avec les
+droits de cet agent sur la machine. L'écoute libre s'arrête quand Drover est masqué, ce que fait le
+verrouillage d'un téléphone, ou, sur un ordinateur, quand la fenêtre est réduite. Elle n'a pas de
+limite de durée et le silence ne l'arrête pas. Sur un ordinateur, passer à une autre fenêtre ne
+l'arrête pas : le micro continue d'écouter.
 
 Dans la démonstration, sur Android, le micro et la transcription fonctionnent comme vous les avez
 réglés, mais le texte reste dans Drover et n'atteint aucune machine. Un ordinateur n'y a pas de
@@ -400,18 +422,19 @@ pas de dictée ; l'écoute libre ne démarre pas.
 
 ## Conservation et suppression
 
-Les données restent sur l'appareil tant que vous les gardez. Retirer une machine dans Drover efface
-son enregistrement sur l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer
-les données de l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé
-comprise. Sur un ordinateur, les machines et les réglages sont dans le fichier
-`~/.drover/config.json`, les clés dans le trousseau du système (entrées de `dev.exode.drover`, le
-nom que Drover y garde depuis ses premières versions) et, quand la clé est protégée par une phrase
-de passe, dans le dossier de données de l'application : `~/.local/share/net.e-xode.drover` sous
-Linux, `%APPDATA%\net.e-xode.drover` sous Windows. Ce que l'interface retient (machines repliées,
-sessions masquées) est dans ce dossier sous Linux et dans `%LOCALAPPDATA%\net.e-xode.drover` sous
-Windows. Les réglages de la dictée vocale sont dans `voice.json` du dossier de données de
-l'application, et la clé de votre serveur de dictée dans le trousseau du système, sous
-`net.e-xode.drover`. Supprimez-les pour tout retirer.
+Les données restent sur l'appareil tant que vous les gardez, sauf les textes de vos dictées, retirés
+après 24 heures comme dit plus haut. Retirer une machine dans Drover efface son enregistrement sur
+l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de
+l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur un
+ordinateur, les machines et les réglages sont dans le fichier `~/.drover/config.json`, les clés dans
+le trousseau du système (entrées de `dev.exode.drover`, le nom que Drover y garde depuis ses
+premières versions) et, quand la clé est protégée par une phrase de passe, dans le dossier de
+données de l'application : `~/.local/share/net.e-xode.drover` sous Linux,
+`%APPDATA%\net.e-xode.drover` sous Windows. Ce que l'interface retient (machines repliées, sessions
+masquées, textes des dernières 24 heures) est dans ce dossier sous Linux et dans
+`%LOCALAPPDATA%\net.e-xode.drover` sous Windows. Les réglages de la dictée vocale sont dans
+`voice.json` du dossier de données de l'application, et la clé de votre serveur de dictée dans le
+trousseau du système, sous `net.e-xode.drover`. Supprimez-les pour tout retirer.
 
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
 `~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, les hooks que vous avez demandés

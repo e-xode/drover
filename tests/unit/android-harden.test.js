@@ -200,7 +200,7 @@ describe('the dictation plugin', () => {
     const recording = read('src-tauri/android/Recording.kt')
     expect(recording).toContain('if (begun && !free) stop() else cancel()')
     expect(recording).toContain('if (free && heardWords()) return settle(true)')
-    expect(recording).toContain('clock.postDelayed({ stop() }, LONGEST_MS)')
+    expect(recording).toContain('clock.postDelayed({ stop() }, longestMs)')
     expect(recording).toContain('if (failed && free && cutShort()) return finish(Ending.FAILED, "")')
   })
 
@@ -218,8 +218,14 @@ describe('the dictation plugin', () => {
     expect(recording).toContain('if (free) clock.postDelayed({ if (!heardWords()) settle(false) }, NOTHING_SAID_MS)')
   })
 
-  it('lasts five minutes at most', () => {
-    expect(read('src-tauri/android/Recording.kt')).toContain('private const val LONGEST_MS = 300_000L')
+  it('lasts the chosen time for a dictation, and five minutes in free listening', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(recording).toContain('private const val LONGEST_MS = 300_000L')
+    expect(recording).toContain('private val longestMs: Long = LONGEST_MS')
+    expect(plugin).toContain('var longest: Int = 300')
+    expect(plugin).toContain('}, longestMs = asked.longest * 1_000L)')
+    expect(plugin).toContain('soFar, done, free = true)')
   })
 
   it('does not count down on a speaker whose speech service gives no partial results', () => {
@@ -229,12 +235,14 @@ describe('the dictation plugin', () => {
     expect(recording).toContain('if (current) awaitQuiet(if (partials) quietMs else NO_SPEECH_MS)')
   })
 
-  it('ends a dictation of its own on the square only, never on a quiet moment', () => {
+  it('ends a dictation after the chosen silence, only where partial results arrive', () => {
     const recording = read('src-tauri/android/Recording.kt')
     const plugin = read('src-tauri/android/DictationPlugin.kt')
-    expect(recording).toContain('if (quietMs == 0L || over || stopping) return')
-    expect(recording).toContain('if (text != partial) awaitQuiet()')
-    expect(plugin).toContain('languagesFor(invoke), 0L, ::judge, {')
+    expect(recording).toContain('if (over || stopping || !(free || partials)) return')
+    expect(recording).toMatch(/val changed = text != partial\s*partials = true\s*if \(changed\) awaitQuiet\(\)\s*partial = text/)
+    expect(plugin).toContain('var silence: Int = 6')
+    expect(plugin).toContain('val silenceMs = asked.silence * 1_000')
+    expect(plugin).toContain('listening(invoke, silenceMs), languagesFor(invoke), silenceMs.toLong(), ::judge, {')
   })
 })
 

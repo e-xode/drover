@@ -53,6 +53,7 @@ export const KNOWN = new Set([
   'voice_paused',
   'voice_unreachable',
   'voice_failed',
+  'voice_too_long',
   'microphone_unavailable',
   'io',
   'ssh'

@@ -8,30 +8,85 @@ const VOICE_SCORE: f32 = 0.5;
 const ONSET_FRAMES: usize = 3;
 const LEAST_VOICED: usize = SECOND * 3 / 10;
 const LONGEST_HUSH_MS: u32 = 2_000;
-pub(crate) const LONGEST: usize = SECOND * 300;
+const LEAST_SILENCE: u32 = 3;
+const MOST_SILENCE: u32 = 10;
+const LEAST_LONGEST: u32 = 120;
+const LEAST_WAIT: u32 = 6;
+const FREE_SILENCE: u32 = 2;
+const FREE_LONGEST: u32 = 300;
 
 pub(crate) fn hush_samples(millis: u32) -> usize {
     SECOND / 1_000 * millis.min(LONGEST_HUSH_MS) as usize
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Limits {
+    silence: u32,
+    longest: u32,
+}
+
+impl Limits {
+    pub const MOST_SECONDS: u32 = 600;
+    pub const USUAL: Self = Self {
+        silence: 6,
+        longest: 300,
+    };
+
+    pub fn new(silence: Option<u32>, longest: Option<u32>) -> Self {
+        Self {
+            silence: silence
+                .unwrap_or(Self::USUAL.silence)
+                .clamp(LEAST_SILENCE, MOST_SILENCE),
+            longest: longest
+                .unwrap_or(Self::USUAL.longest)
+                .clamp(LEAST_LONGEST, Self::MOST_SECONDS),
+        }
+    }
+
+    pub fn silence(self) -> u32 {
+        self.silence
+    }
+
+    pub fn longest(self) -> u32 {
+        self.longest
+    }
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self::USUAL
+    }
+}
+
+fn samples_in(seconds: u32) -> usize {
+    SECOND * seconds as usize
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Listening {
-    Button,
+    Button(Limits),
     Free,
 }
 
 impl Listening {
     fn silence_after_speech(self) -> usize {
         match self {
-            Listening::Button => SECOND * 6,
-            Listening::Free => SECOND * 2,
+            Listening::Button(limits) => samples_in(limits.silence),
+            Listening::Free => samples_in(FREE_SILENCE),
         }
     }
 
     fn wait_for_speech(self) -> Option<usize> {
         match self {
-            Listening::Button => Some(SECOND * 6),
+            Listening::Button(limits) => Some(samples_in(limits.silence.max(LEAST_WAIT))),
             Listening::Free => None,
+        }
+    }
+
+    fn longest(self) -> usize {
+        match self {
+            Listening::Button(limits) => samples_in(limits.longest),
+            Listening::Free => samples_in(FREE_LONGEST),
         }
     }
 }
@@ -143,7 +198,7 @@ impl Ears {
                 .wait_for_speech()
                 .is_some_and(|wait| self.heard >= wait)
         };
-        (ended || self.heard >= LONGEST).then(|| self.taken())
+        (ended || self.heard >= self.listening.longest()).then(|| self.taken())
     }
 
     fn taken(&mut self) -> Turn {
@@ -173,6 +228,13 @@ impl Ears {
 pub(crate) mod tests {
     use super::*;
 
+    pub(crate) const BUTTON: Listening = Listening::Button(Limits::USUAL);
+    const LONGEST: usize = SECOND * 300;
+
+    fn button(silence: u32, longest: u32) -> Ears {
+        loud(Listening::Button(Limits::new(Some(silence), Some(longest))))
+    }
+
     pub(crate) fn loud(listening: Listening) -> Ears {
         Ears::with(listening, Box::new(|frame| frame[0].unsigned_abs() > 1_000))
     }
@@ -200,7 +262,7 @@ pub(crate) mod tests {
 
     #[test]
     fn keeps_a_little_of_what_came_before_the_speech() {
-        let mut ears = loud(Listening::Button);
+        let mut ears = loud(BUTTON);
         assert!(matches!(ears.feed(&sound(100, 7)), Turn::Going));
         assert!(matches!(ears.feed(&sound(10, 5_000)), Turn::Going));
         let held = spoken(ears.stop());
@@ -214,7 +276,7 @@ pub(crate) mod tests {
 
     #[test]
     fn ends_after_six_seconds_of_silence() {
-        let mut ears = loud(Listening::Button);
+        let mut ears = loud(BUTTON);
         assert!(matches!(ears.feed(&sound(20, 5_000)), Turn::Going));
         let (silence, over) = until_over(&mut ears, 0);
         assert!((6 * SECOND..6 * SECOND + FRAME).contains(&silence));
@@ -223,14 +285,14 @@ pub(crate) mod tests {
 
     #[test]
     fn a_single_noise_neither_starts_nor_prolongs() {
-        let mut ears = loud(Listening::Button);
+        let mut ears = loud(BUTTON);
         for _ in 0..50 {
             assert!(matches!(ears.feed(&sound(2, 5_000)), Turn::Going));
             assert!(matches!(ears.feed(&sound(2, 0)), Turn::Going));
         }
         assert!(matches!(ears.stop(), Turn::Nothing));
 
-        let mut ears = loud(Listening::Button);
+        let mut ears = loud(BUTTON);
         assert!(matches!(ears.feed(&sound(10, 5_000)), Turn::Going));
         let mut frames = 0;
         let over = loop {
@@ -247,16 +309,60 @@ pub(crate) mod tests {
 
     #[test]
     fn gives_up_when_nobody_speaks() {
-        let (silence, over) = until_over(&mut loud(Listening::Button), 0);
+        let (silence, over) = until_over(&mut loud(BUTTON), 0);
         assert!((6 * SECOND..6 * SECOND + FRAME).contains(&silence));
         assert!(matches!(over, Turn::Nothing));
     }
 
     #[test]
     fn stops_at_five_minutes_with_what_it_holds() {
-        let (length, over) = until_over(&mut loud(Listening::Button), 5_000);
+        let (length, over) = until_over(&mut loud(BUTTON), 5_000);
         assert!((LONGEST..LONGEST + FRAME).contains(&length));
         assert_eq!(spoken(over).len(), length);
+    }
+
+    #[test]
+    fn ends_after_the_chosen_silence() {
+        for seconds in [3, 6, 10] {
+            let mut ears = button(seconds, 300);
+            assert!(matches!(ears.feed(&sound(20, 5_000)), Turn::Going));
+            let (silence, over) = until_over(&mut ears, 0);
+            let wanted = seconds as usize * SECOND;
+            assert!((wanted..wanted + FRAME).contains(&silence), "{seconds}");
+            assert!(matches!(over, Turn::Done(_)), "{seconds}");
+        }
+    }
+
+    #[test]
+    fn waits_six_seconds_for_a_first_word_and_longer_only_with_a_longer_silence() {
+        for (silence, wanted) in [(3, 6), (6, 6), (10, 10)] {
+            let (waited, over) = until_over(&mut button(silence, 300), 0);
+            let wanted = wanted * SECOND;
+            assert!((wanted..wanted + FRAME).contains(&waited), "{silence}");
+            assert!(matches!(over, Turn::Nothing), "{silence}");
+        }
+    }
+
+    #[test]
+    fn stops_at_the_chosen_length() {
+        for seconds in [120, 600] {
+            let (length, over) = until_over(&mut button(6, seconds), 5_000);
+            let wanted = seconds as usize * SECOND;
+            assert!((wanted..wanted + FRAME).contains(&length), "{seconds}");
+            assert_eq!(spoken(over).len(), length, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn keeps_the_limits_within_their_bounds() {
+        let limits = |silence, longest| {
+            let limits = Limits::new(silence, longest);
+            (limits.silence(), limits.longest())
+        };
+        assert_eq!(limits(None, None), (6, 300));
+        assert_eq!(limits(Some(0), Some(0)), (3, 120));
+        assert_eq!(limits(Some(3), Some(600)), (3, 600));
+        assert_eq!(limits(Some(u32::MAX), Some(u32::MAX)), (10, 600));
     }
 
     fn pass(ears: &mut Ears, frames: usize, level: i16) -> Vec<Vec<i16>> {
@@ -325,7 +431,7 @@ pub(crate) mod tests {
 
     #[test]
     fn hushed_samples_never_start_speech() {
-        for listening in [Listening::Button, Listening::Free] {
+        for listening in [BUTTON, Listening::Free] {
             let mut ears = loud(listening);
             ears.hush(hush_samples(250));
             assert!(matches!(ears.feed(&sound(15, 5_000)), Turn::Going));
@@ -396,7 +502,7 @@ pub(crate) mod tests {
             .map(|at| ((at % 320) as i16 - 160) * 2)
             .collect();
         for sound in [vec![0; SECOND * 9], hum] {
-            let mut ears = Ears::new(Listening::Button);
+            let mut ears = Ears::new(BUTTON);
             assert!(matches!(ears.feed(&sound), Turn::Nothing));
         }
     }

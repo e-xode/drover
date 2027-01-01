@@ -3,11 +3,12 @@ import { renderToString } from 'vue/server-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockBackend } from '../../src/backend/mock'
 import { createVoice } from '../../src/backend/voice'
+import { DEFAULT_LIMITS } from '../../src/shared/dictationLimits'
 import VoiceSettings from '../../src/components/VoiceSettings.vue'
 import { i18n } from '../../src/i18n'
 import { DEFAULT_DICTATE, comboOf, isDefaultShortcut, pressesCombo, readDictateShortcut, refusalOf, writeDictateShortcut } from '../../src/shared/shortcuts'
 import { NO_VOICE, dictatesWith, hostOf } from '../../src/shared/voice'
-import { createFleetActions, fleet } from '../../src/stores/fleet'
+import { actions, createFleetActions, fleet } from '../../src/stores/fleet'
 
 const SERVER = { transcriber: 'server', choices: ['off', 'server'], address: 'https://voice.example.test/v1', hasKey: true, refused: false }
 
@@ -189,10 +190,72 @@ describe('the voice page of the settings', () => {
   })
 })
 
+describe('the two settings of a dictation', () => {
+  afterEach(() => {
+    actions.setDictationLimits(DEFAULT_LIMITS)
+    fleet.voice = NO_VOICE
+    i18n.global.locale.value = 'en'
+  })
+
+  const rows = async (voice, limits = {}) => {
+    actions.setDictationLimits(limits)
+    fleet.voice = voice
+    i18n.global.locale.value = 'fr'
+    return renderToString(createSSRApp(VoiceSettings).use(i18n))
+  }
+
+  const pressed = (html) => [...html.matchAll(/aria-pressed="true"[^>]*>([^<]*)</g)].map(([, text]) => text.trim())
+
+  it('show the usual silence and length', async () => {
+    const html = await rows(SERVER)
+    expect(html).toContain('S’arrêter après un silence de')
+    expect(html).toContain('Durée maximum')
+    expect(pressed(html)).toEqual(expect.arrayContaining(['6 s', '5 min']))
+    expect(html).toContain('L’écoute libre garde ses propres pauses.')
+    expect(html).not.toContain('Environ 19 Mo')
+    expect(html).not.toContain('peut s’arrêter plus tôt')
+  })
+
+  it('warn of the size of ten minutes sent to a server', async () => {
+    const html = await rows(SERVER, { longest: 600, silence: 10 })
+    expect(pressed(html)).toEqual(expect.arrayContaining(['10 s', '10 min']))
+    expect(html).toContain('Environ 19 Mo à envoyer : votre serveur doit les accepter.')
+  })
+
+  it('warn that the speech service of a phone may stop sooner, and say no size there', async () => {
+    const html = await rows({ ...SERVER, transcriber: 'device', choices: ['off', 'device', 'server'] }, { longest: 600 })
+    expect(html).toContain('Le service vocal du téléphone peut s’arrêter plus tôt.')
+    expect(html).not.toContain('Environ 19 Mo')
+  })
+
+  it('are not shown with voice to text off', async () => {
+    expect(await rows({ ...SERVER, transcriber: 'off' })).not.toContain('Durée maximum')
+  })
+})
+
+describe('the dictation of the preview', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it.each([
+    [{ silence: 3, longest: 300 }, 1200 + 3000],
+    [{ silence: 10, longest: 300 }, 1200 + 10000]
+  ])('ends by itself %o after the words', async (limits, after) => {
+    const api = createMockBackend('?voice=server')
+    let heard = ''
+    const done = api.dictate('en', {}, limits).then((text) => (heard = text))
+    await vi.advanceTimersByTimeAsync(after - 100)
+    expect(heard).toBe('')
+    await vi.advanceTimersByTimeAsync(5000)
+    await done
+    expect(heard).toBe('run the tests again, then show me the diff')
+  })
+})
+
 describe('what is said of free listening', () => {
   it.each([
-    ['en', 'another window', 'five minutes'],
-    ['fr', 'autre fenêtre', 'cinq minutes']
+    ['en', 'another window', 'ten minutes at most'],
+    ['fr', 'autre fenêtre', 'dix minutes au plus']
   ])('says in %s that neither another window nor silence stops it', (language, window, longest) => {
     const sharing = i18n.global.t('privacy.sharing', {}, { locale: language })
     expect(sharing).toContain(window)

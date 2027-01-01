@@ -239,7 +239,7 @@ const {
   abandon,
   hasTyped
 } = useDictation({
-  dictate: (events) => backend.dictate(language(), events),
+  dictate: (events) => backend.dictate(language(), events, fleet.dictationLimits),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
   shown: shownTab,

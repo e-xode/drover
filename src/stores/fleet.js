@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { backend } from '../backend'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { readDictationLanguage, writeDictationLanguage } from '../shared/dictationLanguage'
+import { readDictationLimits, writeDictationLimits } from '../shared/dictationLimits'
 import { forgetFormerListening } from '../shared/listeningAsked'
 import { readDictateShortcut, writeDictateShortcut } from '../shared/shortcuts'
 import { NO_VOICE } from '../shared/voice'
@@ -20,6 +21,7 @@ import { listsEngineTabs, withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 import { readSoundSettings, writeSoundSettings } from '../shared/sounds'
 import { customOf, shippedAppearance } from '../shared/theme'
+import { transcripts } from '../shared/transcripts'
 import { CUSTOM, DEFAULT_THEME } from '../shared/themes'
 
 const POLL_INTERVAL_MS = 5000
@@ -53,6 +55,7 @@ export const fleet = reactive({
   noticeSettings: readNoticeSettings(),
   sounds: readSoundSettings(),
   dictationLanguage: readDictationLanguage(),
+  dictationLimits: readDictationLimits(),
   shortcut: readDictateShortcut(),
   voice: NO_VOICE,
   notices: [],
@@ -283,6 +286,11 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   function setDictationLanguage(language) {
     state.dictationLanguage = language
     writeDictationLanguage(language, storage)
+  }
+
+  function setDictationLimits(change) {
+    state.dictationLimits = { ...state.dictationLimits, ...change }
+    writeDictationLimits(state.dictationLimits, storage)
   }
 
   function setShortcut(combo) {
@@ -549,6 +557,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   async function start() {
     let keyAsked = false
     forgetFormerListening(storage)
+    transcripts.purge()
     readVoice().catch((error) => console.error(error))
     try {
       await readAppearance()
@@ -734,6 +743,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function resumed() {
     state.resumes += 1
+    transcripts.purge()
     return Promise.all(state.machines.filter(looksAgainAt).map((machine) => lookAgain(machine.id)))
   }
 
@@ -1103,6 +1113,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     setNotices,
     setSounds,
     setDictationLanguage,
+    setDictationLimits,
     setShortcut,
     readVoice,
     chooseTranscriber,

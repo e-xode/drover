@@ -105,6 +105,12 @@ describe('dictation through the core', () => {
     expect(await backend.dictate('en')).toBe('again')
   })
 
+  it('says the chosen silence and length to the core', async () => {
+    const backend = core({ dictation_start: ['recording'], dictation_heard: ['hello'] })
+    await backend.dictate('fr', {}, { silence: 3, longest: 600 })
+    expect(backend.calls[0]).toEqual(['dictation_start', { language: 'fr', live: backend.channels[0], silence: 3, longest: 600 }])
+  })
+
   it('stops and cancels with a command of their own', async () => {
     const backend = core({})
     await backend.dictationStop()

@@ -21,7 +21,8 @@ const ROUTE: &str = "/audio/transcriptions";
 const CONNECT: Duration = Duration::from_secs(10);
 const REPLY_BASE: Duration = Duration::from_secs(30);
 const REPLY_PER_AUDIO_SECOND: Duration = Duration::from_secs(3);
-const LONGEST_CALL: Duration = Duration::from_secs(390);
+const LONGEST_CALL: Duration = Duration::from_secs(1830);
+const TAIL_ROOM: usize = 128;
 const MAX_REPLY: u64 = 256 * 1024;
 const MAX_TEXT: usize = 20_000;
 const REFUSAL_WINDOW: u64 = 600;
@@ -151,17 +152,18 @@ fn clean(text: &str) -> String {
         .collect()
 }
 
-fn form(wav: &[u8], language: Language) -> (String, Vec<u8>) {
+fn form(mut wav: Vec<u8>, language: Language) -> (String, Vec<u8>) {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
     let boundary = format!("drover-voice-{unique:032x}");
-    let mut body = format!(
+    let head = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n\
          Content-Type: audio/wav\r\n\r\n"
-    )
-    .into_bytes();
-    body.extend_from_slice(wav);
+    );
+    wav.reserve(head.len() + boundary.len() * 2 + TAIL_ROOM);
+    wav.splice(0..0, head.into_bytes());
+    let mut body = wav;
     let chosen = match language {
         Language::Auto => None,
         Language::En => Some("en"),
@@ -244,12 +246,13 @@ impl Line {
         }
     }
 
-    fn post(&self, call: &Call, wav: &[u8], language: Language) -> Result<Reply, CoreError> {
+    fn post(&self, call: &Call, wav: Vec<u8>, language: Language) -> Result<Reply, CoreError> {
         let url = format!("{}{ROUTE}", call.address.as_str());
         let proxy = self.proxy_for(&url)?;
+        let waited = patience(&wav);
         let (content_type, body) = form(wav, language);
         let mut response = self
-            .agent(proxy, patience(wav))
+            .agent(proxy, waited)
             .post(url)
             .header(AUTHORIZATION, bearer(&call.key)?)
             .header(CONTENT_TYPE, content_type)
@@ -258,6 +261,7 @@ impl Line {
             .map_err(failure)?;
         match response.status().as_u16() {
             401 | 403 => Ok(Reply::Refused),
+            413 => Err(CoreError::VoiceTooLong),
             200 => {
                 let reply = response
                     .body_mut()
@@ -411,12 +415,12 @@ impl Service {
     }
 
     pub fn transcribe(&self, wav: &[u8], language: Language) -> Result<String, CoreError> {
-        self.transcribe_if(wav, language, || true)
+        self.transcribe_if(wav.to_vec(), language, || true)
     }
 
     pub(crate) fn transcribe_if(
         &self,
-        wav: &[u8],
+        wav: Vec<u8>,
         language: Language,
         wanted: impl Fn() -> bool,
     ) -> Result<String, CoreError> {
@@ -440,7 +444,7 @@ impl Service {
     fn post_aside(
         &self,
         call: Call,
-        wav: &[u8],
+        wav: Vec<u8>,
         language: Language,
     ) -> Receiver<Result<Reply, CoreError>> {
         let (line, file, memory) = (
@@ -448,10 +452,9 @@ impl Service {
             self.settings.clone(),
             self.memory.clone(),
         );
-        let wav = wav.to_vec();
         let (sender, answer) = channel();
         std::thread::spawn(move || {
-            let reply = line.post(&call, &wav, language);
+            let reply = line.post(&call, wav, language);
             if matches!(reply, Ok(Reply::Refused)) {
                 remember_refusal(&file, &memory, call.changes);
             }
@@ -476,6 +479,7 @@ impl Service {
 mod tests {
     use super::*;
     use crate::settings::VOICE_FILE;
+    use crate::speech::Limits;
     use crate::stub::{Answer, Cell, Server, KEY};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
@@ -558,11 +562,13 @@ mod tests {
 
     #[test]
     fn waits_longer_for_a_longer_sound_up_to_a_limit() {
-        for (seconds, waited) in [(0, 30), (1, 33), (10, 60), (120, 390)] {
+        for (seconds, waited) in [(0, 30), (1, 33), (10, 60), (120, 390), (600, 1830)] {
             let sound = wav::encode(&vec![0; seconds * wav::SAMPLE_RATE as usize]);
             assert_eq!(patience(&sound), Duration::from_secs(waited), "{seconds}");
         }
         assert_eq!(patience(&wav::encode(&[0])), Duration::from_secs(33));
+        let longest = vec![0; wav::SAMPLE_RATE as usize * Limits::MOST_SECONDS as usize];
+        assert!(patience(&wav::encode(&longest)) <= LONGEST_CALL);
     }
 
     #[test]
@@ -647,6 +653,7 @@ mod tests {
             (Answer::redirect(), "voice_failed"),
             (Answer::status(500), "voice_failed"),
             (Answer::status(429), "voice_failed"),
+            (Answer::status(413), "voice_too_long"),
             (Answer::ok("not json"), "voice_failed"),
             (Answer::ok("{\"words\":\"yes\"}"), "voice_failed"),
             (Answer::ok("{\"text\":3}"), "voice_failed"),

@@ -8,6 +8,11 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
+- **Your transcripts of the last 24 hours**: Settings, Voice to text, Transcripts. Copy one, or
+  erase all. They stay on the device.
+- **Two settings for a dictation**, in Settings, Voice to text: stop after a silence of 3, 6 or 10
+  seconds, and record for 2, 5 or 10 minutes at most. Where your server refuses a long recording,
+  Drover says so. Not tried on a phone or with a server.
 - **Free listening on one tab**: hold the mic, or the dictation shortcut, for two seconds on a tab
   of Claude Code or OpenCode. Each sentence is then sent by itself after 2 seconds of silence, never
   while the agent waits for an answer, and listening goes on until you tap the mic. Not tried on a
@@ -23,7 +28,8 @@ All notable changes to Drover are documented here. The format follows
 - **A hold acts without letting go**: on a tab of Claude Code or OpenCode, free listening starts
   while your finger or the mouse button is still down. Where a hold does that, a short press of the
   dictation shortcut dictates from the moment you release the keys.
-- **A dictation sent to your server can last five minutes**, instead of two.
+- **A dictation sent to your server can last five minutes**, instead of two, and up to ten where
+  you choose so.
 - **New sounds** for a message sent, dropped or not sent, and for free listening stopping without
   you, softer than before.
 - **Settings, Voice to text**: the note that says where your voice goes now sits right under the

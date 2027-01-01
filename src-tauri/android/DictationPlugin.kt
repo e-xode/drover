@@ -28,7 +28,6 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 private const val MICROPHONE = "microphone"
-private const val SILENCE_MS = 6_000
 private const val FREE_SILENCE_MS = 2_000
 
 private const val SILENT_ATTEMPTS = 2
@@ -41,6 +40,8 @@ private var silentInARow = 0
 class DictationAsked {
   var language: String? = null
   var live: Channel? = null
+  var silence: Int = 6
+  var longest: Int = 300
 }
 
 @InvokeArg
@@ -359,7 +360,8 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     var begun = false
     val asked = invoke.parseArgs(DictationAsked::class.java)
     val live = asked.live
-    val next = Recording(activity, listening(invoke, SILENCE_MS), languagesFor(invoke), 0L, ::judge, {
+    val silenceMs = asked.silence * 1_000
+    val next = Recording(activity, listening(invoke, silenceMs), languagesFor(invoke), silenceMs.toLong(), ::judge, {
       begun = true
       activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       state(invoke, "recording")
@@ -370,7 +372,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
       holdScreen()
       if (begun) deliver(ending, text)
       else state(invoke, if (ending == Ending.DROPPED) "cancelled" else "sheet")
-    })
+    }, longestMs = asked.longest * 1_000L)
     recording = next
     next.start()
   }

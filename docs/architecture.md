@@ -712,20 +712,28 @@ what is in view from an `IntersectionObserver`; no scroll listener nor timer run
 then the backend's `dictate`, which says when it records. With the start sound on (the choices are
 kept in `drover.sounds`, `src/shared/sounds.js`; the tones are in `src/shared/cues.js`), it is
 played at that moment. With « My server », the microphone is first hushed for as long as the beep
-lasts and 250 ms more (`listening_hush`), so that the beep is not taken for speech; on « This phone »
-the phone's speech service listens and nothing of Drover's is sent. The square, a change of tab or
-session, the pane going away and anything that covers it (the list of sessions on a narrow screen, the list of
-tabs, a dialog, the settings: `src/shared/overlays.js`) stop the recording; the back button and the closing of the
-tab cancel it. The
-text is pasted once, when the recording is over, into the terminal of the tab where the mic was
-tapped, never followed by Enter: only the arrow or the keyboard sends it. While that tab waits for
-an answer (its states are read again just before), its terminal is not attached or its screen
-refuses it, the text is kept in memory and pasted afterwards. A text dictated for Claude Code or
-OpenCode is marked with that agent (`src/shared/prompt.js`) and is never pasted while the tab runs
-anything else; words dictated afterwards for what the tab runs then replace it. `KeptNotice.vue` says
-why a text waits, and closing it drops the text. A speech service that heard nothing is an error of its own; one
-that closes within a second without a result is reported as not answering, since nobody closes it
-that fast.
+lasts and 250 ms more (`listening_hush`), so that the beep is not taken for speech; on
+« This phone » the phone's speech service listens and nothing of Drover's is sent. The square, a change of tab or
+session, the pane going away and anything that covers it (the list of sessions on a narrow screen,
+the list of tabs, a dialog, the settings: `src/shared/overlays.js`) stop the recording; the back
+button and the closing of the tab cancel it. The text is pasted once, when the recording is over,
+into the terminal of the tab where the mic was tapped, never followed by Enter: only the arrow or
+the keyboard sends it. While that tab waits for an answer (its states are read again just before),
+its terminal is not attached or its screen refuses it, the text is kept in memory and pasted
+afterwards. A text dictated for Claude Code or OpenCode is marked with that agent
+(`src/shared/prompt.js`) and is never pasted while the tab runs anything else; words dictated
+afterwards for what the tab runs then replace it. `KeptNotice.vue` says why a text waits, and
+closing it drops the text. A speech service that heard nothing is an error of its own; one that
+closes within a second without a result is reported as not answering, since nobody closes it that
+fast.
+
+A dictation has two limits of the user's (`drover.dictationLimits`,
+`src/shared/dictationLimits.js`): the silence that ends it, 3, 6 (usual) or 10 seconds, and its
+longest time, 2, 5 (usual) or 10 minutes. `dictation_start` receives both in seconds and the core
+bounds them (`Limits`, `crates/drover-voice/src/speech.rs`) before either route. With « My server »,
+Drover waits at least 6 seconds for a first word, and a server that refuses a long recording (HTTP
+413) gives `voice_too_long`; the call may last 1830 seconds, the patience for ten minutes of sound.
+Free listening keeps its own two seconds and five minutes.
 
 While the phone records, what it has understood so far is drawn in grey at the input, the one thing
 of Drover's drawn over the program there. `Recording.kt` sends the finished segments followed by the
@@ -746,12 +754,14 @@ the machine: the one paste at the end is unchanged.
 On Android the recording is made inside Drover (`src/backend/dictation.js`,
 `src-tauri/android/Recording.kt`): the phone's `SpeechRecognizer` listens, started again after a
 pause, or kept in one segmented session from Android 13 where the service follows it. It ends on the
-square, on a window of silence, after five minutes, or when Drover leaves the screen, and the text
-heard so far is kept. The microphone permission is asked on the first tap. The phone's own speech
-window is used instead where the permission was refused, the phone has no recogniser an application
-may use, or the recogniser fails before it is ready; after a recording that failed with nothing
-heard, the next tap opens it. Timers run only while a recording does, and no audio, text or error
-detail is logged.
+square, after the silence the user chose, after the longest time chosen (ten minutes at most), or
+when Drover leaves the screen, and the text heard so far is kept. The chosen silence is given to the
+service, and Drover's own timer counts it only once partial results have arrived: without them it
+could cut someone speaking. The microphone permission is asked on the first tap. The phone's own
+speech window is used instead where the permission was refused, the phone has no recogniser an
+application may use, or the recogniser fails before it is ready; after a recording that failed with
+nothing heard, the next tap opens it. Timers run only while a recording does, and no audio, text or
+error detail is logged.
 
 Free listening (`src/shared/useFreeListening.js`) keeps one tab of Claude Code or OpenCode listening
 until the user taps the mic. A hold of two seconds on the mic, or on the dictation shortcut, starts
@@ -778,7 +788,16 @@ hidden or, on a computer, minimised (`watchMinimised` of the backend, listened t
 mode is on; another window in front does not end it), when the tab no longer runs Claude Code or
 OpenCode, when the transcriber changes, after two failures in a row, or at once where the key or the
 address is refused. It has no time limit. Each step has its sound (`cues.js`, WebAudio), and the tab
-bears a mic mark. Audio is read in memory only; nothing of it is kept or logged.
+bears a mic mark. Audio is read in memory only; nothing of the sound is kept or logged.
+
+Transcripts. `src/shared/transcripts.js` keeps the final texts of the last 24 hours on the device,
+in the interface's local storage (`drover.transcripts`): 500 entries and 200,000 characters at most,
+the oldest dropped first, each entry checked when it is read. One place feeds it, a wrapper that
+`src/backend/index.js` puts around the chosen backend: the result of `dictate`, unless the dictation
+was cancelled, and each sentence of `listenFreely`, so that a text refused, ended by « annule » or
+never pasted is kept too; partial words are not. Old entries are removed at the first read, at each
+new text, when the window opens and in the `resumed()` of the store; no timer runs. Nothing of it is
+logged. `TranscriptsDialog.vue` lists, copies and erases them (Settings, Voice to text).
 
 The speech service is asked for the dictation language of the settings (`drover.dictation`,
 `src/shared/dictationLanguage.js`) or, when that one is automatic, for a language chosen in Drover.

@@ -7,7 +7,7 @@ use drover_voice::key::KeyCell;
 use drover_voice::listening::{End, FreeListening, Told};
 use drover_voice::service::{Service, VoiceState};
 use drover_voice::settings::Transcriber;
-use drover_voice::speech::Listening;
+use drover_voice::speech::{Limits, Listening};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::Arc;
@@ -112,11 +112,12 @@ pub async fn record(
     voice: &Arc<Voice>,
     webview: Webview,
     language: Language,
+    limits: Limits,
     live: Channel,
 ) -> Result<Started, CoreError> {
     let take = voice
         .free
-        .begin_dictation(&voice.dictation, Listening::Button, language);
+        .begin_dictation(&voice.dictation, Listening::Button(limits), language);
     let voice = voice.clone();
     blocking(move || {
         let ending = move || tell(&live, ENDING.to_string());

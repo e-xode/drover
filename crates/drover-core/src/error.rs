@@ -107,6 +107,8 @@ pub enum CoreError {
     VoiceUnreachable,
     #[error("the voice service gave no text")]
     VoiceFailed,
+    #[error("the voice service refuses a recording this long")]
+    VoiceTooLong,
     #[error("the microphone cannot be used")]
     MicrophoneUnavailable,
     #[error("unknown terminal")]
@@ -172,6 +174,7 @@ impl CoreError {
             CoreError::VoicePaused => "voice_paused",
             CoreError::VoiceUnreachable => "voice_unreachable",
             CoreError::VoiceFailed => "voice_failed",
+            CoreError::VoiceTooLong => "voice_too_long",
             CoreError::MicrophoneUnavailable => "microphone_unavailable",
             CoreError::TerminalNotFound => "terminal_not_found",
             CoreError::Io(_) => "io",
