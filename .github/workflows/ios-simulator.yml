@@ -45,6 +45,7 @@ jobs:
         with:
           shared-key: ios-${{ inputs.runner }}
           cache-on-failure: true
+          save-if: false
 
       - name: Select Xcode
         run: |
