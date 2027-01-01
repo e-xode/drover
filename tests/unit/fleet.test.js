@@ -66,6 +66,16 @@ describe('fleet store', () => {
     expect(storage.getItem('drover.dictation')).toBe('fr')
   })
 
+  it('keeps the silence and the longest time of a dictation', () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    state.dictationLimits = { silence: 6, longest: 300 }
+    actions.setDictationLimits({ silence: 3 })
+    actions.setDictationLimits({ longest: 600 })
+    expect(state.dictationLimits).toEqual({ silence: 3, longest: 600 })
+    expect(storage.getItem('drover.dictationLimits')).toBe('{"silence":3,"longest":600}')
+  })
+
   it('tells whether any machine is kept, without the key and without contacting one', async () => {
     const kept = setup('?key=missing')
     const contacted = counted(kept.api, 'sessionsList')

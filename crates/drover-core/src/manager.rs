@@ -1047,9 +1047,6 @@ impl Drover {
     }
 
     pub async fn hooks(&self, machine_id: &str, change: HookChange) -> Result<Hooks, CoreError> {
-        if change.is_some() {
-            return Err(CoreError::EngineUnsupported);
-        }
         let told = match self.way(machine_id).await? {
             Way::Sh => {
                 let command = engine_cli::hooks_command(change);
@@ -1894,6 +1891,7 @@ mod tests {
     enum Asked {
         List,
         HookStates,
+        HookChange,
         SessionCreate,
         TabCreate,
         SessionRename,
@@ -1906,7 +1904,8 @@ mod tests {
 
     const READS: [(Asked, u16); 2] = [(Asked::List, 0), (Asked::HookStates, 0)];
 
-    const CHANGES: [(Asked, u16); 8] = [
+    const CHANGES: [(Asked, u16); 9] = [
+        (Asked::HookChange, 0),
         (Asked::SessionCreate, 1),
         (Asked::TabCreate, 1),
         (Asked::SessionRename, 1),
@@ -1919,9 +1918,11 @@ mod tests {
 
     async fn asked(drover: &Drover, id: &str, what: Asked) -> Result<(), CoreError> {
         let tabs = ["drv_a_bash_1".to_string()];
+        let install = Some((HookAction::Install, HookAgent::Copilot));
         match what {
             Asked::List => drover.sessions_list(id).await.map(drop),
             Asked::HookStates => drover.hooks(id, None).await.map(drop),
+            Asked::HookChange => drover.hooks(id, install).await.map(drop),
             Asked::SessionCreate => drover.session_create(id, 80, 24).await.map(drop),
             Asked::TabCreate => drover
                 .tab_create(id, "a", TabKind::Bash, None, 80, 24)
@@ -1994,22 +1995,6 @@ mod tests {
             let held = holds_while_waiting(stub, what, before + probe).await;
             assert_eq!(held, changes, "{what:?}");
         }
-    }
-
-    #[tokio::test]
-    async fn the_test_application_writes_no_hook_and_asks_no_machine_to() {
-        let dir = tempfile::tempdir().unwrap();
-        let (drover, _) = plain_drover(dir.path());
-        let stub = StubMachine::start().await;
-        let machine = drover
-            .machine_add(machine_at("stub", stub.port, &stub.host_key))
-            .unwrap();
-        for action in [HookAction::Install, HookAction::Remove] {
-            let change = Some((action, HookAgent::Copilot));
-            let refused = drover.hooks(&machine.id, change).await.unwrap_err();
-            assert_eq!(refused.code(), "engine_unsupported");
-        }
-        assert_eq!(stub.commands(), 0);
     }
 
     #[tokio::test]

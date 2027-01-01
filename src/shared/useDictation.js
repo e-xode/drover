@@ -7,7 +7,6 @@ import { endsWithCancel } from './spokenCancel'
 
 export const CLOSED_AT_ONCE_MS = 1000
 const COMMAND_LEAD = /^\s*[!/]/
-const REFUSED_BY_SERVICE = ['voice_key_missing', 'voice_key_refused', 'voice_paused']
 
 export function useDictation({ dictate, halt, drop, shown, readHold, reports, panes, scope, tabs, idOf, status, report, batch = () => false, now = () => performance.now() }) {
   const phase = ref('')
@@ -185,7 +184,50 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     }
   }
 
-  async function listen(tmuxName, { handsFree = false, began: onBegan = () => {} } = {}) {
+  function hear(tmuxName, text) {
+    const tab = tabNamed(tmuxName)
+    const fits = shown() === idOf(tmuxName) && tab?.state?.name !== 'waiting'
+    preview(tmuxName, fits ? spokenText(text) : '')
+  }
+
+  function accept(tmuxName, heard, { kind, turn = false, drop = false, park = '' }) {
+    const id = idOf(tmuxName)
+    const said = spokenText(heard)
+    if (turn && endsWithCancel(said)) {
+      preview(tmuxName, '')
+      return 'annulled'
+    }
+    if (drop) {
+      preview(tmuxName, '')
+      return 'dropped'
+    }
+    if (said && strayed(id, kind)) {
+      keepDraft(id, '')
+    }
+    const queued = ready.value.includes(tmuxName)
+    if (said) {
+      parked.delete(id)
+      typed.delete(id)
+      if (turn) {
+        turns.add(id)
+      } else {
+        turns.delete(id)
+      }
+    }
+    keepDraft(id, withSpoken(draftOf(id), heard))
+    if (offersSend(kind)) {
+      dictatedFor(id, kind)
+    }
+    if (said && park) {
+      parked.set(id, park)
+    }
+    if (queued || !ready.value.includes(tmuxName)) {
+      preview(tmuxName, '')
+    }
+    return said ? 'kept' : 'nothing'
+  }
+
+  async function listen(tmuxName, { began: onBegan = () => {} } = {}) {
     if (phase.value) {
       return 'failed'
     }
@@ -193,11 +235,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     const kind = tabNamed(tmuxName)?.kind
     target = { tmuxName, id, scope: scope() }
     discarded = false
-    const hearing = (text) => {
-      const tab = tabNamed(tmuxName)
-      const fits = !discarded && shown() === id && tab?.kind === kind && tab?.state?.name !== 'waiting'
-      preview(tmuxName, fits ? spokenText(text) : '')
-    }
+    const partial = (text) => hear(tmuxName, !discarded && tabNamed(tmuxName)?.kind === kind ? text : '')
     panes()[tmuxName]?.hush?.()
     typed.delete(id)
     phase.value = 'starting'
@@ -205,7 +243,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     const asked = now()
     let began = false
     let left = false
-    let outcome = 'nothing'
+    let outcome
     try {
       const events = {
         recording: () => {
@@ -219,45 +257,27 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
           follow()
         },
         dropped: () => (left = true),
-        partial: hearing,
+        partial,
         ending: () => {
           if (phase.value === 'recording') {
             phase.value = 'ending'
           }
         }
       }
-      const heard = await (handsFree ? dictate(events, { handsFree }) : dictate(events))
-      if (heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS) {
+      const heard = await dictate(events)
+      const unanswered = heard === null && !began && !left && now() - asked < CLOSED_AT_ONCE_MS
+      if (unanswered) {
         report('errors.dictation_failed')
-        outcome = 'failed'
-      } else if (spokenText(heard)) {
-        outcome = 'kept'
-      } else if (heard === '' && !handsFree && !discarded) {
+      } else if (heard === '' && !discarded) {
         report('errors.dictation_nothing')
       }
-      if (discarded || (handsFree && endsWithCancel(spokenText(heard)))) {
-        preview(tmuxName, '')
-        phase.value = ''
-        return 'cancelled'
-      }
-      if (spokenText(heard) && strayed(id, kind)) {
-        keepDraft(id, '')
-      }
-      const queued = ready.value.includes(tmuxName)
-      if (spokenText(heard)) {
-        parked.delete(id)
-        if (handsFree) {
-          turns.add(id)
-        } else {
-          turns.delete(id)
-        }
-      }
-      keepDraft(id, withSpoken(draftOf(id), heard))
-      if (offersSend(kind)) {
-        dictatedFor(id, kind)
-      }
-      if (queued || !ready.value.includes(tmuxName)) {
-        preview(tmuxName, '')
+      const taken = accept(tmuxName, heard, { kind, drop: discarded })
+      if (taken === 'dropped') {
+        outcome = 'cancelled'
+      } else if (unanswered) {
+        outcome = 'failed'
+      } else {
+        outcome = taken
       }
     } catch (err) {
       console.error(err)
@@ -266,14 +286,8 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
         phase.value = ''
         return 'cancelled'
       }
-      if (REFUSED_BY_SERVICE.includes(err?.code)) {
-        outcome = 'refused'
-      } else {
-        outcome = err?.code === 'dictation_nothing' ? 'nothing' : 'failed'
-      }
-      if (!handsFree || outcome !== 'nothing') {
-        report(err?.code === 'dictation_denied' && batch() ? 'errors.microphone_denied' : errorKey(err))
-      }
+      outcome = err?.code === 'dictation_nothing' ? 'nothing' : 'failed'
+      report(err?.code === 'dictation_denied' && batch() ? 'errors.microphone_denied' : errorKey(err))
     }
     phase.value = ''
     return outcome
@@ -311,5 +325,5 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     }
   )
 
-  return { listening, recording, ending, listen, stop, cancel, keptFor, discard, abandon, delivers, hasTyped }
+  return { listening, recording, ending, listen, accept, hear, stop, cancel, keptFor, discard, abandon, delivers, hasTyped }
 }

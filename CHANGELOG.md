@@ -8,6 +8,77 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
+- **Your transcripts of the last 24 hours**: Settings, Voice to text, Transcripts. Copy one, or
+  erase all. They stay on the device.
+- **Two settings for a dictation**, in Settings, Voice to text: stop after a silence of 3, 6 or 10
+  seconds, and record for 2, 5 or 10 minutes at most. Where your server refuses a long recording,
+  Drover says so. Not tried on a phone or with a server.
+- **Free listening on one tab**: hold the mic, or the dictation shortcut, for two seconds on a tab
+  of Claude Code or OpenCode. Each sentence is then sent by itself after 2 seconds of silence, never
+  while the agent waits for an answer, and listening goes on until you tap the mic. Not tried on a
+  real phone or a real computer.
+- **A « Sounds » page in the settings**: all sounds on or off, then one by one, each with a button
+  to hear it.
+- **A short beep when a dictation starts recording**.
+- **The application logo in « About »**.
+- **Tooltips in the colours of the theme**.
+
+### Changed
+
+- **A hold acts without letting go**: on a tab of Claude Code or OpenCode, free listening starts
+  while your finger or the mouse button is still down. Where a hold does that, a short press of the
+  dictation shortcut dictates from the moment you release the keys.
+- **A dictation sent to your server can last five minutes**, instead of two, and up to ten where
+  you choose so.
+- **New sounds** for a message sent, dropped or not sent, and for free listening stopping without
+  you, softer than before.
+- **Settings, Voice to text**: the note that says where your voice goes now sits right under the
+  address of your server, or under « This phone », instead of at the bottom of the page.
+
+### Removed
+
+- **The hands-free mode started by a keyword**: free listening replaces it, without any keyword. The
+  keyword detector and its French model leave the Linux, Windows and Android packages, and a phone
+  erases the copy of the model it had unpacked.
+
+## [0.31.0] - 2026-12-31
+
+### Fixed
+
+- **On a phone, the send arrow sends after you hid the keyboard**: after a dictated message, tapping
+  in the terminal then hiding the keyboard left it ready to come back, and the arrow brought it back
+  instead of sending. A hidden keyboard now stays hidden until you tap the terminal or « abc ».
+- **The send arrow stays while a message is unsent**: it is greyed while the prompt cannot be seen,
+  instead of disappearing.
+
+Not tried on a real phone before this release.
+
+## [0.30.0] - 2026-12-31
+
+### Added
+
+- **The stop button breathes while you are being recorded**: a soft disc grows and shrinks behind
+  the square. Under reduced motion it stays still.
+- **A moving line while your words are transcribed** by « My server »: a thin line glides along the
+  top of the bottom bar until the text arrives. It stays off when the device asks for less motion.
+
+### Fixed
+
+- **A tap a little above the send arrow sends**, instead of opening the keyboard. A finger that
+  slides there sends nothing. Not tried on a phone.
+- **The send arrow stays while you correct a dictated message.** Typing a correction used to take it
+  away for good, which showed once the keyboard was closed. It now stays until the message is sent
+  or erased. In hands-free, a message you touch is no longer sent by itself: send it with the arrow.
+
+### Not tried
+
+- Nothing of this version was tried on a phone or on a computer before its release. The tap above the
+  send arrow was reproduced and checked in a headless browser only.
+
+## [0.29.0] - 2026-12-31
+
+### Added
+
 - **Select, copy and paste with your finger, on a touch screen**: press and hold a word in a terminal to
   select it (a web address is taken whole), move the two handles to adjust, then « Copy » or
   « Paste ». On a blank spot, « Paste » alone. While text is selected the screen stands still, so
@@ -17,7 +88,7 @@ All notable changes to Drover are documented here. The format follows
   receive its line breaks as Enter, as with a paste on a computer. While output is held, the send
   arrow, Enter (on the answers or on the on-screen keyboard) and the digits of the answers only close
   the selection: do it again to send. A copy asked by a program in the held output does not replace
-  what you copied. Not tried on a phone.
+  what you copied.
 - **Voice to text, on the computer and on the phone**: Settings has a « Voice to text » page.
   Who transcribes is « Off », « This phone » (a phone's own speech service) or « My server », a
   transcription service of yours, reached over HTTPS at the address you type with your key. It is
@@ -38,7 +109,7 @@ All notable changes to Drover are documented here. The format follows
   input already holds text. Words cut by an error of the transcription or by hiding or
   minimising Drover are dropped. Sounds say what was heard, sent, dropped or not sent. The mode pauses while another tab
   is on screen and stops when Drover is hidden or minimised, or after 30 minutes without the
-  keyword; on a computer, switching to another window does not stop it. Anyone near the device can trigger it. The application is larger by about 50 MB.
+  keyword; on a computer, switching to another window does not stop it. Anyone near the device can trigger it. The text your server returns is sent without review. The application is larger by about 50 MB.
 
 ### Changed
 
@@ -46,10 +117,9 @@ All notable changes to Drover are documented here. The format follows
   again.
 - **A new application icon**, a pair of horns over a prompt, also on the key screen and in the loading mark of a terminal.
 
-Not tried on a phone, on Windows or on Linux with a real microphone: the recognition of the
-keyword, the microphone, the sounds and the stop on minimising.
-
-## [0.29.0] - 2026-12-31
+The voice and the selection were tried on one Android phone with a test build. Not tried: a real
+microphone on Windows or on Linux, stopping hands-free when the window is minimised, and the two
+fixes below on a real Windows PC.
 
 ### Fixed
 

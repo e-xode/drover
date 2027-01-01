@@ -14,7 +14,7 @@ const close = guardedFromNow(() => emit('discard'))
 <template>
   <div class="kept-notice" role="status">
     <span class="kept-notice__reason">{{ t(`prompt.kept.${reason}`) }}</span>
-    <button class="button button--ghost button--icon kept-notice__close" type="button" :title="t('prompt.discard')" :aria-label="t('prompt.discard')" @mousedown.prevent @click="close">
+    <button class="button button--ghost button--icon kept-notice__close" type="button" :data-tip="t('prompt.discard')" :aria-label="t('prompt.discard')" @mousedown.prevent @click="close">
       <AppIcon name="close" />
     </button>
   </div>

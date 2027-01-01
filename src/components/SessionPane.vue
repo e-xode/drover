@@ -11,18 +11,20 @@ import { rowOpen, toggleRow } from '../shared/keyRow'
 import { movedTo } from '../shared/dragGeometry'
 import { moveStep } from '../shared/keyboard'
 import { openTabs } from '../shared/kept'
+import { readListeningAsked, writeListeningAsked } from '../shared/listeningAsked'
 import { paneCovered, useCover } from '../shared/overlays'
 import { tabLabel } from '../shared/names'
 import { createHoldRead } from '../shared/holdRead'
 import { draftId, keepDraft } from '../shared/prompt'
 import { offersSend } from '../shared/promptControl'
 import { byCreation } from '../shared/sessions'
+import { audible, withStartSound } from '../shared/sounds'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useAgentControls } from '../shared/useAgentControls'
 import { useBackLayer } from '../shared/useBackLayer'
 import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
-import { useHandsFree } from '../shared/useHandsFree'
+import { useFreeListening } from '../shared/useFreeListening'
 import { useSend } from '../shared/useSend'
 import { useTabStrip } from '../shared/useTabStrip'
 import { dictatesWith, hostOf, onServer } from '../shared/voice'
@@ -30,7 +32,7 @@ import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import ControlBar from './ControlBar.vue'
-import HandsFreeDialog from './HandsFreeDialog.vue'
+import FreeListeningDialog from './FreeListeningDialog.vue'
 import InlineRename from './InlineRename.vue'
 import KeptNotice from './KeptNotice.vue'
 import KeyBar from './KeyBar.vue'
@@ -221,11 +223,14 @@ function report(key) {
 }
 
 const shownTab = () => (props.visible && !paneCovered.value ? tabId(props.activeTab) : '')
+const language = () => spokenLanguage(fleet.dictationLanguage, fleet.settings.language)
 const {
   listening,
   recording,
   ending,
   listen,
+  accept,
+  hear,
   stop: stopDictation,
   cancel: cancelDictation,
   keptFor,
@@ -234,7 +239,7 @@ const {
   abandon,
   hasTyped
 } = useDictation({
-  dictate: (events, options) => backend.dictate(spokenLanguage(fleet.dictationLanguage, fleet.settings.language), events, options),
+  dictate: (events) => backend.dictate(language(), events, fleet.dictationLimits),
   halt: () => backend.dictationStop(),
   drop: () => backend.dictationCancel(),
   shown: shownTab,
@@ -263,17 +268,16 @@ const { sending, submit } = useSend({
 })
 const tabNamed = (tmuxName) => props.session.tabs.find((tab) => tab.tmuxName === tmuxName)
 const asking = ref('')
-const handsFree = useHandsFree({
-  watchKeyword: (keyword, events) => backend.keywordWatch(keyword, events),
-  stopKeyword: (forget) => backend.keywordStop(forget),
+const free = useFreeListening({
+  listen: (events) => backend.listenFreely(language(), events),
+  halt: (over) => backend.listenFreelyStop(over),
+  hush: (milliseconds) => backend.listenFreelyHush(milliseconds),
   watchAway: (left) => backend.watchMinimised(left),
-  keyword: () => fleet.keyword,
-  play: cues.play,
+  play: audible(cues.play, () => fleet.sounds),
   rest: cues.rest,
-  listen,
-  cancel: cancelDictation,
+  accept,
+  hear,
   submit,
-  discard,
   abandon,
   typed: hasTyped,
   panes: () => panes.value,
@@ -281,11 +285,20 @@ const handsFree = useHandsFree({
   idOf: tabId,
   kindOf: (tmuxName) => tabNamed(tmuxName)?.kind,
   waits: (tmuxName) => lineState(tabNamed(tmuxName)) === 'waiting',
+  busy: () => listening.value,
   keptFor,
   report
 })
-const { awake, hearing } = handsFree
-const holds = computed(() => dictates.value && fleet.voice.keyword && offersSend(activeKind.value))
+const { awake, phase: listeningPhase, transcribing, sending: freeSending } = free
+const awakeHere = computed(() => awake.value !== '' && awake.value === props.activeTab)
+const hearing = computed(() => listeningPhase.value === 'listening' || freeSending.value)
+
+function dictateOnDemand() {
+  const tmuxName = props.activeTab
+  return withStartSound(cues, fleet.sounds, (began) => listen(tmuxName, { began }), () => awake.value, backend.listenFreelyHush)
+}
+
+const holds = computed(() => dictates.value && offersSend(activeKind.value))
 
 async function backToTerminal() {
   asking.value = ''
@@ -296,22 +309,31 @@ async function backToTerminal() {
   activePane.value?.focus?.()
 }
 
-function startHandsFree() {
-  const tmuxName = asking.value
+function listenOn(tmuxName) {
+  writeListeningAsked()
   cues.wake()
-  handsFree.start(tmuxName)
+  free.start(tmuxName)
   backToTerminal()
+}
+
+function holdMic() {
+  if (readListeningAsked()) {
+    listenOn(props.activeTab)
+  } else {
+    asking.value = props.activeTab
+  }
 }
 
 watch(() => fleet.voice.transcriber, () => {
   cancelDictation()
-  handsFree.end()
+  free.end()
 })
 
 watch(() => props.visible, () => (asking.value = ''))
 
-const sendable = computed(() => Boolean(activePane.value?.sendable))
-const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
+const unplaced = computed(() => Boolean(activePane.value?.unplaced))
+const sendable = computed(() => !(awakeHere.value && freeSending.value) && (unplaced.value || Boolean(activePane.value?.sendable)))
+const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || awakeHere.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
 const frozen = computed(() => asks.value || paneCovered.value || !activePane.value?.ready)
 const keptReason = computed(() => keptFor(props.activeTab))
 
@@ -389,7 +411,7 @@ async function stop(tab) {
 <template>
   <section ref="root" class="session-pane">
     <header class="session-pane__bar">
-      <button class="button button--ghost button--icon session-pane__menu" type="button" :title="menuLabel" :aria-label="menuLabel" @click="emit('open-menu')">
+      <button class="button button--ghost button--icon session-pane__menu" type="button" :data-tip="menuLabel" :aria-label="menuLabel" @click="emit('open-menu')">
         <AppIcon name="menu" />
         <span v-if="waiting > 0" class="session-pane__pip" aria-hidden="true"></span>
       </button>
@@ -425,17 +447,17 @@ async function stop(tab) {
               class="tab__select"
               type="button"
               role="tab"
-              :title="label(tab)"
+              :data-tip="label(tab)"
               :aria-selected="tab.tmuxName === activeTab"
               @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
               @dblclick="renaming = tab.tmuxName"
               @keydown="(event) => shift(event, tab)"
             >
-              <span v-if="awake === tab.tmuxName" class="tab__ear" :class="{ 'tab__ear--hearing': hearing }" role="img" :aria-label="t(hearing ? 'handsFree.on' : 'handsFree.paused')"><AppIcon name="mic" /></span>
+              <span v-if="awake === tab.tmuxName" class="tab__ear" :class="{ 'tab__ear--hearing': hearing }" role="img" :aria-label="t(hearing ? 'listening.on' : 'listening.paused')"><AppIcon name="mic" /></span>
               <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" :finished="finishedTabs(fleet, machine.id, [tab])" />
               <span class="tab__title">{{ label(tab) }}</span>
             </button>
-            <button class="tab__close" data-drag-block type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stopFromStrip(tab)"><AppIcon name="close" /></button>
+            <button class="tab__close" data-drag-block type="button" :disabled="busy || closing" :data-tip="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stopFromStrip(tab)"><AppIcon name="close" /></button>
           </div>
         </div>
         <span v-if="edges.left" class="session-pane__fade session-pane__fade--left" aria-hidden="true"><span v-for="step in FADE_STEPS" :key="step" class="session-pane__fade-step"></span></span>
@@ -443,9 +465,9 @@ async function stop(tab) {
       </div>
       <span class="visually-hidden" aria-live="polite">{{ moved }}</span>
       <div class="session-pane__add">
-        <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
+        <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :data-tip="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
       </div>
-      <button class="button button--ghost session-pane__count" :class="{ 'session-pane__count--open': listed }" type="button" :aria-expanded="listed" :title="countLabel" :aria-label="countLabel" @mousedown.prevent @click="listed = !listed">
+      <button class="button button--ghost session-pane__count" :class="{ 'session-pane__count--open': listed }" type="button" :aria-expanded="listed" :data-tip="countLabel" :aria-label="countLabel" @mousedown.prevent @click="listed = !listed">
         <span class="session-pane__total">{{ session.tabs.length }}</span>
         <AppIcon name="chevron" />
         <span v-if="hiddenWaiting" class="session-pane__pip" aria-hidden="true"></span>
@@ -481,7 +503,7 @@ async function stop(tab) {
 
       <ControlBar
         :desk="desk"
-        :transcribing="server && ending"
+        :transcribing="server && (ending || (awakeHere && transcribing))"
         :shortcut="desk && visible ? fleet.shortcut : null"
         :dictates="dictates"
         :listening="listening"
@@ -489,28 +511,30 @@ async function stop(tab) {
         :paired="paired"
         :sendable="sendable"
         :sending="sending"
+        :unplaced="unplaced"
         :frozen="frozen"
         :answering="coarse && answering"
         :marked="marked"
         :keys-open="keysOpen"
-        :awake="awake !== '' && awake === activeTab"
+        :noticed="Boolean(activePane?.noticed)"
+        :awake="awakeHere"
+        :hushed="listeningPhase !== 'listening'"
         :holds="holds"
-        @hold="asking = activeTab"
-        @sleep="handsFree.end()"
+        @hold="holdMic"
+        @sleep="free.end()"
         @abandon="cancelDictation"
-        @dictate="listen(activeTab)"
+        @dictate="dictateOnDemand"
         @stop="stopDictation"
         @send="submit(activeTab)"
         @keys="toggleKeys"
         @key="controls.press"
       />
 
-      <HandsFreeDialog
+      <FreeListeningDialog
         v-if="asking && visible"
-        :keyword="fleet.keyword"
         :host="server ? hostOf(fleet.voice.address) : ''"
         :desk="!coarse"
-        @start="startHandsFree"
+        @start="listenOn(asking)"
         @close="backToTerminal"
       />
 

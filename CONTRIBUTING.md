@@ -18,7 +18,8 @@ application needs Rust: see [docs/building.md](docs/building.md).
 ## Sending a change
 
 1. Fork the repository and create a branch from `main`.
-2. Run `./scripts/check.sh`, which is what CI runs. Without a Rust toolchain it uses Docker.
+2. Run `./scripts/check.sh`, and `npm run test:browser` (it needs Google Chrome). CI runs both.
+   Without a Rust toolchain the first one uses Docker.
 3. Add a line to `CHANGELOG.md` under `## [Unreleased]` when the change is visible to users.
 4. Open a pull request to `main`. It is merged once the `checks` job passes and a maintainer has
    approved it. On a first contribution, a maintainer starts the checks by hand.

@@ -1,6 +1,6 @@
 {
   "name": "drover",
-  "version": "0.29.0",
+  "version": "0.31.0",
   "private": true,
   "license": "MIT",
   "description": "Desktop and mobile client for agents running on remote machines",
@@ -11,9 +11,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:desktop": "node scripts/fetch-voice.mjs && vite build",
     "lint:check": "eslint .",
     "test:run": "vitest run",
+    "test:browser": "vite build && node --test tests/browser/bar.test.js",
     "validate": "npm run lint:check && npm run test:run && npm run build",
     "tauri": "tauri"
   },
@@ -33,6 +33,7 @@
     "eslint": "^10.17.0",
     "eslint-plugin-vue": "^10.14.0",
     "globals": "^17.15.1",
+    "playwright-core": "^1.66.1",
     "sass-embedded": "^1.109.0",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

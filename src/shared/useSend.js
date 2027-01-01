@@ -19,10 +19,13 @@ export function useSend({ readHold, reports, panes, shown, report }) {
     }
     sending.value = true
     report('')
+    const pane = panes()[tmuxName]
+    pane?.settle?.()
+    const before = pane?.edits?.()
     const reported = reports(tmuxName)
     const held = await read(tmuxName, wait)
     sending.value = false
-    if (held === 'waiting' || shown() !== asked || !still()) {
+    if (held === 'waiting' || shown() !== asked || !still() || pane?.edits?.() !== before) {
       return false
     }
     if (held === 'unread' && (reported || known)) {

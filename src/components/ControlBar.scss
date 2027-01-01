@@ -1,6 +1,7 @@
 @use '../styles/variables' as *;
 
 .control-bar {
+  position: relative;
   display: none;
   box-sizing: content-box;
   flex: none;
@@ -15,6 +16,25 @@
 
   &--desk &__button:hover:not(:disabled, .control-bar__mic--awake) {
     background: $color-surface-raised;
+  }
+
+  &__glide {
+    position: absolute;
+    top: -$glide-line;
+    right: 0;
+    left: 0;
+    height: $glide-line;
+    overflow: hidden;
+    pointer-events: none;
+
+    &::before {
+      display: block;
+      width: $glide-share;
+      height: 100%;
+      background: $color-accent;
+      content: '';
+      animation: control-bar-glide $glide-duration ease-in-out infinite;
+    }
   }
 
   &__voice {
@@ -59,6 +79,16 @@
     }
   }
 
+  &--reach &__send,
+  &--reach &__empty {
+    position: relative;
+    align-items: flex-end;
+    height: $action-target + $space-6;
+    margin-top: -$space-6;
+    padding-bottom: calc(($action-target - $icon-size-touch) / 2);
+    -webkit-tap-highlight-color: transparent;
+  }
+
   &__keys {
     color: $color-text-muted;
 
@@ -79,7 +109,20 @@
     }
 
     &--recording {
+      isolation: isolate;
       color: $color-danger;
+
+      &::before {
+        position: absolute;
+        z-index: -1;
+        border-radius: 50%;
+        background: currentColor;
+        content: '';
+        inset: $breath-inset;
+        opacity: $breath-tint;
+        pointer-events: none;
+        animation: control-bar-breathe $breath-duration ease-in-out infinite;
+      }
     }
 
     &--transcribing {
@@ -87,12 +130,32 @@
     }
 
     &--awake {
-      background: $color-accent;
+      isolation: isolate;
       color: $color-accent-contrast;
+
+      &::before,
+      &::after {
+        position: absolute;
+        z-index: -1;
+        border-radius: 50%;
+        background: $color-accent;
+        content: '';
+        pointer-events: none;
+      }
+
+      &::before {
+        inset: $breath-inset;
+        opacity: $awake-tint;
+        animation: control-bar-breathe $breath-duration ease-in-out infinite;
+      }
+
+      &::after {
+        inset: $awake-inset;
+      }
     }
 
-    &--ripe {
-      background: $color-surface-raised;
+    &--hushed::before {
+      display: none;
     }
   }
 
@@ -105,6 +168,39 @@
     border: 2px solid $color-surface;
     border-radius: 50%;
     background: $color-warning;
+  }
+}
+
+@keyframes control-bar-glide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(400%);
+  }
+}
+
+@keyframes control-bar-breathe {
+  0%,
+  100% {
+    transform: scale($breath-low);
+  }
+
+  50% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .control-bar__glide {
+    display: none;
+  }
+
+  .control-bar__mic--recording::before,
+  .control-bar__mic--awake::before {
+    transform: scale($breath-still);
+    animation: none;
   }
 }
 

@@ -165,29 +165,6 @@ run. `check.sh` never fetches the console host and needs none of these files.
 
 The Rust target is added with `rustup target add x86_64-unknown-linux-musl` when it is missing.
 
-## The keyword detector of the desktop packages
-
-The Linux and Windows packages carry the detector that listens for the keyword: the Vosk 0.3.45
-library, taken from its Python packages on PyPI, and the French model
-`vosk-model-small-fr-0.22`. Nothing of it is in the repository:
-
-- `tauri.linux.conf.json` and `tauri.windows.conf.json` build the front end with
-  `npm run build:desktop`, which runs `scripts/fetch-voice.mjs` first. That script downloads the
-  package of the system and the model, checks each against the SHA-256 written in it, keeps the
-  downloads in `target/voice/`, and writes the library files and the model into
-  `src-tauri/voice/`, whose content git ignores apart from its `README`;
-- that folder is a resource of both packages. Each adds about 26 MB of library (about 55 MB on
-  Windows, with the GCC and winpthreads files) and 66 MB of model once installed;
-- the application hashes each library file before it loads it and refuses one that differs: the
-  digests are in `crates/drover-voice/src/vosk.rs`, and a test compares the two lists;
-- `check.sh` downloads nothing and builds with the `README` alone. To have the keyword in
-  `npm run tauri dev`, run `node scripts/fetch-voice.mjs` once. To try the real library and
-  model: `DROVER_VOICE_DIR=<absolute path of src-tauri/voice> cargo test -p drover-voice --lib
-  the_real_library -- --ignored`.
-
-Not covered yet: the job that signs the Windows installer bundles it from a fresh checkout,
-without running that script, so a signed installer would carry no detector.
-
 ## Without a toolchain: the container route
 
 `./scripts/check.sh` and `./scripts/build-linux.sh` need Rust, a C compiler and the WebKit
@@ -303,10 +280,8 @@ package does not say so. It also replaces the generated activity so that the app
 above the on-screen keyboard. The same script makes the package target API level 36, and the build
 fails if it targets another.
 
-It also copies the Kotlin files of dictation, of the microphone read for the user's own
-transcription service and of the hands-free keyword, the keyword detector
-(Vosk, JNA and the French model, fetched at build time and checked against pinned SHA-256 by
-`scripts/fetch-keyword.sh`, never committed), and adds what dictation needs to the manifest: the
+It also copies the Kotlin files of dictation, of free listening and of the microphone read for the
+user's own transcription service, and adds what dictation needs to the manifest: the
 `RECORD_AUDIO` permission, the microphone declared optional, and the right to see the phone's speech
 service. The build fails if the finished package asks for any permission other than the expected
 ones, listed in `scripts/build-android.sh`.
@@ -321,9 +296,29 @@ for that identity. Each fails unless the certificate names E-XODE. A run by hand
 too: its `sign` switch is on unless unticked, for a branch that Azure does not trust, and the
 artifact is then named `drover-windows-<version>-unsigned`. SmartScreen may still warn until the signed application is known to it.
 
+## The bottom bar against the phone keyboard
+
+`npm run test:browser` builds the interface with preview data and drives it in a 390 by 800 touch
+window: dictation, the send arrow, the Drover keys, and a window that shrinks and grows as it does
+around a phone keyboard. It uses the Google Chrome of the machine, or the browser whose path is in
+`DROVER_BROWSER`. It sees whether the application asks for the keyboard, not the keyboard itself:
+how a phone's keyboard behaves is still only seen on a phone.
+
 ## GitHub Actions
 
-Pull requests run `checks` on Linux only. `installers` builds Windows and Linux on a version tag
+Pull requests run `checks` on Linux only. It always runs the interface part
+(`./scripts/check.sh front`) and walks the bottom bar in a phone-sized browser
+(`npm run test:browser`). The Rust part (`check.sh core` and `check.sh engine`, side by side) is
+left out only when every changed file is among those `scripts/check-scope.mjs` knows cannot reach
+it: the interface, its tests and the documentation. The `checks` job that branch protection asks
+for is the last one: it fails unless every part that had to run passed. On a push to `main`
+everything runs.
+
+Without `cargo`, `check.sh front` runs on the machine, while `check.sh core` and `check.sh engine`
+run the whole check in the container. With `cargo`, `check.sh core` needs an interface already
+built in `dist` (`npm run build`).
+
+`installers` builds Windows and Linux on a version tag
 (and Android with the release key), and by hand Windows, Linux and Android, where each target
 can be switched off. Linux is built there in the same Debian container as on the server.
 `linux-repository` and `aur` run after a release or by hand, on `main` only. No schedule, no

@@ -86,6 +86,7 @@ pub enum Answer {
     Reply(String),
     Silence,
     Endless,
+    Late(String),
     LateRefusal,
 }
 
@@ -107,6 +108,13 @@ impl Answer {
 
     pub fn text(text: &str) -> Self {
         Self::ok(&serde_json::json!({ "text": text }).to_string())
+    }
+
+    pub fn late_text(text: &str) -> Self {
+        match Self::text(text) {
+            Answer::Reply(reply) => Answer::Late(reply),
+            other => other,
+        }
     }
 
     pub fn redirect() -> Self {
@@ -180,6 +188,10 @@ fn serve(
     match &*answer {
         Answer::Reply(reply) => stream.write_all(reply.as_bytes()).ok()?,
         Answer::Silence => std::thread::sleep(Duration::from_secs(10)),
+        Answer::Late(reply) => {
+            std::thread::sleep(Duration::from_millis(500));
+            stream.write_all(reply.as_bytes()).ok()?;
+        }
         Answer::LateRefusal => {
             std::thread::sleep(Duration::from_millis(500));
             stream
@@ -260,7 +272,7 @@ impl Server {
     }
 
     pub fn service(&self, folder: &Path, cell: &Cell) -> Service {
-        let mut service = Service::new(folder, Box::new(cell.clone()), false);
+        let mut service = Service::new(folder, Box::new(cell.clone()));
         let certificate = Certificate::from_der(&self.certificate).to_owned();
         service.line.roots = RootCerts::from([certificate]);
         service.line.proxy = None;

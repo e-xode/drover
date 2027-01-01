@@ -1,4 +1,5 @@
 import { textToBytes } from '../shared/bytes'
+import { DEFAULT_LIMITS } from '../shared/dictationLimits'
 import { suggestSessionName } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
@@ -96,6 +97,7 @@ function finished(item) {
 }
 
 const NOTICED_SINCE = 4000
+const ASKING_SINCE = 1007
 
 function noticed(params) {
   const steps = (params.get('notice') || '').split(',').filter(Boolean)
@@ -121,9 +123,9 @@ const VISIBLE_KEY = /^[\x21-\x7e]{1,512}$/
 const MOST_ADDRESS = 500
 const SERVER_VOICES = ['server', 'refused', 'unreachable']
 const PARTIAL_EVERY_MS = 400
-const QUIET_MS = 3000
+const QUIET_MS = 2000
+const FREE_RETRY_MS = 1000
 const CLIPBOARD = 'npm run lint\nnpm run test:run\n'
-const KEYWORD_AFTER_MS = 3000
 const PARTIALS = {
   en: ['run the text', 'run the tests again then', 'run the tests again, then show me'],
   fr: ['relance l’été', 'relance les tests puis', 'relance les tests puis montre-moi']
@@ -154,8 +156,7 @@ function previewVoice(params) {
     choices: touch ? ['off', 'device', 'server'] : ['off', 'server'],
     address: server ? VOICE_ADDRESS : '',
     hasKey: server,
-    refused: asked === 'refused',
-    keyword: true
+    refused: asked === 'refused'
   }
 }
 
@@ -267,6 +268,7 @@ function createProgram(tmuxName, cols, menu) {
   const prompt = { cols, sent: [], input: '' }
   const decoder = new TextDecoder()
   return {
+    submitted: () => prompt.sent.length,
     banner: () => (draw ? draw(prompt) : 'dev@preview:~/workspace$ '),
     echo(bytes) {
       if (!draw) {
@@ -280,7 +282,10 @@ function createProgram(tmuxName, cols, menu) {
       }
       return CLEAR_SCREEN + draw(prompt)
     },
-    resize: (next) => (prompt.cols = next)
+    resize(next) {
+      prompt.cols = next
+      return draw ? CLEAR_SCREEN + draw(prompt) : ''
+    }
   }
 }
 
@@ -390,6 +395,13 @@ export function createMockBackend(search, world = {}) {
   const listed = new Map()
   const dropped = new Set()
 
+  function startAsking(machineId, tmuxName) {
+    const found = (sessions[machineId] || []).flatMap((session) => session.tabs).find((item) => item.tmuxName === tmuxName)
+    if (found) {
+      found.state = { name: 'waiting', kind: 'question', since: ASKING_SINCE }
+    }
+  }
+
   function isBack(host) {
     return params.get('lost') === 'back' && listed.get(host) > LOST_LISTINGS
   }
@@ -412,7 +424,7 @@ export function createMockBackend(search, world = {}) {
   }
 
   let endDictation = () => {}
-  let endKeyword = () => {}
+  let endListening = () => {}
   let voice = previewVoice(params)
 
   function changed(change) {
@@ -427,27 +439,29 @@ export function createMockBackend(search, world = {}) {
     return voice.hasKey ? null : 'voice_key_missing'
   }
 
-  function held(handsFree) {
-    return new Promise((resolve) => {
-      let timer = null
-      endDictation = (kept) => {
-        clearTimeout(timer)
-        resolve(kept)
-      }
-      if (handsFree) {
-        timer = setTimeout(() => resolve(true), QUIET_MS)
-      }
-    })
+  function held() {
+    return new Promise((resolve) => (endDictation = resolve))
   }
 
-  async function serverDictation(spoken, { recording, ending }, handsFree) {
+  function endsByItself({ silence, longest }) {
+    const said = PARTIALS.en.length * PARTIAL_EVERY_MS
+    const timer = setTimeout(() => endDictation(true), Math.min(said + silence * 1000, longest * 1000))
+    const end = endDictation
+    endDictation = (kept) => {
+      clearTimeout(timer)
+      end(kept)
+    }
+  }
+
+  async function serverDictation(spoken, { recording, ending }, limits) {
     const refusal = voiceRefusal()
     if (refusal) {
       return fail(refusal)
     }
     await wait()
     endDictation(false)
-    const stopped = held(handsFree)
+    const stopped = held()
+    endsByItself(limits)
     recording()
     if (!(await stopped)) {
       return null
@@ -473,6 +487,55 @@ export function createMockBackend(search, world = {}) {
     }
     return params.get('say') === 'annule' ? `${spoken} annule` : spoken
   }
+  function listeningRefusal() {
+    if (voice.transcriber === 'off') {
+      return 'dictation_unavailable'
+    }
+    return voice.transcriber === 'server' ? voiceRefusal() : null
+  }
+
+  function speakFreely(language, { transcribing = () => {}, partial = () => {}, sentence = () => {}, failed = () => {} }, giveUp) {
+    const server = voice.transcriber === 'server'
+    const spoken = DICTATED[language] || DICTATED.en
+    const said = params.get('say') === 'annule' ? `${spoken} annule` : spoken
+    let timer = null
+    let hushed = () => {}
+
+    function listen() {
+      hushed = speak(language, server ? () => {} : partial, server ? transcribe : tell)
+    }
+
+    function transcribe() {
+      transcribing(true)
+      timer = setTimeout(() => {
+        transcribing(false)
+        tell()
+      }, TRANSCRIBED_AFTER_MS)
+    }
+
+    function tell() {
+      if (server && params.get('voice') === 'unreachable') {
+        failed('voice_unreachable')
+      } else if (!(server && params.get('say') === 'nothing')) {
+        sentence(said)
+      }
+      if (params.get('free') === 'again') {
+        listen()
+      }
+    }
+
+    if (params.get('free') === 'failed') {
+      failed('dictation_failed')
+      timer = setTimeout(giveUp, FREE_RETRY_MS)
+    } else if (params.get('free') !== 'never') {
+      listen()
+    }
+    return () => {
+      hushed()
+      clearTimeout(timer)
+    }
+  }
+
   const away = params.get('away')
   const attached = new Set()
   let openingHangs = false
@@ -824,11 +887,11 @@ export function createMockBackend(search, world = {}) {
       return params.get('voice') === 'unreachable' ? fail('voice_unreachable') : { ...voice }
     },
     watchMinimised: () => () => {},
-    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, { handsFree = false } = {}) {
+    async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, limits = DEFAULT_LIMITS) {
       const outcome = params.get('dictate')
       const spoken = DICTATED[language] || DICTATED.en
       if (voice.transcriber === 'server' && !outcome) {
-        return serverDictation(spoken, { recording, ending }, handsFree)
+        return serverDictation(spoken, { recording, ending }, limits)
       }
       if (outcome === 'left') {
         await wait()
@@ -845,11 +908,10 @@ export function createMockBackend(search, world = {}) {
             resolve(kept ? spoken : null)
           }
         })
+        endsByItself(limits)
         recording()
-        const said = params.get('say') === 'annule' ? `${spoken} annule` : spoken
-        const finish = endDictation
-        hushed = speak(language, partial, handsFree ? () => finish(true) : null)
-        return handsFree ? ended.then((heard) => heard && said) : ended
+        hushed = speak(language, partial)
+        return ended
       }
       const held = globalThis.document?.activeElement
       await wait()
@@ -860,7 +922,7 @@ export function createMockBackend(search, world = {}) {
       if (outcome === 'unavailable') {
         return fail('dictation_unavailable')
       }
-      if (outcome === 'fail' || (handsFree && outcome === 'sheet')) {
+      if (outcome === 'fail') {
         return fail('dictation_failed')
       }
       if (outcome === 'nothing') {
@@ -873,32 +935,40 @@ export function createMockBackend(search, world = {}) {
     },
     dictationStop: async () => endDictation(true),
     dictationCancel: async () => endDictation(false),
-    async keywordWatch(keyword, { ready = () => {} } = {}) {
-      const outcome = params.get('keyword')
-      endKeyword(false)
-      let timer = null
+    async listenFreely(language, events = {}) {
+      endListening()
       let stopped = false
-      const heard = new Promise((resolve) => {
-        endKeyword = (value) => {
-          clearTimeout(timer)
-          stopped = true
-          resolve(value)
-        }
-      })
-      const finish = endKeyword
+      let hush = () => {}
+      let settle = () => {}
+      const ended = new Promise((resolve) => (settle = resolve))
+      const end = (outcome = 'stopped') => {
+        stopped = true
+        hush()
+        settle(outcome)
+      }
+      endListening = end
+      const refusal = listeningRefusal()
+      if (refusal) {
+        return fail(refusal)
+      }
       await wait()
-      if (['denied', 'model', 'microphone'].includes(outcome)) {
-        return fail(`keyword_${outcome}`)
+      if (stopped) {
+        return ended
+      }
+      if (params.get('free') === 'denied') {
+        return fail('dictation_denied')
+      }
+      events.ready?.()
+      if (params.get('free') === 'microphone') {
+        return fail('microphone_unavailable')
       }
       if (!stopped) {
-        ready()
-        if (outcome !== 'never') {
-          timer = setTimeout(() => finish(true), KEYWORD_AFTER_MS)
-        }
+        hush = speakFreely(language, events, () => end(fail('dictation_failed')))
       }
-      return heard
+      return ended
     },
-    keywordStop: async () => endKeyword(false),
+    listenFreelyStop: async () => endListening(),
+    listenFreelyHush: async () => {},
     windowFullscreen: async () => {},
     async engineInstall(machineId) {
       await wait()
@@ -1073,7 +1143,11 @@ export function createMockBackend(search, world = {}) {
         return fail('timeout')
       }
       const program = createProgram(tmuxName, cols, params.has('menu'))
-      setTimeout(() => handlers.onData(textToBytes(program.banner())), Number(params.get('attach') || 30))
+      let shown = false
+      setTimeout(() => {
+        shown = true
+        handlers.onData(textToBytes(program.banner()))
+      }, Number(params.get('attach') || 30))
       if (drops) {
         dropped.add(tmuxName)
         setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)
@@ -1085,10 +1159,17 @@ export function createMockBackend(search, world = {}) {
           if (link.silent) {
             return
           }
+          const before = program.submitted()
           handlers.onData(textToBytes(program.echo(bytes)))
+          if (params.has('asks') && program.submitted() > before) {
+            startAsking(machineId, tmuxName)
+          }
         },
         async resize(next) {
-          program.resize(next)
+          const screen = program.resize(next)
+          if (screen && shown && !link.silent) {
+            handlers.onData(textToBytes(screen))
+          }
         },
         async close() {
           attached.delete(link)

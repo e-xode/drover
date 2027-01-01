@@ -1,10 +1,11 @@
 import { createSSRApp, effectScope, nextTick, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BaseDialog from '../../src/components/BaseDialog.vue'
 import ControlBar from '../../src/components/ControlBar.vue'
 import { i18n } from '../../src/i18n'
 import { paneCovered, useCover } from '../../src/shared/overlays'
+import { HOLD_MS } from '../../src/shared/press'
 import { offersSend } from '../../src/shared/promptControl'
 import { useAgentControls } from '../../src/shared/useAgentControls'
 import { useBarPresses } from '../../src/shared/useBarPresses'
@@ -35,11 +36,32 @@ describe('the bar under the terminal', () => {
     expect(html).not.toContain('disabled')
   })
 
+  it('runs a line along its top edge while the words are on their way, and at no other time', async () => {
+    expect(await bar({ transcribing: true })).toContain('control-bar__glide')
+    for (const still of [{}, { listening: true, recording: true }, { sendable: true }]) {
+      expect(await bar(still)).not.toContain('control-bar__glide')
+    }
+  })
+
+  it('lets the arrow and its empty place be touched from above, unless the keys or a message with its button are there', async () => {
+    for (const shown of [{ paired: true, sendable: true }, { paired: true }]) {
+      expect(await bar(shown)).toContain('control-bar--reach')
+    }
+    for (const taken of [{ keysOpen: true }, { desk: true }, { noticed: true }]) {
+      expect(await bar({ paired: true, sendable: true, ...taken })).not.toContain('control-bar--reach')
+    }
+  })
+
   it('holds the mic and the arrow still while the agent asks or the tab is not there', async () => {
     const html = await bar({ frozen: true, sendable: true })
     expect(html).toMatch(/disabled[^>]*aria-label="Dictate"/)
     expect(html).toMatch(/disabled[^>]*aria-label="Send"/)
     expect(html).not.toMatch(/disabled[^>]*aria-label="Keys"/)
+  })
+
+  it('keeps the arrow, inactive, while the prompt is out of view', async () => {
+    expect(await bar({ sendable: true, unplaced: true })).toMatch(/disabled[^>]*aria-label="Send"/)
+    expect(await bar({ sendable: true })).not.toMatch(/disabled[^>]*aria-label="Send"/)
   })
 
   it('takes the answers to a question in the place of the mic', async () => {
@@ -139,12 +161,29 @@ describe('what covers the session pane', () => {
   })
 })
 
-describe('the mic while hands-free listens', () => {
+describe('the mic while free listening is on', () => {
   it('turns it off, and stays usable on a tab that cannot take words', async () => {
     const html = await bar({ awake: true, frozen: true })
     expect(html).toContain('control-bar__mic--awake')
-    expect(html).toContain('aria-label="Stop hands-free"')
+    expect(html).toContain('aria-label="Stop free listening"')
     expect(html).not.toMatch(/control-bar__mic[^>]*disabled/)
+    expect(html).not.toContain('control-bar__mic--hushed')
+  })
+
+  it('stops its halo while the microphone is closed', async () => {
+    expect(await bar({ awake: true, hushed: true })).toContain('control-bar__mic--hushed')
+  })
+
+  it('stays beside the answer keys, alone', async () => {
+    const html = await bar({ awake: true, hushed: true, answering: true, sendable: true, paired: true })
+    expect(html).toContain('answer-keys')
+    expect(html).toContain('control-bar__mic--awake')
+    expect(html).not.toContain('control-bar__send')
+    expect(html).not.toContain('control-bar__empty')
+  })
+
+  it('leaves the answer keys alone when it is off', async () => {
+    expect(await bar({ answering: true })).not.toContain('control-bar__mic')
   })
 
   it('still stops a dictation first', async () => {
@@ -185,5 +224,59 @@ describe('the shortcut of the mic', () => {
     presses.key()
     expect(acted).toEqual(['dictate'])
     scope.stop()
+  })
+})
+
+describe('the mic held for two seconds', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }))
+  afterEach(() => vi.useRealTimers())
+
+  function held(live) {
+    const acted = []
+    const scope = effectScope()
+    const presses = scope.run(() =>
+      useBarPresses({
+        live: () => ({ place: true, ...live }),
+        dictate: () => acted.push('dictate'),
+        stop: () => acted.push('stop'),
+        send: () => {},
+        sleep: () => acted.push('sleep'),
+        hold: () => acted.push('hold'),
+        abandon: () => acted.push('abandon')
+      })
+    )
+    const target = { disabled: false, getBoundingClientRect: () => ({ left: 0, right: 48, top: 0, bottom: 48 }) }
+    const fire = (type) => presses.mic[type]({ currentTarget: target, changedTouches: [{ identifier: 1, clientX: 24, clientY: 24 }], preventDefault: () => {} })
+    return { acted, presses, fire, scope }
+  }
+
+  it('opens free listening under the finger, and the release starts nothing', () => {
+    const { acted, fire, scope } = held({ holds: true })
+    fire('touchstart')
+    vi.advanceTimersByTime(HOLD_MS)
+    expect(acted).toEqual(['hold'])
+    fire('touchend')
+    expect(acted).toEqual(['hold'])
+    scope.stop()
+  })
+
+  it('stays a tap where there is nothing to hold: no free listening, recording, awake or transcribing', () => {
+    const cases = [
+      [{}, 'dictate'],
+      [{ holds: true, recording: true }, 'stop'],
+      [{ holds: true, awake: true }, 'sleep'],
+      [{ holds: true, transcribing: true }, 'abandon']
+    ]
+    for (const [live, expected] of cases) {
+      const { acted, presses, fire, scope } = held(live)
+      expect(presses.holdable()).toBe(false)
+      vi.advanceTimersByTime(HOLD_MS)
+      fire('touchstart')
+      vi.advanceTimersByTime(HOLD_MS)
+      expect(acted).toEqual([])
+      fire('touchend')
+      expect(acted).toEqual([expected])
+      scope.stop()
+    }
   })
 })

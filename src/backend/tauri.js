@@ -5,7 +5,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { i18n } from '../i18n'
 import { base64ToBytes, bytesToBase64 } from '../shared/bytes'
 import { createDictation } from './dictation'
-import { createKeyword } from './keyword'
+import { createListening } from './listening'
 import { createVoice } from './voice'
 
 function onAndroid() {
@@ -124,7 +124,7 @@ export function createTauriBackend() {
     ...createVoice(invoke, forgetSheet),
     watchMinimised,
     ...dictation,
-    ...createKeyword(invoke, (onMessage) => new Channel(onMessage)),
+    ...createListening(invoke, (onMessage) => new Channel(onMessage)),
     windowFullscreen: (on) => invoke('window_fullscreen', { on }),
     engineInstall: (machineId) => invoke('engine_install', { machineId }),
     engineUpdate: (machineId) => invoke('engine_update', { machineId }),

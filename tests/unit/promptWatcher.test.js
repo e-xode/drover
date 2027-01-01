@@ -99,9 +99,26 @@ describe('whether the prompt of Claude Code holds words', () => {
     expect(told('❯ ', { styles: { 2: 'inverse' } })).toEqual([false])
   })
 
-  it('is asked only while an arrow is offered, of Claude Code', () => {
+  it('is asked only while an arrow is offered, of an agent', () => {
     expect(told('❯ words', { offering: false })).toEqual([])
     expect(told('❯ words', { kind: 'bash' })).toEqual([])
+  })
+
+  it('is said of the box of OpenCode, filled then empty', () => {
+    const screen = OPENCODE_SESSION.map((row, index) => (index === 7 ? '  ┃  run the tests' : row))
+    const fake = fakeTerminal(screen)
+    const said = []
+    createPromptWatcher(fake.terminal, {
+      kind: () => 'opencode',
+      active: () => true,
+      wanted: () => true,
+      found: () => {},
+      filled: (value) => said.push(value)
+    })
+    fake.render(0, screen.length - 1)
+    screen[7] = OPENCODE_SESSION[7]
+    fake.render(7, 7)
+    expect(said).toEqual([true, false])
   })
 })
 

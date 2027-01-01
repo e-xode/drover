@@ -9,6 +9,7 @@ import android.os.LocaleList
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.WindowManager
+import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
 import app.tauri.PermissionState
@@ -22,13 +23,15 @@ import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.File
 import java.util.Locale
+import kotlin.concurrent.thread
 
 private const val MICROPHONE = "microphone"
-private const val SILENCE_MS = 6_000
-private const val HANDS_FREE_SILENCE_MS = 3_000
+private const val FREE_SILENCE_MS = 2_000
 
 private const val SILENT_ATTEMPTS = 2
+private val FORMER_MODEL_FOLDERS = listOf("vosk-model-small-fr-0.22", "vosk-model-small-fr-0.22.part")
 
 private var detectionFailed = false
 private var silentInARow = 0
@@ -37,23 +40,19 @@ private var silentInARow = 0
 class DictationAsked {
   var language: String? = null
   var live: Channel? = null
-  var handsFree: Boolean = false
-}
-
-@InvokeArg
-class KeywordAsked {
-  var keyword: String = ""
-  var live: Channel? = null
+  var silence: Int = 6
+  var longest: Int = 300
 }
 
 @InvokeArg
 class MicrophoneAsked {
   var live: Channel? = null
+  var free: Boolean = false
 }
 
 @InvokeArg
-class KeywordLeft {
-  var forget: Boolean = false
+class FreeLeft {
+  var over: Boolean = false
 }
 
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = MICROPHONE)])
@@ -62,9 +61,20 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private var outcome: ((Invoke) -> Unit)? = null
   private var waiting: Invoke? = null
   private var windowDetects = false
-  private var watcher: KeywordWatcher? = null
   private var microphone: MicrophoneStream? = null
   private var microphoneWanted = false
+  private var free: FreeListening? = null
+  private var freeWanted = false
+  private var freeOn = false
+  private var freeStreamWanted = false
+
+  override fun load(webView: WebView) {
+    super.load(webView)
+    val folder = activity.noBackupFilesDir
+    thread(name = "former-model") {
+      FORMER_MODEL_FOLDERS.forEach { File(folder, it).deleteRecursively() }
+    }
+  }
 
   @Command
   fun dictate(invoke: Invoke) {
@@ -131,6 +141,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun startRecording(invoke: Invoke) {
     stopStream("stopped")
+    stopDriver()
     recording?.giveWay()
     outcome = null
     if (!SpeechRecognizer.isRecognitionAvailable(activity)) return state(invoke, "sheet")
@@ -178,9 +189,10 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun startMicrophone(invoke: Invoke) {
     stopStream("stopped")
+    stopDriver()
     recording?.giveWay()
-    watcher?.stop("stopped")
     microphoneWanted = true
+    freeStreamWanted = invoke.parseArgs(MicrophoneAsked::class.java).free
     when (getPermissionState(MICROPHONE)) {
       PermissionState.GRANTED -> stream(invoke)
       PermissionState.PROMPT, PermissionState.PROMPT_WITH_RATIONALE ->
@@ -208,52 +220,102 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
-  fun startKeyword(invoke: Invoke) {
+  fun startFree(invoke: Invoke) {
+    stopStream("stopped")
+    stopDriver()
+    recording?.giveWay()
+    outcome = null
+    freeStreamWanted = false
+    if (!SpeechRecognizer.isRecognitionAvailable(activity)) return invoke.reject("no speech service", "unavailable")
+    freeWanted = true
     when (getPermissionState(MICROPHONE)) {
-      PermissionState.GRANTED -> watchFor(invoke)
+      PermissionState.GRANTED -> listenFreely(invoke)
       PermissionState.PROMPT, PermissionState.PROMPT_WITH_RATIONALE ->
-        requestPermissionForAlias(MICROPHONE, invoke, "allowedKeyword")
-      else -> refuseKeyword(invoke)
+        requestPermissionForAlias(MICROPHONE, invoke, "allowedFree")
+      else -> refuseMicrophone(invoke)
     }
   }
 
   @PermissionCallback
-  private fun allowedKeyword(invoke: Invoke) {
-    if (getPermissionState(MICROPHONE) == PermissionState.GRANTED) watchFor(invoke)
-    else refuseKeyword(invoke)
+  private fun allowedFree(invoke: Invoke) {
+    when {
+      getPermissionState(MICROPHONE) != PermissionState.GRANTED -> refuseMicrophone(invoke)
+      freeWanted -> listenFreely(invoke)
+      else -> {
+        invoke.resolve()
+        tellEnd(invoke.parseArgs(DictationAsked::class.java).live, "stopped")
+      }
+    }
   }
 
   @Command
-  fun stopKeyword(invoke: Invoke) {
-    watcher?.stop("stopped")
-    if (invoke.parseArgs(KeywordLeft::class.java).forget) KeywordModel.forget()
+  fun stopFree(invoke: Invoke) {
+    val done = invoke.parseArgs(FreeLeft::class.java).over
+    stopDriver()
+    if (done) {
+      freeOn = false
+      freeStreamWanted = false
+    }
+    holdScreen()
     invoke.resolve()
   }
 
   override fun onPause(activity: AppCompatActivity) {
+    freeOn = false
+    free?.leave()
     recording?.leave()
     microphone?.stop("left")
-    watcher?.stop("left")
+    holdScreen()
   }
 
   override fun onDestroy(activity: AppCompatActivity) {
+    freeOn = false
+    free?.leave()
     recording?.cancel()
     stopStream("left")
-    watcher?.stop("left")
-    KeywordModel.forget()
-  }
-
-  private fun refuseKeyword(invoke: Invoke) {
-    invoke.reject("the microphone was refused", "keyword_denied")
   }
 
   private fun refuseMicrophone(invoke: Invoke) {
+    freeWanted = false
+    freeStreamWanted = false
     invoke.reject("the microphone was refused", "denied")
   }
 
   private fun stopStream(reason: String) {
     microphoneWanted = false
     microphone?.stop(reason)
+  }
+
+  private fun stopDriver() {
+    freeWanted = false
+    free?.stop()
+  }
+
+  private fun listenFreely(invoke: Invoke) {
+    val live = invoke.parseArgs(DictationAsked::class.java).live
+    val judged: (Ending) -> Unit = { if (it != Ending.NOTHING) judge(it) }
+    free?.stop()
+    var own: FreeListening? = null
+    val next = FreeListening({ started, soFar, done ->
+      Recording(activity, listening(invoke, FREE_SILENCE_MS), languagesFor(invoke), FREE_SILENCE_MS.toLong(), judged, started, soFar, done, free = true)
+    }, { listeningNow ->
+      if (listeningNow) {
+        invoke.resolve()
+      } else {
+        freeOn = false
+        invoke.reject("the speech service did not answer", "failed")
+      }
+    }, { name, value ->
+      live?.send(JSObject().apply { put(name, value) })
+    }, {
+      if (free === own) free = null
+      holdScreen()
+    })
+    own = next
+    free = next
+    freeOn = true
+    holdScreen()
+    next.start()
   }
 
   private fun tellEnd(live: Channel?, event: String) {
@@ -263,7 +325,9 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private fun stream(invoke: Invoke) {
     var answered = false
     var own: MicrophoneStream? = null
-    val live = invoke.parseArgs(MicrophoneAsked::class.java).live
+    val asked = invoke.parseArgs(MicrophoneAsked::class.java)
+    val live = asked.live
+    if (freeStreamWanted) freeOn = true
     val next = MicrophoneStream({
       answered = true
       invoke.resolve()
@@ -271,58 +335,33 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
       live?.send(JSObject().apply { put("pcm", pcm) })
     }, { ending ->
       if (microphone === own) microphone = null
+      val unopened = !answered && ending == "microphone_unavailable"
+      if (unopened && asked.free) freeOn = false
       holdScreen()
-      if (!answered && ending == "microphone_unavailable") {
+      if (unopened) {
         invoke.reject("the microphone did not open", ending)
       } else {
         if (!answered) invoke.resolve()
         tellEnd(live, ending)
       }
-    })
+    }, asked.free)
     own = next
     microphone = next
     holdScreen()
     next.start()
   }
 
-  private fun watchFor(invoke: Invoke) {
-    val asked = invoke.parseArgs(KeywordAsked::class.java)
-    stopStream("stopped")
-    watcher?.stop("stopped")
-    var answered = false
-    var own: KeywordWatcher? = null
-    val next = KeywordWatcher(activity.applicationContext, asked.keyword, {
-      answered = true
-      invoke.resolve()
-    }, { ending ->
-      if (watcher === own) watcher = null
-      holdScreen()
-      if (!answered && ending.startsWith("keyword_")) {
-        invoke.reject("the keyword is not listened for", ending)
-      } else {
-        if (!answered) invoke.resolve()
-        asked.live?.send(JSObject().apply { put("event", ending) })
-      }
-    })
-    own = next
-    watcher = next
-    holdScreen()
-    next.start()
-  }
-
   private fun holdScreen() {
     val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-    if (recording != null || watcher != null || microphone != null) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+    if (recording != null || microphone != null || freeOn) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
   }
 
   private fun record(invoke: Invoke) {
     var begun = false
     val asked = invoke.parseArgs(DictationAsked::class.java)
     val live = asked.live
-    val quiet = if (asked.handsFree) HANDS_FREE_SILENCE_MS else 0
-    val silence = if (asked.handsFree) HANDS_FREE_SILENCE_MS else SILENCE_MS
-    val judged: (Ending) -> Unit = { if (!asked.handsFree || it != Ending.NOTHING) judge(it) }
-    val next = Recording(activity, listening(invoke, silence), languagesFor(invoke), quiet.toLong(), judged, {
+    val silenceMs = asked.silence * 1_000
+    val next = Recording(activity, listening(invoke, silenceMs), languagesFor(invoke), silenceMs.toLong(), ::judge, {
       begun = true
       activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       state(invoke, "recording")
@@ -333,7 +372,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
       holdScreen()
       if (begun) deliver(ending, text)
       else state(invoke, if (ending == Ending.DROPPED) "cancelled" else "sheet")
-    })
+    }, longestMs = asked.longest * 1_000L)
     recording = next
     next.start()
   }

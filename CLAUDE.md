@@ -16,7 +16,8 @@ Node.js 24, Vue 3.5, Vite 8, vue-i18n, xterm.js; Rust (stable), Tauri 2, russh. 
 | Install | `npm ci` |
 | Interface with preview data | `npm run dev` |
 | Lint, unit tests, front-end build | `npm run validate` |
-| Everything CI checks | `./scripts/check.sh` |
+| Every check but the browser one | `./scripts/check.sh` |
+| The phone's bottom bar, in a browser | `npm run test:browser` |
 | Builds | `docs/building.md` |
 
 ## Code rules
@@ -29,7 +30,8 @@ code, tests, docs or commits. Examples use `*.example.test`.
 
 **No secret in clear, ever** — the device key exists unencrypted only in memory and in the system
 keychain. Nothing writes it, a passphrase or a password to a file, a log, an event or an error
-message. The interface never receives the private key.
+message. The interface never receives the private key. The key of the user's transcription service
+follows the same rule: typed once, handed to the core, never shown again.
 
 **The host key is checked before anything is sent** — no connection path skips
 `ssh::Connection::open`'s comparison, and no code accepts a new or changed host key without the
@@ -138,7 +140,27 @@ nothing else; a program's own OSC 7501 reports win over it.
   script of `windows_cli.rs` that then checks and places it; where there is none, as lines to
   PowerShell.
 
-**Core without Tauri** — `crates/drover-core` must build and be tested without Tauri or a display.
+**Voice goes to the phone's speech service or to the user's server, nowhere else**
+(`crates/drover-voice`, `src-tauri/android`)
+
+- With « My server », Drover sends the sound over HTTPS to the address the user saved, and nowhere
+  else; no redirection is followed and the key goes to that address only. With « This phone »
+  (Android, the default there), the phone's own speech service listens and Drover gets its text.
+  Drover itself opens the microphone only to send the sound to the user's server: for one dictation
+  or, in free listening, for as long as the user leaves it on, where every sentence heard is sent.
+  The sound is never logged or written to disk. Words are never logged; the final texts of the last
+  24 hours are kept on the device that dictated, in the interface's local storage
+  (`src/shared/transcripts.js`, bounded in number and size), and go nowhere else. The user can erase
+  them at any time.
+- A dictated text is pasted once, without Enter. Only the user sends it, except in free listening,
+  turned on for one tab, after a confirmation the first time on a device: each sentence is then sent
+  after 2 seconds of silence, but never into a tab known to be waiting, never when the states could
+  not be read, and never words that start with `!` or `/`. An agent that reports no state is not
+  known to wait.
+- With voice to text off, there is no microphone anywhere.
+
+**Core without Tauri** — `crates/drover-core` and `crates/drover-voice` must build and be tested
+without Tauri or a display.
 `src-tauri` only adapts it to commands and events.
 
 **The interface talks through `src/backend/`** — components never import `@tauri-apps/api`. Every
@@ -153,7 +175,7 @@ always reports: `console.error(err)` in the interface, a `CoreError` in Rust.
 
 **SCSS externalized** — each component with styles has its own `.scss`, referenced with
 `<style lang="scss" scoped src="./Name.scss"></style>`; colours, spacings and sizes come from
-`src/styles/variables.scss`.
+`src/styles/variables.scss`; the value of a colour is written only in `themes/`.
 
 **Composition API only**, `<script setup>`.
 

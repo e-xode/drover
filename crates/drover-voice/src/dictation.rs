@@ -1,17 +1,18 @@
+use crate::gate::{Gate, Turnstile};
 use crate::microphone::{Block, Guard, Microphone};
 use crate::service::{Service, VoiceState};
 use crate::settings::Transcriber;
-use crate::speech::{Ears, Listening, Turn};
+use crate::speech::{hush_samples, Ears, Listening, Turn};
 use crate::wav;
 use drover_core::settings::Language;
 use drover_core::CoreError;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-const TICK: Duration = Duration::from_millis(50);
-const STALL: Duration = Duration::from_secs(5);
+pub(crate) const TICK: Duration = Duration::from_millis(50);
+pub(crate) const STALL: Duration = Duration::from_secs(5);
 
 type Heard = Result<Option<String>, CoreError>;
 
@@ -36,6 +37,7 @@ enum Outcome {
 pub struct Take {
     listening: Listening,
     language: Language,
+    hush: AtomicUsize,
     stopped: AtomicBool,
     cancelled: AtomicBool,
     outcome: Mutex<Outcome>,
@@ -82,33 +84,6 @@ impl Take {
     }
 }
 
-#[derive(Default)]
-struct Gate {
-    taken: Mutex<bool>,
-    freed: Condvar,
-}
-
-struct Turnstile(Arc<Gate>);
-
-impl Gate {
-    fn enter(gate: &Arc<Self>) -> Turnstile {
-        let taken = gate.taken.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut taken = gate
-            .freed
-            .wait_while(taken, |taken| *taken)
-            .unwrap_or_else(PoisonError::into_inner);
-        *taken = true;
-        Turnstile(gate.clone())
-    }
-}
-
-impl Drop for Turnstile {
-    fn drop(&mut self) {
-        *self.0.taken.lock().unwrap_or_else(PoisonError::into_inner) = false;
-        self.0.freed.notify_one();
-    }
-}
-
 struct Open {
     guard: Guard,
     _turn: Turnstile,
@@ -123,9 +98,9 @@ impl Drop for Answered {
 }
 
 pub struct Dictation {
-    service: Arc<Service>,
+    pub(crate) service: Arc<Service>,
     current: Mutex<Option<Arc<Take>>>,
-    microphone: Arc<Gate>,
+    pub(crate) microphone: Arc<Gate>,
     ears: fn(Listening) -> Ears,
     stall: Duration,
 }
@@ -153,6 +128,11 @@ impl Captured {
     }
 }
 
+fn hear(take: &Take, ears: &mut Ears, block: &[i16]) -> Turn {
+    ears.hush(take.hush.swap(0, Ordering::SeqCst));
+    ears.feed(block)
+}
+
 fn capture(take: &Take, mut ears: Ears, blocks: &Receiver<Block>, stall: Duration) -> Captured {
     let mut last = Instant::now();
     loop {
@@ -161,7 +141,7 @@ fn capture(take: &Take, mut ears: Ears, blocks: &Receiver<Block>, stall: Duratio
         }
         if take.stopped.load(Ordering::SeqCst) {
             while let Ok(block) = blocks.try_recv() {
-                match ears.feed(&block) {
+                match hear(take, &mut ears, &block) {
                     Turn::Going => {}
                     over => return Captured::asked(said(over)),
                 }
@@ -171,7 +151,7 @@ fn capture(take: &Take, mut ears: Ears, blocks: &Receiver<Block>, stall: Duratio
         match blocks.recv_timeout(TICK) {
             Ok(block) => {
                 last = Instant::now();
-                match ears.feed(&block) {
+                match hear(take, &mut ears, &block) {
                     Turn::Going => {}
                     over => return Captured::by_itself(over),
                 }
@@ -211,6 +191,7 @@ impl Dictation {
         let take = Arc::new(Take {
             listening,
             language,
+            hush: AtomicUsize::new(0),
             stopped: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
             outcome: Mutex::new(Outcome::Pending),
@@ -247,10 +228,9 @@ impl Dictation {
         ending: Ending,
     ) -> Result<Started, CoreError> {
         self.service.ready()?;
-        let turn = Gate::enter(&self.microphone);
-        if take.cancelled() {
+        let Some(turn) = Gate::enter(&self.microphone, || take.cancelled()) else {
             return Ok(Started::Cancelled);
-        }
+        };
         let (sender, blocks) = channel();
         let open = Open {
             guard: microphone.open(sender)?,
@@ -280,8 +260,9 @@ impl Dictation {
                 let Some(samples) = sound else {
                     return Ok(None);
                 };
-                let text = service
-                    .transcribe_if(&wav::encode(&samples), take.language, || !take.cancelled())?;
+                let sound = wav::encode(&samples);
+                drop(samples);
+                let text = service.transcribe_if(sound, take.language, || !take.cancelled())?;
                 Ok(Some(text).filter(|text| !text.is_empty()))
             });
             take.settle(heard);
@@ -297,6 +278,12 @@ impl Dictation {
         let heard = take.wait();
         self.drop_take(&take);
         Some(heard)
+    }
+
+    pub fn hush(&self, millis: u32) {
+        if let Some(take) = self.current() {
+            take.hush.fetch_max(hush_samples(millis), Ordering::SeqCst);
+        }
     }
 
     pub fn stop(&self) -> bool {
@@ -331,7 +318,7 @@ impl Dictation {
 mod tests {
     use super::*;
     use crate::phone::Line;
-    use crate::speech::tests::loud;
+    use crate::speech::tests::{loud, BUTTON};
     use crate::stub::{speech, Answer, Cell, Server, Voice, KEY};
     use drover_core::keys::Secret;
     use std::sync::mpsc::Sender;
@@ -363,14 +350,14 @@ mod tests {
     }
 
     fn start(set: &Set, microphone: &Voice) -> Result<Started, CoreError> {
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         set.dictation.open(&take, microphone, || {})
     }
 
     fn told(set: &Set, microphone: &Voice) -> Receiver<usize> {
         let (ending, endings) = channel();
         let watched = microphone.clone();
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         let started = set.dictation.open(&take, microphone, move || {
             let _ = ending.send(watched.open_now());
         });
@@ -412,15 +399,19 @@ mod tests {
 
     fn on_a_phone(set: &Set) -> Line {
         let phone = Phone::default();
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         let started = set.dictation.open(&take, &phone, || {});
         assert!(matches!(started, Ok(Started::Recording)));
         let line = phone.line();
+        say(&line);
+        line
+    }
+
+    fn say(line: &Line) {
         for block in speech() {
             let sound: Vec<u8> = block.iter().flat_map(|s| s.to_le_bytes()).collect();
             line.sound(&sound);
         }
-        line
     }
 
     #[test]
@@ -450,6 +441,20 @@ mod tests {
             set.dictation.cancel();
         });
         assert_eq!(code(set.dictation.heard()), "microphone_unavailable");
+        assert!(set.server.requests().is_empty());
+    }
+
+    #[test]
+    fn a_hushed_dictation_does_not_hear_what_comes_during_the_hush() {
+        let set = set(Answer::text("yes"));
+        let phone = Phone::default();
+        let take = set.dictation.begin(BUTTON, Language::Auto);
+        let started = set.dictation.open(&take, &phone, || {});
+        assert!(matches!(started, Ok(Started::Recording)));
+        set.dictation.hush(500);
+        say(&phone.line());
+        set.dictation.stop();
+        assert_eq!(code(set.dictation.heard()), "dictation_nothing");
         assert!(set.server.requests().is_empty());
     }
 
@@ -584,7 +589,7 @@ mod tests {
     fn a_cancel_before_the_microphone_opens_leaves_it_closed() {
         let set = set(Answer::text("yes"));
         let microphone = Voice::says(speech());
-        let take = set.dictation.begin(Listening::Button, Language::Auto);
+        let take = set.dictation.begin(BUTTON, Language::Auto);
         set.dictation.cancel();
         let started = set.dictation.open(&take, &microphone, || {});
         assert!(matches!(started, Ok(Started::Cancelled)));

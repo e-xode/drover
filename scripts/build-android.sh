@@ -50,9 +50,7 @@ fi
 
 cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
 
-DETECTOR_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/keyword"
-"$ROOT/scripts/fetch-keyword.sh" "$DETECTOR_DIR"
-node scripts/android-harden.mjs "$TARGET_SDK" "$DETECTOR_DIR"
+node scripts/android-harden.mjs "$TARGET_SDK"
 
 say "Building Drover $(app_version) for Android ($ABI_TARGET)"
 with_disk_guard env CI=true npx tauri android build --apk --aab --target "$ABI_TARGET" --features "$(engine_features)"
@@ -117,17 +115,6 @@ FOUND_PERMISSIONS="$(sed -n "s/^uses-permission[^:]*: name='\([^']*\)'.*/\1/p" <
 grep -q "^package: name='$PACKAGE' " <<< "$BADGING" || fail "the package is not named $PACKAGE."
 grep -q "uses-feature-not-required: name='android.hardware.microphone'" <<< "$BADGING" || fail "the microphone is not optional."
 grep -q 'android.speech.RecognitionService' <<< "$MANIFEST_DUMP" || fail "the package cannot see the speech service."
-
-say "Checking that the package carries the keyword detector"
-PACKED="$(unzip -Z1 "$OUTPUT")"
-for library in libvosk.so libjnidispatch.so; do
-  grep -qE "^lib/[^/]+/$library\$" <<< "$PACKED" || fail "the package does not carry $library."
-done
-[ "$(unzip -p "$OUTPUT" assets/keyword-model.zip | sha256sum | cut -d' ' -f1)" = "$(sha256sum < "$DETECTOR_DIR/keyword-model.zip" | cut -d' ' -f1)" ] \
-  || fail "the package does not carry the pinned keyword model."
-for class in 'Lorg/vosk/LibVosk;' 'Lcom/sun/jna/Pointer;'; do
-  [ "$(unzip -p "$OUTPUT" 'classes*.dex' | grep -a -c -F "$class" || true)" -gt 0 ] || fail "the package has lost the class $class."
-done
 
 say "Checking that the package targets Android API $TARGET_SDK"
 "$BUILD_TOOLS/aapt2" dump badging "$OUTPUT" | grep -x "targetSdkVersion:'$TARGET_SDK'" || fail "the package does not target API $TARGET_SDK."

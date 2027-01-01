@@ -31,7 +31,7 @@ describe('the test application on a computer', () => {
   })
 
   it('shows which trial it is', () => {
-    expect(number).toBe(3)
+    expect(number).toBe(4)
     expect(SHOWN_VERSION).toBe(`${version} trial ${number}`)
   })
 })

@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 
 private const val RATE = 16_000
 private const val READ = RATE / 10
-private const val MOST_BLOCKS = 1_300
+private const val MOST_BLOCKS = 6_100
 private const val MIC_ATTEMPTS = 4
 private const val MIC_PAUSE_MS = 300L
 private const val NO_MICROPHONE = "microphone_unavailable"
@@ -22,7 +22,8 @@ private const val STOPPED = "stopped"
 class MicrophoneStream(
   private val ready: () -> Unit,
   private val block: (String) -> Unit,
-  private val ended: (String) -> Unit
+  private val ended: (String) -> Unit,
+  private val free: Boolean = false
 ) {
   private val main = Handler(Looper.getMainLooper())
 
@@ -64,7 +65,7 @@ class MicrophoneStream(
       if (count == 0) continue
       val pcm = encoded(sound, count)
       main.post { block(pcm) }
-      sent++
+      if (!free) sent++
     }
     return STOPPED
   }
