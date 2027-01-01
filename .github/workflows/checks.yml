@@ -13,7 +13,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.changed.outputs.rust }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Tell whether the change can reach the Rust code
+        id: changed
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | node scripts/check-scope.mjs | tee -a "$GITHUB_OUTPUT"
+          else
+            echo rust=true | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  front:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Lint, test and build the interface
+        run: ./scripts/check.sh front
+
+      - name: Walk the bottom bar in a phone-sized browser
+        run: npm run test:browser
+
+  core:
+    needs: scope
+    if: needs.scope.outputs.rust != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -37,5 +81,49 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
-      - name: Lint, test and build everything
-        run: ./scripts/check.sh
+      - name: Build the interface the application embeds
+        run: npm run build
+
+      - name: Lint and test the application, its core and the SSH connection
+        run: ./scripts/check.sh core
+
+  engine:
+    needs: scope
+    if: needs.scope.outputs.rust != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: checks-engine
+
+      - name: Test the session engine
+        run: ./scripts/check.sh engine
+
+  checks:
+    needs: [scope, front, core, engine]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part that had to run passed
+        env:
+          RUST: ${{ needs.scope.outputs.rust }}
+          SCOPE: ${{ needs.scope.result }}
+          FRONT: ${{ needs.front.result }}
+          CORE: ${{ needs.core.result }}
+          ENGINE: ${{ needs.engine.result }}
+        run: |
+          echo "scope: $SCOPE (rust: $RUST), front: $FRONT, core: $CORE, engine: $ENGINE"
+          expected=success
+          if [ "$RUST" = false ]; then
+            expected=skipped
+          fi
+          test "$SCOPE" = success
+          test "$FRONT" = success
+          test "$CORE" = "$expected"
+          test "$ENGINE" = "$expected"

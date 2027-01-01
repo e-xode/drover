@@ -321,9 +321,29 @@ for that identity. Each fails unless the certificate names E-XODE. A run by hand
 too: its `sign` switch is on unless unticked, for a branch that Azure does not trust, and the
 artifact is then named `drover-windows-<version>-unsigned`. SmartScreen may still warn until the signed application is known to it.
 
+## The bottom bar against the phone keyboard
+
+`npm run test:browser` builds the interface with preview data and drives it in a 390 by 800 touch
+window: dictation, the send arrow, the Drover keys, and a window that shrinks and grows as it does
+around a phone keyboard. It uses the Google Chrome of the machine, or the browser whose path is in
+`DROVER_BROWSER`. It sees whether the application asks for the keyboard, not the keyboard itself:
+how a phone's keyboard behaves is still only seen on a phone.
+
 ## GitHub Actions
 
-Pull requests run `checks` on Linux only. `installers` builds Windows and Linux on a version tag
+Pull requests run `checks` on Linux only. It always runs the interface part
+(`./scripts/check.sh front`) and walks the bottom bar in a phone-sized browser
+(`npm run test:browser`). The Rust part (`check.sh core` and `check.sh engine`, side by side) is
+left out only when every changed file is among those `scripts/check-scope.mjs` knows cannot reach
+it: the interface, its tests and the documentation. The `checks` job that branch protection asks
+for is the last one: it fails unless every part that had to run passed. On a push to `main`
+everything runs.
+
+Without `cargo`, `check.sh front` runs on the machine, while `check.sh core` and `check.sh engine`
+run the whole check in the container. With `cargo`, `check.sh core` needs an interface already
+built in `dist` (`npm run build`).
+
+`installers` builds Windows and Linux on a version tag
 (and Android with the release key), and by hand Windows, Linux and Android, where each target
 can be switched off. Linux is built there in the same Debian container as on the server.
 `linux-repository` and `aur` run after a release or by hand, on `main` only. No schedule, no

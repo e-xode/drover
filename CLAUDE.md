@@ -16,7 +16,8 @@ Node.js 24, Vue 3.5, Vite 8, vue-i18n, xterm.js; Rust (stable), Tauri 2, russh. 
 | Install | `npm ci` |
 | Interface with preview data | `npm run dev` |
 | Lint, unit tests, front-end build | `npm run validate` |
-| Everything CI checks | `./scripts/check.sh` |
+| Every check but the browser one | `./scripts/check.sh` |
+| The phone's bottom bar, in a browser | `npm run test:browser` |
 | Builds | `docs/building.md` |
 
 ## Code rules

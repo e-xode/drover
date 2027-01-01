@@ -313,12 +313,6 @@ describe('when the arrow is offered', () => {
     expect(pane.control.acceptsTap()).toBe(true)
   })
 
-  it('keeps the arrow, greyed, while the prompt of an unsent message is out of view', () => {
-    const source = readFileSync(new URL('../../src/components/SessionPane.vue', import.meta.url), 'utf8')
-    expect(source).toMatch(/sendable = computed\(\(\) => unplaced\.value \|\| Boolean\(activePane\.value\?\.sendable\)\)/)
-    expect(source).toMatch(/:unplaced="unplaced"/)
-  })
-
   it('is wired to the terminal pane', () => {
     const source = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
     for (const wiring of [
@@ -334,8 +328,6 @@ describe('when the arrow is offered', () => {
       /!sendControl\.acceptsTap\(\)/,
       /wanted: \(\) => sendControl\.pending\.value,\s*found: \(value\) => \(prompted\.value = value\),\s*filled: sendControl\.filled/,
       /submit\(\) \{\s*return closing\.enter\(\) && sendControl\.submit\(\)\s*\},\s*sendable: computed\(\(\) => sendControl\.sendable\.value && prompted\.value\),/,
-      /unplaced: computed\(\(\) => sendControl\.sendable\.value && !prompted\.value\),/,
-      /unwatchKeyboard = whenKeyboardHides\(\(\) => muteKeyboard\(terminal\.textarea\)\)/,
       /unwatchKeyboard\?\.\(\)/
     ]) {
       expect(source).toMatch(wiring)
