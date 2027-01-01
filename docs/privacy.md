@@ -10,8 +10,8 @@ the code of the application does; the code is public, in this repository.
 
 Drover has no account, no advertising and no analytics. E-XODE runs no server for Drover and
 receives no data from the application. The application connects directly, over SSH, to the machines
-you add and, only if you choose « My server » for voice to text, over HTTPS to the address you
-type.
+you add and, only if you choose « My server », for voice to text or for spoken replies, over HTTPS
+to the address you type.
 
 ## What is kept on your device
 
@@ -244,8 +244,8 @@ décrit ce que fait le code de l'application ; ce code est public, dans ce dép�
 
 Drover n'a ni compte, ni publicité, ni mesure d'audience. E-XODE n'exploite aucun serveur pour
 Drover et ne reçoit aucune donnée de l'application. L'application se connecte directement, en SSH,
-aux machines que vous ajoutez et, seulement si vous choisissez « Mon serveur » pour la dictée, en
-HTTPS à l'adresse que vous saisissez.
+aux machines que vous ajoutez et, seulement si vous choisissez « Mon serveur », pour la dictée ou
+pour les réponses parlées, en HTTPS à l'adresse que vous saisissez.
 
 ## Ce qui est gardé sur votre appareil
 
