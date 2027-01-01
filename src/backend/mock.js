@@ -280,7 +280,10 @@ function createProgram(tmuxName, cols, menu) {
       }
       return CLEAR_SCREEN + draw(prompt)
     },
-    resize: (next) => (prompt.cols = next)
+    resize(next) {
+      prompt.cols = next
+      return draw ? CLEAR_SCREEN + draw(prompt) : ''
+    }
   }
 }
 
@@ -1073,7 +1076,11 @@ export function createMockBackend(search, world = {}) {
         return fail('timeout')
       }
       const program = createProgram(tmuxName, cols, params.has('menu'))
-      setTimeout(() => handlers.onData(textToBytes(program.banner())), Number(params.get('attach') || 30))
+      let shown = false
+      setTimeout(() => {
+        shown = true
+        handlers.onData(textToBytes(program.banner()))
+      }, Number(params.get('attach') || 30))
       if (drops) {
         dropped.add(tmuxName)
         setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)
@@ -1088,7 +1095,10 @@ export function createMockBackend(search, world = {}) {
           handlers.onData(textToBytes(program.echo(bytes)))
         },
         async resize(next) {
-          program.resize(next)
+          const screen = program.resize(next)
+          if (screen && shown && !link.silent) {
+            handlers.onData(textToBytes(screen))
+          }
         },
         async close() {
           attached.delete(link)
