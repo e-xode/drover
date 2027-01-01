@@ -55,7 +55,7 @@ const CALLS = {
   voiceGet: [],
   voiceChoose: ['device'],
   voiceAddress: [{ address: 'https://voice.example.test/v1', model: '' }],
-  voiceKey: ['example-key'],
+  voiceKey: ['example-key', 'https://voice.example.test/v1'],
   voiceTest: [],
   watchMinimised: [() => {}],
   dictate: ['en'],

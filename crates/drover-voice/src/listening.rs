@@ -354,7 +354,9 @@ mod tests {
         let folder = tempfile::tempdir().expect("a folder");
         let server = Server::start(answer);
         let service = Arc::new(server.service(folder.path(), &Cell::default()));
-        service.set_address(&server.address, "").expect("an address");
+        service
+            .set_address(&server.address, "")
+            .expect("an address");
         service
             .set_key(Some(Secret::new(KEY.as_bytes().to_vec())), &server.address)
             .expect("a key");

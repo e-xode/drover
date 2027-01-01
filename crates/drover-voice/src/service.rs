@@ -510,7 +510,9 @@ mod tests {
         let cell = Cell::default();
         let server = Server::start(answer);
         let service = server.service(folder.path(), &cell);
-        service.set_address(&server.address, "").expect("an address");
+        service
+            .set_address(&server.address, "")
+            .expect("an address");
         service
             .set_key(Some(secret(KEY)), &server.address)
             .expect("a key");
