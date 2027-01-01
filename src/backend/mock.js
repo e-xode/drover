@@ -1,3 +1,4 @@
+import { NO_OUTPUT } from '../shared/interrupting'
 import { textToBytes } from '../shared/bytes'
 import { DEFAULT_LIMITS } from '../shared/dictationLimits'
 import { suggestSessionName } from '../shared/names'
@@ -141,6 +142,13 @@ const ANSWERS = {
 const PARTIAL_EVERY_MS = 400
 const QUIET_MS = 2000
 const FREE_RETRY_MS = 1000
+const OUTPUTS = {
+  headset: { kind: 'headset', cancels: true, name: 'Example headset' },
+  speakers: { kind: 'speakers', cancels: true, name: 'Example speakers' },
+  uncancelled: { kind: 'speakers', cancels: false, name: 'Example speakers' }
+}
+const HEARD_AFTER_MS = 1200
+const HEARD_MS = { voice: 600, echo: 600, short: 300 }
 const CLIPBOARD = 'npm run lint\nnpm run test:run\n'
 const PARTIALS = {
   en: ['run the text', 'run the tests again then', 'run the tests again, then show me'],
@@ -536,10 +544,18 @@ export function createMockBackend(search, world = {}) {
     return voice.transcriber === 'server' ? voiceRefusal() : null
   }
 
+  let read = ''
+  let itself = ''
+
+  function outputNow() {
+    return { ...(OUTPUTS[params.get('output')] ?? NO_OUTPUT) }
+  }
+
   function speakFreely(language, { transcribing = () => {}, partial = () => {}, sentence = () => {}, failed = () => {} }, giveUp) {
     const server = voice.transcriber === 'server'
     const spoken = DICTATED[language] || DICTATED.en
-    const said = params.get('say') === 'annule' ? `${spoken} annule` : spoken
+    const said = itself || (params.get('say') === 'annule' ? `${spoken} annule` : spoken)
+    itself = ''
     let timer = null
     let hushed = () => {}
 
@@ -575,6 +591,35 @@ export function createMockBackend(search, world = {}) {
     return () => {
       hushed()
       clearTimeout(timer)
+    }
+  }
+
+  function watchFreely(language, events, { watch, ended, end }) {
+    const asked = params.get('interrupt')
+    let quieten = () => {}
+    const timer = setTimeout(() => {
+      if (!(asked in HEARD_MS)) {
+        return
+      }
+      events.watched?.(HEARD_MS[asked])
+      if (asked === 'short') {
+        return
+      }
+      itself = asked === 'echo' ? read : ''
+      events.interrupted?.()
+      if (watch === 'reading' && voice.transcriber === 'server') {
+        quieten = speakFreely(language, events, () => end(fail('dictation_failed')))
+      } else {
+        end()
+      }
+    }, HEARD_AFTER_MS)
+    events.watched?.(0)
+    return {
+      hush: () => {
+        clearTimeout(timer)
+        quieten()
+      },
+      ended
     }
   }
 
@@ -1019,12 +1064,14 @@ export function createMockBackend(search, world = {}) {
       return refusal ? fail(refusal) : { ...speech }
     },
     async speechFetch(text) {
+      read = text
       await wait()
       const refusal = speechRefusal()
       return refusal ? fail(refusal) : silentWave(spokenMilliseconds(text))
     },
     speechCancel: async () => {},
     async speechSpeak(text) {
+      read = text
       endSpeaking()
       await new Promise((resolve) => {
         const timer = setTimeout(resolve, spokenMilliseconds(text))
@@ -1036,6 +1083,7 @@ export function createMockBackend(search, world = {}) {
     },
     speechHush: async () => endSpeaking(),
     speechDevice: async () => params.get('voices') !== 'none',
+    voiceOutput: async () => outputNow(),
     async tabReply(machineId, tmuxName, action) {
       const refusal = action !== 'off' && replyRefusal()
       if (refusal) {
@@ -1092,7 +1140,7 @@ export function createMockBackend(search, world = {}) {
     },
     dictationStop: async () => endDictation(true),
     dictationCancel: async () => endDictation(false),
-    async listenFreely(language, events = {}) {
+    async listenFreely(language, events = {}, { watch } = {}) {
       endListening()
       let stopped = false
       let hush = () => {}
@@ -1104,7 +1152,7 @@ export function createMockBackend(search, world = {}) {
         settle(outcome)
       }
       endListening = end
-      const refusal = listeningRefusal()
+      const refusal = watch && voice.transcriber !== 'off' ? null : listeningRefusal()
       if (refusal) {
         return fail(refusal)
       }
@@ -1112,10 +1160,18 @@ export function createMockBackend(search, world = {}) {
       if (stopped) {
         return ended
       }
+      if (watch && (params.get('interrupt') === 'refused' || outputNow().kind === 'unknown')) {
+        return fail('microphone_unavailable')
+      }
       if (params.get('free') === 'denied') {
         return fail('dictation_denied')
       }
       events.ready?.()
+      if (watch) {
+        const watching = watchFreely(language, events, { watch, ended, end })
+        hush = watching.hush
+        return watching.ended
+      }
       if (params.get('free') === 'microphone') {
         return fail('microphone_unavailable')
       }

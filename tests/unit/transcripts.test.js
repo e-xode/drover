@@ -174,6 +174,14 @@ describe('what feeds the transcripts', () => {
     expect(heard).toEqual(['run', 'run the tests', 'stop there annule'])
   })
 
+  it('is not a sentence the listening took for the reply it was reading', async () => {
+    const run = wrapped()
+    await run.backend.listenFreely('en', { sentence: (text) => (text === 'tests pass' ? 'echo' : false) })
+    run.events().sentence('tests pass')
+    run.events().sentence('run the tests')
+    expect(run.kept).toEqual(['run the tests'])
+  })
+
   it('is nothing of a dictation the user discards', async () => {
     let answer = null
     const kept = []

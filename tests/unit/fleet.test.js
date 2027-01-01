@@ -88,6 +88,17 @@ describe('fleet store', () => {
     expect(storage.getItem('drover.dictationLimits')).toBe('{"silence":3,"longest":600}')
   })
 
+  it('keeps whether a voice stops a reading, and each check of the speakers', () => {
+    const storage = memory()
+    const { state, actions } = setup('', storage)
+    state.interrupting = { on: false, checks: {} }
+    actions.setInterrupting(true)
+    actions.keepCheck('device|speakers|Example speakers', 'passed')
+    actions.keepCheck('server|speakers|Example speakers', 'failed')
+    expect(state.interrupting).toEqual({ on: true, checks: { 'device|speakers|Example speakers': 'passed', 'server|speakers|Example speakers': 'failed' } })
+    expect(JSON.parse(storage.getItem('drover.interrupting'))).toEqual(state.interrupting)
+  })
+
   it('tells whether any machine is kept, without the key and without contacting one', async () => {
     const kept = setup('?key=missing')
     const contacted = counted(kept.api, 'sessionsList')

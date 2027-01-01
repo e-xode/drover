@@ -1,5 +1,6 @@
 #![cfg(windows)]
 
+mod capture;
 mod console;
 mod handle;
 mod identity;
@@ -7,6 +8,7 @@ mod lower;
 mod pipe;
 mod process;
 
+pub use capture::{capture, Capture};
 pub use console::{open, Console, Host, Job, Shell, Terminal};
 pub use identity::{Identity, Level};
 pub use lower::run_lowered;

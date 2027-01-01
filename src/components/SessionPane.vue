@@ -8,6 +8,7 @@ import { aloud } from '../shared/aloud'
 import { cues } from '../shared/cues'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey } from '../shared/errors'
+import { readingWay } from '../shared/interrupting'
 import { lineState } from '../shared/lineState'
 import { rowOpen, toggleRow } from '../shared/keyRow'
 import { movedTo } from '../shared/dragGeometry'
@@ -273,7 +274,9 @@ const { sending, submit } = useSend({
 const tabNamed = (tmuxName) => props.session.tabs.find((tab) => tab.tmuxName === tmuxName)
 const asking = ref('')
 const free = useFreeListening({
-  listen: (events) => backend.listenFreely(language(), events),
+  listen: (events, options) => backend.listenFreely(language(), events, options),
+  goesOn: () => server.value,
+  noted: actions.noteReading,
   halt: (over) => backend.listenFreelyStop(over),
   hush: (milliseconds) => backend.listenFreelyHush(milliseconds),
   watchAway: (left) => backend.watchMinimised(left),
@@ -314,12 +317,20 @@ const {
   reply: (tmuxName, action) => backend.tabReply(props.machine.id, tmuxName, action),
   hooks: () => actions.listHooks(props.machine.id),
   voice: voiceOut,
+  interrupting: () => fleet.interrupting,
+  output: () => actions.readOutput(),
+  noted: actions.noteReading,
   hold: aloud.hold,
   locale: () => resolveLocale(language()),
   phrases: (locale) => Object.fromEntries(PHRASES.map((name) => [name, t(`replies.${name}`, {}, { locale })])),
   report
 })
 const repliesSpoken = (tmuxName) => fleet.speech.voice !== 'off' && tabNamed(tmuxName)?.kind === 'claude'
+const repliesWatched = computed(() => readingWay(fleet.interrupting, fleet.speech.voice, fleet.output) === 'watch')
+watch(
+  () => asking.value && fleet.interrupting.on,
+  (on) => on && actions.readOutput().catch((err) => console.error(err))
+)
 const hearing = computed(() => listeningPhase.value === 'listening' || freeSending.value)
 
 function dictateOnDemand() {
@@ -572,6 +583,7 @@ async function stop(tab) {
         :host="spokenTo()"
         :desk="!coarse"
         :spoken="repliesSpoken(asking)"
+        :watched="repliesWatched"
         @start="listenOn(asking)"
         @close="backToTerminal"
       />

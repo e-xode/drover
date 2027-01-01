@@ -26,6 +26,22 @@ impl Microphone for SystemMicrophone {
     }
 }
 
+pub struct EchoCancelledMicrophone;
+
+impl Microphone for EchoCancelledMicrophone {
+    fn open(&self, blocks: Sender<Block>) -> Result<Guard, CoreError> {
+        open_echo_cancelled(blocks)
+    }
+}
+
+#[cfg(target_os = "windows")]
+use crate::windows::open_cancelled as open_echo_cancelled;
+
+#[cfg(not(target_os = "windows"))]
+fn open_echo_cancelled(_blocks: Sender<Block>) -> Result<Guard, CoreError> {
+    Err(CoreError::MicrophoneUnavailable)
+}
+
 #[cfg(target_os = "linux")]
 use crate::linux::open as open_system;
 #[cfg(target_os = "windows")]

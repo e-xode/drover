@@ -41,6 +41,8 @@ text-to-speech service of the system, which on Android may send it to its publis
   Android Keystore that does not ask for your fingerprint. Drover never shows it again.
 - The spoken replies settings: who speaks, the address of your speech server, its model and voice,
   in `speech.json`; its key is kept like the key of voice to text.
+  Whether your voice stops the reading, and the result of the speaker checks with the name of the
+  audio output (`drover.interrupting`).
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
   the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`), the width you gave the column (`drover.columnWidth`) and the names of the sessions you hid from the
   column, in the local storage of the application (`drover.hidden`). The states you want a notice
@@ -116,8 +118,9 @@ again after each sentence, until you stop it. That service may send the audio to
 under its own rules and your settings. From Android 14, when Drover's language and the dictation
 language are both automatic, the speech service also receives the phone's preferred languages plus
 French and English, to tell which one is spoken. Drover receives the text only: it neither receives
-nor keeps the audio. While you speak, what is understood so far is shown in grey at the input, on
-the phone only: those words in progress are not kept and not sent to your machine.
+nor keeps the audio, except while it reads a reply with « Stop when I speak » on. While you speak,
+what is understood so far is shown in grey at the input, on the phone only: those words in progress
+are not kept and not sent to your machine.
 
 With « Online », on a computer or a phone, Drover reads the microphone itself, after you tap it
 or press the dictation shortcut, and until you stop, you stay silent or the longest time you chose,
@@ -166,11 +169,19 @@ tab on screen, the engine on that machine gives its last reply to Drover, which 
 its code blocks and tables, up to 700 characters. While that tab still shows Claude at work, for
 instance with a background task running, Drover also asks the engine at each refresh and reads the
 reply of a turn that has ended. While a tab is working, a reply from a Claude Code started inside it
-may be read before the tab's own, and with « Online » its text goes to your speech server. The engine and Drover keep that text in memory only. With
-« This phone » or « This computer », the voice of your system speaks; on Android that service may
-send the text to its publisher, under its own rules. With « Online », the text is sent over HTTPS
-to the address you typed, with your key, and the sound comes back. The microphone is closed while
-the voice speaks.
+may be read before the tab's own, and with « Online » its text goes to your speech server. The
+engine and Drover keep that text in memory only. With « This phone » or « This computer », the voice
+of your system speaks; on Android that service may send the text to its publisher, under its own
+rules. With « Online », the text is sent over HTTPS to the address you typed, with your key, and the
+sound comes back. The microphone is closed while the voice speaks, unless you turned on « Stop when
+I speak »: Drover then listens during the reading, on the device only, to notice that someone
+speaks. It keeps at most the last 1.5 seconds in memory and sends nothing until it hears a voice;
+the voice then stops and what is said is handled as in free listening. With « Online », those held
+1.5 seconds are then sent with the sentence; they may hold some of the reply being read, or nothing
+but the reply when what was heard was its echo. A first sentence that sounds like the reply stays on
+the tab, unsent, and is not kept among the texts of the last 24 hours. « Check the speakers » also
+opens the microphone, while a fixed sentence is read, to hear whether Drover picks up its own voice:
+this happens on the device, and nothing the microphone hears is sent or kept.
 
 In the demonstration, the microphone opens only on Android, when your setting and the one chosen in
 the demonstration are both « This phone »; otherwise dictation there is simulated and no sound is
@@ -283,6 +294,8 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   réaffiche jamais.
 - Les réglages des réponses parlées : qui parle, l'adresse du service vocal, son modèle et sa
   voix, dans `speech.json` ; sa clé est gardée comme celle de la dictée.
+  Si votre voix arrête la lecture, et le résultat des vérifications des haut-parleurs avec le nom de
+  la sortie audio (`drover.interrupting`).
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
   sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), les sons que vous avez coupés (`drover.sounds`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
   dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
@@ -367,9 +380,10 @@ jusqu'à ce que vous l'arrêtiez. Ce service peut envoyer le son à son éditeur
 règles et vos réglages. À partir d'Android 14, quand la langue de Drover et la langue de dictée sont
 toutes deux automatiques, le service vocal reçoit aussi les langues préférées du téléphone, ainsi
 que le français et l'anglais, pour reconnaître celle qui est parlée. Drover ne reçoit que le texte :
-il ne reçoit ni ne garde le son. Pendant que vous parlez, ce qui est compris jusque-là s’affiche en
-gris à l’endroit de la saisie, sur le téléphone seulement : ces mots en cours ne sont ni conservés
-ni envoyés à votre machine.
+il ne reçoit ni ne garde le son, sauf pendant la lecture d'une réponse quand « S'arrêter quand je
+parle » est activé. Pendant que vous parlez, ce qui est compris jusque-là s’affiche en gris à
+l’endroit de la saisie, sur le téléphone seulement : ces mots en cours ne sont ni conservés ni
+envoyés à votre machine.
 
 Avec « En ligne », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que
 vous l'avez touché ou fait le raccourci de dictée, et jusqu'à ce que vous l'arrêtiez, que vous
@@ -418,15 +432,24 @@ l'arrête pas : le micro continue d'écouter.
 
 Les réponses parlées sont désactivées tant que vous n'avez pas choisi de voix. Pendant l'écoute
 libre, quand Claude termine dans l'onglet affiché, le moteur de cette machine donne sa dernière
-réponse à Drover, qui la lit sans les blocs de code ni les tableaux, jusqu'à 700 caractères. Tant que
-cet onglet montre encore Claude au travail, par exemple avec une tâche en arrière-plan, Drover
-interroge aussi le moteur à chaque actualisation et lit la réponse d'un tour terminé. Tant qu'un onglet
-travaille, la réponse d'un Claude Code lancé à l'intérieur peut être lue avant celle de l'onglet, et
-avec « En ligne » son texte part vers votre serveur vocal. Le moteur et
-Drover ne gardent ce texte qu'en mémoire. Avec « Ce téléphone » ou « Cet ordinateur », la voix du
-système parle ; sur Android, ce service peut envoyer le texte à son éditeur, selon ses propres
-règles. Avec « En ligne », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec
-votre clé, et le son revient. Le micro est fermé pendant que la voix parle.
+réponse à Drover, qui la lit sans les blocs de code ni les tableaux, jusqu'à 700 caractères. Tant
+que cet onglet montre encore Claude au travail, par exemple avec une tâche en arrière-plan, Drover
+interroge aussi le moteur à chaque actualisation et lit la réponse d'un tour terminé. Tant qu'un
+onglet travaille, la réponse d'un Claude Code lancé à l'intérieur peut être lue avant celle de
+l'onglet, et avec « En ligne » son texte part vers votre serveur vocal. Le moteur et Drover ne
+gardent ce texte qu'en mémoire. Avec « Ce téléphone » ou « Cet ordinateur », la voix du système
+parle ; sur Android, ce service peut envoyer le texte à son éditeur, selon ses propres règles. Avec
+« En ligne », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec votre clé, et le
+son revient. Le micro est fermé pendant que la voix parle, sauf si vous avez activé « S'arrêter
+quand je parle » : Drover écoute alors pendant la lecture, sur l'appareil seulement, pour remarquer
+que quelqu'un parle. Il garde au plus la dernière seconde et demie en mémoire et n'envoie rien tant
+qu'il n'entend pas de voix ; la voix s'arrête alors et ce qui est dit est traité comme en écoute
+libre. Avec « En ligne », cette dernière seconde et demie part alors avec la phrase ; elle peut
+contenir un peu de la réponse lue, ou n'être que la réponse quand ce qui a été entendu était son
+écho. Une première phrase qui ressemble à la réponse reste sur l'onglet, sans être envoyée, et n'est
+pas gardée parmi les textes des dernières 24 heures. « Vérifier les haut-parleurs » ouvre aussi le
+micro, pendant la lecture d'une phrase fixe, pour savoir si Drover capte sa propre voix : cela se
+passe sur l'appareil, et rien de ce que le micro entend n'est envoyé ni gardé.
 
 Dans la démonstration, le micro ne s'ouvre que sur Android, quand votre réglage et celui choisi
 dans la démonstration sont tous deux « Ce téléphone » ; sinon la dictée y est simulée et aucun son

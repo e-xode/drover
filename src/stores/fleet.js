@@ -3,6 +3,7 @@ import { backend } from '../backend'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { readDictationLanguage, writeDictationLanguage } from '../shared/dictationLanguage'
 import { readDictationLimits, writeDictationLimits } from '../shared/dictationLimits'
+import { NO_OUTPUT, readInterrupting, writeInterrupting } from '../shared/interrupting'
 import { forgetFormerListening } from '../shared/listeningAsked'
 import { readDictateShortcut, writeDictateShortcut } from '../shared/shortcuts'
 import { NO_SPEECH, NO_VOICE } from '../shared/voice'
@@ -56,6 +57,9 @@ export const fleet = reactive({
   sounds: readSoundSettings(),
   dictationLanguage: readDictationLanguage(),
   dictationLimits: readDictationLimits(),
+  interrupting: readInterrupting(),
+  output: NO_OUTPUT,
+  lastReading: null,
   shortcut: readDictateShortcut(),
   voice: NO_VOICE,
   speech: NO_SPEECH,
@@ -293,6 +297,28 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   function setDictationLimits(change) {
     state.dictationLimits = { ...state.dictationLimits, ...change }
     writeDictationLimits(state.dictationLimits, storage)
+  }
+
+  function keepInterrupting(change) {
+    state.interrupting = { ...state.interrupting, ...change }
+    writeInterrupting(state.interrupting, storage)
+  }
+
+  function setInterrupting(on) {
+    keepInterrupting({ on })
+  }
+
+  function keepCheck(key, result) {
+    keepInterrupting({ checks: { ...state.interrupting.checks, [key]: result } })
+  }
+
+  function noteReading(outcome) {
+    state.lastReading = outcome
+  }
+
+  async function readOutput() {
+    state.output = await api.voiceOutput()
+    return state.output
   }
 
   function setShortcut(combo) {
@@ -1139,6 +1165,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     setSounds,
     setDictationLanguage,
     setDictationLimits,
+    setInterrupting,
+    keepCheck,
+    noteReading,
+    readOutput,
     setShortcut,
     readVoice,
     chooseTranscriber,

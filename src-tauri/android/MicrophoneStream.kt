@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -23,12 +24,15 @@ class MicrophoneStream(
   private val ready: () -> Unit,
   private val block: (String) -> Unit,
   private val ended: (String) -> Unit,
-  private val free: Boolean = false
+  private val free: Boolean = false,
+  private val cancelled: Boolean = false
 ) {
   private val main = Handler(Looper.getMainLooper())
 
   @Volatile
   private var asked: String? = null
+
+  private var canceller: AcousticEchoCanceler? = null
 
   fun start() {
     thread(name = "microphone") {
@@ -80,18 +84,33 @@ class MicrophoneStream(
     repeat(MIC_ATTEMPTS) {
       if (asked != null) return null
       val next = newMicrophone()
-      if (next != null && records(next)) return next
+      if (next != null && cancelling(next) && records(next)) return next
+      canceller?.release()
+      canceller = null
       next?.release()
       Thread.sleep(MIC_PAUSE_MS)
     }
     return null
   }
 
+  private fun cancelling(microphone: AudioRecord): Boolean {
+    if (!cancelled) return true
+    val made = AcousticEchoCanceler.create(microphone.audioSessionId) ?: return false
+    canceller = made
+    return try {
+      made.setEnabled(true)
+      made.getEnabled()
+    } catch (e: IllegalStateException) {
+      false
+    }
+  }
+
   @SuppressLint("MissingPermission")
   private fun newMicrophone(): AudioRecord? {
     val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    val source = if (cancelled) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
     return try {
-      AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, RATE))
+      AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, RATE))
     } catch (e: IllegalArgumentException) {
       null
     }
@@ -112,6 +131,7 @@ class MicrophoneStream(
       microphone.stop()
     } catch (e: IllegalStateException) {
     }
+    canceller?.release()
     microphone.release()
   }
 }

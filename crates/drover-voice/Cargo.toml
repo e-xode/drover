@@ -23,6 +23,7 @@ futures = { version = "0.3", features = ["executor"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 cpal = "=0.18.2"
+drover-winsys = { path = "../drover-winsys" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "2"

@@ -237,3 +237,19 @@ describe('free listening in the preview', () => {
     await api.listenFreelyStop(true)
   })
 })
+
+describe('a watch through the core', () => {
+  it('asks for it only when set, and passes on what is watched and the interruption', async () => {
+    const backend = core()
+    const told = []
+    const done = backend.listenFreely('en', { watched: (ms) => told.push(['watched', ms]), interrupted: () => told.push(['interrupted']) }, { watch: 'reading' })
+    await settled()
+    expect(backend.calls).toEqual([['listening_start', { language: 'en', live: backend.channels[0], watch: 'reading' }]])
+    const { onmessage } = backend.channels[0]
+    for (const message of [{ watched: 0 }, { watched: 200 }, { interrupted: true }, { ended: 'stopped' }]) {
+      onmessage(message)
+    }
+    expect(await done).toBe('stopped')
+    expect(told).toEqual([['watched', 0], ['watched', 200], ['interrupted']])
+  })
+})
