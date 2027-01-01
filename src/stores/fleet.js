@@ -60,6 +60,7 @@ export const fleet = reactive({
   interrupting: readInterrupting(),
   output: NO_OUTPUT,
   lastReading: null,
+  lastTimes: null,
   shortcut: readDictateShortcut(),
   voice: NO_VOICE,
   speech: NO_SPEECH,
@@ -314,6 +315,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function noteReading(outcome) {
     state.lastReading = outcome
+  }
+
+  function noteTimes(times) {
+    state.lastTimes = times
   }
 
   async function readOutput() {
@@ -1168,6 +1173,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     setInterrupting,
     keepCheck,
     noteReading,
+    noteTimes,
     readOutput,
     setShortcut,
     readVoice,

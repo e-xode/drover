@@ -43,6 +43,26 @@ describe('the sound of the server', () => {
     expect(context.events).toEqual(['resume', 'start', 'stop', 'suspend'])
   })
 
+  it('says once that the first sound has started, and nothing for a sound stopped before it', async () => {
+    const context = fakeContext()
+    const player = createPlayer(() => context)
+    const started = vi.fn()
+    const pieces = [new ArrayBuffer(1), null]
+    player.play(new ArrayBuffer(1), async () => pieces.shift(), started)
+    expect(started).not.toHaveBeenCalled()
+    await flush()
+    expect(started).toHaveBeenCalledTimes(1)
+    context.sources[0].onended()
+    await flush()
+    context.sources[1].onended()
+    await flush()
+    expect(started).toHaveBeenCalledTimes(1)
+    const playing = player.play(new ArrayBuffer(1), undefined, started)
+    player.stop()
+    await playing
+    expect(started).toHaveBeenCalledTimes(1)
+  })
+
   it('does not wait for ever for an end that never comes', async () => {
     const context = fakeContext()
     let ended = false

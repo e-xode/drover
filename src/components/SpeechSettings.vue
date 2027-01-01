@@ -14,8 +14,9 @@ import { actions, fleet } from '../stores/fleet'
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
 const SERVER_FAILURES = ['voice_key_refused', 'voice_paused', 'voice_unreachable']
 const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
+const STEPS = ['transcription', 'enter', 'turn', 'fetch', 'sound', 'wait', 'pieces']
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const address = ref('')
 const model = ref('')
 const name = ref('')
@@ -44,6 +45,13 @@ const checkResult = computed(() => (checking.value ? '' : (fleet.interrupting.ch
 const checkText = computed(() => ({ passed: 'replies.checkPassed', failed: 'replies.checkFailed' })[checkResult.value] ?? 'replies.checkHint')
 const lastReading = computed(() => (!fleet.interrupting.on || (checkable.value && !fleet.output.cancels && fleet.lastReading?.why === 'unchecked') ? null : fleet.lastReading))
 const speakable = computed(() => chosen.value !== 'server' || testable.value)
+const seconds = computed(() => new Intl.NumberFormat(locale.value, { style: 'unit', unit: 'second', minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+const times = computed(() =>
+  STEPS.filter((step) => fleet.lastTimes?.[step] !== undefined).map((step) => {
+    const measured = fleet.lastTimes[step]
+    return { step, shown: step === 'pieces' ? measured : seconds.value.format(measured / 1000) }
+  })
+)
 
 function label(item) {
   if (item === 'device') {
@@ -334,6 +342,15 @@ onBeforeUnmount(silence)
         <button class="button speech__listen speech__check" type="button" :disabled="checking || !speakable" @click="check">{{ t('replies.check') }}</button>
       </div>
     </template>
+    <div v-if="times.length" class="voice__row">
+      <span class="voice__label voice__label--long">{{ t('replies.times.title') }}</span>
+      <dl class="speech__times">
+        <template v-for="time in times" :key="time.step">
+          <dt>{{ t(`replies.times.${time.step}`) }}</dt>
+          <dd class="speech__time">{{ time.shown }}</dd>
+        </template>
+      </dl>
+    </div>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
   </div>
 </template>

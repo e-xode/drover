@@ -9,6 +9,24 @@ import { fleet } from '../../src/stores/fleet'
 const rendered = async () => (await renderToString(createSSRApp(SpeechSettings).use(i18n))).replaceAll('&#39;', "'")
 const speakers = (cancels) => ({ kind: 'speakers', cancels, name: 'Example speakers' })
 
+describe('the times of the last exchange, in the settings', () => {
+  it('shows the steps there are, in seconds, and the pieces as a count', async () => {
+    i18n.global.locale.value = 'en'
+    fleet.lastTimes = { enter: 240, turn: 12_000, pieces: 3 }
+    const html = await rendered()
+    expect(html).toContain(en.replies.times.title)
+    expect(html).toContain('0.2 sec')
+    expect(html).toContain('12.0 sec')
+    expect(html).toMatch(new RegExp(`>${en.replies.times.pieces}</dt><dd class="speech__time"[^>]*>3</dd>`))
+    expect(html).not.toContain(en.replies.times.transcription)
+  })
+
+  it('shows nothing once the listening is over', async () => {
+    fleet.lastTimes = null
+    expect(await rendered()).not.toContain(en.replies.times.title)
+  })
+})
+
 describe('stopping the reading, in the settings', () => {
   beforeEach(() => {
     fleet.speech = { ...fleet.speech, voice: 'server' }

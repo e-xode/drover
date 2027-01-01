@@ -931,10 +931,12 @@ sentence with a watch open, and passes only if nothing was heard until its end o
 Windows takes the microphone through its echo canceller (`drover-winsys`, `capture.rs`), Android
 through `AcousticEchoCanceler`. On desktop Linux, `drover-voice` (`linux.rs`) asks PulseAudio or
 PipeWire for the default output, takes it for a headset when its active port is headphones or a
-headset or its `device.form_factor` says so, and for speakers otherwise. On speakers, Drover cancels
-the echo itself (`cancel.rs`, the AEC3 of `sonora`): it records the default source and the monitor
-of the output, only while that microphone is open for a reading or the check, in memory only. Once a
-voice is confirmed, `Held::reading_over` closes the monitor and passes the microphone through.
+headset or its `device.form_factor` says so, and for speakers otherwise. Speakers plugged into a
+headphone jack may therefore be taken for a headset: they are then neither checked nor echo
+cancelled. On speakers, Drover cancels the echo itself (`cancel.rs`, the AEC3 of `sonora`): it
+records the default source and the monitor of the output, only while that microphone is open for a
+reading or the check, in memory only. Once a voice is confirmed, `Held::reading_over` closes the
+monitor and passes the microphone through.
 Where the output has no monitor, the settings say to use a headset or the button.
 
 With « Online », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
@@ -943,8 +945,8 @@ and gives up after 60 s; the bytes (mp3, wav on Linux) come to the interface and
 Web Audio, so the content security policy is unchanged. A reply is asked for in pieces cut at
 sentence ends (`piecesOf`, `spokenText.js`), short first: one request at a time, at most one piece
 waiting, the next one decoded while the current one plays. The first piece is prepared while a noise
-delays the reading, the following ones once it plays; a device voice gets the whole text. Its settings are in `speech.json` and its key
-in its own entry of the keychain. With the device's voice, Android speaks through `TextToSpeech`
+delays the reading, the following ones once it plays; a device voice gets the whole text. Its
+settings are in `speech.json` and its key in its own entry of the keychain. With the device's voice, Android speaks through `TextToSpeech`
 (`Speaking.kt`) and Windows through the local voices of `speechSynthesis`; Linux has no usable voice
 of its own and offers the server only.
 

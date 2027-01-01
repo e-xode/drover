@@ -197,7 +197,6 @@ onMounted(() => run(() => actions.readVoice()))
             {{ t('settings.voice.seconds', { count: secondsShown(free, locale) }) }}
           </button>
         </span>
-        <p v-if="silenceHints.length" class="voice__hint voice__hint--under">{{ say(silenceHints) }}</p>
       </div>
       <div class="voice__row">
         <span class="voice__label voice__label--long">{{ t('settings.voice.longest') }}</span>

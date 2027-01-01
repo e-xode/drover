@@ -7,6 +7,7 @@ function inPieces(api, out, sound, others, language) {
   let stopped = false
   let fetching = false
   let cancelled = null
+  const pieces = others.length + 1
 
   async function more() {
     if (stopped || !others.length) {
@@ -20,9 +21,9 @@ function inPieces(api, out, sound, others, language) {
     }
   }
 
-  async function play() {
+  async function play(started) {
     try {
-      await out.play(sound, more)
+      await out.play(sound, more, started)
     } finally {
       await cancelled
     }
@@ -37,13 +38,17 @@ function inPieces(api, out, sound, others, language) {
     await cancelled
   }
 
-  return { play, stop }
+  return { play, stop, pieces }
 }
 
 export function createVoiceOut(api, out) {
   async function utterance(voice, text, language) {
     if (voice === 'device') {
-      return { play: () => api.speechSpeak(text, language), stop: () => api.speechHush() }
+      const play = (started = () => {}) => {
+        started()
+        return api.speechSpeak(text, language)
+      }
+      return { play, stop: () => api.speechHush() }
     }
     const [first, ...others] = piecesOf(text)
     const sound = await api.speechFetch(first, language)

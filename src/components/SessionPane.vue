@@ -20,6 +20,7 @@ import { tabLabel } from '../shared/names'
 import { createHoldRead } from '../shared/holdRead'
 import { draftId, keepDraft } from '../shared/prompt'
 import { offersSend } from '../shared/promptControl'
+import { createRoundTrip } from '../shared/roundTrip'
 import { byCreation } from '../shared/sessions'
 import { audible, withStartSound } from '../shared/sounds'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
@@ -273,8 +274,9 @@ const { sending, submit } = useSend({
 })
 const tabNamed = (tmuxName) => props.session.tabs.find((tab) => tab.tmuxName === tmuxName)
 const asking = ref('')
+const trip = createRoundTrip(actions.noteTimes)
 const free = useFreeListening({
-  listen: (events, options) => backend.listenFreely(language(), events, { ...options, silence: fleet.dictationLimits.free }),
+  listen: (events, options) => backend.listenFreely(language(), trip.heard(events), { ...options, silence: fleet.dictationLimits.free }),
   goesOn: () => server.value,
   noted: actions.noteReading,
   halt: (over) => backend.listenFreelyStop(over),
@@ -284,7 +286,7 @@ const free = useFreeListening({
   rest: cues.rest,
   accept,
   hear,
-  submit,
+  submit: trip.submit(submit),
   abandon,
   typed: hasTyped,
   panes: () => panes.value,
@@ -299,6 +301,8 @@ const free = useFreeListening({
   report
 })
 const { awake, phase: listeningPhase, transcribing, sending: freeSending } = free
+watch(awake, () => trip.end())
+onBeforeUnmount(() => trip.end())
 const awakeHere = computed(() => awake.value !== '' && awake.value === props.activeTab)
 const PHRASES = ['waiting', 'code', 'table', 'rest']
 const {
@@ -314,9 +318,9 @@ const {
   listed: () => fleet.status[props.machine.id],
   selected: () => (props.visible ? tabId(props.activeTab) : ''),
   speaker: () => fleet.speech.voice,
-  reply: (tmuxName, action) => backend.tabReply(props.machine.id, tmuxName, action),
+  reply: trip.reply((tmuxName, action) => backend.tabReply(props.machine.id, tmuxName, action)),
   hooks: () => actions.listHooks(props.machine.id),
-  voice: voiceOut,
+  voice: trip.voice(voiceOut),
   interrupting: () => fleet.interrupting,
   output: () => actions.readOutput(),
   noted: actions.noteReading,

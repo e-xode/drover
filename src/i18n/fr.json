@@ -385,7 +385,7 @@
     "interrupt": "S'arrêter quand je parle",
     "interruptOff": "Non",
     "interruptOn": "Oui",
-    "interruptHint": "Le micro écoute alors pendant la lecture, sur cet appareil seulement.",
+    "interruptHint": "Le micro écoute alors pendant la lecture, sur cet appareil seulement. Avec « En ligne », quand votre voix l’arrête, la dernière seconde et demie part à votre serveur avec votre phrase.",
     "check": "Vérifier les haut-parleurs",
     "checkHint": "Le micro écoute pendant la vérification, sur cet appareil seulement ; rien n'est envoyé. Gardez le silence.",
     "checkText": "Cette vérification s’assure que Drover ne prend pas sa propre voix pour la vôtre. Gardez le silence jusqu’à la fin de cette phrase.",
