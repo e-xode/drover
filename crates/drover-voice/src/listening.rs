@@ -104,7 +104,7 @@ impl Drop for Answered {
 }
 
 struct Open {
-    _guard: Guard,
+    guard: Guard,
     _turn: Turnstile,
 }
 
@@ -231,7 +231,7 @@ fn capture(
 fn follow(
     session: &Session,
     watching: Option<Watching>,
-    open: Open,
+    mut open: Open,
     ears: Ears,
     blocks: &Receiver<Block>,
     sentences: &SyncSender<Vec<i16>>,
@@ -242,6 +242,7 @@ fn follow(
     };
     match overhear(session, &mut watching, blocks, stall) {
         Overheard::Voice(sound) => {
+            open.guard.reading_over();
             session.tell(Told::Interrupted);
             if watching.goes_on {
                 capture(session, ears, &sound, blocks, sentences, stall);
@@ -429,7 +430,7 @@ impl FreeListening {
         };
         let (sender, blocks) = channel();
         let open = Open {
-            _guard: microphone.open(sender)?,
+            guard: microphone.open(sender)?,
             _turn: turn,
         };
         if session.over() {
@@ -523,9 +524,15 @@ mod tests {
     }
 
     #[derive(Clone, Default)]
-    struct Hand(Arc<Mutex<Option<Sender<Block>>>>);
+    struct Hand(Arc<Mutex<Option<Sender<Block>>>>, Arc<AtomicUsize>);
 
     struct Held(Hand);
+
+    impl crate::microphone::Held for Held {
+        fn reading_over(&mut self) {
+            self.0 .1.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 
     impl Drop for Held {
         fn drop(&mut self) {
@@ -547,6 +554,10 @@ mod tests {
 
         fn open_now(&self) -> bool {
             self.sender().is_some()
+        }
+
+        fn readings_over(&self) -> usize {
+            self.1.load(Ordering::SeqCst)
         }
     }
 
@@ -942,6 +953,22 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmed_voice_says_at_once_that_the_reading_is_over() {
+        for goes_on in [true, false] {
+            let set = set(Answer::text("yes"));
+            let microphone = Hand::default();
+            let told = overheard(&set, &microphone, Way::HEADSET, goes_on, true);
+            microphone.push(quiet());
+            assert_eq!(microphone.readings_over(), 0);
+            microphone.push(voice(600, 5_000));
+            assert!(matches!(after_watching(&told), (Told::Interrupted, _)));
+            assert_eq!(microphone.readings_over(), 1);
+            set.free.stop();
+            wait_until(|| !microphone.open_now());
+        }
+    }
+
+    #[test]
     fn on_speakers_the_first_second_never_interrupts() {
         let set = set(Answer::text("yes"));
         let microphone = Hand::default();
@@ -984,6 +1011,7 @@ mod tests {
         ));
         assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
         assert!(set.server.requests().is_empty());
+        assert_eq!(microphone.readings_over(), 0);
     }
 
     #[test]

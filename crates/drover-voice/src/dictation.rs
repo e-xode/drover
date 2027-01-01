@@ -392,10 +392,14 @@ mod tests {
         }
     }
 
+    struct Silent;
+
+    impl crate::microphone::Held for Silent {}
+
     impl Microphone for Phone {
         fn open(&self, blocks: Sender<Block>) -> Result<Guard, CoreError> {
             *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Line::new(blocks));
-            Ok(Box::new(()))
+            Ok(Box::new(Silent))
         }
     }
 

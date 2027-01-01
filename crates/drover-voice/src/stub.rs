@@ -314,6 +314,8 @@ struct Listened {
     closed: Arc<AtomicUsize>,
 }
 
+impl crate::microphone::Held for Listened {}
+
 impl Drop for Listened {
     fn drop(&mut self) {
         self.closed.fetch_add(1, Ordering::SeqCst);

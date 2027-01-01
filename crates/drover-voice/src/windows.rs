@@ -1,4 +1,4 @@
-use crate::microphone::{Block, Guard};
+use crate::microphone::{Block, Guard, Held};
 use crate::output::{Kind, Output};
 use crate::resample::Resampler;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -58,6 +58,8 @@ where
         .map_err(unavailable)
 }
 
+impl Held for cpal::Stream {}
+
 pub(crate) fn open(blocks: Sender<Block>) -> Result<Guard, CoreError> {
     let device = cpal::default_host()
         .default_input_device()
@@ -80,6 +82,8 @@ struct Cancelled {
     _capture: drover_winsys::Capture,
     _silence: cpal::Stream,
 }
+
+impl Held for Cancelled {}
 
 fn harmless(err: &cpal::Error) -> bool {
     matches!(

@@ -3,7 +3,11 @@ use std::sync::mpsc::Sender;
 
 pub type Block = Vec<i16>;
 
-pub type Guard = Box<dyn Send>;
+pub trait Held: Send {
+    fn reading_over(&mut self) {}
+}
+
+pub type Guard = Box<dyn Held>;
 
 pub trait Microphone: Send + Sync {
     fn open(&self, blocks: Sender<Block>) -> Result<Guard, CoreError>;

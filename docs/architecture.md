@@ -741,7 +741,10 @@ longest time, 2, 5 (usual) or 10 minutes. `dictation_start` receives both in sec
 bounds them (`Limits`, `crates/drover-voice/src/speech.rs`) before either route. With « Online »,
 Drover waits at least 6 seconds for a first word, and a server that refuses a long recording (HTTP
 413) gives `voice_too_long`; the call may last 1830 seconds, the patience for ten minutes of sound.
-Free listening keeps its own two seconds and five minutes.
+Free listening keeps its own five minutes, and its own silence: 1, 1.5 (usual), 2 or 3 seconds,
+`free` in milliseconds in the same entry, bounded in the core (`FreeSilence`) and applied at the
+next opening of the microphone. Of the silence that ends a sentence, only 0.3 s is sent, for a
+dictation too.
 
 While the phone records, what it has understood so far is drawn in grey at the input, the one thing
 of Drover's drawn over the program there. `Recording.kt` sends the finished segments followed by the
@@ -775,13 +778,19 @@ Free listening (`src/shared/useFreeListening.js`) keeps one tab of Claude Code o
 until the user taps the mic. A hold of two seconds on the mic, or on the dictation shortcut, starts
 it, after a confirmation the first time for a destination, this phone or a server's host (`drover.listening`); one instance across the
 panes owns the mode. With « Online » the core keeps the microphone open (`listening.rs`):
-`listening_start` opens a session, a sentence is cut after two seconds of silence, each one is
+`listening_start` opens a session, a sentence is cut after the chosen silence, each one is
 transcribed in turn, at most five wait, and the channel tells `transcribing`, `sentence`, `failed`
-and `ended`. With « This phone », `FreeListening.kt` chains one `Recording` after the other with two
-seconds of silence, sends the partial text, and gives up at the second failure in a row. Both sit
+and `ended`. With « This phone », `FreeListening.kt` chains one `Recording` after the other with
+that silence, sends the partial text, and gives up at the second failure in a row. Both sit
 behind `listenFreely`, `listenFreelyStop` and `listenFreelyHush` of the backend
 (`src/backend/listening.js`); `listenFreelyHush` keeps the microphone deaf while a sound of Drover's
 plays.
+
+While free listening is on, the connection to the transcription server, and to the speech server,
+is kept between two calls: one idle connection each, for 60 seconds at most. A call that fails with
+an input or output error on a kept connection is made once more on a fresh one, never after a
+timeout. The connection closes when free listening ends and when the choice, the address or the key
+changes; the check of the speakers keeps none.
 
 The microphone is open only while the tab is on screen and does not wait for an answer; otherwise it
 is closed and the halo of the mic stops. Each sentence goes through `accept` of `useDictation.js`,
@@ -920,18 +929,27 @@ the text that was read (`echo.js`): an echo stays unsent on the tab, and reading
 more until free listening restarts. The check of the speakers (`speakerCheck.js`) reads a fixed
 sentence with a watch open, and passes only if nothing was heard until its end on the same output.
 Windows takes the microphone through its echo canceller (`drover-winsys`, `capture.rs`), Android
-through `AcousticEchoCanceler`. Desktop Linux works with a headset only: `drover-voice`
-(`linux.rs`) asks PulseAudio or PipeWire for the default output, takes it for a headset when its
-active port is headphones or a headset or its `device.form_factor` says so, and for speakers
-otherwise, whose echo nothing there cancels; the settings then say to use a headset or the button.
+through `AcousticEchoCanceler`. On desktop Linux, `drover-voice` (`linux.rs`) asks PulseAudio or
+PipeWire for the default output, takes it for a headset when its active port is headphones or a
+headset or its `device.form_factor` says so, and for speakers otherwise. On speakers, Drover cancels
+the echo itself (`cancel.rs`, the AEC3 of `sonora`): it records the default source and the monitor
+of the output, only while that microphone is open for a reading or the check, in memory only. Once a
+voice is confirmed, `Held::reading_over` closes the monitor and passes the microphone through.
+Where the output has no monitor, the settings say to use a headset or the button.
 
 With « Online », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
 `<address>/audio/speech` over HTTPS with the user's key, follows no redirection, keeps at most 8 MiB
 and gives up after 60 s; the bytes (mp3, wav on Linux) come to the interface and are played with
-Web Audio, so the content security policy is unchanged. Its settings are in `speech.json` and its key
+Web Audio, so the content security policy is unchanged. A reply is asked for in pieces cut at
+sentence ends (`piecesOf`, `spokenText.js`), short first: one request at a time, at most one piece
+waiting, the next one decoded while the current one plays. The first piece is prepared while a noise
+delays the reading, the following ones once it plays; a device voice gets the whole text. Its settings are in `speech.json` and its key
 in its own entry of the keychain. With the device's voice, Android speaks through `TextToSpeech`
 (`Speaking.kt`) and Windows through the local voices of `speechSynthesis`; Linux has no usable voice
 of its own and offers the server only.
+
+The duration of each step of the last exchange is measured in the interface (`roundTrip.js`), kept
+as numbers in `fleet.js` until free listening ends, and shown with the spoken replies settings.
 
 ## Preview data
 

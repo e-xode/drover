@@ -428,6 +428,8 @@ mod android {
         }
     }
 
+    impl drover_voice::microphone::Held for Listened {}
+
     impl Drop for Listened {
         fn drop(&mut self) {
             self.line.close();

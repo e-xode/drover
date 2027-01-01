@@ -1,4 +1,4 @@
-use crate::microphone::{samples, Block, Guard};
+use crate::microphone::{samples, Block, Guard, Held};
 use crate::output::{Kind, Output};
 use crate::wav::SAMPLE_RATE;
 use drover_core::CoreError;
@@ -22,6 +22,8 @@ struct Capture {
     _stream: RecordStream,
     _client: Client,
 }
+
+impl Held for Capture {}
 
 impl Drop for Capture {
     fn drop(&mut self) {
