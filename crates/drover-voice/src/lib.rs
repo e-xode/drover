@@ -12,6 +12,7 @@ pub mod phone;
 pub mod resample;
 pub mod service;
 pub mod settings;
+pub mod speaking;
 pub mod speech;
 #[cfg(test)]
 mod stub;

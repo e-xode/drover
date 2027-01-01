@@ -2,10 +2,26 @@ import { computed, shallowRef, watch } from 'vue'
 import { SLOP_PX, createPress } from './press'
 import { createTapGuard } from './tapGuard'
 
-export function useBarPresses({ live, dictate, stop, send, sleep, hold, abandon }) {
+export function useBarPresses({ live, dictate, stop, send, sleep, hold, abandon, hush }) {
   const held = shallowRef(null)
   const shown = computed(() => held.value ?? live())
   const guard = createTapGuard()
+  const spent = createTapGuard()
+  let hushedByHim = false
+
+  watch(
+    () => Boolean(shown.value.speaking),
+    (speaking) => {
+      if (speaking) {
+        return
+      }
+      if (!hushedByHim) {
+        spent.swap()
+      }
+      hushedByHim = false
+    },
+    { flush: 'sync' }
+  )
 
   watch(
     () => `${Boolean(shown.value.place)} ${shown.value.paired} ${shown.value.arrow} ${shown.value.recording} ${Boolean(shown.value.awake)} ${Boolean(shown.value.transcribing)} ${Boolean(shown.value.unplaced)} ${Boolean(shown.value.answering)}`,
@@ -33,8 +49,13 @@ export function useBarPresses({ live, dictate, stop, send, sleep, hold, abandon 
   function mic(starting) {
     if (shown.value.recording) {
       stop()
+    } else if (shown.value.speaking) {
+      hushedByHim = true
+      hush()
     } else if (shown.value.awake) {
-      sleep()
+      if (spent.accepts()) {
+        sleep()
+      }
     } else if (shown.value.transcribing) {
       guarded(abandon)
     } else {

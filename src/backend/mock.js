@@ -4,6 +4,7 @@ import { suggestSessionName } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 import { appearanceOf, customOf, customProblem, shippedAppearance } from '../shared/theme'
+import { silentWave } from './silentWave'
 import { CUSTOM, DEFAULT_THEME, THEME_NAMES } from '../shared/themes'
 
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
@@ -122,6 +123,21 @@ const VOICE_ADDRESS = 'https://voice.example.test/v1'
 const VISIBLE_KEY = /^[\x21-\x7e]{1,512}$/
 const MOST_ADDRESS = 500
 const SERVER_VOICES = ['server', 'refused', 'unreachable']
+const SPOKEN_MS_PER_CHARACTER = 65
+const TURN_MS = 800
+const FIRST_TURN = 5000
+const STATE_REPORT = '\x1b]7501;preview\x07'
+const LONG_SENTENCE = { en: 'Here is one more thing I changed in the project.', fr: 'Voici encore une chose que j’ai changée dans le projet.' }
+const ANSWERS = {
+  text: {
+    en: 'I fixed the export: it wrote nothing when the list was empty. The 42 tests pass.',
+    fr: 'C’est corrigé : l’export n’écrivait rien quand la liste était vide. Les 42 tests passent.'
+  },
+  code: {
+    en: 'The fix is one line in `src/shared/export.js`:\n\n```js\nif (!rows.length) return header\n```\n\n| Test | Result |\n|---|---|\n| export | passes |',
+    fr: 'La correction tient en une ligne de `src/shared/export.js` :\n\n```js\nif (!rows.length) return header\n```\n\n| Test | Résultat |\n|---|---|\n| export | réussi |'
+  }
+}
 const PARTIAL_EVERY_MS = 400
 const QUIET_MS = 2000
 const FREE_RETRY_MS = 1000
@@ -158,6 +174,31 @@ function previewVoice(params) {
     hasKey: server,
     refused: asked === 'refused'
   }
+}
+
+function previewSpeech(params) {
+  const asked = params.get('speech')
+  const server = SERVER_VOICES.includes(asked)
+  return {
+    voice: server ? 'server' : asked === 'device' ? 'device' : 'off',
+    choices: ['off', 'device', 'server'],
+    address: server ? VOICE_ADDRESS : '',
+    model: '',
+    name: '',
+    hasKey: server,
+    refused: asked === 'refused'
+  }
+}
+
+function answerOf(kind, language) {
+  if (kind === 'long') {
+    return `${LONG_SENTENCE[language]} `.repeat(30)
+  }
+  return (ANSWERS[kind] || ANSWERS.text)[language]
+}
+
+function spokenMilliseconds(text) {
+  return text.length * SPOKEN_MS_PER_CHARACTER
 }
 
 function parsedAddress(text) {
@@ -579,14 +620,68 @@ export function createMockBackend(search, world = {}) {
     return isWindows(host) && !host.startsWith('windows-bare')
   }
 
-  const HOOK_FILES = { copilot: '~/.copilot/hooks/drover.json', grok: '~/.grok/hooks/drover.json' }
-  const HOOK_STANDINGS = { copilot: 'installed', grok: 'absent' }
+  const HOOK_FILES = { claude: '~/.claude/skills/drover-essai/.claude-plugin/plugin.json', copilot: '~/.copilot/hooks/drover.json', grok: '~/.grok/hooks/drover.json' }
+  const HOOK_STANDINGS = { claude: params.has('reply') ? 'installed' : 'absent', copilot: 'installed', grok: 'absent' }
   const HOOKS = Object.keys(HOOK_FILES).map((agent) => ({ agent, standing: HOOK_STANDINGS[agent], file: HOOK_FILES[agent] }))
   let hooksEngine = ['outdated', 'absent'].includes(params.get('hooks')) ? params.get('hooks') : 'ready'
 
+  let olderEngine = params.get('hooks') === 'older'
+
   function hooksOf(refused) {
     const ready = hooksEngine === 'ready'
-    return { engine: hooksEngine, refused: ready ? refused : null, hooks: ready ? HOOKS.map((hook) => ({ ...hook })) : [] }
+    const known = HOOKS.filter((hook) => !(olderEngine && hook.agent === 'claude'))
+    return { engine: hooksEngine, refused: ready ? refused : null, hooks: ready ? known.map((hook) => ({ ...hook })) : [], replies: ready && !olderEngine }
+  }
+
+  let speech = previewSpeech(params)
+  let endSpeaking = () => {}
+  let turns = FIRST_TURN
+  let takes = 0
+
+  function spoken(change) {
+    speech = { ...speech, ...change }
+    return { ...speech }
+  }
+
+  function speechRefusal() {
+    if (speech.refused) {
+      return 'voice_key_refused'
+    }
+    if (!speech.address) {
+      return 'voice_address'
+    }
+    if (!speech.hasKey) {
+      return 'voice_key_missing'
+    }
+    return params.get('speech') === 'unreachable' ? 'voice_unreachable' : null
+  }
+
+  function replyRefusal() {
+    const asked = params.get('reply')
+    return ['engine', 'tmux', 'restart'].includes(asked) ? `reply_${asked}` : null
+  }
+
+  function takenReply() {
+    const asked = params.get('reply')
+    takes += 1
+    if (asked === 'none' || (asked === 'late' && takes === 1)) {
+      return null
+    }
+    return answerOf(asked, settings.language === 'fr' ? 'fr' : 'en')
+  }
+
+  function takeTurn(machineId, tmuxName, report) {
+    const found = (sessions[machineId] || []).flatMap((session) => session.tabs).find((item) => item.tmuxName === tmuxName)
+    if (!found) {
+      return
+    }
+    const become = (name) => {
+      turns += 1
+      found.state = { name, kind: null, since: turns }
+      report()
+    }
+    become('working')
+    setTimeout(() => become('done'), TURN_MS)
   }
 
   function lacksTmux(host) {
@@ -886,6 +981,57 @@ export function createMockBackend(search, world = {}) {
       }
       return params.get('voice') === 'unreachable' ? fail('voice_unreachable') : { ...voice }
     },
+    speechGet: async () => ({ ...speech }),
+    async speechChoose(voice) {
+      return speech.choices.includes(voice) ? spoken({ voice }) : fail('invalid_input')
+    },
+    async speechAddress({ address: text, model, name }) {
+      const address = voiceAddressOf(text)
+      if (!address) {
+        return fail('voice_address')
+      }
+      const moved = !speech.address || new URL(speech.address).origin !== address.origin
+      return spoken({ address: address.href.replace(/\/$/, ''), model, name, hasKey: speech.hasKey && !moved })
+    },
+    async speechKey(key, address) {
+      if (key === null) {
+        return spoken({ hasKey: false })
+      }
+      if (!speech.address || voiceAddressOf(address)?.href.replace(/\/$/, '') !== speech.address) {
+        return fail('voice_address')
+      }
+      return VISIBLE_KEY.test(key) ? spoken({ hasKey: true, refused: false }) : fail('invalid_input')
+    },
+    async speechTest() {
+      await wait()
+      const refusal = speechRefusal()
+      return refusal ? fail(refusal) : { ...speech }
+    },
+    async speechFetch(text) {
+      await wait()
+      const refusal = speechRefusal()
+      return refusal ? fail(refusal) : silentWave(spokenMilliseconds(text))
+    },
+    speechCancel: async () => {},
+    async speechSpeak(text) {
+      endSpeaking()
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, spokenMilliseconds(text))
+        endSpeaking = () => {
+          clearTimeout(timer)
+          resolve()
+        }
+      })
+    },
+    speechHush: async () => endSpeaking(),
+    speechDevice: async () => params.get('voices') !== 'none',
+    async tabReply(machineId, tmuxName, action) {
+      const refusal = action !== 'off' && replyRefusal()
+      if (refusal) {
+        return fail(refusal)
+      }
+      return action === 'take' ? takenReply() : null
+    },
     watchMinimised: () => () => {},
     async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, limits = DEFAULT_LIMITS) {
       const outcome = params.get('dictate')
@@ -985,6 +1131,7 @@ export function createMockBackend(search, world = {}) {
     async engineUpdate() {
       await wait()
       hooksEngine = 'ready'
+      olderEngine = false
     },
     async hooksList() {
       await wait()
@@ -1163,6 +1310,8 @@ export function createMockBackend(search, world = {}) {
           handlers.onData(textToBytes(program.echo(bytes)))
           if (params.has('asks') && program.submitted() > before) {
             startAsking(machineId, tmuxName)
+          } else if (params.has('reply') && program.submitted() > before) {
+            takeTurn(machineId, tmuxName, () => handlers.onData(textToBytes(STATE_REPORT)))
           }
         },
         async resize(next) {

@@ -26,12 +26,13 @@ describe('the test application on a computer', () => {
     expect(read('crates/drover-core/src/trial.rs')).toContain('IDENTIFIER: &str = "net.e-xode.drover.test"')
   })
 
-  it('offers no hook to write', () => {
-    expect(read('src/components/MachineDialog.vue')).not.toContain('AgentHooks')
+  it('offers only an entry of its own, never a file the official application writes', () => {
+    expect(read('src/components/AgentHooks.vue')).toContain('hook.agent === REPLIER && hook.standing')
+    expect(read('crates/drover-engine/src/hooks.rs')).toContain('SKILL_FOLDER: &str = "drover-essai"')
   })
 
   it('shows which trial it is', () => {
-    expect(number).toBe(4)
+    expect(number).toBe(5)
     expect(SHOWN_VERSION).toBe(`${version} trial ${number}`)
   })
 })

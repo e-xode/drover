@@ -7,6 +7,7 @@ import { IMPORT_KEY, isKeySelectionComplete, isLastUseOfKey, keyStanding, needsD
 import { isQuiet } from '../shared/quiet'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
+import AgentHooks from './AgentHooks.vue'
 import BaseDialog from './BaseDialog.vue'
 import CopyField from './CopyField.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
@@ -16,7 +17,8 @@ import KeyChoice from './KeyChoice.vue'
 const WINDOWS_KEYS = { path: 'C:\\ProgramData\\ssh\\administrators_authorized_keys', userPath: '%USERPROFILE%\\.ssh\\authorized_keys' }
 
 const props = defineProps({
-  machine: { type: Object, default: null }
+  machine: { type: Object, default: null },
+  hooks: { type: Boolean, default: false }
 })
 const emit = defineEmits(['close', 'changed', 'review-host-key'])
 const { t, locale } = useI18n()
@@ -325,6 +327,7 @@ function remove() {
         </div>
         <span v-if="quiet" class="field__hint">{{ t('machines.quietHint') }}</span>
       </div>
+      <AgentHooks v-if="editing && status?.state === 'ok'" :machine-id="current.id" :unfolded="hooks" />
       <p v-if="windows" class="machine-dialog__notice" role="alert">
         {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
       </p>

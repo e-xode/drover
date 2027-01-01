@@ -2,6 +2,7 @@ use crate::engine_cli::{self, Version, HISTORY_MAX};
 use crate::error::CoreError;
 use crate::hooks::HookChange;
 use crate::names::{valid_title, validate_tmux_name};
+use crate::reply::ReplyAction;
 use crate::tmux::{self, Listing};
 
 pub const WORD: &str = "ask";
@@ -90,6 +91,11 @@ pub fn rename(pairs: &[(String, String)]) -> Result<String, CoreError> {
         fields.extend([current.as_str(), renamed.as_str()]);
     }
     Ok(line(&fields))
+}
+
+pub fn reply(tab: &str, action: ReplyAction) -> Result<String, CoreError> {
+    validate_tmux_name(tab)?;
+    Ok(line(&["reply", tab, action.as_str()]))
 }
 
 pub fn hooks(change: HookChange) -> Vec<String> {
@@ -247,6 +253,7 @@ mod tests {
         for name in SHELL_TEXT {
             assert!(new_tab(name, None, None, 80, 24).is_err(), "{name:?}");
             assert!(kill(name).is_err(), "{name:?}");
+            assert!(reply(name, ReplyAction::Take).is_err(), "{name:?}");
             assert!(title(name, "a").is_err(), "{name:?}");
             assert!(order(1, &["drv_a_bash_1", name]).is_err(), "{name:?}");
             let pair = |current: &str, renamed: &str| vec![(current.into(), renamed.into())];
@@ -290,6 +297,10 @@ mod tests {
             "rename\tdrv_api_bash_1\tdrv_web_bash_1\n"
         );
         assert_eq!(kill("drv_api_bash_1").unwrap(), "kill\tdrv_api_bash_1\n");
+        assert_eq!(
+            reply("drv_api_claude_1", ReplyAction::Arm).unwrap(),
+            "reply\tdrv_api_claude_1\tarm\n"
+        );
         for text in ["a\tb", "a\nlist", "a\rb", "a|b", "a\u{1b}[31m"] {
             assert!(title("drv_api_bash_1", text).is_err(), "{text:?}");
         }
@@ -362,6 +373,7 @@ mod tests {
             order(1, &["drv_a_bash_1"]).unwrap(),
             new_tab("drv_a_bash_1", None, None, 80, 24).unwrap(),
             hooks(Some((HookAction::Install, HookAgent::Grok))).remove(0),
+            reply("drv_a_claude_1", ReplyAction::Take).unwrap(),
         ];
         for change in changes {
             assert!(!only_reads(std::slice::from_ref(&change)), "{change:?}");

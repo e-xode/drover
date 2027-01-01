@@ -22,6 +22,7 @@ import DeviceKeyDialog from './DeviceKeyDialog.vue'
 import LicencesDialog from './LicencesDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import SoundSettings from './SoundSettings.vue'
+import SpeechSettings from './SpeechSettings.vue'
 import ThemeChooser from './ThemeChooser.vue'
 import TranscriptsDialog from './TranscriptsDialog.vue'
 import VoiceSettings from './VoiceSettings.vue'
@@ -402,7 +403,10 @@ onBeforeUnmount(() => {
             </ul>
             <p class="settings__hint">{{ t('settings.shortcutsHint') }}</p>
           </section>
-          <VoiceSettings v-else-if="family === 'voice'" :demo="Boolean(demo)" @transcripts="notice = 'transcripts'" />
+          <template v-else-if="family === 'voice'">
+            <VoiceSettings :demo="Boolean(demo)" @transcripts="notice = 'transcripts'" />
+            <SpeechSettings v-if="!demo" />
+          </template>
           <section v-else-if="family === 'deviceKey'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.deviceKey.label') }}</h3>
             <div class="settings__line">

@@ -2172,6 +2172,42 @@ mod tests {
         }
 
         #[test]
+        fn a_reply_is_asked_of_the_engine_and_read_whatever_it_holds() {
+            use crate::reply::{self, ReplyAction};
+
+            const REPLYING: &str = "case \"$1\" in version) echo 'drover-engine 0.31.1 contract 1';; reply) shift; echo \"$*\" >> \"$HOME/asked\"; case \"$1\" in drv_a_bash_1) echo 'drover-engine: unknown_tab' >&2; exit 3;; esac; case \"$2\" in take) printf '%s\\n' '//reply|done\\n//end | $(id)';; esac;; esac";
+            const OLDER: &str = "case \"$1\" in version) echo 'drover-engine 0.31.0 contract 1';; *) echo 'drover-engine: usage' >&2; exit 2;; esac";
+            let told = |machine: &Machine, tab: &str, action| {
+                let command = engine_cli::reply_command(tab, action).unwrap();
+                let (ran, said) = machine.runs(&command);
+                assert!(ran, "{said}");
+                reply::read(&said).map_err(|err| err.code())
+            };
+            const BEHIND: &str = "case \"$1\" in version) echo 'drover-engine 0.31.1 contract 1';; *) echo 'drover-engine: protocol' >&2; exit 1;; esac";
+            let machine = Machine::new(Some(REPLYING), false);
+            let tab = "drv_a_claude_1";
+            assert_eq!(told(&machine, tab, ReplyAction::Arm), Ok(None));
+            assert_eq!(
+                told(&machine, tab, ReplyAction::Take),
+                Ok(Some("done\n//end | $(id)".to_string()))
+            );
+            assert_eq!(told(&machine, tab, ReplyAction::Off), Ok(None));
+            assert_eq!(
+                told(&machine, "drv_a_bash_1", ReplyAction::Arm),
+                Err("reply_tmux")
+            );
+            assert_eq!(
+                fs::read_to_string(machine.0.path().join("asked")).unwrap(),
+                "drv_a_claude_1 arm\ndrv_a_claude_1 take\ndrv_a_claude_1 off\ndrv_a_bash_1 arm\n"
+            );
+            let behind = Machine::new(Some(BEHIND), false);
+            assert_eq!(told(&behind, tab, ReplyAction::Arm), Err("reply_restart"));
+            for without in [Machine::new(Some(OLDER), false), Machine::new(None, false)] {
+                assert_eq!(told(&without, tab, ReplyAction::Arm), Err("reply_engine"));
+            }
+        }
+
+        #[test]
         fn hooks_are_asked_of_the_engine_and_an_older_engine_or_none_is_told_apart() {
             use crate::hooks::{HookAction, HookAgent, HookStanding, HooksEngine};
 
@@ -2180,6 +2216,7 @@ mod tests {
             let machine = Machine::new(Some(HOOKING), false);
             let listed = machine.hooks(None);
             assert_eq!(listed.engine, HooksEngine::Ready);
+            assert!(!listed.replies);
             assert_eq!(listed.hooks[0].standing, HookStanding::Installed);
             let refused = machine.hooks(Some((HookAction::Install, HookAgent::Grok)));
             assert_eq!(refused.refused, Some("hook_taken"));

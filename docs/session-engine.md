@@ -134,9 +134,9 @@ and Drover says so under the machine.
 ## Removing the engine
 
 On the machine (this ends the sessions it holds and forgets them). Remove first the hooks
-you asked for, from the window of the machine or by deleting `~/.copilot/hooks/drover.json`
-and `~/.grok/hooks/drover.json`: a hook left behind keeps calling an engine that is gone,
-which does nothing and reports no error.
+you asked for, from the window of the machine or by deleting `~/.copilot/hooks/drover.json`,
+`~/.grok/hooks/drover.json` and the folder `~/.claude/skills/drover`: a hook left behind keeps
+calling an engine that is gone, which does nothing.
 
 ```bash
 ~/.local/share/drover/engine/drover-engine stop &&
@@ -228,6 +228,23 @@ Nothing else is answered. The console host of the package also asks questions of
 measured not to wait for an answer to its device attributes request, and its cursor position
 request waits half a second at most for the window's answer.
 
+### Claude Code's last reply
+
+Spoken replies need the text of Claude Code's last answer, which its `Stop` hook receives. On the
+user's click the engine writes one plugin file of its own,
+`~/.claude/skills/drover/.claude-plugin/plugin.json` (`hooks.rs`), with one asynchronous hook that
+runs `drover-engine said`. Claude Code loads it at its next start; its settings are not edited.
+
+`said` (`reply.rs`) reads at most 4 MiB on its input, keeps `last_assistant_message` of a `Stop`
+event and nothing else, cuts it at 16 KiB, and sends it to the daemon for the tab named by
+`DROVER_TAB`. It prints nothing, always exits 0 and never starts a daemon. A tab keeps that text
+only while the client armed it (`reply <tab> arm`), one text, the last one, in memory: `take`
+returns it once and forgets it, and `off`, the tab's end and the last window detaching forget it. A
+text received more than 2 s before the current finished state began is dropped, so that a `claude -p`
+started inside the tab is not read as the tab's answer. The contract stays 1: words were only added.
+While one tab of an older daemon is left, that daemon keeps them all, the new ones included, and
+none has a reply; `tmux` tabs have no `DROVER_TAB`.
+
 ### When a click replaces an engine
 
 "Older than the core needs" depends on what the click is for:
@@ -237,14 +254,14 @@ request waits half a second at most for the window's answer.
 | `engine_cli::NEEDED` | a Linux machine |
 | `windows_cli::NEEDED` | a Windows engine |
 | `engine_cli::CONVERSING` | this computer, on Linux |
-| `engine_cli::REPORTING` | the update offered with the hooks (`engine_update`) |
+| `engine_cli::REPLYING` | the update offered with the hooks, spoken replies included (`engine_update`) |
 
 ### An elevated engine on Windows
 
 On an account where Windows separates two levels (`Identity::steps_down`: the process is at the
 high level, `EnableLUA` is not 0 and the account is not the built-in Administrator), an engine
 command of a client (`ask`, `attach`, `serve`, `hooks` and the direct requests; not `version`,
-`report` or the daemon) is not carried out by the elevated process. `drover_winsys::run_lowered`
+`report`, `said` or the daemon) is not carried out by the elevated process. `drover_winsys::run_lowered`
 starts the same program with the same command line, waits, and ends with its exit status. The
 child ends with it, through a job that a daemon can leave; where the elevated process is itself in
 a job nothing leaves, no job is added and no daemon starts, as before:
@@ -324,7 +341,7 @@ cannot be read: a shell runs its startup files without job control, so what they
 group. A tab waiting for its word keeps what is written of it until the word is typed or given up;
 a typed agent then has 30 seconds to appear, one given up stays until its tab changes folder or
 runs an agent. `starts` counts the restores that did not last a minute (`kept::may_start`).
-Without a daemon, any request but `stop` and `report` starts one when the list is not empty; after
+Without a daemon, any request but `stop`, `report` and `said` starts one when the list is not empty; after
 three short lives, `list` and `has` are answered from the file for ten minutes, and no word is typed
 until a restore lasts a minute.
 

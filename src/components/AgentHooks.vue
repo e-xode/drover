@@ -1,11 +1,12 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { actions, fleet } from '../stores/fleet'
 
 const props = defineProps({
-  machineId: { type: String, required: true }
+  machineId: { type: String, required: true },
+  unfolded: { type: Boolean, default: false }
 })
 const { t } = useI18n()
 
@@ -14,8 +15,15 @@ const opened = ref(false)
 const busy = ref(false)
 const error = ref('')
 const updated = ref(false)
+const section = ref(null)
 
-const offered = computed(() => (listed.value?.hooks || []).filter((hook) => hook.standing !== 'unsupported'))
+const REPLIER = 'claude'
+const olderThanReplies = computed(() => listed.value?.engine === 'ready' && listed.value.replies === false)
+const offered = computed(() =>
+  (listed.value?.hooks || [])
+    .filter((hook) => hook.agent === REPLIER && hook.standing !== 'unsupported' && !(olderThanReplies.value && hook.agent === REPLIER))
+    .sort((one, other) => Number(other.agent === REPLIER) - Number(one.agent === REPLIER))
+)
 const refusal = computed(() => (listed.value?.refused ? t(`hooks.refused.${listed.value.refused}`) : ''))
 
 async function ask(job) {
@@ -43,13 +51,21 @@ async function update() {
   await ask(() => actions.updateEngineForHooks(props.machineId))
   updated.value = !error.value
 }
+
+onMounted(async () => {
+  if (props.unfolded) {
+    await open()
+    await nextTick()
+    section.value?.scrollIntoView({ block: 'nearest' })
+  }
+})
 </script>
 
 <template>
   <button v-if="!opened" class="button button--ghost agent-hooks__open" type="button" @click="open">
     {{ t('hooks.open') }}
   </button>
-  <section v-else class="agent-hooks" :aria-label="t('hooks.open')">
+  <section v-else ref="section" class="agent-hooks" :aria-label="t('hooks.open')">
     <p class="muted agent-hooks__intro">{{ t('hooks.intro') }}</p>
     <p v-if="!listed && busy" class="muted" role="status">{{ t('hooks.asking') }}</p>
     <p v-else-if="listed?.engine === 'absent'" class="muted">{{ t('hooks.engineAbsent') }}</p>
@@ -61,9 +77,20 @@ async function update() {
       </button>
     </template>
     <ul v-else-if="listed" class="agent-hooks__list">
+      <li v-if="olderThanReplies" class="agent-hooks__row">
+        <div class="agent-hooks__what">
+          <span class="agent-hooks__agent">{{ t('hooks.agents.claude') }}</span>
+          <span class="muted agent-hooks__standing">{{ t('hooks.repliesOutdated') }}</span>
+          <span v-if="fleet.windows[machineId]" class="muted agent-hooks__standing">{{ t('machines.engineUpdateWindows') }}</span>
+        </div>
+        <button class="button" type="button" :disabled="busy" @click="update">
+          {{ busy ? t('machines.engineUpdating') : t('hooks.updateEngine') }}
+        </button>
+      </li>
       <li v-for="hook in offered" :key="hook.agent" class="agent-hooks__row">
         <div class="agent-hooks__what">
-          <span class="agent-hooks__agent">{{ t(`kinds.${hook.agent}`) }}</span>
+          <span class="agent-hooks__agent">{{ t(hook.agent === REPLIER ? 'hooks.agents.claude' : `kinds.${hook.agent}`) }}</span>
+          <span v-if="hook.agent === REPLIER" class="muted agent-hooks__standing">{{ t('hooks.claude') }}</span>
           <span class="muted agent-hooks__standing">{{ t(`hooks.standing.${hook.standing}`, { file: hook.file }) }}</span>
         </div>
         <button v-if="hook.standing === 'absent'" class="button" type="button" :disabled="busy" @click="set(hook, true)">
@@ -73,7 +100,7 @@ async function update() {
           {{ t('common.remove') }}
         </button>
       </li>
-      <li v-if="!offered.length" class="muted">{{ t('hooks.noneHere') }}</li>
+      <li v-if="!offered.length && !olderThanReplies" class="muted">{{ t('hooks.noneHere') }}</li>
     </ul>
     <p v-if="updated" class="agent-hooks__after" role="status">{{ t('hooks.afterUpdate') }}</p>
     <p v-if="refusal" class="error-text" role="alert">{{ refusal }}</p>

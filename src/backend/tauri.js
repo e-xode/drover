@@ -6,6 +6,7 @@ import { i18n } from '../i18n'
 import { base64ToBytes, bytesToBase64 } from '../shared/bytes'
 import { createDictation } from './dictation'
 import { createListening } from './listening'
+import { createSpeech } from './speech'
 import { createVoice } from './voice'
 
 function onAndroid() {
@@ -122,6 +123,7 @@ export function createTauriBackend() {
     machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),
     ...createVoice(invoke, forgetSheet),
+    ...createSpeech(invoke),
     watchMinimised,
     ...dictation,
     ...createListening(invoke, (onMessage) => new Channel(onMessage)),

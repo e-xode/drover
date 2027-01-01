@@ -20,6 +20,7 @@ const props = defineProps({
   marked: { type: Boolean, default: false },
   keysOpen: { type: Boolean, default: false },
   awake: { type: Boolean, default: false },
+  speaking: { type: Boolean, default: false },
   hushed: { type: Boolean, default: false },
   holds: { type: Boolean, default: false },
   desk: { type: Boolean, default: false },
@@ -27,7 +28,7 @@ const props = defineProps({
   transcribing: { type: Boolean, default: false },
   shortcut: { type: Array, default: null }
 })
-const emit = defineEmits(['dictate', 'stop', 'send', 'keys', 'key', 'hold', 'sleep', 'abandon'])
+const emit = defineEmits(['dictate', 'stop', 'send', 'keys', 'key', 'hold', 'sleep', 'abandon', 'hush'])
 const { t } = useI18n()
 const { shown, mic, arrow, holdable, key } = useBarPresses({
   live: () => ({
@@ -39,6 +40,7 @@ const { shown, mic, arrow, holdable, key } = useBarPresses({
     arrow: props.sendable && !props.listening,
     unplaced: props.unplaced,
     awake: props.awake,
+    speaking: props.speaking,
     holds: props.holds,
     transcribing: props.transcribing
   }),
@@ -47,11 +49,15 @@ const { shown, mic, arrow, holdable, key } = useBarPresses({
   send: () => emit('send'),
   sleep: () => emit('sleep'),
   hold: () => emit('hold'),
-  abandon: () => emit('abandon')
+  abandon: () => emit('abandon'),
+  hush: () => emit('hush')
 })
 const label = computed(() => {
   if (shown.value.recording) {
     return t('prompt.stop')
+  }
+  if (shown.value.speaking) {
+    return t('replies.stop')
   }
   if (shown.value.awake) {
     return t('listening.stop')
@@ -61,6 +67,9 @@ const label = computed(() => {
 const icon = computed(() => {
   if (shown.value.recording) {
     return 'stop'
+  }
+  if (shown.value.speaking) {
+    return 'speaker'
   }
   return shown.value.transcribing && !shown.value.awake ? 'close' : 'mic'
 })

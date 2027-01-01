@@ -1398,9 +1398,11 @@ fn answer_as_an_earlier_daemon(
         Request::Attach { name, .. } => {
             held(tabs, &name).map(|_| format!("from the earlier daemon{SNAPSHOT_ENDS}"))
         }
-        Request::New { .. } | Request::Report { .. } | Request::Hooks { .. } => {
-            Err(Failure::Protocol)
-        }
+        Request::New { .. }
+        | Request::Report { .. }
+        | Request::Hooks { .. }
+        | Request::Said { .. }
+        | Request::Reply { .. } => Err(Failure::Protocol),
     }
 }
 
@@ -1762,7 +1764,9 @@ fn a_report_outside_a_tab_does_nothing_prints_nothing_and_succeeds() {
     let engine = Engine::new();
     let tab = "drv_out_bash_1";
     engine.ok(&["new", tab]);
-    let cases: [(&[&str], Option<&str>); 6] = [
+    let cases: [(&[&str], Option<&str>); 8] = [
+        (&["said"], None),
+        (&["said"], Some("ffff-ffff-0")),
         (&["report", "working"], None),
         (&["report", "working"], Some(tab)),
         (&["report", "working"], Some("ffff-ffff-0")),
@@ -1797,7 +1801,7 @@ fn a_report_outside_a_tab_does_nothing_prints_nothing_and_succeeds() {
 #[test]
 fn a_hook_is_written_for_an_agent_that_is_there_and_taken_back() {
     let engine = Engine::new();
-    let absent = "//hook|copilot|none\n//hook|grok|none\n";
+    let absent = "//hook|claude|none\n//hook|copilot|none\n//hook|grok|none\n";
     assert_eq!(engine.ok(&["hooks", "status"]), absent);
     assert_eq!(
         engine.refused(&["hooks", "install", "copilot"]),
@@ -1845,7 +1849,7 @@ fn a_hook_is_written_for_an_agent_that_is_there_and_taken_back() {
     let answered = helper.wait_with_output().unwrap();
     assert_eq!(
         String::from_utf8(answered.stdout).unwrap(),
-        "ok\n//hook|copilot|installed\n//hook|grok|none\n//end\nok\n//hook|copilot|absent\n//end\nno invalid_input\n//end\n"
+        "ok\n//hook|claude|none\n//hook|copilot|installed\n//hook|grok|none\n//end\nok\n//hook|copilot|absent\n//end\nno invalid_input\n//end\n"
     );
     assert!(!file.exists());
     assert!(engine.daemons().is_empty());
@@ -1864,6 +1868,130 @@ fn a_hook_is_written_for_an_agent_that_is_there_and_taken_back() {
         );
     }
     assert_eq!(fs::read_to_string(&file).unwrap(), "{}");
+}
+
+#[test]
+fn the_plugin_of_claude_is_written_where_claude_is_and_taken_back() {
+    let engine = Engine::new();
+    let folder = engine.home.path().join(".claude");
+    fs::create_dir(&folder).unwrap();
+    assert_eq!(
+        engine.ok(&["hooks", "install", "claude"]),
+        "//hook|claude|installed\n"
+    );
+    let skill = folder.join("skills").join("drover-essai");
+    let file = skill.join(".claude-plugin").join("plugin.json");
+    assert_eq!(mode(&file), 0o600);
+    let written = fs::read_to_string(&file).unwrap();
+    let told = format!("{} said >/dev/null 2>&1 || :", engine.program().display());
+    assert!(written.contains(&told), "{written}");
+    let missing = told.replace(&engine.program().display().to_string(), "/nowhere/engine");
+    let ran = Command::new("/bin/sh")
+        .args(["-c", &missing])
+        .output()
+        .unwrap();
+    assert!(ran.status.success() && ran.stdout.is_empty() && ran.stderr.is_empty());
+    assert_eq!(
+        engine.ok(&["hooks", "remove", "claude"]),
+        "//hook|claude|absent\n"
+    );
+    assert!(!skill.exists());
+    assert!(folder.join("skills").is_dir());
+    assert!(engine.daemons().is_empty());
+}
+
+fn files_holding(folder: &Path, text: &str, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).unwrap().map(Result::unwrap) {
+        let kind = entry.file_type().unwrap();
+        if kind.is_dir() {
+            files_holding(&entry.path(), text, found);
+        } else if kind.is_file() && entry.file_name() != "drover-engine" {
+            let content = fs::read(entry.path()).unwrap_or_default();
+            if String::from_utf8_lossy(&content).contains(text) {
+                found.push(entry.path());
+            }
+        }
+    }
+}
+
+#[test]
+fn the_last_reply_is_kept_for_an_armed_tab_until_it_is_taken_or_left() {
+    const SECRET: &str = "reply-7f3a";
+    let engine = Engine::new();
+    let (tab, other) = ("drv_said_claude_1", "drv_said_claude_2");
+    engine.ok(&["new", tab]);
+    engine.ok(&["new", other]);
+    let events = tempfile::tempdir().unwrap();
+    let event = events.path().join("event.json");
+    let message = format!(r#"{SECRET}\n//end\n|b"#);
+    fs::write(
+        &event,
+        format!(r#"{{"hook_event_name":"Stop","last_assistant_message":"{message}"}}"#),
+    )
+    .unwrap();
+    let say = format!(
+        "{} said < {}; ",
+        engine.program().display(),
+        event.display()
+    );
+    let mut client = Client::attach(&engine, tab, USUAL);
+    let mut count = 0;
+    let mut typed = |client: &mut Client, before: &str| {
+        count += 1;
+        client.send(&format!("{before}echo told-$?-$((100+{count}))\r"));
+        client.wait(&format!("told-0-{}", 100 + count));
+    };
+    let take = || engine.ok(&["reply", tab, "take"]);
+    let told = format!("//reply|{message}\n");
+
+    typed(&mut client, &say);
+    assert_eq!(take(), "");
+    assert_eq!(engine.ok(&["reply", tab, "arm"]), "");
+    assert_eq!(take(), "");
+    typed(&mut client, &say);
+    assert_eq!(engine.ok(&["reply", other, "take"]), "");
+    assert_eq!(take(), told);
+    assert_eq!(take(), "");
+
+    typed(&mut client, &say);
+    let reporter = format!("{} report done; ", engine.program().display());
+    typed(&mut client, &reporter);
+    assert_eq!(take(), told);
+    let cleared = format!("{} report clear; ", engine.program().display());
+    typed(&mut client, &cleared);
+    typed(&mut client, &say);
+    thread::sleep(Duration::from_millis(2_500));
+    typed(&mut client, &reporter);
+    assert_eq!(take(), "");
+
+    typed(&mut client, &say);
+    assert_eq!(engine.ok(&["reply", tab, "off"]), "");
+    assert_eq!(take(), "");
+
+    engine.ok(&["reply", tab, "arm"]);
+    typed(&mut client, &say);
+    let mut holding = Vec::new();
+    for folder in [engine.base.path(), engine.home.path()] {
+        files_holding(folder, SECRET, &mut holding);
+    }
+    assert!(holding.is_empty(), "{holding:?}");
+    client.detach();
+    wait_for("the window to leave", || {
+        (!engine.attached(tab)).then_some(())
+    });
+    assert_eq!(take(), "");
+
+    assert_eq!(engine.ok(&["reply", tab, "arm"]), "");
+    let mut client = Client::attach(&engine, tab, USUAL);
+    typed(&mut client, &say);
+    assert_eq!(take(), "");
+    client.detach();
+
+    assert_eq!(
+        engine.refused(&["reply", "drv_none_claude_1", "arm"]),
+        (3, "drover-engine: unknown_tab".to_string())
+    );
+    assert_eq!(engine.refused(&["reply", tab, "read"]).0, 2);
 }
 
 const STAND_IN_CLAUDE: &str = r#"#!/bin/sh

@@ -20,6 +20,7 @@ use crate::names::{
     automatic_number, session_name_for, through_sh, tmux_name, validate_session_name,
     validate_tmux_name, TabKind,
 };
+use crate::reply::{self, ReplyAction};
 use crate::settings::{Language, Settings};
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
@@ -1057,8 +1058,13 @@ impl Drover {
             }
             Way::Asked(asker) => {
                 let _held = change.and_then(|_| asker.hold());
-                match asker.ask(ask::hooks(change)).await {
-                    Ok(replies) => hooks::told(&replies),
+                let mut requests = vec![ask::version()];
+                requests.extend(ask::hooks(change));
+                match asker.ask(requests).await {
+                    Ok(replies) => match replies.split_first() {
+                        Some((version, rest)) => hooks::versioned(version) + &hooks::told(rest),
+                        None => return Err(CoreError::EngineUnreachable),
+                    },
                     Err(CoreError::EngineRequired | CoreError::EngineUnusable) => {
                         format!("{}\n", hooks::NO_ENGINE_MARKER)
                     }
@@ -1067,6 +1073,32 @@ impl Drover {
             }
         };
         Ok(hooks::read(&told))
+    }
+
+    pub async fn tab_reply(
+        &self,
+        machine_id: &str,
+        tmux_name: &str,
+        action: ReplyAction,
+    ) -> Result<Option<String>, CoreError> {
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            let _held = asker.hold();
+            let request = ask::reply(tmux_name, action)?;
+            let requests = vec![ask::version(), request];
+            return match asker.ask_for(Effect::Changes, requests).await {
+                Ok(mut replies) => {
+                    let told = replies.pop().ok_or(CoreError::EngineUnreachable)?;
+                    let version = replies.pop().ok_or(CoreError::EngineUnreachable)?;
+                    reply::answered(&version, told)
+                }
+                Err(CoreError::EngineRequired | CoreError::EngineUnusable) => {
+                    Err(CoreError::ReplyEngine)
+                }
+                Err(err) => Err(err),
+            };
+        }
+        let command = engine_cli::reply_command(tmux_name, action)?;
+        reply::read(&self.change(machine_id, &command).await?)
     }
 
     async fn install_on_windows(
@@ -1892,6 +1924,7 @@ mod tests {
         List,
         HookStates,
         HookChange,
+        Reply,
         SessionCreate,
         TabCreate,
         SessionRename,
@@ -1904,8 +1937,9 @@ mod tests {
 
     const READS: [(Asked, u16); 2] = [(Asked::List, 0), (Asked::HookStates, 0)];
 
-    const CHANGES: [(Asked, u16); 9] = [
+    const CHANGES: [(Asked, u16); 10] = [
         (Asked::HookChange, 0),
+        (Asked::Reply, 0),
         (Asked::SessionCreate, 1),
         (Asked::TabCreate, 1),
         (Asked::SessionRename, 1),
@@ -1923,6 +1957,10 @@ mod tests {
             Asked::List => drover.sessions_list(id).await.map(drop),
             Asked::HookStates => drover.hooks(id, None).await.map(drop),
             Asked::HookChange => drover.hooks(id, install).await.map(drop),
+            Asked::Reply => drover
+                .tab_reply(id, "drv_a_claude_1", ReplyAction::Take)
+                .await
+                .map(drop),
             Asked::SessionCreate => drover.session_create(id, 80, 24).await.map(drop),
             Asked::TabCreate => drover
                 .tab_create(id, "a", TabKind::Bash, None, 80, 24)

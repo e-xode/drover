@@ -33,8 +33,21 @@ script under a refusing execution policy, for the new names (type `codex.cmd`, `
 and so on there). On Windows only Claude Code and OpenCode were tried; the names of the others
 are built, not proven there.
 
+**Claude Code: spoken replies.** Claude Code reports its states by itself and needs no hook for
+them. To read its replies aloud, the same window writes, on your click, one file of Drover's,
+`~/.claude/skills/drover/.claude-plugin/plugin.json`, which Claude Code loads as a plugin of your
+account at its next start (a folder set with `CLAUDE_CONFIG_DIR` is not read). The file is in the
+account's settings folder: it applies to every Claude Code of that account on the machine, and a
+home folder shared between machines shares it. It holds one asynchronous `Stop` hook that runs `drover-engine said`:
+the engine reads the end-of-turn event and keeps only the last reply, in memory, for a tab in free
+listening. Your Claude Code settings are not edited. It works in tabs of Drover's engine, not in
+`tmux`, and not when hooks are disabled. **After the engine update it needs, close every tab of the
+machine and open new ones, or restart the machine**: while one tab opened before the update is
+left, the old engine keeps them all. Tried with Claude Code
+2.1.358 on Linux; not tried on Windows. OpenCode: spoken replies are not supported.
+
 **The hook of Copilot and Grok.** These agents can run a command of yours when a turn
-starts, ends or waits. In the window of a machine, « States of Copilot and Grok » lists
+starts, ends or waits. In the window of a machine, « Agent hooks » lists
 them and writes that command only on your click, per agent:
 
 - Copilot: the file `~/.copilot/hooks/drover.json`, on Linux and Windows;

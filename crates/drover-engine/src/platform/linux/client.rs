@@ -236,7 +236,9 @@ impl Daemons {
 
     fn ask_current(&self, request: &Request) -> Result<String, Failure> {
         match request {
-            Request::Stop | Request::Report { .. } => ask_through(|| reach(&self.current), request),
+            Request::Stop | Request::Report { .. } | Request::Said { .. } => {
+                ask_through(|| reach(&self.current), request)
+            }
             _ => at_rest(&self.current, request)
                 .unwrap_or_else(|| ask_through(|| reach_kept(&self.current), request)),
         }
@@ -340,9 +342,11 @@ impl Daemons {
                     .is_none_or(|path| keeper::forget_killed(path, name, || self.still_listed()));
                 saved_or_said(saved, killed)
             }
-            Request::Has(_) | Request::Title { .. } | Request::Report { .. } => {
-                self.ask_the_owner(request)
-            }
+            Request::Has(_)
+            | Request::Title { .. }
+            | Request::Report { .. }
+            | Request::Said { .. }
+            | Request::Reply { .. } => self.ask_the_owner(request),
             Request::Attach { .. } | Request::Hooks { .. } => Err(Failure::Protocol),
         }
     }

@@ -388,14 +388,19 @@ For an agent that reports nothing, the engine can be told by the agent's own hoo
   prints nothing and always ends with 0, also without `DROVER_TAB`, without a daemon or with
   words it does not know. The state is kept like a reported one (`status::HOOK_ID`), ends with
   the program in front, and is dropped as soon as that program reports by itself;
-- `drover-engine hooks <status|install|remove> [copilot|grok]` runs on the machine, in the
-  command itself and never in the daemon. Install writes `~/.copilot/hooks/drover.json` or
+- `drover-engine hooks <status|install|remove> [claude|copilot|grok]` runs on the machine, in the
+  command itself and never in the daemon. Claude Code's is not a state hook: its one file,
+  `~/.claude/skills/drover/.claude-plugin/plugin.json`, runs `drover-engine said`, which hands the
+  last reply to the daemon (§ Spoken replies). It is written only when `~/.claude` exists and that
+  folder holds nothing else, and removed only when it is the exact file install writes, with the
+  two folders of its own. For the two others, install writes `~/.copilot/hooks/drover.json` or
   `~/.grok/hooks/drover.json` only when the agent's folder exists and that file does not; remove deletes the file when it
   is what install writes or when every command in it is the reporter (`hooks::is_of_the_reporter`,
   so that a file written by another version stays removable), and the `hooks` folder when it
   is then empty. Every written
   command ends so that it cannot fail (`>/dev/null 2>&1 || :`, or a PowerShell `try` and
-  `exit 0`). Anything else is refused
+  `exit 0`), except Claude Code's on Windows, which starts the engine directly. Anything else is
+  refused
   (`hook_taken`) and left as it is. The files are read and changed on the machine: nothing of
   them goes to the client, a log or an error. Grok runs a hook through a shell, so
   its hook is written on Linux only, and only when the engine's path is plain;
@@ -408,7 +413,7 @@ For an agent that reports nothing, the engine can be told by the agent's own hoo
 The core sends the two words of a closed list (`hooks::HookAction`, `hooks::HookAgent`) through
 `engine_cli::hooks_command` or `ask::hooks`, and reads back only `//hook|agent|standing` lines.
 An engine that does not know the command answers `usage`: the interface then offers the update
-(`engine_cli::REPORTING`), which is the user's click like any other engine update.
+(`engine_cli::REPLYING`), which is the user's click like any other engine update.
 
 ### States of a Claude Code tab in tmux
 
@@ -797,7 +802,7 @@ the oldest dropped first, each entry checked when it is read. One place feeds it
 was cancelled, and each sentence of `listenFreely`, so that a text refused, ended by « annule » or
 never pasted is kept too; partial words are not. Old entries are removed at the first read, at each
 new text, when the window opens and in the `resumed()` of the store; no timer runs. Nothing of it is
-logged. `TranscriptsDialog.vue` lists, copies and erases them (Settings, Voice to text).
+logged. `TranscriptsDialog.vue` lists, copies and erases them (Settings, Voice).
 
 The speech service is asked for the dictation language of the settings (`drover.dictation`,
 `src/shared/dictationLanguage.js`) or, when that one is automatic, for a language chosen in Drover.
@@ -862,6 +867,30 @@ What `TerminalPane` does for fluidity and for the processor:
 
 At start, the interface is shown as soon as the machine list is read; each machine then reports its
 sessions on its own, and the five-second poll starts at that moment.
+
+## Spoken replies
+
+Only during free listening, and off until a voice is chosen (`SpeechSettings.vue`, page « Voice »):
+the device's own voice or a speech server of the user's. `useSpokenReplies.js` arms the tab on
+screen (`tab_reply`), and when that tab goes from working to finished, takes Claude Code's last
+reply, once (asked again twice if the hook has not delivered yet). `spokenText.js` cleans it: code
+blocks and tables are named, not read, marks are removed, and it is cut at a sentence end before 700
+characters. Only the tab on screen speaks. A tab known to be waiting gets one fixed sentence,
+never the question's text.
+
+The microphone is closed while the voice speaks and opens again shortly after it ends, through the
+same pause path as a dialog or another tab, so that the reply can never come back as a sentence for
+the agent. A tap on the speaker stops the voice. A sentence the user is saying, or one being
+written or sent, comes first: the reply waits, and is dropped if the sentence is sent
+(`hearing` on the listening channel says when speech starts and ends).
+
+With « My server », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
+`<address>/audio/speech` over HTTPS with the user's key, follows no redirection, keeps at most 8 MiB
+and gives up after 60 s; the bytes (mp3, wav on Linux) come to the interface and are played with
+Web Audio, so the content security policy is unchanged. Its settings are in `speech.json` and its key
+in its own entry of the keychain. With the device's voice, Android speaks through `TextToSpeech`
+(`Speaking.kt`) and Windows through the local voices of `speechSynthesis`; Linux has no usable voice
+of its own and offers the server only.
 
 ## Preview data
 
