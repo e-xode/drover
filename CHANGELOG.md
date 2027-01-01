@@ -6,40 +6,55 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0] - 2027-01-01
+
 ### Added
 
 - **Claude's replies read aloud** in free listening, off by default: Settings, Voice, « Who
-  speaks », your device's voice or a server of yours, on phone and computer. It needs the click
-  « Install » for Claude Code in the window of the machine, which updates the engine there; then
-  close every tab of that machine and open new ones, or restart it. The microphone is closed while the voice speaks. Code blocks
-  and tables are not read. Not tried on Windows, with a real server or on a phone. OpenCode: not
-  supported.
+  speaks », your device's voice or an online service, on phone and computer. It needs the click
+  « Install » for Claude Code in the window of the machine, which updates the engine there and
+  writes Drover's own plugin in `~/.claude/skills/drover/`; then close every tab of that machine
+  and open new ones, or restart it. The microphone is closed while the voice speaks. Code blocks
+  and tables are not read. Tried on a phone with its own voice; not on Windows or with an online
+  service. OpenCode: not supported.
 - **Your transcripts of the last 24 hours**: Settings, Voice, Transcripts. Copy one, or
   erase all. They stay on the device.
 - **Two settings for a dictation**, in Settings, Voice: stop after a silence of 3, 6 or 10
-  seconds, and record for 2, 5 or 10 minutes at most. Where your server refuses a long recording,
+  seconds, and record for 2, 5 or 10 minutes at most. Where the online service refuses a long recording,
   Drover says so. Not tried on a phone or with a server.
 - **Free listening on one tab**: hold the mic, or the dictation shortcut, for two seconds on a tab
   of Claude Code or OpenCode. Each sentence is then sent by itself after 2 seconds of silence, never
-  while the agent waits for an answer, and listening goes on until you tap the mic. Not tried on a
-  real phone or a real computer.
+  while the agent waits for an answer, and listening goes on until you tap the mic. Tried on a
+  phone; not on a computer.
 - **A « Sounds » page in the settings**: all sounds on or off, then one by one, each with a button
   to hear it.
 - **A short beep when a dictation starts recording**.
 - **The application logo in « About »**.
 - **Tooltips in the colours of the theme**.
+- **The demonstration shows the views of the application**: five invented machines with their
+  sessions and states, a permission to answer, adding and editing a machine, every settings page
+  and full screen, all simulated. Not tried on a phone or in a built application.
+- **A « Model » field for voice to text « Online »**, optional: for services that ask for one, such
+  as OpenAI or Groq. Left empty, nothing changes. Not tried with a real service.
 
 ### Changed
 
 - **A hold acts without letting go**: on a tab of Claude Code or OpenCode, free listening starts
   while your finger or the mouse button is still down. Where a hold does that, a short press of the
   dictation shortcut dictates from the moment you release the keys.
-- **A dictation sent to your server can last five minutes**, instead of two, and up to ten where
+- **A dictation sent online can last five minutes**, instead of two, and up to ten where
   you choose so.
 - **New sounds** for a message sent, dropped or not sent, and for free listening stopping without
   you, softer than before.
+- **« My server » is now « Online »**, for voice to text and for spoken replies: the address can be
+  any service you choose, yours or not.
 - **Settings, Voice**: the note that says where your voice goes now sits right under the
-  address of your server, or under « This phone », instead of at the bottom of the page.
+  address of the online service, or under « This phone », instead of at the bottom of the page.
+
+### Fixed
+
+- **The demonstration no longer records towards an online service**: on an Android phone set to « Online », its microphone sent the sound there. It now opens only where your setting and
+  the demonstration's are both « This phone ».
 
 ### Removed
 

@@ -12,12 +12,10 @@ const LANGUAGES = ['auto', 'en', 'fr']
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
 const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
 
-defineProps({
-  demo: { type: Boolean, default: false }
-})
 const emit = defineEmits(['transcripts'])
 const { t } = useI18n()
 const address = ref('')
+const model = ref('')
 const key = ref('')
 const test = ref('')
 const error = ref('')
@@ -76,15 +74,15 @@ function choose(transcriber) {
   }
 }
 
-function saveAddress() {
-  const typed = address.value.trim()
-  if (!typed) {
+function saveServer() {
+  const typed = { address: address.value.trim(), model: model.value.trim() }
+  if (!typed.address) {
     address.value = fleet.voice.address
-  } else if (typed !== fleet.voice.address) {
+  } else if (typed.address !== fleet.voice.address || typed.model !== fleet.voice.model) {
     test.value = ''
     run(async () => {
       await actions.setVoiceAddress(typed)
-      if (address.value.trim() === typed) {
+      if (address.value.trim() === typed.address) {
         address.value = fleet.voice.address
       }
     })
@@ -132,12 +130,18 @@ watch(
   { immediate: true }
 )
 
+watch(
+  () => fleet.voice.model,
+  (value) => (model.value = value),
+  { immediate: true }
+)
+
 onMounted(() => run(() => actions.readVoice()))
 </script>
 
 <template>
   <div class="voice">
-    <div v-if="!demo" class="voice__row">
+    <div class="voice__row">
       <span class="voice__label">{{ t(phone ? 'settings.voice.who' : 'settings.voice.transcription') }}</span>
       <span class="choices" role="group" :aria-label="t(phone ? 'settings.voice.who' : 'settings.voice.transcription')">
         <button v-for="name in fleet.voice.choices" :key="name" class="choice" type="button" :aria-pressed="name === fleet.voice.transcriber" @click="choose(name)">
@@ -146,10 +150,10 @@ onMounted(() => run(() => actions.readVoice()))
       </span>
       <p v-if="dictates && !server" class="voice__hint voice__hint--under">{{ say(serviceHint) }}</p>
     </div>
-    <template v-if="server && !demo">
+    <template v-if="server">
       <div class="voice__row">
         <label class="voice__label" for="voice-address">{{ t('settings.voice.address') }}</label>
-        <input id="voice-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveAddress" />
+        <input id="voice-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveServer" />
         <p class="voice__hint voice__hint--under voice__hint--field">{{ say(serviceHint) }}</p>
       </div>
       <div class="voice__row">
@@ -158,6 +162,10 @@ onMounted(() => run(() => actions.readVoice()))
           <input id="voice-key" v-model="key" class="field__input voice__input" type="password" autocomplete="new-password" maxlength="512" :readonly="unsaved" :placeholder="fleet.voice.hasKey ? t('settings.voice.keySaved') : ''" @change="saveKey" />
           <button v-if="fleet.voice.hasKey" class="button voice__remove" type="button" @click="removeKey">{{ t('common.remove') }}</button>
         </span>
+      </div>
+      <div class="voice__row">
+        <label class="voice__label" for="voice-model">{{ t('replies.model') }}</label>
+        <input id="voice-model" v-model="model" class="field__input voice__input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" :placeholder="t('settings.voice.optional')" @change="saveServer" />
       </div>
       <div class="voice__row">
         <span class="voice__message" :class="{ 'voice__message--failed': testFailed, 'voice__message--quiet': testState === '' || testState === 'testing' }" role="status">{{ t(testText) }}</span>
@@ -200,7 +208,7 @@ onMounted(() => run(() => actions.readVoice()))
       </button>
     </div>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-    <p v-if="closingHint && !demo" class="voice__hint">{{ t(closingHint) }}</p>
+    <p v-if="closingHint" class="voice__hint">{{ t(closingHint) }}</p>
   </div>
 </template>
 

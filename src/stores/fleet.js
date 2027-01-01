@@ -314,7 +314,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   const chooseTranscriber = (transcriber) => changeVoice(() => api.voiceChoose(transcriber))
-  const setVoiceAddress = (address) => changeVoice(() => api.voiceAddress(address))
+  const setVoiceAddress = (server) => changeVoice(() => api.voiceAddress(server))
   const setVoiceKey = (key, address) => changeVoice(() => api.voiceKey(key, address))
   const testVoice = () => changeVoice(() => api.voiceTest())
 

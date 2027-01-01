@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 pub const VOICE_FILE: &str = "voice.json";
+pub(crate) const MAX_WORD: usize = 100;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -37,8 +38,17 @@ impl Default for Transcriber {
 pub struct VoiceSettings {
     pub transcriber: Transcriber,
     pub address: String,
+    pub model: String,
     pub refused: bool,
     pub refusals: Vec<u64>,
+}
+
+pub(crate) fn word(value: &str, field: &str) -> Result<String, CoreError> {
+    let value = value.trim();
+    if value.chars().count() > MAX_WORD || value.chars().any(char::is_control) {
+        return Err(CoreError::InvalidInput(field.to_string()));
+    }
+    Ok(value.to_string())
 }
 
 pub struct SettingsFile {
@@ -100,7 +110,7 @@ mod tests {
         assert!(SettingsFile::new(folder.path()).load()? == VoiceSettings::default());
         let read = written(r#"{"transcriber":"server","later":1}"#)?;
         assert!(read.transcriber == Transcriber::Server);
-        assert!(read.address.is_empty() && !read.refused);
+        assert!(read.address.is_empty() && read.model.is_empty() && !read.refused);
         Ok(())
     }
 

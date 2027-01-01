@@ -195,8 +195,12 @@ pub async fn voice_choose(
 }
 
 #[tauri::command]
-pub async fn voice_address(voice: Shared<'_>, address: String) -> Result<VoiceState, CoreError> {
-    answer(voice, move |service| service.set_address(&address)).await
+pub async fn voice_address(
+    voice: Shared<'_>,
+    address: String,
+    model: String,
+) -> Result<VoiceState, CoreError> {
+    answer(voice, move |service| service.set_address(&address, &model)).await
 }
 
 #[tauri::command]

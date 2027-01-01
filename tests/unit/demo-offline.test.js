@@ -2,24 +2,22 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const SOURCES = new URL('../../src/', import.meta.url)
-const SHOP = 'drv_boutique_claude_1'
-const SHELL = 'drv_boutique_bash_2'
+const SHOP = 'drv_shop_claude_1'
+const SHELL = 'drv_shop_bash_2'
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; wv)'
+const SPOKEN_MS = 5000
 const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64)'
 const PHONE_VOICE = { transcriber: 'device', choices: ['off', 'device', 'server'] }
 const DEVICE = {
   clipboardRead: ['clipboard_read'],
-  voiceGet: ['voice_get'],
   dictate: ['dictation_start'],
   dictationStop: ['dictation_stop'],
   dictationCancel: ['dictation_cancel'],
   listenFreely: ['listening_start'],
   listenFreelyStop: ['listening_stop'],
   listenFreelyHush: ['listening_hush'],
-  speechGet: ['speech_get'],
   speechDevice: ['speech_device'],
-  speechSpeak: ['speech_speak'],
-  speechHush: ['speech_hush']
+  windowFullscreen: ['window_fullscreen']
 }
 
 const CALLS = {
@@ -54,9 +52,9 @@ const CALLS = {
   machineTrustHostKey: ['m1'],
   imageUpload: ['m1', new Uint8Array([1])],
   voiceGet: [],
-  voiceChoose: ['off'],
-  voiceAddress: ['https://voice.example.test/v1'],
-  voiceKey: ['example-key'],
+  voiceChoose: ['device'],
+  voiceAddress: [{ address: 'https://voice.example.test/v1', model: '' }],
+  voiceKey: ['example-key', 'https://voice.example.test/v1'],
   voiceTest: [],
   watchMinimised: [() => {}],
   dictate: ['en'],
@@ -83,13 +81,13 @@ const CALLS = {
   hookSet: ['m1', 'grok', true],
   sessionsList: ['m1'],
   machineRename: ['m1', 'Renamed'],
-  sessionRename: ['m2', 'recherche', 'search-two'],
+  sessionRename: ['m2', 'search', 'search-two'],
   sessionDelete: ['m2', 'search-two'],
   machinesOrder: [['m2', 'm1']],
-  sessionsOrder: ['m1', ['api-clients', 'boutique']],
-  tabsOrder: ['m1', 'boutique', [SHELL, SHOP]],
+  sessionsOrder: ['m1', ['api', 'shop']],
+  tabsOrder: ['m1', 'shop', [SHELL, SHOP]],
   sessionCreate: ['m1', 80, 24],
-  tabCreate: ['m1', 'boutique', 'opencode', SHOP, 80, 24],
+  tabCreate: ['m1', 'shop', 'opencode', SHOP, 80, 24],
   tabRename: ['m1', SHOP, 'Renamed'],
   tabKill: ['m1', SHELL],
   terminalOpen: ['m1', SHOP, 80, 24, { onData: () => {}, onExit: () => {} }],
@@ -140,6 +138,18 @@ async function opened(flag, { userAgent = ANDROID, invoked = {} } = {}) {
   return { backend, reached }
 }
 
+const commandsOf = (reached) => reached.map(([, command]) => command)
+
+async function useTheMicrophone(backend) {
+  const dictated = backend.dictate('fr').catch(() => {})
+  const listened = backend.listenFreely('fr').catch(() => {})
+  await vi.advanceTimersByTimeAsync(60000)
+  await backend.dictationStop()
+  await backend.listenFreelyStop()
+  await backend.dictationCancel()
+  await Promise.all([dictated, listened])
+}
+
 function importsFrom(file, seen = new Set()) {
   if (seen.has(file.href)) {
     return []
@@ -176,24 +186,23 @@ describe('the demonstration stays on the device', () => {
     vi.unstubAllGlobals()
   })
 
-  it('reaches neither the network nor the core, whatever is called, but for dictation and the clipboard on Android', async () => {
+  it('reaches neither the network nor the core, whatever is called, but for what stays on an Android phone', async () => {
     vi.useFakeTimers()
     const { backend, reached } = await opened(true, { invoked: { voice_get: PHONE_VOICE } })
+    expect(commandsOf(reached)).toEqual(['voice_get'])
     expect(Object.keys(CALLS).sort()).toEqual(Object.keys(backend).sort())
     for (const [name, args] of Object.entries(CALLS)) {
       const before = reached.length
       const pending = Promise.resolve(backend[name](...args)).catch((error) => error)
+      await vi.advanceTimersByTimeAsync(name === 'speechSpeak' ? SPOKEN_MS : 400)
       const result = name === 'listenFreely' ? null : await pending
-      if (name === 'listenFreely') {
-        await vi.advanceTimersByTimeAsync(0)
-      }
       if (name === 'terminalOpen') {
         await result.write(new TextEncoder().encode('https://example.test/\r'))
         await result.resize(40, 24)
         await vi.runAllTimersAsync()
         await result.close()
       }
-      const commands = reached.slice(before).map(([, command]) => command)
+      const commands = commandsOf(reached.slice(before))
       expect([name, commands]).toEqual([name, DEVICE[name] ?? []])
     }
     expect((await backend.voiceGet()).transcriber).toBe('device')
@@ -203,17 +212,57 @@ describe('the demonstration stays on the device', () => {
     ['recording', ['dictation_start', 'dictation_heard']],
     ['sheet', ['dictation_start', 'dictate']]
   ])('hands the core nothing but the language when the phone answers %s', async (answer, commands) => {
-    const { backend, reached } = await opened(true, { invoked: { dictation_start: answer } })
+    const { backend, reached } = await opened(true, { invoked: { voice_get: PHONE_VOICE, dictation_start: answer } })
+    const asked = reached.length
     await backend.dictate('fr')
-    expect(reached.map(([name, command]) => [name, command])).toEqual(commands.map((command) => ['invoke', command]))
-    expect(reached[0][2]).toEqual({ language: 'fr', live: expect.any(Object) })
-    expect(Object.keys(reached[1][2] ?? {}).filter((key) => key !== 'language')).toEqual([])
+    const made = reached.slice(asked)
+    expect(made.map(([name, command]) => [name, command])).toEqual(commands.map((command) => ['invoke', command]))
+    expect(made[0][2]).toEqual({ language: 'fr', live: expect.any(Object) })
+    expect(Object.keys(made[1][2] ?? {}).filter((key) => key !== 'language')).toEqual([])
   })
 
-  it('has no microphone on a computer, even with a voice service set up', async () => {
-    const { backend, reached } = await opened(true, { userAgent: DESKTOP, invoked: { voice_get: { transcriber: 'server', choices: ['off', 'server'] } } })
-    expect((await backend.voiceGet()).transcriber).toBe('off')
-    expect(reached.map(([, command]) => command)).toEqual(['voice_get'])
+  it('opens the microphone of a phone set to « This phone », both there and in the demonstration', async () => {
+    vi.useFakeTimers()
+    const { backend, reached } = await opened(true, { invoked: { voice_get: PHONE_VOICE } })
+    await useTheMicrophone(backend)
+    expect(commandsOf(reached)).toEqual(expect.arrayContaining(['dictation_start', 'listening_start']))
+  })
+
+  it('stops opening it once another transcriber is chosen in the demonstration', async () => {
+    vi.useFakeTimers()
+    const { backend, reached } = await opened(true, { invoked: { voice_get: PHONE_VOICE } })
+    for (const chosen of ['server', 'off']) {
+      await backend.voiceChoose(chosen)
+      await useTheMicrophone(backend)
+    }
+    expect(commandsOf(reached)).toEqual(['voice_get'])
+  })
+
+  it.each([
+    ['a phone saved on « Online »', ANDROID, { transcriber: 'server', choices: ['off', 'device', 'server'] }],
+    ['a phone saved with voice to text off', ANDROID, { transcriber: 'off', choices: ['off', 'device', 'server'] }],
+    ['a computer with a server set up', DESKTOP, { transcriber: 'server', choices: ['off', 'server'] }],
+    ['a computer with voice to text off', DESKTOP, { transcriber: 'off', choices: ['off', 'server'] }],
+    ['a device whose setting cannot be read', ANDROID, { then: (_, refuse) => refuse(new Error('unread')) }]
+  ])('never opens the microphone on %s, whatever is chosen there', async (_, userAgent, saved) => {
+    vi.useFakeTimers()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { backend, reached } = await opened(true, { userAgent, invoked: { voice_get: saved } })
+    for (const chosen of (await backend.voiceGet()).choices) {
+      await backend.voiceChoose(chosen)
+      await useTheMicrophone(backend)
+    }
+    expect(commandsOf(reached)).toEqual(['voice_get'])
+    logged.mockRestore()
+  })
+
+  it('opens without waiting for ever for a voice setting that is never answered', async () => {
+    vi.useFakeTimers()
+    const opening = opened(true, { invoked: { voice_get: new Promise(() => {}) } })
+    await vi.advanceTimersByTimeAsync(2000)
+    const { backend, reached } = await opening
+    await useTheMicrophone(backend)
+    expect(commandsOf(reached)).toEqual(['voice_get'])
   })
 
   it('would be seen calling the core without the demonstration', async () => {

@@ -377,8 +377,7 @@ A tab names the program in front by its command word, from one closed list that 
 (`names::AGENT_WORDS`) and the core (`names::AGENT_COMMANDS`) hold and a test compares: `claude`,
 `opencode`, `opencode2`, `codex`, `copilot`, `pi`, `omp`, `qwen`, `hermes`, `kimi`, `grok`,
 `mastracode`, `kilo`, `kilocode`, `qodercli`, `qoder`, `droid`, `devin`, `cursor-agent`, `agy`.
-A new tab is still started for Claude Code, OpenCode or a shell only; the others are typed in a
-shell tab. An agent that writes OSC 7501 itself is read as above, whichever it is.
+The interface opens shell tabs only: an agent is typed there. An agent that writes OSC 7501 itself is read as above, whichever it is.
 
 For an agent that reports nothing, the engine can be told by the agent's own hooks:
 
@@ -634,13 +633,15 @@ to the other resizes nothing that stays hidden. The mouse keeps the focus in the
 
 `fleet.voice` is what `voice_get` answers (`src/backend/voice.js`): who transcribes (`off`,
 `device`, the phone's own service, or `server`, a service of the user's), the choices of this system,
-the address, and whether a key is saved or was refused. It is
+the address, the model name (empty unless one was typed), and whether a key is saved or was refused. It is
 read at start-up, without holding it back, and each time the settings page opens. The key goes to the
 core, with the address typed beside it, and never comes back: the core refuses a key for another
 address than the saved one, and the page keeps the key field read-only while the two differ.
 Choosing another transcriber drops the recording and ends free listening, and
 the core sends nothing unless the transcriber is `server`. The call uses an HTTP proxy named by the
-environment and is refused where that proxy is a SOCKS one (`service.rs`). A computer starts off, a
+environment and is refused where that proxy is a SOCKS one (`service.rs`). The call posts the sound as
+`file`, with `language` and `model` only when they are set; the model is checked when it is saved and
+again before each call. A computer starts off, a
 phone with `device`. With `off` no mic is drawn,
 no screen is watched for a prompt and no shortcut is taken. `VoiceSettings.vue` is the page.
 
@@ -716,7 +717,7 @@ what is in view from an `IntersectionObserver`; no scroll listener nor timer run
 `src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
 then the backend's `dictate`, which says when it records. With the start sound on (the choices are
 kept in `drover.sounds`, `src/shared/sounds.js`; the tones are in `src/shared/cues.js`), it is
-played at that moment. With « My server », the microphone is first hushed for as long as the beep
+played at that moment. With « Online », the microphone is first hushed for as long as the beep
 lasts and 250 ms more (`listening_hush`), so that the beep is not taken for speech; on
 « This phone » the phone's speech service listens and nothing of Drover's is sent. The square, a change of tab or
 session, the pane going away and anything that covers it (the list of sessions on a narrow screen,
@@ -735,7 +736,7 @@ fast.
 A dictation has two limits of the user's (`drover.dictationLimits`,
 `src/shared/dictationLimits.js`): the silence that ends it, 3, 6 (usual) or 10 seconds, and its
 longest time, 2, 5 (usual) or 10 minutes. `dictation_start` receives both in seconds and the core
-bounds them (`Limits`, `crates/drover-voice/src/speech.rs`) before either route. With « My server »,
+bounds them (`Limits`, `crates/drover-voice/src/speech.rs`) before either route. With « Online »,
 Drover waits at least 6 seconds for a first word, and a server that refuses a long recording (HTTP
 413) gives `voice_too_long`; the call may last 1830 seconds, the patience for ten minutes of sound.
 Free listening keeps its own two seconds and five minutes.
@@ -771,7 +772,7 @@ error detail is logged.
 Free listening (`src/shared/useFreeListening.js`) keeps one tab of Claude Code or OpenCode listening
 until the user taps the mic. A hold of two seconds on the mic, or on the dictation shortcut, starts
 it, after a confirmation the first time for a destination, this phone or a server's host (`drover.listening`); one instance across the
-panes owns the mode. With « My server » the core keeps the microphone open (`listening.rs`):
+panes owns the mode. With « Online » the core keeps the microphone open (`listening.rs`):
 `listening_start` opens a session, a sentence is cut after two seconds of silence, each one is
 transcribed in turn, at most five wait, and the channel tells `transcribing`, `sentence`, `failed`
 and `ended`. With « This phone », `FreeListening.kt` chains one `Recording` after the other with two
@@ -884,7 +885,7 @@ the agent. A tap on the speaker stops the voice. A sentence the user is saying, 
 written or sent, comes first: the reply waits, and is dropped if the sentence is sent
 (`hearing` on the listening channel says when speech starts and ends).
 
-With « My server », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
+With « Online », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
 `<address>/audio/speech` over HTTPS with the user's key, follows no redirection, keeps at most 8 MiB
 and gives up after 60 s; the bytes (mp3, wav on Linux) come to the interface and are played with
 Web Audio, so the content security policy is unchanged. Its settings are in `speech.json` and its key
@@ -925,21 +926,30 @@ start-up, and the interface keeps none of what it writes. The core stays as it w
 connections and the key it has opened, and the page asks it nothing until the demonstration ends;
 `src/backend/index.js` then loads `src/backend/demo.js` instead of the core, so no state of the real
 application is carried over and the demonstration ends with the window. It is the preview backend
-with invented machines in `*.example.test`, no public key, no link opened and a canned terminal:
-what is typed gets a prepared answer, and no command is run. Its prompts are drawn as the boxes of
-Claude Code and OpenCode, so that the send arrow appears as it does in a real session.
+with invented machines in `*.example.test` and a canned terminal: what is typed gets a prepared
+answer, and no command is run. The views are those of the application, adding and editing a machine,
+the engine's installation, the agents' states and the device key included, all of it simulated; the
+keys shown are not well formed, no link is opened, and the banner takes the place of the entry that
+opens the demonstration. `src/backend/demoScenes.js` holds what each tab shows. Its prompts are
+drawn as the boxes of Claude Code and OpenCode, so that the send arrow appears as it does in a real
+session. Two things happen by themselves, once: an agent finishes after 20 s, another asks for a
+permission after 60 s. A laptop stops answering after its first listing until « Retry ».
 
-The microphone is the one exception to the invented backend: `src/backend/index.js` hands it
-`voiceGet`, the three dictation calls (`dictate`, `dictationStop`, `dictationCancel`) and the three of
-free listening (`listenFreely`, `listenFreelyStop`, `listenFreelyHush`) of the backend it would have used. Android dictates for
-real, as set in Settings, so that dictation can be tried without a machine;
-a computer's application has no mic there either; the browser preview keeps its `?dictate=`,
-`?free=` and `?voice=` outcomes. The dictated text goes to the canned terminal only. Leaving, by the banner or the back
-button, cancels a recording first, waits at most a second for it, then reloads: the reload alone
-would not stop Android's recording.
+What still reaches the device: « Paste » reads the clipboard, the core says whether the device has
+a voice, full screen is the window's, left before quitting, and the microphone below. Spoken replies
+are simulated, without sound.
+`src/backend/index.js` asks the core `voiceGet` once, at opening, for the platform and the saved
+transcriber; the settings changed in the demonstration stay in it. The three dictation calls
+(`dictate`, `dictationStop`, `dictationCancel`) and the three of free listening (`listenFreely`,
+`listenFreelyStop`, `listenFreelyHush`) reach the core only on a phone whose saved transcriber is
+« This phone » while the one chosen in the demonstration is « This phone » too. Everywhere else the
+preview backend simulates them and no sound is recorded: a computer shows a server set up, with
+invented words. The dictated text goes to the canned terminal only. Leaving, by the banner or the
+back button, cancels a recording first, waits at most a second for it, then reloads: the reload
+alone would not stop Android's recording.
 
-What the interface keeps on the device (`src/shared/storage.js`) stays in memory there. Adding and
-editing a machine, and the device key, are not shown.
+What the interface keeps on the device (`src/shared/storage.js`) stays in memory there, started
+from `src/shared/demoKept.js`.
 
 ## Tests
 

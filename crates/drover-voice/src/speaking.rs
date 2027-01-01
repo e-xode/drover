@@ -1,7 +1,7 @@
 use crate::address::{same_origin, Address};
 use crate::key::{check_key, KeyCell};
 use crate::service::{bearer, failure, locked, now, recent, refusals, Line, Memory, MOST_REFUSALS};
-use crate::settings::{read_settings, write_settings};
+use crate::settings::{read_settings, word, write_settings};
 use drover_core::keys::Secret;
 use drover_core::CoreError;
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,6 @@ const TEST_TEXT: &str = "Drover.";
 const LONGEST_CALL: Duration = Duration::from_secs(60);
 const MAX_SOUND: u64 = 8 * 1024 * 1024;
 const MAX_INPUT: usize = 4_096;
-const MAX_WORD: usize = 100;
 const TICK: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,14 +107,6 @@ pub struct SpeechService {
     cancelled: AtomicU64,
     hushed: AtomicU64,
     pub(crate) line: Line,
-}
-
-fn word(value: &str, field: &str) -> Result<String, CoreError> {
-    let value = value.trim();
-    if value.chars().count() > MAX_WORD || value.chars().any(char::is_control) {
-        return Err(CoreError::InvalidInput(field.to_string()));
-    }
-    Ok(value.to_string())
 }
 
 fn or_usual(value: String, usual: &str) -> String {
@@ -404,6 +395,7 @@ impl SpeechService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::MAX_WORD;
     use crate::stub::{Answer, Cell, Server, KEY};
 
     struct Set {

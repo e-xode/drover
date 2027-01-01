@@ -112,18 +112,18 @@ describe('the demonstration opened with machines added', () => {
 
     machine.asked.length = 0
     const invented = await page()
-    expect(invented.fleet.machines.map((item) => item.host)).toEqual(['dev.example.test', 'staging.example.test', 'build.example.test'])
+    expect(invented.fleet.machines.map((item) => item.host)).toEqual(['dev', 'staging', 'build', 'windows-office', 'laptop'].map((name) => `${name}.example.test`))
     expect(invented.fleet.settings.language).toBe('fr')
     invented.actions.fold('m1', true)
     invented.actions.setQuiet('m2', true)
     await invented.actions.pollOnce()
     await invented.actions.resumed()
-    expect(machine.commands()).toEqual(['voice_get', 'speech_get'])
+    expect(machine.commands()).toEqual(['voice_get'])
     expect([...local.kept]).toEqual(kept)
 
     machine.asked.length = 0
     await invented.quitDemo(invented.backend)
-    expect(machine.commands()).toEqual(['voice_get', 'dictation_cancel'])
+    expect(machine.commands()).toEqual(['dictation_cancel'])
     expect(reload).toHaveBeenCalledTimes(2)
 
     machine.asked.length = 0
@@ -228,6 +228,14 @@ describe('the settings', () => {
 
   it('offer the demonstration', async () => {
     expect((await general()).html).toContain('Ouvrir la démonstration')
+  })
+
+  it('show every page from inside', async () => {
+    globalThis.sessionStorage.setItem('drover.demo', '{"language":"fr"}')
+    const { html } = await general()
+    const { default: fr } = await import('../../src/i18n/fr.json')
+    expect(html).toContain(`>${fr.settings.families.voice}<`)
+    expect(html).toContain(`>${fr.settings.families.deviceKey}<`)
   })
 
   it('do not offer it from inside', async () => {

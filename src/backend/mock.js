@@ -119,7 +119,7 @@ const LOST_LISTINGS = 3
 const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relance les tests puis montre-moi le diff' }
 const SHEET_CLOSED_MS = 1500
 const TRANSCRIBED_AFTER_MS = 1500
-const VOICE_ADDRESS = 'https://voice.example.test/v1'
+export const VOICE_ADDRESS = 'https://voice.example.test/v1'
 const VISIBLE_KEY = /^[\x21-\x7e]{1,512}$/
 const MOST_ADDRESS = 500
 const SERVER_VOICES = ['server', 'refused', 'unreachable']
@@ -171,6 +171,7 @@ function previewVoice(params) {
     transcriber: off ? 'off' : server ? 'server' : touch ? 'device' : 'off',
     choices: touch ? ['off', 'device', 'server'] : ['off', 'server'],
     address: server ? VOICE_ADDRESS : '',
+    model: '',
     hasKey: server,
     refused: asked === 'refused'
   }
@@ -466,7 +467,7 @@ export function createMockBackend(search, world = {}) {
 
   let endDictation = () => {}
   let endListening = () => {}
-  let voice = previewVoice(params)
+  let voice = world.voice ?? previewVoice(params)
 
   function changed(change) {
     voice = { ...voice, ...change }
@@ -609,7 +610,7 @@ export function createMockBackend(search, world = {}) {
     return host.startsWith('refused') && (tested.get(host) || 0) < 2
   }
 
-  const engines = new Set(params.has('windows') ? ['windows.example.test'] : [])
+  const engines = new Set(world.engines ?? (params.has('windows') ? ['windows.example.test'] : []))
   const staleWindows = new Set(params.has('windows') && params.has('outdated') ? ['windows.example.test'] : [])
 
   function isWindows(host) {
@@ -691,6 +692,9 @@ export function createMockBackend(search, world = {}) {
   function engineState(host) {
     if (engines.has(host)) {
       return null
+    }
+    if (world.engines) {
+      return isOutdated(host) ? null : 'engine_required'
     }
     if (host === '') {
       return ['engine', 'outdated'].includes(params.get('local')) ? 'engine_required' : null
@@ -956,13 +960,13 @@ export function createMockBackend(search, world = {}) {
     async voiceChoose(transcriber) {
       return voice.choices.includes(transcriber) ? changed({ transcriber }) : fail('invalid_input')
     },
-    async voiceAddress(text) {
+    async voiceAddress({ address: text, model }) {
       const address = voiceAddressOf(text)
       if (!address) {
         return fail('voice_address')
       }
       const moved = !voice.address || new URL(voice.address).origin !== address.origin
-      return changed({ address: address.href.replace(/\/$/, ''), hasKey: voice.hasKey && !moved })
+      return changed({ address: address.href.replace(/\/$/, ''), model, hasKey: voice.hasKey && !moved })
     },
     async voiceKey(key, address) {
       if (key === null) {

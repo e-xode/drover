@@ -1,6 +1,9 @@
 import { demo } from '../shared/demo'
+import { within } from '../shared/within'
 import { transcripts } from '../shared/transcripts'
 import { createTauriBackend } from './tauri'
+
+const VOICE_BOUND_MS = 2000
 
 export const isNative = Boolean(globalThis.__TAURI_INTERNALS__)
 
@@ -40,10 +43,21 @@ async function usualBackend() {
   return createMockBackend(globalThis.location?.search || '')
 }
 
+async function voiceAtOpening(usual) {
+  const unread = { transcriber: 'off', choices: ['off', 'server'] }
+  try {
+    return await within(usual.voiceGet(), VOICE_BOUND_MS, unread)
+  } catch (err) {
+    console.error(err)
+    return unread
+  }
+}
+
 async function demoBackend(usual) {
   const { createDemoBackend } = await import('./demo')
-  const { clipboardRead, voiceGet, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechGet, speechDevice, speechSpeak, speechHush } = usual
-  return createDemoBackend(demo, { clipboardRead, voiceGet, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechGet, speechDevice, speechSpeak, speechHush })
+  const { clipboardRead, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechDevice, windowFullscreen } = usual
+  const device = { clipboardRead, dictate, dictationStop, dictationCancel, listenFreely, listenFreelyStop, listenFreelyHush, speechDevice, windowFullscreen }
+  return createDemoBackend(demo, device, await voiceAtOpening(usual))
 }
 
 async function chosenBackend() {
