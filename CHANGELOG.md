@@ -8,9 +8,15 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
-- **Your transcripts of the last 24 hours**: Settings, Voice to text, Transcripts. Copy one, or
+- **Claude's replies read aloud** in free listening, off by default: Settings, Voice, « Who
+  speaks », your device's voice or a server of yours, on phone and computer. It needs the click
+  « Install » for Claude Code in the window of the machine, which updates the engine there; then
+  close every tab of that machine and open new ones, or restart it. The microphone is closed while the voice speaks. Code blocks
+  and tables are not read. Not tried on Windows, with a real server or on a phone. OpenCode: not
+  supported.
+- **Your transcripts of the last 24 hours**: Settings, Voice, Transcripts. Copy one, or
   erase all. They stay on the device.
-- **Two settings for a dictation**, in Settings, Voice to text: stop after a silence of 3, 6 or 10
+- **Two settings for a dictation**, in Settings, Voice: stop after a silence of 3, 6 or 10
   seconds, and record for 2, 5 or 10 minutes at most. Where your server refuses a long recording,
   Drover says so. Not tried on a phone or with a server.
 - **Free listening on one tab**: hold the mic, or the dictation shortcut, for two seconds on a tab
@@ -32,7 +38,7 @@ All notable changes to Drover are documented here. The format follows
   you choose so.
 - **New sounds** for a message sent, dropped or not sent, and for free listening stopping without
   you, softer than before.
-- **Settings, Voice to text**: the note that says where your voice goes now sits right under the
+- **Settings, Voice**: the note that says where your voice goes now sits right under the
   address of your server, or under « This phone », instead of at the bottom of the page.
 
 ### Removed

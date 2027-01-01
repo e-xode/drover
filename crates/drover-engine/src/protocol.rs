@@ -1,6 +1,7 @@
 use crate::failure::Failure;
 use crate::hooks::{Action, Agent};
 use crate::names::{tab_kind, valid_title, valid_token};
+use crate::reply::{self, Text};
 use crate::status::Reported;
 use std::io::{self, BufRead, Read, Write};
 
@@ -64,6 +65,14 @@ pub enum Request {
         action: Action,
         agent: Option<Agent>,
     },
+    Said {
+        tab: String,
+        text: Text,
+    },
+    Reply {
+        name: String,
+        action: reply::Action,
+    },
 }
 
 pub fn token(value: &str) -> Result<String, Failure> {
@@ -85,6 +94,13 @@ pub fn hooks(action: &str, agent: &str) -> Result<Request, Failure> {
         return Err(Failure::InvalidInput);
     }
     Ok(Request::Hooks { action, agent })
+}
+
+pub fn reply(name: &str, action: &str) -> Result<Request, Failure> {
+    Ok(Request::Reply {
+        name: tab_name(name)?,
+        action: reply::Action::parse(action).ok_or(Failure::InvalidInput)?,
+    })
 }
 
 pub fn tab_name(value: &str) -> Result<String, Failure> {
@@ -221,6 +237,10 @@ impl Request {
                 action.as_str().into(),
                 agent.map_or("", Agent::as_str).into(),
             ],
+            Request::Said { tab, text } => vec!["said".into(), tab.clone(), text.escaped()],
+            Request::Reply { name, action } => {
+                vec!["reply".into(), name.clone(), action.as_str().into()]
+            }
         };
         format!("{}\n", fields.join(&SEPARATOR.to_string()))
     }
@@ -258,6 +278,11 @@ impl Request {
                 state: told(state, kind)?,
             }),
             ["hooks", action, agent] => hooks(action, agent),
+            ["said", tab, text] => Ok(Request::Said {
+                tab: token(tab)?,
+                text: Text::read(text).ok_or(Failure::InvalidInput)?,
+            }),
+            ["reply", name, action] => reply(name, action),
             _ => Err(Failure::Protocol),
         }
     }
@@ -405,6 +430,18 @@ mod tests {
                 action: Action::Remove,
                 agent: Some(Agent::Grok),
             },
+            Request::Hooks {
+                action: Action::Install,
+                agent: Some(Agent::Claude),
+            },
+            Request::Said {
+                tab: "18a5-3f-0".into(),
+                text: Text::new("it's //end\n$(id)\t|\\").unwrap(),
+            },
+            Request::Reply {
+                name: "drv_api_claude_2".into(),
+                action: reply::Action::Take,
+            },
         ]
     }
 
@@ -445,7 +482,14 @@ mod tests {
             "report\t18a5;id\tworking\t\n",
             "hooks\tinstall\t\n",
             "hooks\tremove\t\n",
-            "hooks\tinstall\tclaude\n",
+            "hooks\tinstall\tcodex\n",
+            "said\t18a5;id\ttext\n",
+            "said\t18a5-3f-0\t\n",
+            "said\t18a5-3f-0\ta\tb\n",
+            "said\t18a5-3f-0\ta\\x\n",
+            "reply\tdrv_a_bash_1\tsay\n",
+            "reply\tdrv_a_bash_1;id\ttake\n",
+            "reply\tdrv_a_bash_1\n",
             "hooks\tinstall\t/etc/passwd\n",
             "hooks\trun\tcopilot\n",
             "hooks\tinstall\tcopilot\t/tmp/x\n",

@@ -20,6 +20,10 @@ const DICTATION_ENTRIES = [
   {
     present: /android:name="android\.speech\.RecognitionService"/,
     entry: '<queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>'
+  },
+  {
+    present: /android:name="android\.intent\.action\.TTS_SERVICE"/,
+    entry: '<queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>'
   }
 ]
 
@@ -35,7 +39,7 @@ export function allowDictation(xml) {
   return xml.slice(0, end) + missing + xml.slice(end)
 }
 
-const KOTLIN_SOURCES = ['DictationPlugin.kt', 'Recording.kt', 'FreeListening.kt', 'MicrophoneStream.kt', 'ClipboardPlugin.kt']
+const KOTLIN_SOURCES = ['DictationPlugin.kt', 'Recording.kt', 'FreeListening.kt', 'MicrophoneStream.kt', 'Speaking.kt', 'ClipboardPlugin.kt']
 
 export function hardenManifest(xml) {
   const match = /<application\b[^>]*>/s.exec(xml)

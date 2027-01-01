@@ -6,6 +6,7 @@ import { ESC, createMockBackend, inState, keysOf, machine, tab } from './mock'
 const USER = 'demo'
 const REPLY_AFTER_MS = 1400
 const REPLIES = ['reply1', 'reply2', 'reply3']
+const REPLY_HOOK = { agent: 'claude', standing: 'installed', file: '~/.claude/skills/drover/.claude-plugin/plugin.json' }
 const YES = ['yes', 'y', 'oui', 'o']
 const NO = ['no', 'n', 'non']
 const CHOICES = { 1: 'yes', 2: 'no' }
@@ -209,7 +210,8 @@ function createTerminals(sessions) {
     clearTimeout(scene.timer)
     setState(scene, 'working')
     scene.timer = setTimeout(() => {
-      print(scene, DOT + say(reply), '')
+      scene.said = say(reply)
+      print(scene, DOT + scene.said, '')
       setState(scene, 'done')
     }, REPLY_AFTER_MS)
   }
@@ -295,8 +297,20 @@ function createTerminals(sessions) {
     }
   }
 
-  return async function terminalOpen(machineId, tmuxName, cols, rows, handlers) {
-    const item = (sessions[machineId] || []).flatMap((session) => session.tabs).find((found) => found.tmuxName === tmuxName)
+  const named = (machineId, tmuxName) => (sessions[machineId] || []).flatMap((session) => session.tabs).find((found) => found.tmuxName === tmuxName)
+
+  async function tabReply(machineId, tmuxName, action) {
+    const item = named(machineId, tmuxName)
+    const scene = item && sceneOf(item)
+    const said = action === 'take' ? (scene?.said ?? null) : null
+    if (scene) {
+      scene.said = null
+    }
+    return said
+  }
+
+  async function terminalOpen(machineId, tmuxName, cols, rows, handlers) {
+    const item = named(machineId, tmuxName)
     if (!item) {
       throw { code: 'invalid_name', message: 'invalid_name' }
     }
@@ -326,6 +340,8 @@ function createTerminals(sessions) {
       }
     }
   }
+
+  return { terminalOpen, tabReply }
 }
 
 export function createDemoBackend(settings, device) {
@@ -339,7 +355,12 @@ export function createDemoBackend(settings, device) {
       const state = await device.voiceGet()
       return state.choices.includes('device') ? state : { ...state, transcriber: 'off' }
     },
+    async speechGet() {
+      const state = await device.speechGet()
+      return state.voice === 'device' ? state : { ...state, voice: 'off' }
+    },
+    hooksList: async () => ({ engine: 'ready', refused: null, replies: true, hooks: [{ ...REPLY_HOOK }] }),
     openLink: () => Promise.reject({ code: 'demo', message: 'demo' }),
-    terminalOpen: createTerminals(world.sessions)
+    ...createTerminals(world.sessions)
   }
 }

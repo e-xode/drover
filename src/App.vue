@@ -87,9 +87,9 @@ async function tryDemo() {
   }
 }
 
-function openDialog(name, machine) {
+function openDialog(name, machine, options = {}) {
   editingColours.value = false
-  dialog.value = { name, machine: machine || null }
+  dialog.value = { name, machine: machine || null, ...options }
 }
 
 async function backToSettingsButton() {
@@ -194,6 +194,7 @@ onBeforeUnmount(() => {
         :visible="pane.visible"
         :fullscreen="fullscreen"
         @open-menu="menuOpen = true"
+        @set-up-replies="(machine) => openDialog('machine', machine, { hooks: true })"
       />
       <p v-if="!current" class="app__empty muted">{{ t('sessions.empty') }}</p>
     </main>
@@ -201,6 +202,7 @@ onBeforeUnmount(() => {
     <MachineDialog
       v-if="dialog?.name === 'machine'"
       :machine="dialog.machine"
+      :hooks="dialog.hooks"
       @close="dialog = null"
       @changed="(id) => sidebar?.unfold(id)"
       @review-host-key="(machine) => openDialog('host-key', machine)"

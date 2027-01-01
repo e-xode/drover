@@ -38,6 +38,8 @@ type.
   `voice.json` of the application data folder. The key of that server is kept in the system keychain
   on a computer, and on Android in the application's private storage, encrypted with a key of the
   Android Keystore that does not ask for your fingerprint. Drover never shows it again.
+- The spoken replies settings: who speaks, the address of your speech server, its model and voice,
+  in `speech.json`; its key is kept like the key of voice to text.
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
   the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`), the width you gave the column (`drover.columnWidth`) and the names of the sessions you hid from the
   column, in the local storage of the application (`drover.hidden`). The states you want a notice
@@ -48,7 +50,7 @@ type.
   including those that were not sent, in `drover.transcripts` in the local storage of the
   application, not encrypted by Drover. Beyond 500 texts or 200,000 characters, the oldest go first.
   Those older than 24 hours are removed when Drover opens, comes back to the front and at each new
-  text. « Erase all » (Settings, Voice to text, Transcripts) removes them all.
+  text. « Erase all » (Settings, Voice, Transcripts) removes them all.
 
 Terminal content is kept in memory only, while it is displayed. A dictated text that cannot be
 inserted yet (the tab waits for your answer, its connection is down, or the states of its agent
@@ -72,9 +74,10 @@ To the machines you have added, over an encrypted SSH connection:
   readable by your account only, and holds no terminal content;
 - when you ask for it, per machine and per agent, the order to write or remove a hook of
   Drover's in that agent's own settings on the machine: the file
-  `~/.copilot/hooks/drover.json` for Copilot, `~/.grok/hooks/drover.json` for Grok. The engine
-  writes it there; nothing of the agent's settings comes back to your device, only whether the
-  hook is there.
+  `~/.copilot/hooks/drover.json` for Copilot, `~/.grok/hooks/drover.json` for Grok, and
+  `~/.claude/skills/drover/.claude-plugin/plugin.json` for Claude Code. The engine writes it there;
+  nothing of the agent's settings comes back to your device, only whether the hook is there and,
+  with spoken replies on, Claude's last reply.
 
 If you give a machine by name, your device asks its usual DNS service for the address. Before a
 machine is saved, Drover contacts the address you typed to read its host key, then logs in there
@@ -157,6 +160,14 @@ agent has on the machine. Free listening stops when Drover is hidden, which lock
 or, on a computer, when the window is minimised. Locking the session of a computer may not stop it: tap the mic before you leave. It has no time limit, and silence does not end it.
 On a computer, switching to another window does not stop it: the microphone keeps listening.
 
+Spoken replies are off until you choose a voice. During free listening, when Claude finishes in the
+tab on screen, the engine on that machine gives its last reply to Drover, which speaks it without
+its code blocks and tables, up to 700 characters. The engine and Drover keep that text in memory only. With
+« This phone » or « This computer », the voice of your system speaks; on Android that service may
+send the text to its publisher, under its own rules. With « My server », the text is sent over HTTPS
+to the address you typed, with your key, and the sound comes back. The microphone is closed while
+the voice speaks.
+
 In the demonstration, on Android, the microphone and the transcription work as you set them, but the
 text stays in Drover and reaches no machine. A computer has no microphone there. « Paste » there
 reads the clipboard the same way, into the demonstration only.
@@ -192,12 +203,14 @@ protected by a passphrase, in the application data folder: `~/.local/share/net.e
 Linux, `%APPDATA%\net.e-xode.drover` on Windows. What the interface remembers (folded machines,
 hidden sessions, the texts of the last 24 hours) is in that folder on Linux and in
 `%LOCALAPPDATA%\net.e-xode.drover` on Windows. The voice to text settings are in `voice.json` of the
-application data folder, and the key of your voice server in the system keychain, under
+application data folder, those of spoken replies in `speech.json` beside it, and the keys of your
+voice servers in the system keychain, under
 `net.e-xode.drover`. Delete them to remove everything.
 
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
 folder `~/.cache/drover`, the hooks you asked for (« Remove » in the window of the machine, or
-delete `~/.copilot/hooks/drover.json` and `~/.grok/hooks/drover.json`) and, if it is installed, the
+delete `~/.copilot/hooks/drover.json`, `~/.grok/hooks/drover.json` and
+`~/.claude/skills/drover`) and, if it is installed, the
 engine ([session-engine.md](session-engine.md#removing-the-engine) says how). The engine's list of
 your tabs is kept until you close or delete them, or stop the engine: it is in
 `~/.local/share/drover/sessions` on a Linux machine and in `%LOCALAPPDATA%\drover-engine` on a
@@ -262,6 +275,8 @@ HTTPS à l'adresse que vous saisissez.
   trousseau du système sur un ordinateur, et sur Android dans le stockage privé de l'application,
   chiffrée par une clé du Keystore d'Android qui ne demande pas votre empreinte. Drover ne la
   réaffiche jamais.
+- Les réglages des réponses parlées : qui parle, l'adresse de votre serveur vocal, son modèle et sa
+  voix, dans `speech.json` ; sa clé est gardée comme celle de la dictée.
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
   sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), les sons que vous avez coupés (`drover.sounds`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
   dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
@@ -273,7 +288,7 @@ HTTPS à l'adresse que vous saisissez.
   ceux qui ne sont pas partis, dans `drover.transcripts`, dans le stockage local de l'application,
   sans chiffrement de la part de Drover. Au-delà de 500 textes ou de 200 000 caractères, les plus
   anciens partent d'abord. Ceux de plus de 24 heures sont retirés à l'ouverture de Drover, à son
-  retour au premier plan et à chaque nouveau texte. « Tout effacer » (Réglages, Dictée vocale,
+  retour au premier plan et à chaque nouveau texte. « Tout effacer » (Réglages, Voix,
   Transcriptions) les retire tous.
 
 Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage. Un texte dicté qui ne
@@ -299,9 +314,10 @@ Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
   de ce qu'affichent les terminaux ;
 - quand vous le demandez, par machine et par agent, l'ordre d'écrire ou de retirer un hook de
   Drover dans les réglages de cet agent sur la machine : le fichier
-  `~/.copilot/hooks/drover.json` pour Copilot, `~/.grok/hooks/drover.json` pour Grok. Le moteur
-  l'écrit sur place ; rien des réglages de l'agent ne revient sur votre appareil, seulement la
-  présence du hook.
+  `~/.copilot/hooks/drover.json` pour Copilot, `~/.grok/hooks/drover.json` pour Grok, et
+  `~/.claude/skills/drover/.claude-plugin/plugin.json` pour Claude Code. Le moteur l'écrit sur
+  place ; rien des réglages de l'agent ne revient sur votre appareil, seulement la présence du hook
+  et, avec les réponses parlées, la dernière réponse de Claude.
 
 Si vous désignez une machine par un nom, votre appareil demande son adresse à son service DNS
 habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse que vous avez saisie pour
@@ -394,6 +410,14 @@ verrouillage d'un téléphone, ou, sur un ordinateur, quand la fenêtre est réd
 limite de durée et le silence ne l'arrête pas. Sur un ordinateur, passer à une autre fenêtre ne
 l'arrête pas : le micro continue d'écouter.
 
+Les réponses parlées sont désactivées tant que vous n'avez pas choisi de voix. Pendant l'écoute
+libre, quand Claude termine dans l'onglet affiché, le moteur de cette machine donne sa dernière
+réponse à Drover, qui la lit sans les blocs de code ni les tableaux, jusqu'à 700 caractères. Le moteur et
+Drover ne gardent ce texte qu'en mémoire. Avec « Ce téléphone » ou « Cet ordinateur », la voix du
+système parle ; sur Android, ce service peut envoyer le texte à son éditeur, selon ses propres
+règles. Avec « Mon serveur », le texte est envoyé en HTTPS à l'adresse que vous avez saisie, avec
+votre clé, et le son revient. Le micro est fermé pendant que la voix parle.
+
 Dans la démonstration, sur Android, le micro et la transcription fonctionnent comme vous les avez
 réglés, mais le texte reste dans Drover et n'atteint aucune machine. Un ordinateur n'y a pas de
 micro. « Coller » y lit le presse-papiers de la même façon, pour la démonstration seulement.
@@ -431,13 +455,13 @@ données de l'application : `~/.local/share/net.e-xode.drover` sous Linux,
 `%APPDATA%\net.e-xode.drover` sous Windows. Ce que l'interface retient (machines repliées, sessions
 masquées, textes des dernières 24 heures) est dans ce dossier sous Linux et dans
 `%LOCALAPPDATA%\net.e-xode.drover` sous Windows. Les réglages de la dictée vocale sont dans
-`voice.json` du dossier de données de l'application, et la clé de votre serveur de dictée dans le
-trousseau du système, sous `net.e-xode.drover`. Supprimez-les pour tout retirer.
+`voice.json` du dossier de données de l'application, ceux des réponses parlées dans `speech.json` à
+côté, et les clés de vos serveurs vocaux dans le trousseau du système, sous `net.e-xode.drover`. Supprimez-les pour tout retirer.
 
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
 `~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, les hooks que vous avez demandés
-(« Retirer » dans la fenêtre de la machine, ou supprimez `~/.copilot/hooks/drover.json` et
-`~/.grok/hooks/drover.json`) et, s'il est installé, le moteur (la marche à suivre est dans
+(« Retirer » dans la fenêtre de la machine, ou supprimez `~/.copilot/hooks/drover.json`,
+`~/.grok/hooks/drover.json` et `~/.claude/skills/drover`) et, s'il est installé, le moteur (la marche à suivre est dans
 [session-engine.md](session-engine.md#removing-the-engine)). La liste de vos onglets tenue par le
 moteur est gardée jusqu'à ce que vous les fermiez ou les supprimiez, ou que vous arrêtiez le
 moteur : elle est dans `~/.local/share/drover/sessions` sur une machine Linux et dans

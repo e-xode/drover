@@ -55,6 +55,12 @@ class FreeLeft {
   var over: Boolean = false
 }
 
+@InvokeArg
+class SpeechAsked {
+  var text: String = ""
+  var language: String? = null
+}
+
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = MICROPHONE)])
 class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private var recording: Recording? = null
@@ -67,6 +73,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private var freeWanted = false
   private var freeOn = false
   private var freeStreamWanted = false
+  private val speaking by lazy { Speaking(activity.applicationContext) }
 
   override fun load(webView: WebView) {
     super.load(webView)
@@ -78,6 +85,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun dictate(invoke: Invoke) {
+    speaking.hush()
     openWindow(invoke, languagesFor(invoke))
   }
 
@@ -143,6 +151,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     stopStream("stopped")
     stopDriver()
     recording?.giveWay()
+    speaking.hush()
     outcome = null
     if (!SpeechRecognizer.isRecognitionAvailable(activity)) return state(invoke, "sheet")
     when (getPermissionState(MICROPHONE)) {
@@ -192,6 +201,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     stopDriver()
     recording?.giveWay()
     microphoneWanted = true
+    speaking.hush()
     freeStreamWanted = invoke.parseArgs(MicrophoneAsked::class.java).free
     when (getPermissionState(MICROPHONE)) {
       PermissionState.GRANTED -> stream(invoke)
@@ -224,6 +234,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     stopStream("stopped")
     stopDriver()
     recording?.giveWay()
+    speaking.hush()
     outcome = null
     freeStreamWanted = false
     if (!SpeechRecognizer.isRecognitionAvailable(activity)) return invoke.reject("no speech service", "unavailable")
@@ -260,11 +271,35 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
+  @Command
+  fun speak(invoke: Invoke) {
+    val asked = invoke.parseArgs(SpeechAsked::class.java)
+    speaking.speak(asked.text, asked.language) { outcome ->
+      when (outcome) {
+        Spoken.ENDED -> invoke.resolve()
+        Spoken.UNAVAILABLE -> invoke.reject("no voice for this language", "unavailable")
+        Spoken.FAILED -> invoke.reject("the voice did not speak", "failed")
+      }
+    }
+  }
+
+  @Command
+  fun stopSpeaking(invoke: Invoke) {
+    speaking.hush()
+    invoke.resolve()
+  }
+
+  @Command
+  fun speechAvailable(invoke: Invoke) {
+    speaking.available { invoke.resolve(JSObject().apply { put("available", it) }) }
+  }
+
   override fun onPause(activity: AppCompatActivity) {
     freeOn = false
     free?.leave()
     recording?.leave()
     microphone?.stop("left")
+    speaking.hush()
     holdScreen()
   }
 
@@ -273,6 +308,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     free?.leave()
     recording?.cancel()
     stopStream("left")
+    speaking.release()
   }
 
   private fun refuseMicrophone(invoke: Invoke) {

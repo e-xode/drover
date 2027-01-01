@@ -1,5 +1,6 @@
 use drover_core::keys::write_private;
 use drover_core::CoreError;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -52,12 +53,7 @@ impl SettingsFile {
     }
 
     pub fn load(&self) -> Result<VoiceSettings, CoreError> {
-        let mut settings: VoiceSettings = match std::fs::read(&self.path) {
-            Ok(content) => serde_json::from_slice(&content)
-                .map_err(|_| CoreError::ConfigInvalid(VOICE_FILE.to_string()))?,
-            Err(err) if err.kind() == ErrorKind::NotFound => VoiceSettings::default(),
-            Err(err) => return Err(err.into()),
-        };
+        let mut settings: VoiceSettings = read_settings(&self.path, VOICE_FILE)?;
         if !Transcriber::CHOICES.contains(&settings.transcriber) {
             settings.transcriber = Transcriber::default();
         }
@@ -65,10 +61,27 @@ impl SettingsFile {
     }
 
     pub fn save(&self, settings: &VoiceSettings) -> Result<(), CoreError> {
-        let content =
-            serde_json::to_vec_pretty(settings).map_err(|err| CoreError::Io(err.to_string()))?;
-        write_private(&self.path, &content)
+        write_settings(&self.path, settings)
     }
+}
+
+pub(crate) fn read_settings<T: Default + DeserializeOwned>(
+    path: &Path,
+    name: &str,
+) -> Result<T, CoreError> {
+    match std::fs::read(path) {
+        Ok(content) => {
+            serde_json::from_slice(&content).map_err(|_| CoreError::ConfigInvalid(name.to_string()))
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(T::default()),
+        Err(err) => Err(err.into()),
+    }
+}
+
+pub(crate) fn write_settings(path: &Path, settings: &impl Serialize) -> Result<(), CoreError> {
+    let content =
+        serde_json::to_vec_pretty(settings).map_err(|err| CoreError::Io(err.to_string()))?;
+    write_private(path, &content)
 }
 
 #[cfg(test)]

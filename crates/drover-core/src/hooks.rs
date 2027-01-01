@@ -1,4 +1,5 @@
 use crate::ask::Reply;
+use crate::engine_cli::{self, REPLYING, VERSION_MARKER};
 use serde::{Deserialize, Serialize};
 
 pub const MARKER: &str = "//hook";
@@ -11,15 +12,17 @@ const FAILED: &str = "failed";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HookAgent {
+    Claude,
     Copilot,
     Grok,
 }
 
-pub const HOOK_AGENTS: [HookAgent; 2] = [HookAgent::Copilot, HookAgent::Grok];
+pub const HOOK_AGENTS: [HookAgent; 3] = [HookAgent::Claude, HookAgent::Copilot, HookAgent::Grok];
 
 impl HookAgent {
     pub fn as_str(self) -> &'static str {
         match self {
+            HookAgent::Claude => "claude",
             HookAgent::Copilot => "copilot",
             HookAgent::Grok => "grok",
         }
@@ -27,6 +30,7 @@ impl HookAgent {
 
     pub fn file(self) -> &'static str {
         match self {
+            HookAgent::Claude => "~/.claude/skills/drover/.claude-plugin/plugin.json",
             HookAgent::Copilot => "~/.copilot/hooks/drover.json",
             HookAgent::Grok => "~/.grok/hooks/drover.json",
         }
@@ -98,7 +102,15 @@ pub enum HooksEngine {
 pub struct Hooks {
     pub engine: HooksEngine,
     pub refused: Option<&'static str>,
+    pub replies: bool,
     pub hooks: Vec<Hook>,
+}
+
+pub fn versioned(version: &Reply) -> String {
+    version.as_ref().map_or_else(
+        |_| String::new(),
+        |line| format!("{VERSION_MARKER}|{}\n", line.trim()),
+    )
 }
 
 pub fn told(replies: &[Reply]) -> String {
@@ -120,6 +132,13 @@ fn read_hook(line: &str) -> Option<Hook> {
         standing: HookStanding::parse(standing)?,
         file: agent.file(),
     })
+}
+
+fn gives_replies(line: &str) -> bool {
+    line.strip_prefix(VERSION_MARKER)
+        .and_then(|rest| rest.strip_prefix('|'))
+        .and_then(|version| engine_cli::read_version(version).ok())
+        .is_some_and(|version| version >= REPLYING)
 }
 
 fn refusal(code: &str) -> &'static str {
@@ -156,6 +175,7 @@ pub fn read(output: &str) -> Hooks {
     Hooks {
         engine,
         refused: refused.filter(|_| engine == HooksEngine::Ready),
+        replies: engine == HooksEngine::Ready && lines().any(gives_replies),
         hooks: if engine == HooksEngine::Ready {
             hooks
         } else {
@@ -178,12 +198,12 @@ mod tests {
         let standings: Vec<_> = read_all.hooks.iter().map(|hook| hook.standing).collect();
         assert_eq!(standings, [HookStanding::Installed, HookStanding::Absent]);
         assert_eq!(read_all.hooks[0].file, "~/.copilot/hooks/drover.json");
-        let hostile = "//hook|copilot|installed|more\n//hook|claude|installed\n//hook|grok|rooted\n//hook|kimi|other\n//hook|grok|other\n //hook|grok|installed\n";
+        let hostile = "//hook|copilot|installed|more\n//hook|codex|installed\n//hook|grok|rooted\n//hook|kimi|other\n//hook|grok|other\n //hook|grok|installed\n";
         let read_some = read(hostile);
         assert_eq!(read_some.hooks.len(), 1);
         assert_eq!(read_some.hooks[0].agent, HookAgent::Grok);
         let written = serde_json::to_string(&read_all).unwrap();
-        assert!(written.starts_with(r#"{"engine":"ready","refused":null,"hooks":[{"agent":"copilot","standing":"installed","file":"~/.copilot/hooks/drover.json"},"#));
+        assert!(written.starts_with(r#"{"engine":"ready","refused":null,"replies":false,"hooks":[{"agent":"copilot","standing":"installed","file":"~/.copilot/hooks/drover.json"},"#));
     }
 
     #[test]
@@ -202,6 +222,32 @@ mod tests {
             Err("not_lowered".to_string()),
         ];
         assert_eq!(read(&told(&elevated)).refused, Some("not_lowered"));
+    }
+
+    #[test]
+    fn replies_are_offered_by_an_engine_that_is_recent_enough() {
+        let claude = format!("//hook|grok|absent\n//hook|claude|installed\n{LISTED}");
+        let listed = |version: &str| {
+            let version = versioned(&Ok(format!("drover-engine {version}\n")));
+            read(&format!("{version}{claude}"))
+        };
+        for (version, replies) in [
+            ("0.31.1 contract 1", true),
+            ("0.32.0 contract 1 build 26100", true),
+            ("0.31.0 contract 1", false),
+            ("0.32.0 contract 2", false),
+        ] {
+            assert_eq!(listed(version).replies, replies, "{version}");
+        }
+        let first = listed("0.31.1 contract 1").hooks[0];
+        assert_eq!(first.agent, HookAgent::Claude);
+        assert_eq!(
+            first.file,
+            "~/.claude/skills/drover/.claude-plugin/plugin.json"
+        );
+        assert!(!read(LISTED).replies);
+        let old = "__drover_engine|drover-engine 0.31.1 contract 1\ndrover-engine: usage\n";
+        assert!(!read(old).replies);
     }
 
     #[test]

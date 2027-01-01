@@ -40,7 +40,8 @@ colour only where it means something, and a design made to be looked at all day.
 - **Keys that stay yours**: the private key is never sent and never written in clear, and the
   host key of a machine is checked before anything is sent to it
   ([keys and host keys](docs/machines.md#keys-and-host-keys)).
-- **Voice to text**, through your phone or a server of yours ([what is sent](docs/privacy.md)).
+- **Voice**: dictate, talk hands-free and hear Claude's replies, through your device or a server of
+  yours ([what is sent](docs/privacy.md)).
 - **Free listening on one tab**: hold the mic for two seconds; each sentence is sent after a
   silence, until you tap the mic.
 

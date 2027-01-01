@@ -2,6 +2,8 @@ use drover_core::keys::Secret;
 use drover_core::CoreError;
 
 pub const MAX_KEY: usize = 512;
+const VOICE_ACCOUNT: &str = "voice-key";
+const SPEECH_ACCOUNT: &str = "speech-key";
 
 pub trait KeyCell: Send + Sync {
     fn load(&self) -> Result<Option<Secret>, CoreError>;
@@ -24,10 +26,15 @@ pub struct KeychainCell(drover_core::keys::KeyringStore);
 #[cfg(not(target_os = "android"))]
 impl KeychainCell {
     pub fn new(identifier: &str) -> Self {
-        Self(drover_core::keys::KeyringStore::new(
-            identifier,
-            "voice-key",
-        ))
+        Self::at(identifier, VOICE_ACCOUNT)
+    }
+
+    pub fn speech(identifier: &str) -> Self {
+        Self::at(identifier, SPEECH_ACCOUNT)
+    }
+
+    fn at(identifier: &str, account: &str) -> Self {
+        Self(drover_core::keys::KeyringStore::new(identifier, account))
     }
 }
 
@@ -61,24 +68,28 @@ mod android {
     use zeroize::Zeroizing;
 
     const STORE: &str = "drover-voice";
-    const ACCOUNT: &str = "voice-key";
 
-    pub struct AndroidCell;
+    pub struct AndroidCell(&'static str);
+
+    impl AndroidCell {
+        pub const VOICE: Self = Self(super::VOICE_ACCOUNT);
+        pub const SPEECH: Self = Self(super::SPEECH_ACCOUNT);
+
+        fn entry(&self) -> Result<Entry, CoreError> {
+            Store::new_with_configuration(&HashMap::from([("name", STORE)]))
+                .map_err(failure)?
+                .build(STORE, self.0, None)
+                .map_err(failure)
+        }
+    }
 
     fn failure(_err: Error) -> CoreError {
         CoreError::KeyStore("the storage of the voice service key failed".to_string())
     }
 
-    fn entry() -> Result<Entry, CoreError> {
-        Store::new_with_configuration(&HashMap::from([("name", STORE)]))
-            .map_err(failure)?
-            .build(STORE, ACCOUNT, None)
-            .map_err(failure)
-    }
-
     impl KeyCell for AndroidCell {
         fn load(&self) -> Result<Option<Secret>, CoreError> {
-            match entry()?.get_secret() {
+            match self.entry()?.get_secret() {
                 Ok(key) => Ok(Some(Zeroizing::new(key))),
                 Err(Error::NoEntry) => Ok(None),
                 Err(err) => Err(failure(err)),
@@ -86,11 +97,11 @@ mod android {
         }
 
         fn save(&self, key: &[u8]) -> Result<(), CoreError> {
-            entry()?.set_secret(key).map_err(failure)
+            self.entry()?.set_secret(key).map_err(failure)
         }
 
         fn clear(&self) -> Result<(), CoreError> {
-            match entry()?.delete_credential() {
+            match self.entry()?.delete_credential() {
                 Ok(()) | Err(Error::NoEntry) => Ok(()),
                 Err(err) => Err(failure(err)),
             }

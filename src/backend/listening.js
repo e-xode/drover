@@ -11,7 +11,7 @@ function openSession() {
   return session
 }
 
-function hear(session, message, { transcribing = () => {}, partial = () => {}, sentence = () => {}, failed = () => {} }) {
+function hear(session, message, { transcribing = () => {}, hearing = () => {}, partial = () => {}, sentence = () => {}, failed = () => {} }) {
   if (session.reason !== null) {
     return
   }
@@ -23,6 +23,8 @@ function hear(session, message, { transcribing = () => {}, partial = () => {}, s
     sentence(message.sentence)
   } else if (message.transcribing !== undefined) {
     transcribing(message.transcribing)
+  } else if (message.hearing !== undefined) {
+    hearing(message.hearing)
   } else if (message.text !== undefined) {
     partial(message.text)
   }
@@ -88,7 +90,7 @@ export function createListening(invoke, openChannel) {
         latest.over = Boolean(over)
         latest.end('stopped')
       }
-      return sendStop(Boolean(over))
+      return sendStop(Boolean(over)).then(() => unanswered)
     },
     listenFreelyHush: (milliseconds) => invoke('listening_hush', { milliseconds: Math.ceil(milliseconds) })
   }

@@ -26,7 +26,7 @@ const TAIL_ROOM: usize = 128;
 const MAX_REPLY: u64 = 256 * 1024;
 const MAX_TEXT: usize = 20_000;
 const REFUSAL_WINDOW: u64 = 600;
-const MOST_REFUSALS: usize = 3;
+pub(crate) const MOST_REFUSALS: usize = 3;
 const TICK: Duration = Duration::from_millis(50);
 
 #[derive(Serialize)]
@@ -40,10 +40,10 @@ pub struct VoiceState {
 }
 
 #[derive(Default)]
-struct Memory {
-    refused: bool,
-    refusals: Vec<u64>,
-    changes: u64,
+pub(crate) struct Memory {
+    pub(crate) refused: bool,
+    pub(crate) refusals: Vec<u64>,
+    pub(crate) changes: u64,
 }
 
 #[derive(Clone)]
@@ -72,13 +72,13 @@ pub struct Service {
     pub(crate) line: Line,
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
 }
 
-fn recent(refusals: &[u64]) -> Vec<u64> {
+pub(crate) fn recent(refusals: &[u64]) -> Vec<u64> {
     let now = now();
     refusals
         .iter()
@@ -87,8 +87,8 @@ fn recent(refusals: &[u64]) -> Vec<u64> {
         .collect()
 }
 
-fn refusals(settings: &VoiceSettings, memory: &Memory) -> Vec<u64> {
-    let (kept, held) = (recent(&settings.refusals), recent(&memory.refusals));
+pub(crate) fn refusals(saved: &[u64], memory: &Memory) -> Vec<u64> {
+    let (kept, held) = (recent(saved), recent(&memory.refusals));
     if held.len() > kept.len() {
         held
     } else {
@@ -103,7 +103,7 @@ fn may_call(settings: &VoiceSettings, memory: &Memory) -> Result<(), CoreError> 
         Err(CoreError::VoiceAddress)
     } else if settings.refused || memory.refused {
         Err(CoreError::VoiceKeyRefused)
-    } else if refusals(settings, memory).len() >= MOST_REFUSALS {
+    } else if refusals(&settings.refusals, memory).len() >= MOST_REFUSALS {
         Err(CoreError::VoicePaused)
     } else {
         Ok(())
@@ -188,7 +188,7 @@ fn patience(wav: &[u8]) -> Duration {
     REPLY_BASE.saturating_add(REPLY_PER_AUDIO_SECOND.saturating_mul(seconds))
 }
 
-fn bearer(key: &[u8]) -> Result<HeaderValue, CoreError> {
+pub(crate) fn bearer(key: &[u8]) -> Result<HeaderValue, CoreError> {
     let text = Zeroizing::new([b"Bearer ", key].concat());
     let mut value =
         HeaderValue::from_bytes(&text).map_err(|_| CoreError::InvalidInput("key".to_string()))?;
@@ -196,7 +196,7 @@ fn bearer(key: &[u8]) -> Result<HeaderValue, CoreError> {
     Ok(value)
 }
 
-fn failure(err: ureq::Error) -> CoreError {
+pub(crate) fn failure(err: ureq::Error) -> CoreError {
     use ureq::Error;
     match err {
         Error::Io(_)
@@ -215,7 +215,7 @@ pub(crate) fn tls_provider() -> CryptoProvider {
 }
 
 impl Line {
-    fn agent(&self, proxy: Option<Proxy>, whole_call: Duration) -> Agent {
+    pub(crate) fn agent(&self, proxy: Option<Proxy>, whole_call: Duration) -> Agent {
         let tls = TlsConfig::builder()
             .root_certs(self.roots.clone())
             .unversioned_rustls_crypto_provider(Arc::new(tls_provider()))
@@ -233,7 +233,7 @@ impl Line {
             .new_agent()
     }
 
-    fn proxy_for(&self, url: &str) -> Result<Option<Proxy>, CoreError> {
+    pub(crate) fn proxy_for(&self, url: &str) -> Result<Option<Proxy>, CoreError> {
         let Some(proxy) = &self.proxy else {
             return Ok(None);
         };
@@ -282,7 +282,7 @@ impl Line {
     }
 }
 
-fn locked(memory: &Mutex<Memory>) -> MutexGuard<'_, Memory> {
+pub(crate) fn locked(memory: &Mutex<Memory>) -> MutexGuard<'_, Memory> {
     memory.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -290,7 +290,7 @@ fn remember_refusal(file: &SettingsFile, memory: &Mutex<Memory>, changes: u64) {
     let mut memory = locked(memory);
     let settings = file.load();
     let mut refusals = match &settings {
-        Ok(settings) => refusals(settings, &memory),
+        Ok(settings) => refusals(&settings.refusals, &memory),
         Err(_) => recent(&memory.refusals),
     };
     refusals.push(now());
@@ -391,7 +391,7 @@ impl Service {
                     }
                     self.key.save(&key)?;
                     settings.refused = false;
-                    settings.refusals = refusals(&settings, &memory);
+                    settings.refusals = refusals(&settings.refusals, &memory);
                     self.settings.save(&settings)?;
                     memory.refused = false;
                 }

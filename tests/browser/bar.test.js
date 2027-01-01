@@ -109,7 +109,7 @@ async function opened({ device = HANDSET, query = 'lang=en', transcripts = 0 } =
     await page.waitForTimeout(GUARD_MS)
     await page.locator(`.session-pane__menu:visible`).tap()
     await page.locator('.sidebar__settings').tap()
-    await page.getByRole('tab', { name: 'Voice to text' }).tap()
+    await page.getByRole('tab', { name: 'Voice' }).tap()
     await page.locator('.voice__open').tap()
     const transcripts = page.getByRole('dialog', { name: 'Transcripts' })
     await transcripts.waitFor()
@@ -318,6 +318,24 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
       await app.mic.tap()
       await app.idle()
     }))
+
+  it('reads the reply with the microphone closed, and a tap stops the voice before one ends the listening', () =>
+    walk(
+      async (app) => {
+        await startListening(app)
+        await app.labelBecomes('Stop the voice')
+        assert.deepEqual([await app.has('awake'), await app.has('hushed')], [true, true])
+        const before = await app.screen()
+        await app.page.waitForTimeout(SETTLE_MS * 4)
+        assert.equal(await app.screen(), before, 'nothing should be written while the voice speaks')
+        await app.mic.tap()
+        await app.labelBecomes('Stop free listening')
+        await app.page.waitForTimeout(GUARD_MS)
+        await app.mic.tap()
+        await app.idle()
+      },
+      { query: 'lang=en&speech=device&reply=text' }
+    ))
 
   it('keeps the red square for a short tap', () =>
     walk(async (app) => {

@@ -5,6 +5,7 @@ use crate::mirror::Mirror;
 use crate::names::new_token;
 use crate::outbox::{locked, Outbox};
 use crate::protocol::{directory, Size};
+use crate::reply::{Action, Replies, Text};
 use crate::shell::start_shell;
 use crate::status::{News, Records, Report, Reported, QUERY_REPLY};
 use crate::windows_text::agent_program;
@@ -80,6 +81,7 @@ pub struct Tab {
     settled: Condvar,
     facts: Mutex<Facts>,
     status: Mutex<Records>,
+    replies: Mutex<Replies>,
     answered: AtomicU32,
     activity: AtomicU64,
     attached: AtomicUsize,
@@ -118,6 +120,7 @@ impl Tab {
                 order,
             }),
             status: Mutex::new(Records::default()),
+            replies: Mutex::default(),
             answered: AtomicU32::new(NOBODY),
             activity: AtomicU64::new(now()),
             attached: AtomicUsize::new(0),
@@ -224,6 +227,17 @@ impl Tab {
         locked(&self.status).apply(Report::from_a_hook(state), Some(front.process as i32), at);
     }
 
+    pub fn said(&self, text: Text) {
+        locked(&self.replies).said(text, now_in_milliseconds());
+    }
+
+    pub fn reply(&self, action: Action) -> String {
+        let front = Some(self.front(&running()).process as i32);
+        let done = locked(&self.status).done_since(front);
+        let mirror = locked(&self.mirror);
+        locked(&self.replies).answer(action, done, !mirror.clients.is_empty())
+    }
+
     fn first_query_of(&self, front: u32) -> bool {
         self.answered.swap(front, Ordering::Relaxed) != front
     }
@@ -297,7 +311,12 @@ impl Tab {
     }
 
     pub fn unsubscribe(&self, outbox: &Arc<Outbox>) {
-        self.arrange(|mirror| mirror.unsubscribe(outbox));
+        self.arrange(|mirror| {
+            mirror.unsubscribe(outbox);
+            if mirror.clients.is_empty() {
+                locked(&self.replies).disarm();
+            }
+        });
     }
 
     pub fn snapshot_for(&self, outbox: &Outbox) -> Vec<u8> {
@@ -331,6 +350,7 @@ impl Tab {
             return;
         }
         self.attached.store(0, Ordering::Relaxed);
+        locked(&self.replies).disarm();
         self.settled.notify_all();
         self.release_console();
     }

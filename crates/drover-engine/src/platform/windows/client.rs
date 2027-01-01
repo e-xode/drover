@@ -190,7 +190,7 @@ impl Daemons {
             Request::Attach { .. } => Err(Failure::Protocol),
             Request::New { .. } => self.create(request),
             Request::Stop => self.stop(),
-            Request::Report { .. } => {
+            Request::Report { .. } | Request::Said { .. } => {
                 past_a_leaving_daemon(|| exchange(reach(&self.runtime)?, request))
             }
             Request::List => self.list(),

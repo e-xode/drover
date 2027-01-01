@@ -5,7 +5,7 @@ import { readDictationLanguage, writeDictationLanguage } from '../shared/dictati
 import { readDictationLimits, writeDictationLimits } from '../shared/dictationLimits'
 import { forgetFormerListening } from '../shared/listeningAsked'
 import { readDictateShortcut, writeDictateShortcut } from '../shared/shortcuts'
-import { NO_VOICE } from '../shared/voice'
+import { NO_SPEECH, NO_VOICE } from '../shared/voice'
 import { normalizeError } from '../shared/errors'
 import { hiddenKey, readHidden, writeHidden } from '../shared/hidden'
 import { IMPORT_KEY, keySource } from '../shared/keys'
@@ -58,6 +58,8 @@ export const fleet = reactive({
   dictationLimits: readDictationLimits(),
   shortcut: readDictateShortcut(),
   voice: NO_VOICE,
+  speech: NO_SPEECH,
+  speechDevice: false,
   notices: [],
   resumes: 0,
   leftAt: 0
@@ -316,6 +318,28 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   const setVoiceKey = (key, address) => changeVoice(() => api.voiceKey(key, address))
   const testVoice = () => changeVoice(() => api.voiceTest())
 
+  async function readSpeech() {
+    state.speech = await api.speechGet()
+  }
+
+  async function readSpeechDevice() {
+    state.speechDevice = state.speech.choices.includes('device') && (await api.speechDevice())
+  }
+
+  async function changeSpeech(call) {
+    try {
+      state.speech = await call()
+    } catch (error) {
+      await readSpeech().catch((failure) => console.error(failure))
+      throw error
+    }
+  }
+
+  const chooseSpeech = (voice) => changeSpeech(() => api.speechChoose(voice))
+  const setSpeechAddress = (server) => changeSpeech(() => api.speechAddress(server))
+  const setSpeechKey = (key, address) => changeSpeech(() => api.speechKey(key, address))
+  const testSpeech = () => changeSpeech(() => api.speechTest())
+
   function setQuiet(machineId, quiet) {
     if (state.quiet.includes(machineId) === quiet) {
       return
@@ -559,6 +583,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     forgetFormerListening(storage)
     transcripts.purge()
     readVoice().catch((error) => console.error(error))
+    readSpeech().catch((error) => console.error(error))
     try {
       await readAppearance()
       keyAsked = true
@@ -1120,6 +1145,12 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     setVoiceAddress,
     setVoiceKey,
     testVoice,
+    readSpeech,
+    readSpeechDevice,
+    chooseSpeech,
+    setSpeechAddress,
+    setSpeechKey,
+    testSpeech,
     setQuiet,
     addSession,
     addTab,

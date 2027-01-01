@@ -1,6 +1,7 @@
 use crate::key::KeyCell;
 use crate::microphone::{Block, Guard, Microphone};
 use crate::service::{tls_provider, Service};
+use crate::speaking::SpeechService;
 use drover_core::keys::Secret;
 use drover_core::CoreError;
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -273,10 +274,20 @@ impl Server {
 
     pub fn service(&self, folder: &Path, cell: &Cell) -> Service {
         let mut service = Service::new(folder, Box::new(cell.clone()));
-        let certificate = Certificate::from_der(&self.certificate).to_owned();
-        service.line.roots = RootCerts::from([certificate]);
+        service.line.roots = self.roots();
         service.line.proxy = None;
         service
+    }
+
+    pub fn speech_service(&self, folder: &Path, cell: &Cell) -> SpeechService {
+        let mut service = SpeechService::new(folder, Box::new(cell.clone()));
+        service.line.roots = self.roots();
+        service.line.proxy = None;
+        service
+    }
+
+    fn roots(&self) -> RootCerts {
+        RootCerts::from([Certificate::from_der(&self.certificate).to_owned()])
     }
 }
 

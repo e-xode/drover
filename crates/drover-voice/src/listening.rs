@@ -22,6 +22,7 @@ pub enum End {
 
 #[derive(Debug)]
 pub enum Told {
+    Hearing(bool),
     Transcribing(bool),
     Sentence(String),
     Failed(CoreError),
@@ -100,16 +101,33 @@ fn queue(session: &Session, sentences: &SyncSender<Vec<i16>>, sentence: Vec<i16>
     }
 }
 
-fn hear(session: &Session, ears: &mut Ears, block: &[i16], sentences: &SyncSender<Vec<i16>>) {
+fn note(session: &Session, hearing: &mut bool, speaking: bool) {
+    if *hearing != speaking {
+        *hearing = speaking;
+        session.tell(Told::Hearing(speaking));
+    }
+}
+
+fn hear(
+    session: &Session,
+    ears: &mut Ears,
+    block: &[i16],
+    sentences: &SyncSender<Vec<i16>>,
+    hearing: &mut bool,
+) {
     let mut turn = ears.feed(block);
     loop {
         match turn {
-            Turn::Going => return,
-            Turn::Done(samples) => queue(session, sentences, samples),
+            Turn::Going => break,
+            Turn::Done(samples) => {
+                note(session, hearing, ears.speaking());
+                queue(session, sentences, samples);
+            }
             Turn::Nothing => {}
         }
         turn = ears.feed(&[]);
     }
+    note(session, hearing, ears.speaking());
 }
 
 fn capture(
@@ -120,12 +138,13 @@ fn capture(
     stall: Duration,
 ) {
     let mut last = Instant::now();
+    let mut hearing = false;
     while !session.over() {
         match blocks.recv_timeout(TICK) {
             Ok(block) => {
                 last = Instant::now();
                 ears.hush(session.hush.swap(0, Ordering::SeqCst));
-                hear(session, &mut ears, &block, sentences);
+                hear(session, &mut ears, &block, sentences, &mut hearing);
             }
             Err(RecvTimeoutError::Timeout) if last.elapsed() < stall => {}
             Err(_) => {
@@ -422,9 +441,18 @@ mod tests {
         told
     }
 
-    fn next(told: &Receiver<Told>) -> Told {
+    fn next_of_all(told: &Receiver<Told>) -> Told {
         told.recv_timeout(Duration::from_secs(5))
             .expect("something told")
+    }
+
+    fn next(told: &Receiver<Told>) -> Told {
+        loop {
+            match next_of_all(told) {
+                Told::Hearing(_) => {}
+                other => return other,
+            }
+        }
     }
 
     fn next_sentence(told: &Receiver<Told>) -> String {
@@ -458,6 +486,21 @@ mod tests {
         assert_eq!(microphone.open_now(), 1);
         assert!(set.free.stop());
         wait_until(|| microphone.open_now() == 0);
+    }
+
+    #[test]
+    fn speech_is_told_when_it_starts_and_before_its_sentence_is_sent() {
+        let set = set(Answer::text("yes"));
+        let microphone = Hand::default();
+        let told = listen(&set, &microphone);
+        microphone.push(speech());
+        assert!(matches!(next_of_all(&told), Told::Hearing(true)));
+        assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
+        microphone.push(quiet());
+        assert!(matches!(next_of_all(&told), Told::Hearing(false)));
+        assert!(matches!(next_of_all(&told), Told::Transcribing(true)));
+        assert_eq!(next_sentence(&told), "yes");
+        set.free.stop();
     }
 
     #[test]

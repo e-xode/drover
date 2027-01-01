@@ -2,7 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { backend } from '../backend'
+import { resolveLocale } from '../i18n'
 import { paneFor } from '../panes'
+import { aloud } from '../shared/aloud'
 import { cues } from '../shared/cues'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey } from '../shared/errors'
@@ -26,8 +28,10 @@ import { useDictation } from '../shared/useDictation'
 import { useDragSlot } from '../shared/useDragSlot'
 import { useFreeListening } from '../shared/useFreeListening'
 import { useSend } from '../shared/useSend'
+import { useSpokenReplies } from '../shared/useSpokenReplies'
 import { useTabStrip } from '../shared/useTabStrip'
 import { dictatesWith, hostOf, onServer } from '../shared/voice'
+import { voiceOut } from '../shared/voiceOut'
 import { kindLabelKey } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
@@ -47,7 +51,7 @@ const props = defineProps({
   visible: { type: Boolean, default: true },
   fullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['open-menu'])
+const emit = defineEmits(['open-menu', 'set-up-replies'])
 const { t } = useI18n()
 const panes = ref({})
 const renaming = ref('')
@@ -286,12 +290,34 @@ const free = useFreeListening({
   kindOf: (tmuxName) => tabNamed(tmuxName)?.kind,
   waits: (tmuxName) => lineState(tabNamed(tmuxName)) === 'waiting',
   busy: () => listening.value,
+  muted: () => aloud.sounding.value,
   destination: () => `${fleet.voice.transcriber} ${fleet.voice.address}`,
   keptFor,
   report
 })
 const { awake, phase: listeningPhase, transcribing, sending: freeSending } = free
 const awakeHere = computed(() => awake.value !== '' && awake.value === props.activeTab)
+const PHRASES = ['waiting', 'code', 'table', 'rest']
+const {
+  speaking,
+  notice: replyNotice,
+  hush: hushVoice
+} = useSpokenReplies({
+  free,
+  shown: shownTab,
+  idOf: tabId,
+  tabNamed,
+  attached: (tmuxName) => Boolean(panes.value[tmuxName]?.attached),
+  speaker: () => fleet.speech.voice,
+  reply: (tmuxName, action) => backend.tabReply(props.machine.id, tmuxName, action),
+  hooks: () => actions.listHooks(props.machine.id),
+  voice: voiceOut,
+  hold: aloud.hold,
+  locale: () => resolveLocale(language()),
+  phrases: (locale) => Object.fromEntries(PHRASES.map((name) => [name, t(`replies.${name}`, {}, { locale })])),
+  report
+})
+const repliesSpoken = (tmuxName) => fleet.speech.voice !== 'off' && tabNamed(tmuxName)?.kind === 'claude'
 const hearing = computed(() => listeningPhase.value === 'listening' || freeSending.value)
 
 function dictateOnDemand() {
@@ -315,6 +341,9 @@ const spokenTo = () => (server.value ? hostOf(fleet.voice.address) : '')
 function listenOn(tmuxName) {
   writeListeningAsked(listeningDestination(spokenTo()))
   cues.wake()
+  if (fleet.speech.voice === 'server') {
+    voiceOut.wake()
+  }
   free.start(tmuxName)
   backToTerminal()
 }
@@ -479,6 +508,10 @@ async function stop(tab) {
 
       <p v-if="error" class="session-pane__notice error-text" role="alert">{{ error }}</p>
       <KeptNotice v-if="keptReason" :key="activeTab" class="session-pane__notice" :reason="keptReason" @discard="discard(activeTab)" />
+      <div v-if="replyNotice && awakeHere && !error && !keptReason" class="session-pane__notice" role="status">
+        <span class="session-pane__told">{{ t(`replies.${replyNotice}`) }}</span>
+        <button v-if="replyNotice === 'setup'" class="button" type="button" @click="emit('set-up-replies', machine)">{{ t('replies.setUp') }}</button>
+      </div>
 
       <div class="session-pane__body">
         <div v-for="tab in opened" v-show="tab.tmuxName === activeTab" :key="tab.tmuxName" class="session-pane__view" role="tabpanel">
@@ -518,8 +551,10 @@ async function stop(tab) {
         :keys-open="keysOpen"
         :noticed="Boolean(activePane?.noticed)"
         :awake="awakeHere"
+        :speaking="awakeHere && speaking"
         :hushed="listeningPhase !== 'listening'"
         :holds="holds"
+        @hush="hushVoice"
         @hold="holdMic"
         @sleep="free.end()"
         @abandon="cancelDictation"
@@ -534,6 +569,7 @@ async function stop(tab) {
         v-if="asking && visible"
         :host="spokenTo()"
         :desk="!coarse"
+        :spoken="repliesSpoken(asking)"
         @start="listenOn(asking)"
         @close="backToTerminal"
       />
