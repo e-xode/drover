@@ -22,7 +22,8 @@ private const val STOPPED = "stopped"
 class MicrophoneStream(
   private val ready: () -> Unit,
   private val block: (String) -> Unit,
-  private val ended: (String) -> Unit
+  private val ended: (String) -> Unit,
+  private val free: Boolean = false
 ) {
   private val main = Handler(Looper.getMainLooper())
 
@@ -64,7 +65,7 @@ class MicrophoneStream(
       if (count == 0) continue
       val pcm = encoded(sound, count)
       main.post { block(pcm) }
-      sent++
+      if (!free) sent++
     }
     return STOPPED
   }

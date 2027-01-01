@@ -132,3 +132,11 @@ describe('dictation asked by hands-free', () => {
     expect(await backend.dictate('fr')).toBe('hello')
   })
 })
+
+describe('dictation told how long to stay deaf', () => {
+  it('says it to the core beside the language', async () => {
+    const backend = core({ dictation_start: ['recording'], dictation_heard: ['hello'] })
+    await backend.dictate('fr', {}, { deaf: 250 })
+    expect(backend.calls[0]).toEqual(['dictation_start', { language: 'fr', live: backend.channels[0], deaf: 250 }])
+  })
+})
