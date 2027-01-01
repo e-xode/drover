@@ -350,7 +350,6 @@ gris à l’endroit de la saisie, sur le téléphone seulement : ces mots en cou
 ni envoyés à votre machine.
 
 Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que
-Avec « Mon serveur », sur un ordinateur ou un téléphone, Drover lit lui-même le micro, après que
 vous l'avez touché ou fait le raccourci de dictée, et jusqu'à ce que vous l'arrêtiez, que vous
 gardiez le silence ou que la durée maximum choisie, dix minutes au plus, soit passée ; en écoute
 libre, tant qu'elle est active. Le son est gardé en mémoire, jamais écrit sur le disque, et envoyé

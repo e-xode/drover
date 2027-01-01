@@ -286,6 +286,7 @@ const free = useFreeListening({
   kindOf: (tmuxName) => tabNamed(tmuxName)?.kind,
   waits: (tmuxName) => lineState(tabNamed(tmuxName)) === 'waiting',
   busy: () => listening.value,
+  destination: () => `${fleet.voice.transcriber} ${fleet.voice.address}`,
   keptFor,
   report
 })
@@ -326,10 +327,7 @@ function holdMic() {
   }
 }
 
-watch(() => fleet.voice.transcriber, () => {
-  cancelDictation()
-  free.end()
-})
+watch(() => fleet.voice.transcriber, cancelDictation)
 
 watch(() => props.visible, () => (asking.value = ''))
 

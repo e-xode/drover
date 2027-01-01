@@ -75,6 +75,7 @@ function setup({ lateReady = false, refused = '', silent = [] } = {}) {
   const report = (key) => reports.push(key)
   const holds = { deliver: readHold, send: readHold, hush: async () => {} }
   const dictating = ref(false)
+  const spokenTo = ref('server https://voice.example.test')
 
   function make() {
     const scope = effectScope()
@@ -96,6 +97,7 @@ function setup({ lateReady = false, refused = '', silent = [] } = {}) {
       })
       const { submit } = useSend({ readHold: (name, wait) => holds.send(name, wait), reports: () => false, panes: () => panes.value, shown: () => onScreen.value, report })
       const free = useFreeListening({
+        destination: () => spokenTo.value,
         listen: (said) => {
           if (refused) {
             return Promise.reject({ code: refused })
@@ -154,7 +156,7 @@ function setup({ lateReady = false, refused = '', silent = [] } = {}) {
   const enters = () => count('enter')
   const rests = () => count('rest')
   const inserts = () => events.filter(([name]) => name === 'insert').map(([, text]) => text)
-  return { events, page, onScreen, dictating, listing, session, panes, sessions, away, reports, holds, free, dictation, make, say, played, enters, rests, inserts }
+  return { spokenTo, events, page, onScreen, dictating, listing, session, panes, sessions, away, reports, holds, free, dictation, make, say, played, enters, rests, inserts }
 }
 
 async function listening(options) {
@@ -195,6 +197,13 @@ describe('free listening on a tab', () => {
     expect([run.inserts(), run.enters()]).toEqual([['run the tests', 'and the lint'], 2])
     expect(run.played()).toEqual(['start', 'sent', 'sent'])
     expect([run.free.phase.value, run.sessions.length, draftOf(ID)]).toEqual(['listening', 1, ''])
+  })
+
+  it('stops when the words would go somewhere else', async () => {
+    const run = await listening()
+    run.spokenTo.value = 'server https://other.example.test'
+    await flush()
+    expect([run.free.awake.value, run.free.phase.value, run.events.filter(([name]) => name === 'stop').at(-1)]).toEqual(['', 'off', ['stop', true]])
   })
 
   it('makes a sentence that arrives during a send wait its turn', async () => {

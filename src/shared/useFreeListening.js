@@ -16,7 +16,7 @@ let leaveOwner = () => {}
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export function useFreeListening({ listen, halt, hush, watchAway = () => () => {}, play, rest, accept, hear, submit, abandon, typed, panes, shown, idOf, kindOf, waits, busy = () => false, keptFor, report }) {
+export function useFreeListening({ listen, halt, hush, watchAway = () => () => {}, play, rest, accept, hear, submit, abandon, typed, panes, shown, idOf, kindOf, waits, busy = () => false, destination = () => '', keptFor, report }) {
   const target = shallowRef(null)
   const phase = ref('off')
   const mode = ref(0)
@@ -277,6 +277,7 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
   }
 
   watch(wanted, follow)
+  watch(destination, () => end())
   watch(
     () => target.value && offersSend(kindOf(target.value.tmuxName)),
     (fits) => fits === false && end('listening.agent')
