@@ -743,8 +743,8 @@ Drover waits at least 6 seconds for a first word, and a server that refuses a lo
 413) gives `voice_too_long`; the call may last 1830 seconds, the patience for ten minutes of sound.
 Free listening keeps its own five minutes, and its own silence: 1, 1.5 (usual), 2 or 3 seconds,
 `free` in milliseconds in the same entry, bounded in the core (`FreeSilence`) and applied at the
-next opening of the microphone. Of the silence that ends a sentence, only 0.3 s is sent, for a
-dictation too.
+next opening of the microphone. Of the silence that ends a sentence of free listening, only 0.3 s is
+sent; a dictation with the button is sent whole.
 
 While the phone records, what it has understood so far is drawn in grey at the input, the one thing
 of Drover's drawn over the program there. `Recording.kt` sends the finished segments followed by the

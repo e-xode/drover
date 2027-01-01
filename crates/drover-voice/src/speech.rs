@@ -246,7 +246,11 @@ impl Ears {
             Vec::new()
         };
         let mut sentence = std::mem::replace(&mut self.held, later);
-        let tail = self.since_voice.saturating_sub(KEPT_AFTER);
+        let tail = if free {
+            self.since_voice.saturating_sub(KEPT_AFTER)
+        } else {
+            0
+        };
         sentence.truncate(sentence.len().saturating_sub(tail));
         let said = self.speaking && (!free || self.voiced_in_all >= LEAST_VOICED);
         self.analysed = 0;
@@ -475,16 +479,16 @@ pub(crate) mod tests {
         assert!(matches!(ears.feed(&sound(20, 5_000)), Turn::Going));
         let (silence, over) = until_over(&mut ears, 0);
         assert!((6 * SECOND..6 * SECOND + FRAME).contains(&silence));
-        assert_eq!(spoken(over).len(), 20 * FRAME + KEPT_AFTER);
+        assert_eq!(spoken(over).len(), 20 * FRAME + silence);
     }
 
     #[test]
-    fn a_stop_keeps_300_milliseconds_of_the_silence_and_all_of_a_shorter_one() {
-        for (silent, kept) in [(2 * SECOND / FRAME, KEPT_AFTER), (10, 10 * FRAME)] {
+    fn a_stop_of_the_button_sends_all_of_the_silence() {
+        for silent in [2 * SECOND / FRAME, 10] {
             let mut ears = loud(BUTTON);
             assert!(matches!(ears.feed(&sound(20, 5_000)), Turn::Going));
             assert!(matches!(ears.feed(&sound(silent, 0)), Turn::Going));
-            assert_eq!(spoken(ears.stop()).len(), 20 * FRAME + kept);
+            assert_eq!(spoken(ears.stop()).len(), (20 + silent) * FRAME);
         }
     }
 
@@ -501,7 +505,12 @@ pub(crate) mod tests {
             let (silence, over) = until_over(&mut ears, 0);
             let wanted = SECOND / 1_000 * millis - 31 * FRAME;
             assert!((wanted..wanted + FRAME).contains(&silence), "{millis}");
-            assert_eq!(spoken(over).len(), 50 * FRAME + KEPT_AFTER, "{millis}");
+            let sent = if listening.free() {
+                50 * FRAME + KEPT_AFTER
+            } else {
+                51 * FRAME + silence
+            };
+            assert_eq!(spoken(over).len(), sent, "{millis}");
         }
     }
 
