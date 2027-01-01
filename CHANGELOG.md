@@ -12,11 +12,11 @@ All notable changes to Drover are documented here. The format follows
 
 - **Claude's replies read aloud** in free listening, off by default: Settings, Voice, « Who
   speaks », your device's voice or an online service, on phone and computer. It needs the click
-  « Install » for Claude Code in the window of the machine, which updates the engine there; writing Drover's own plugin in
-  `~/.claude/skills/drover/`; then
-  close every tab of that machine and open new ones, or restart it. The microphone is closed while the voice speaks. Code blocks
-  and tables are not read. Tried on a phone; not on Windows or with an online service. OpenCode: not
-  supported.
+  « Install » for Claude Code in the window of the machine, which updates the engine there and
+  writes Drover's own plugin in `~/.claude/skills/drover/`; then close every tab of that machine
+  and open new ones, or restart it. The microphone is closed while the voice speaks. Code blocks
+  and tables are not read. Tried on a phone with its own voice; not on Windows or with an online
+  service. OpenCode: not supported.
 - **Your transcripts of the last 24 hours**: Settings, Voice, Transcripts. Copy one, or
   erase all. They stay on the device.
 - **Two settings for a dictation**, in Settings, Voice: stop after a silence of 3, 6 or 10
@@ -24,8 +24,8 @@ All notable changes to Drover are documented here. The format follows
   Drover says so. Not tried on a phone or with a server.
 - **Free listening on one tab**: hold the mic, or the dictation shortcut, for two seconds on a tab
   of Claude Code or OpenCode. Each sentence is then sent by itself after 2 seconds of silence, never
-  while the agent waits for an answer, and listening goes on until you tap the mic. Not tried on a
-  real phone or a real computer.
+  while the agent waits for an answer, and listening goes on until you tap the mic. Tried on a
+  phone; not on a computer.
 - **A « Sounds » page in the settings**: all sounds on or off, then one by one, each with a button
   to hear it.
 - **A short beep when a dictation starts recording**.
