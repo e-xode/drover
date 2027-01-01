@@ -47,7 +47,7 @@ colour only where it means something, and a design made to be looked at all day.
 
 ## On iPhone
 
-The iPhone version is in development, coming soon.
+The iPhone version is in development.
 
 <p align="center">
   <img src="docs/images/iphone-list.png" width="260" alt="Drover on an iPhone: every machine and its sessions in one list, with a mark on those waiting for you">
