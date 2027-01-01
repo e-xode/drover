@@ -24,7 +24,7 @@ const { t } = useI18n()
           <span class="tab-list__name">{{ row.label }}</span>
           <span v-if="row.state" class="tab-list__state" :class="`tab-list__state--${row.state}`" aria-hidden="true">{{ t(row.stateLabelKey) }}</span>
         </button>
-        <button class="tab-list__close" type="button" :disabled="!closable" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="emit('close', row.id)">
+        <button class="tab-list__close" type="button" :disabled="!closable" :data-tip="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="emit('close', row.id)">
           <AppIcon name="close" />
         </button>
       </li>

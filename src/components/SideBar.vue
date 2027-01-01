@@ -287,7 +287,7 @@ function needsText(machine) {
 
 function machineTitle(machine) {
   const address = machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`
-  return [...new Set([machine.label, address])].join('\n')
+  return [...new Set([machine.label, address])].join(' · ')
 }
 
 function isUnsaved(machineId) {
@@ -354,7 +354,7 @@ function offlineLabel(machine) {
         v-if="canFullscreen"
         class="button button--ghost button--icon"
         type="button"
-        :title="t(fullscreen ? 'fullscreen.leave' : 'fullscreen.enter')"
+        :data-tip="t(fullscreen ? 'fullscreen.leave' : 'fullscreen.enter')"
         :aria-label="t(fullscreen ? 'fullscreen.leave' : 'fullscreen.enter')"
         @click="emit('toggle-fullscreen')"
       >
@@ -389,21 +389,21 @@ function offlineLabel(machine) {
             @submit="(label) => renameMachine(machine.id, label)"
             @cancel="renaming = null"
           />
-          <span v-else class="machine__title" :title="machineTitle(machine)" @pointerdown="drag.start" @dblclick="startRename(machine.id)">
+          <span v-else class="machine__title" :data-tip="machineTitle(machine)" :aria-label="machineTitle(machine)" @pointerdown="drag.start" @dblclick="startRename(machine.id)">
             <span class="machine__label">{{ machine.label }}</span>
-            <span v-if="isListed(machine.id) || isComingBack(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :title="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
-            <span v-if="isQuiet(fleet, machine.id)" class="machine__quiet" role="img" :aria-label="t('notices.quiet')" :title="t('notices.quiet')"><AppIcon name="quiet" /></span>
+            <span v-if="isListed(machine.id) || isComingBack(machine.id)" class="machine__count" role="img" :aria-label="sessionCount(machine.id)" :data-tip="sessionCount(machine.id)">{{ sessionsOf(machine.id).length }}</span>
+            <span v-if="isQuiet(fleet, machine.id)" class="machine__quiet" role="img" :aria-label="t('notices.quiet')" :data-tip="t('notices.quiet')"><AppIcon name="quiet" /></span>
           </span>
-          <button v-if="isLost(machine.id)" class="machine__offline" type="button" :title="offlineLabel(machine)" :aria-label="offlineLabel(machine)" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
+          <button v-if="isLost(machine.id)" class="machine__offline" type="button" :data-tip="offlineLabel(machine)" :aria-label="offlineLabel(machine)" :disabled="isConnecting(machine.id)" @click="actions.reconnect(machine.id)">
             {{ t('machines.offline') }}
             <AppIcon name="retry" />
           </button>
-          <button v-else class="button button--ghost button--icon" type="button" :title="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
-          <button v-if="!demo && !isCollapsed(machine.id)" class="button button--ghost button--icon machine__edit" type="button" :title="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
+          <button v-else class="button button--ghost button--icon" type="button" :data-tip="newSessionLabel(machine.id)" :aria-label="newSessionLabel(machine.id)" :disabled="creating !== null || Boolean(needsOf(machine.id))" @click="newSession(machine.id)"><AppIcon name="plus" /></button>
+          <button v-if="!demo && !isCollapsed(machine.id)" class="button button--ghost button--icon machine__edit" type="button" :data-tip="t('machines.edit', { label: machine.label })" :aria-label="t('machines.edit', { label: machine.label })" @click="emit('edit-machine', machine)"><AppIcon name="edit" /></button>
           <button
             class="button button--ghost button--icon machine__toggle"
             type="button"
-            :title="t('machines.toggle', { label: machine.label })"
+            :data-tip="t('machines.toggle', { label: machine.label })"
             :aria-label="t('machines.toggle', { label: machine.label })"
             :aria-expanded="!isCollapsed(machine.id)"
             @click="setCollapsed(machine.id, !isCollapsed(machine.id))"
@@ -477,7 +477,7 @@ function offlineLabel(machine) {
                 :class="{ 'shelf--current': holdsShownAside(machine.id) && !isPeeked(machine.id), 'shelf--lost': isLost(machine.id) }"
                 type="button"
                 :data-shelf="machine.id"
-                :title="t(isPeeked(machine.id) ? 'sessions.foldHidden' : 'sessions.seeHidden')"
+                :data-tip="t(isPeeked(machine.id) ? 'sessions.foldHidden' : 'sessions.seeHidden')"
                 :aria-expanded="isPeeked(machine.id)"
                 @click="actions.peek(machine.id, !isPeeked(machine.id))"
               >
@@ -517,13 +517,13 @@ function offlineLabel(machine) {
                   <span class="session__state">
                     <StateMark v-if="sessionState(fleet, machine.id, row.session)" :name="sessionState(fleet, machine.id, row.session)" :finished="sessionFinished(fleet, machine.id, row.session)" />
                   </span>
-                  <span class="session__name" :title="row.session.label">{{ row.session.label }}</span>
-                  <span class="session__count" role="img" :aria-label="tabCount(row.session)" :title="tabCount(row.session)">{{ row.session.tabs.length }}</span>
+                  <span class="session__name" :data-tip="row.session.label" :aria-label="row.session.label">{{ row.session.label }}</span>
+                  <span class="session__count" role="img" :aria-label="tabCount(row.session)" :data-tip="tabCount(row.session)">{{ row.session.tabs.length }}</span>
                 </button>
-                <button class="button button--ghost button--icon session__aside session__delete" type="button" :title="deleteLabel(row)" :aria-label="deleteLabel(row)" @click="askToDelete(machine.id, row.session)">
+                <button class="button button--ghost button--icon session__aside session__delete" type="button" :data-tip="deleteLabel(row)" :aria-label="deleteLabel(row)" @click="askToDelete(machine.id, row.session)">
                   <AppIcon name="trash" />
                 </button>
-                <button class="button button--ghost button--icon session__aside" type="button" :title="asideLabel(row)" :aria-label="asideLabel(row)" @click="setAside($event, machine.id, row.session.name, !row.aside)">
+                <button class="button button--ghost button--icon session__aside" type="button" :data-tip="asideLabel(row)" :aria-label="asideLabel(row)" @click="setAside($event, machine.id, row.session.name, !row.aside)">
                   <AppIcon :name="row.aside ? 'show' : 'hide'" />
                 </button>
               </template>
@@ -542,7 +542,7 @@ function offlineLabel(machine) {
         <AppIcon class="sidebar__add-mark" name="plus" />
         {{ t('machines.add') }}
       </button>
-      <button ref="settingsButton" class="button button--ghost button--icon sidebar__settings" type="button" :title="t('settings.title')" :aria-label="t('settings.title')" @click="emit('open-settings')"><AppIcon name="settings" /></button>
+      <button ref="settingsButton" class="button button--ghost button--icon sidebar__settings" type="button" :data-tip="t('settings.title')" :aria-label="t('settings.title')" @click="emit('open-settings')"><AppIcon name="settings" /></button>
     </footer>
   </nav>
 </template>

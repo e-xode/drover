@@ -12,6 +12,7 @@ All notable changes to Drover are documented here. The format follows
   to hear it. The sound heard after the hands-free keyword follows only the switch for all sounds.
 - **A short beep when a dictation starts recording**.
 - **The application logo in « About »**.
+- **Tooltips in the colours of the theme**.
 
 ### Changed
 

@@ -100,7 +100,7 @@ describe('the page of the sounds', () => {
     actions.setSounds(change)
     i18n.global.locale.value = 'fr'
     const html = await renderToString(createSSRApp(SoundSettings).use(i18n))
-    return [...html.matchAll(/<button[^>]*role="switch"[^>]*>/g)].map(([tag]) => [tag.match(/aria-label="([^"]*)"/)[1], tag.includes('aria-checked="true"'), / disabled/.test(tag)]).concat([[html.match(/aria-label="Écouter/g).length, html.match(/<button[^>]*title="Écouter[^>]*disabled/) === null]])
+    return [...html.matchAll(/<button[^>]*role="switch"[^>]*>/g)].map(([tag]) => [tag.match(/aria-label="([^"]*)"/)[1], tag.includes('aria-checked="true"'), / disabled/.test(tag)]).concat([[html.match(/aria-label="Écouter/g).length, html.match(/<button[^>]*data-tip="Écouter[^>]*disabled/) === null]])
   }
 
   afterEach(() => actions.setSounds(DEFAULT_SOUNDS))

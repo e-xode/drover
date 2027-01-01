@@ -397,7 +397,7 @@ async function stop(tab) {
 <template>
   <section ref="root" class="session-pane">
     <header class="session-pane__bar">
-      <button class="button button--ghost button--icon session-pane__menu" type="button" :title="menuLabel" :aria-label="menuLabel" @click="emit('open-menu')">
+      <button class="button button--ghost button--icon session-pane__menu" type="button" :data-tip="menuLabel" :aria-label="menuLabel" @click="emit('open-menu')">
         <AppIcon name="menu" />
         <span v-if="waiting > 0" class="session-pane__pip" aria-hidden="true"></span>
       </button>
@@ -433,7 +433,7 @@ async function stop(tab) {
               class="tab__select"
               type="button"
               role="tab"
-              :title="label(tab)"
+              :data-tip="label(tab)"
               :aria-selected="tab.tmuxName === activeTab"
               @click="actions.selectTab(machine.id, session.name, tab.tmuxName)"
               @dblclick="renaming = tab.tmuxName"
@@ -443,7 +443,7 @@ async function stop(tab) {
               <StateMark v-if="stateOf(tab)" :name="stateOf(tab)" :label-key="stateLabelKey(tab, stateOf(tab))" :finished="finishedTabs(fleet, machine.id, [tab])" />
               <span class="tab__title">{{ label(tab) }}</span>
             </button>
-            <button class="tab__close" data-drag-block type="button" :disabled="busy || closing" :title="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stopFromStrip(tab)"><AppIcon name="close" /></button>
+            <button class="tab__close" data-drag-block type="button" :disabled="busy || closing" :data-tip="t('sessions.closeTab')" :aria-label="t('sessions.closeTab')" @click="stopFromStrip(tab)"><AppIcon name="close" /></button>
           </div>
         </div>
         <span v-if="edges.left" class="session-pane__fade session-pane__fade--left" aria-hidden="true"><span v-for="step in FADE_STEPS" :key="step" class="session-pane__fade-step"></span></span>
@@ -451,9 +451,9 @@ async function stop(tab) {
       </div>
       <span class="visually-hidden" aria-live="polite">{{ moved }}</span>
       <div class="session-pane__add">
-        <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :title="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
+        <button class="button button--ghost button--icon" type="button" :disabled="busy || refusesNewTabs" :data-tip="t('sessions.addTab')" :aria-label="t('sessions.addTab')" @click="add('bash')"><AppIcon name="plus" /></button>
       </div>
-      <button class="button button--ghost session-pane__count" :class="{ 'session-pane__count--open': listed }" type="button" :aria-expanded="listed" :title="countLabel" :aria-label="countLabel" @mousedown.prevent @click="listed = !listed">
+      <button class="button button--ghost session-pane__count" :class="{ 'session-pane__count--open': listed }" type="button" :aria-expanded="listed" :data-tip="countLabel" :aria-label="countLabel" @mousedown.prevent @click="listed = !listed">
         <span class="session-pane__total">{{ session.tabs.length }}</span>
         <AppIcon name="chevron" />
         <span v-if="hiddenWaiting" class="session-pane__pip" aria-hidden="true"></span>

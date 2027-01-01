@@ -281,12 +281,12 @@ onBeforeUnmount(() => {
   <div v-else class="settings" :class="{ 'settings--paged': paged }" role="dialog" aria-modal="true" :aria-label="t('settings.title')">
     <div class="settings__panel">
       <header class="settings__header">
-        <button ref="backButton" class="button button--ghost button--icon settings__back" type="button" :title="t('settings.back')" :aria-label="t('settings.back')" @click="backToFamilies"><AppIcon class="settings__back-mark" name="chevron" /></button>
+        <button ref="backButton" class="button button--ghost button--icon settings__back" type="button" :data-tip="t('settings.back')" :aria-label="t('settings.back')" @click="backToFamilies"><AppIcon class="settings__back-mark" name="chevron" /></button>
         <h2 class="settings__title">
           <span class="settings__title-all">{{ t('settings.title') }}</span>
           <span class="settings__title-family">{{ t(`settings.families.${family}`) }}</span>
         </h2>
-        <button class="button button--ghost button--icon" type="button" :title="t('common.close')" :aria-label="t('common.close')" @click="emit('close')"><AppIcon name="close" /></button>
+        <button class="button button--ghost button--icon" type="button" :data-tip="t('common.close')" :aria-label="t('common.close')" @click="emit('close')"><AppIcon name="close" /></button>
       </header>
       <div class="settings__columns">
         <div class="settings__rail" role="tablist" aria-orientation="vertical" :aria-label="t('settings.title')" @keydown="onRailKeydown">
@@ -374,14 +374,14 @@ onBeforeUnmount(() => {
                 <span class="settings__combos">
                   <template v-if="capturing">
                     <span class="settings__ask" role="status">{{ t('settings.capture.ask') }}</span>
-                    <button class="button button--ghost button--icon" type="button" :title="t('common.cancel')" :aria-label="t('common.cancel')" @click="stopCapture"><AppIcon name="close" /></button>
+                    <button class="button button--ghost button--icon" type="button" :data-tip="t('common.cancel')" :aria-label="t('common.cancel')" @click="stopCapture"><AppIcon name="close" /></button>
                   </template>
                   <template v-else>
                     <button v-if="!isDefaultShortcut(fleet.shortcut)" class="button button--link" type="button" @click="resetShortcut">{{ t('settings.capture.reset') }}</button>
                     <span class="settings__combo">
                       <kbd v-for="key in fleet.shortcut" :key="key" class="settings__key">{{ keyLabel(key) }}</kbd>
                     </span>
-                    <button class="button button--ghost button--icon" type="button" :title="t('settings.capture.change')" :aria-label="t('settings.capture.change')" @click="startCapture"><AppIcon name="edit" /></button>
+                    <button class="button button--ghost button--icon" type="button" :data-tip="t('settings.capture.change')" :aria-label="t('settings.capture.change')" @click="startCapture"><AppIcon name="edit" /></button>
                   </template>
                 </span>
                 <p v-if="refused" class="settings__refused" role="alert">{{ refusalText(refused) }}</p>
@@ -425,7 +425,7 @@ onBeforeUnmount(() => {
               <h3 class="settings__label">{{ t(`about.groups.${group.name}`) }}</h3>
               <ul class="settings__keys">
                 <li v-for="link in group.links" :key="link.name">
-                  <button class="settings__row" type="button" :title="t('about.opens')" @click="openLink(link.name)">
+                  <button class="settings__row" type="button" :data-tip="t('about.opens')" @click="openLink(link.name)">
                     <span class="settings__row-name">{{ t(`about.links.${link.name}`) }}</span>
                     <span class="settings__where settings__where--wide">{{ link.where }}</span>
                     <span v-if="link.narrow" class="settings__where settings__where--narrow">{{ link.narrow }}</span>

@@ -1,0 +1,41 @@
+@use '../styles/variables' as *;
+
+.tip-frame {
+  position: fixed;
+  inset: $space-2;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.tip {
+  position: absolute;
+  width: max-content;
+  max-width: 100%;
+  padding: $space-1 0;
+  visibility: hidden;
+  opacity: 0;
+
+  &--shown {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity $transition-fast;
+  }
+
+  &__bubble {
+    overflow: hidden;
+    padding: $space-1 $space-2;
+    border: 1px solid $color-border-strong;
+    border-radius: $radius-small;
+    background: $color-surface-raised;
+    color: $color-text;
+    font-size: $font-size-small;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip--shown {
+    transition: none;
+  }
+}
