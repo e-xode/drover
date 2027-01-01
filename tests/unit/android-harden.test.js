@@ -201,7 +201,7 @@ describe('the dictation plugin', () => {
     expect(recording).toContain('private val handsFree = quietMs > 0L')
     expect(recording).toContain('if (begun && !handsFree) stop() else cancel()')
     expect(recording).toContain('if (handsFree && heardWords()) return settle(true)')
-    expect(recording).toContain('clock.postDelayed({ if (handsFree) finish(Ending.FAILED, "") else stop() }, LONGEST_MS)')
+    expect(recording).toContain('clock.postDelayed({ if (handsFree && !free) finish(Ending.FAILED, "") else stop() }, LONGEST_MS)')
     expect(recording).toContain('if (failed && handsFree && cutShort()) return finish(Ending.FAILED, "")')
   })
 
@@ -234,6 +234,71 @@ describe('the dictation plugin', () => {
     expect(plugin).toContain('private const val HANDS_FREE_SILENCE_MS = 3_000')
     expect(plugin).toContain('val quiet = if (asked.handsFree) HANDS_FREE_SILENCE_MS else 0')
     expect(plugin).toContain('if (!asked.handsFree || it != Ending.NOTHING) judge(it)')
+  })
+})
+
+describe('free listening on the phone', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  it('is driven by a source copied with the others, which logs nothing', () => {
+    expect(read('scripts/android-harden.mjs')).toContain("'FreeListening.kt'")
+    const driver = read('src-tauri/android/FreeListening.kt')
+    expect(driver).toContain('package net.e_xode.drover\n')
+    expect(driver).not.toMatch(/\bLog\.|println/)
+  })
+
+  it('ends a sentence after two seconds of quiet, without waiting for a first word', () => {
+    const recording = read('src-tauri/android/Recording.kt')
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(plugin).toContain('private const val FREE_SILENCE_MS = 2_000')
+    expect(plugin).toContain('FREE_SILENCE_MS.toLong(), judged, started, soFar, done, free = true)')
+    expect(plugin).toContain('val judged: (Ending) -> Unit = { if (it != Ending.NOTHING) judge(it) }')
+    expect(recording).toContain('if (!free) awaitQuiet(NO_SPEECH_MS)')
+  })
+
+  it('starts the recogniser again as the table says', () => {
+    const driver = read('src-tauri/android/FreeListening.kt')
+    for (const constant of [
+      'SHORT_NOTHING_MS = 1_000L',
+      'SHORT_NOTHING_PAUSE_MS = 250L',
+      'MOST_SHORT_NOTHINGS = 20',
+      'FAILED_PAUSE_MS = 1_000L',
+      'MOST_FAILURES = 2',
+      'FAILURE = "dictation_failed"'
+    ]) {
+      expect(driver).toContain(`private const val ${constant}`)
+    }
+    expect(driver).toMatch(/Ending\.HEARD -> \{\s*failures = 0\s*shortNothings = 0\s*tell\("sentence", text\)\s*again\(0L\)/)
+    expect(driver).toMatch(/if \(lasted >= SHORT_NOTHING_MS\) \{[^}]*again\(0L\)\s*\} else if \(\+\+shortNothings >= MOST_SHORT_NOTHINGS\) \{\s*failed\(\)\s*\} else \{\s*again\(SHORT_NOTHING_PAUSE_MS\)/)
+    expect(driver).toMatch(/if \(\+\+failures >= MOST_FAILURES\) \{\s*end\(FAILURE\)\s*\} else \{\s*tell\("failed", FAILURE\)\s*again\(FAILED_PAUSE_MS\)/)
+    expect(driver).toContain('Ending.DROPPED -> {}')
+  })
+
+  it('keeps the screen on through its pauses, until it is over or the application is left', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(plugin).toMatch(/if \(done\) \{\s*freeOn = false/)
+    expect(plugin).toMatch(/override fun onPause\(activity: AppCompatActivity\) \{\s*freeOn = false\s*free\?\.leave\(\)/)
+    expect(plugin).toMatch(/override fun onDestroy\(activity: AppCompatActivity\) \{\s*freeOn = false\s*free\?\.leave\(\)/)
+  })
+
+  it('gives the microphone up to every other use of it', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    for (const command of ['startRecording', 'startMicrophone', 'startFree']) {
+      expect(plugin).toMatch(new RegExp(`fun ${command}\\(invoke: Invoke\\) \\{\\s*stopStream\\("stopped"\\)\\s*stopDriver\\(\\)`))
+    }
+    expect(plugin).toMatch(/stopStream\("stopped"\)\s*stopDriver\(\)\s*watcher\?\.stop\("stopped"\)\s*var answered/)
+  })
+
+  it('wants no listening after a refusal, and stops a former driver before it starts another', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(plugin).toMatch(/private fun refuseMicrophone\(invoke: Invoke\) \{\s*freeWanted = false\s*freeStreamWanted = false/)
+    expect(plugin).toMatch(/free\?\.stop\(\)\s*var own: FreeListening\? = null/)
+  })
+
+  it('lets the stream of a free listening run past the longest recording', () => {
+    const stream = read('src-tauri/android/MicrophoneStream.kt')
+    expect(stream).toContain('if (!free) sent++')
+    expect(read('src-tauri/android/DictationPlugin.kt')).toContain('}, asked.free)')
   })
 })
 
@@ -329,6 +394,6 @@ describe('the microphone of the phone for the service of the user', () => {
     expect(plugin).toMatch(/fun startRecording\(invoke: Invoke\) \{\s*stopStream\("stopped"\)/)
     expect(plugin).toMatch(/private fun watchFor\(invoke: Invoke\) \{\s*val asked[^\n]*\s*stopStream\("stopped"\)/)
     expect(plugin).toContain('microphoneWanted -> stream(invoke)')
-    expect(plugin).toContain('if (recording != null || watcher != null || microphone != null)')
+    expect(plugin).toContain('if (recording != null || watcher != null || microphone != null || freeOn)')
   })
 })

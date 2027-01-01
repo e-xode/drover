@@ -6,12 +6,24 @@ const SECOND: usize = SAMPLE_RATE as usize;
 const KEPT_BEFORE: usize = SECOND * 3 / 10;
 const VOICE_SCORE: f32 = 0.5;
 const ONSET_FRAMES: usize = 3;
+const LEAST_VOICED: usize = SECOND * 3 / 10;
+const LONGEST_DEAF_MS: u32 = 500;
+const LONGEST_HUSH_MS: u32 = 2_000;
 pub(crate) const LONGEST: usize = SECOND * 120;
+
+pub fn deaf_samples(millis: u32) -> usize {
+    SECOND / 1_000 * millis.min(LONGEST_DEAF_MS) as usize
+}
+
+pub(crate) fn hush_samples(millis: u32) -> usize {
+    SECOND / 1_000 * millis.min(LONGEST_HUSH_MS) as usize
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Listening {
     Button,
     HandsFree,
+    Free,
 }
 
 impl Listening {
@@ -19,13 +31,15 @@ impl Listening {
         match self {
             Listening::Button => SECOND * 6,
             Listening::HandsFree => SECOND * 3,
+            Listening::Free => SECOND * 2,
         }
     }
 
-    fn wait_for_speech(self) -> usize {
+    fn wait_for_speech(self) -> Option<usize> {
         match self {
-            Listening::Button => SECOND * 6,
-            Listening::HandsFree => SECOND * 8,
+            Listening::Button => Some(SECOND * 6),
+            Listening::HandsFree => Some(SECOND * 8),
+            Listening::Free => None,
         }
     }
 }
@@ -45,8 +59,11 @@ pub struct Ears {
     analysed: usize,
     heard: usize,
     voiced_in_a_row: usize,
+    voiced_in_all: usize,
     silent: usize,
     speaking: bool,
+    deaf: usize,
+    muted: usize,
 }
 
 impl Ears {
@@ -66,13 +83,30 @@ impl Ears {
             analysed: 0,
             heard: 0,
             voiced_in_a_row: 0,
+            voiced_in_all: 0,
             silent: 0,
             speaking: false,
+            deaf: 0,
+            muted: 0,
         }
     }
 
+    pub fn deafened(mut self, samples: usize) -> Self {
+        self.hush(samples);
+        self
+    }
+
+    pub(crate) fn hush(&mut self, samples: usize) {
+        self.deaf = self.deaf.max(samples);
+    }
+
     pub fn feed(&mut self, block: &[i16]) -> Turn {
+        let muted = self.deaf.min(block.len());
+        self.deaf -= muted;
+        self.muted += muted;
+        let start = self.held.len();
         self.held.extend_from_slice(block);
+        self.held[start..start + muted].fill(0);
         while self.held.len() - self.analysed >= FRAME {
             self.analyse();
             if let Some(over) = self.over() {
@@ -91,13 +125,22 @@ impl Ears {
         let voice = (self.voiced)(frame);
         self.analysed += FRAME;
         self.heard += FRAME;
-        self.silent += FRAME;
+        let muted = self.muted.min(FRAME);
+        self.muted -= muted;
+        self.silent += FRAME - muted;
         self.voiced_in_a_row = if voice { self.voiced_in_a_row + 1 } else { 0 };
+        if voice {
+            self.voiced_in_all += FRAME;
+        }
         if self.voiced_in_a_row >= ONSET_FRAMES {
             self.speaking = true;
             self.silent = 0;
         }
         if !self.speaking {
+            self.voiced_in_all = self.voiced_in_a_row * FRAME;
+            if self.listening == Listening::Free {
+                self.heard = 0;
+            }
             let kept = KEPT_BEFORE + self.voiced_in_a_row * FRAME;
             let older = self.analysed.saturating_sub(kept);
             self.held.drain(..older);
@@ -109,14 +152,30 @@ impl Ears {
         let ended = if self.speaking {
             self.silent >= self.listening.silence_after_speech()
         } else {
-            self.heard >= self.listening.wait_for_speech()
+            self.listening
+                .wait_for_speech()
+                .is_some_and(|wait| self.heard >= wait)
         };
         (ended || self.heard >= LONGEST).then(|| self.taken())
     }
 
     fn taken(&mut self) -> Turn {
-        if self.speaking {
-            Turn::Done(std::mem::take(&mut self.held))
+        let free = self.listening == Listening::Free;
+        let later = if free {
+            self.held.split_off(self.analysed)
+        } else {
+            Vec::new()
+        };
+        let sentence = std::mem::replace(&mut self.held, later);
+        let said = self.speaking && (!free || self.voiced_in_all >= LEAST_VOICED);
+        self.analysed = 0;
+        self.heard = 0;
+        self.voiced_in_a_row = 0;
+        self.voiced_in_all = 0;
+        self.silent = 0;
+        self.speaking = false;
+        if said {
+            Turn::Done(sentence)
         } else {
             Turn::Nothing
         }
@@ -215,6 +274,137 @@ pub(crate) mod tests {
         let (length, over) = until_over(&mut loud(Listening::Button), 5_000);
         assert!((LONGEST..LONGEST + FRAME).contains(&length));
         assert_eq!(spoken(over).len(), length);
+    }
+
+    fn pass(ears: &mut Ears, frames: usize, level: i16) -> Vec<Vec<i16>> {
+        let mut sentences = Vec::new();
+        for _ in 0..frames {
+            if let Turn::Done(samples) = ears.feed(&sound(1, level)) {
+                sentences.push(samples);
+            }
+        }
+        sentences
+    }
+
+    #[test]
+    fn free_listening_ends_a_sentence_after_two_seconds_and_takes_the_next_one() {
+        let mut ears = loud(Listening::Free);
+        for _ in 0..2 {
+            assert!(pass(&mut ears, 30, 5_000).is_empty());
+            let (silence, over) = until_over(&mut ears, 0);
+            assert!((2 * SECOND..2 * SECOND + FRAME).contains(&silence));
+            assert!(spoken(over).len() >= 30 * FRAME + silence);
+        }
+    }
+
+    #[test]
+    fn free_listening_outlasts_ten_minutes_of_silence() {
+        let mut ears = loud(Listening::Free);
+        for _ in 0..600 * SECOND / FRAME {
+            assert!(matches!(ears.feed(&sound(1, 0)), Turn::Going));
+        }
+        pass(&mut ears, 30, 5_000);
+        let (_, over) = until_over(&mut ears, 0);
+        assert!(spoken(over).len() < 3 * SECOND);
+    }
+
+    #[test]
+    fn free_listening_drops_a_voice_of_200_milliseconds() {
+        let mut ears = loud(Listening::Free);
+        pass(&mut ears, SECOND / 5 / FRAME, 5_000);
+        let (_, over) = until_over(&mut ears, 0);
+        assert!(matches!(over, Turn::Nothing));
+    }
+
+    #[test]
+    fn free_listening_cuts_a_sentence_at_two_minutes_and_goes_on() {
+        let mut ears = loud(Listening::Free);
+        pass(&mut ears, 10 * SECOND / FRAME, 0);
+        let (length, over) = until_over(&mut ears, 5_000);
+        assert!((LONGEST..LONGEST + ONSET_FRAMES * FRAME).contains(&length));
+        assert!(spoken(over).len() >= LONGEST);
+        pass(&mut ears, 30, 5_000);
+        let (_, over) = until_over(&mut ears, 0);
+        assert!(matches!(over, Turn::Done(_)));
+    }
+
+    #[test]
+    fn free_listening_keeps_what_follows_a_sentence_for_the_next_one() {
+        let mut ears = loud(Listening::Free);
+        let mut block = sound(30, 5_000);
+        block.extend(sound(3 * SECOND / FRAME, 0));
+        block.extend(sound(30, 5_000));
+        block.extend(sound(3 * SECOND / FRAME, 0));
+        assert!(matches!(ears.feed(&block), Turn::Done(_)));
+        assert!(matches!(ears.feed(&[]), Turn::Done(_)));
+        assert!(matches!(ears.feed(&[]), Turn::Going));
+    }
+
+    #[test]
+    fn deaf_samples_never_start_speech() {
+        for listening in [Listening::Button, Listening::Free] {
+            let mut ears = loud(listening).deafened(deaf_samples(250));
+            assert!(matches!(ears.feed(&sound(15, 5_000)), Turn::Going));
+            assert!(matches!(ears.stop(), Turn::Nothing), "deaf");
+        }
+        assert_eq!(deaf_samples(250), SECOND / 4);
+        assert_eq!(deaf_samples(9_000), SECOND / 2);
+    }
+
+    #[test]
+    fn a_hush_loses_neither_the_sentence_begun_before_it_nor_the_next_one() {
+        let mut ears = loud(Listening::Free);
+        assert!(pass(&mut ears, 12, 5_000).is_empty());
+        ears.hush(hush_samples(9_000));
+        assert!(pass(&mut ears, 2 * SECOND / FRAME, 5_000).is_empty());
+        assert!(pass(&mut ears, 12, 5_000).is_empty());
+        let (_, over) = until_over(&mut ears, 0);
+        assert!(matches!(over, Turn::Done(_)));
+        ears.hush(hush_samples(500));
+        assert!(pass(&mut ears, SECOND / 2 / FRAME, 5_000).is_empty());
+        assert!(pass(&mut ears, 30, 5_000).is_empty());
+        let (_, over) = until_over(&mut ears, 0);
+        assert!(matches!(over, Turn::Done(_)));
+        assert_eq!(hush_samples(9_000), 2 * SECOND);
+    }
+
+    fn tones(notes: &[(u32, f32)]) -> Vec<i16> {
+        let mut sound = Vec::new();
+        for &(frequency, seconds) in notes {
+            let length = (SECOND as f32 * seconds) as usize;
+            sound.extend((0..length).map(|at| {
+                let turn = at as f32 * frequency as f32 / SECOND as f32;
+                ((turn * std::f32::consts::TAU).sin() * 0.25 * f32::from(i16::MAX)) as i16
+            }));
+        }
+        sound
+    }
+
+    #[test]
+    fn the_detector_takes_none_of_the_sounds_of_the_application_for_a_sentence() {
+        let start: &[(u32, f32)] = &[(740, 0.05), (1109, 0.08)];
+        let sent: &[(u32, f32)] = &[(1047, 0.05), (1568, 0.05)];
+        let cancelled: &[(u32, f32)] = &[(880, 0.06), (659, 0.08)];
+        let unsent: &[(u32, f32)] = &[(988, 0.06), (740, 0.06), (587, 0.14)];
+        let ended: &[(u32, f32)] = &[(1047, 0.1), (698, 0.1)];
+        for (name, notes) in [
+            ("start", start),
+            ("sent", sent),
+            ("cancelled", cancelled),
+            ("unsent", unsent),
+            ("ended", ended),
+        ] {
+            let mut ears = Ears::new(Listening::Free);
+            let mut heard = tones(notes);
+            ears.hush(heard.len() + SECOND / 10);
+            heard.extend(vec![0; SECOND * 3]);
+            let mut turn = ears.feed(&heard);
+            while !matches!(turn, Turn::Going) {
+                assert!(!matches!(turn, Turn::Done(_)), "{name}");
+                turn = ears.feed(&[]);
+            }
+            assert!(matches!(ears.stop(), Turn::Nothing), "{name}");
+        }
     }
 
     #[test]

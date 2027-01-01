@@ -122,6 +122,8 @@ const MOST_ADDRESS = 500
 const SERVER_VOICES = ['server', 'refused', 'unreachable']
 const PARTIAL_EVERY_MS = 400
 const QUIET_MS = 3000
+const FREE_QUIET_MS = 2000
+const FREE_RETRY_MS = 1000
 const CLIPBOARD = 'npm run lint\nnpm run test:run\n'
 const KEYWORD_AFTER_MS = 3000
 const PARTIALS = {
@@ -129,7 +131,7 @@ const PARTIALS = {
   fr: ['relance l’été', 'relance les tests puis', 'relance les tests puis montre-moi']
 }
 
-function speak(language, partial, quiet) {
+function speak(language, partial, quiet, pause = QUIET_MS) {
   const coming = [...(PARTIALS[language] || PARTIALS.en)]
   let timer = null
   function next() {
@@ -137,7 +139,7 @@ function speak(language, partial, quiet) {
     if (coming.length) {
       timer = setTimeout(next, PARTIAL_EVERY_MS)
     } else if (quiet) {
-      timer = setTimeout(quiet, QUIET_MS)
+      timer = setTimeout(quiet, pause)
     }
   }
   timer = setTimeout(next, PARTIAL_EVERY_MS)
@@ -416,6 +418,7 @@ export function createMockBackend(search, world = {}) {
 
   let endDictation = () => {}
   let endKeyword = () => {}
+  let endListening = () => {}
   let voice = previewVoice(params)
 
   function changed(change) {
@@ -476,6 +479,55 @@ export function createMockBackend(search, world = {}) {
     }
     return params.get('say') === 'annule' ? `${spoken} annule` : spoken
   }
+  function listeningRefusal() {
+    if (voice.transcriber === 'off') {
+      return 'dictation_unavailable'
+    }
+    return voice.transcriber === 'server' ? voiceRefusal() : null
+  }
+
+  function speakFreely(language, { transcribing = () => {}, partial = () => {}, sentence = () => {}, failed = () => {} }, giveUp) {
+    const server = voice.transcriber === 'server'
+    const spoken = DICTATED[language] || DICTATED.en
+    const said = params.get('say') === 'annule' ? `${spoken} annule` : spoken
+    let timer = null
+    let hushed = () => {}
+
+    function listen() {
+      hushed = speak(language, server ? () => {} : partial, server ? transcribe : tell, FREE_QUIET_MS)
+    }
+
+    function transcribe() {
+      transcribing(true)
+      timer = setTimeout(() => {
+        transcribing(false)
+        tell()
+      }, TRANSCRIBED_AFTER_MS)
+    }
+
+    function tell() {
+      if (server && params.get('voice') === 'unreachable') {
+        failed('voice_unreachable')
+      } else if (!(server && params.get('say') === 'nothing')) {
+        sentence(said)
+      }
+      if (params.get('free') === 'again') {
+        listen()
+      }
+    }
+
+    if (params.get('free') === 'failed') {
+      failed('dictation_failed')
+      timer = setTimeout(giveUp, FREE_RETRY_MS)
+    } else if (params.get('free') !== 'never') {
+      listen()
+    }
+    return () => {
+      hushed()
+      clearTimeout(timer)
+    }
+  }
+
   const away = params.get('away')
   const attached = new Set()
   let openingHangs = false
@@ -902,6 +954,40 @@ export function createMockBackend(search, world = {}) {
       return heard
     },
     keywordStop: async () => endKeyword(false),
+    async listenFreely(language, events = {}) {
+      endListening()
+      let stopped = false
+      let hush = () => {}
+      let settle = () => {}
+      const ended = new Promise((resolve) => (settle = resolve))
+      const end = (outcome = 'stopped') => {
+        stopped = true
+        hush()
+        settle(outcome)
+      }
+      endListening = end
+      const refusal = listeningRefusal()
+      if (refusal) {
+        return fail(refusal)
+      }
+      await wait()
+      if (stopped) {
+        return ended
+      }
+      if (params.get('free') === 'denied') {
+        return fail('dictation_denied')
+      }
+      events.ready?.()
+      if (params.get('free') === 'microphone') {
+        return fail('microphone_unavailable')
+      }
+      if (!stopped) {
+        hush = speakFreely(language, events, () => end(fail('dictation_failed')))
+      }
+      return ended
+    },
+    listenFreelyStop: async () => endListening(),
+    listenFreelyHush: async () => {},
     windowFullscreen: async () => {},
     async engineInstall(machineId) {
       await wait()

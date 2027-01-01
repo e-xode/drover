@@ -1,3 +1,4 @@
+use crate::gate::{Gate, Turnstile};
 use crate::microphone::{Block, Guard, Microphone};
 use crate::service::{Service, VoiceState};
 use crate::settings::Transcriber;
@@ -5,13 +6,13 @@ use crate::speech::{Ears, Listening, Turn};
 use crate::wav;
 use drover_core::settings::Language;
 use drover_core::CoreError;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-const TICK: Duration = Duration::from_millis(50);
-const STALL: Duration = Duration::from_secs(5);
+pub(crate) const TICK: Duration = Duration::from_millis(50);
+pub(crate) const STALL: Duration = Duration::from_secs(5);
 
 type Heard = Result<Option<String>, CoreError>;
 
@@ -36,6 +37,7 @@ enum Outcome {
 pub struct Take {
     listening: Listening,
     language: Language,
+    deaf: AtomicUsize,
     stopped: AtomicBool,
     cancelled: AtomicBool,
     outcome: Mutex<Outcome>,
@@ -43,6 +45,10 @@ pub struct Take {
 }
 
 impl Take {
+    pub fn deafen(&self, samples: usize) {
+        self.deaf.store(samples, Ordering::SeqCst);
+    }
+
     fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
@@ -82,33 +88,6 @@ impl Take {
     }
 }
 
-#[derive(Default)]
-struct Gate {
-    taken: Mutex<bool>,
-    freed: Condvar,
-}
-
-struct Turnstile(Arc<Gate>);
-
-impl Gate {
-    fn enter(gate: &Arc<Self>) -> Turnstile {
-        let taken = gate.taken.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut taken = gate
-            .freed
-            .wait_while(taken, |taken| *taken)
-            .unwrap_or_else(PoisonError::into_inner);
-        *taken = true;
-        Turnstile(gate.clone())
-    }
-}
-
-impl Drop for Turnstile {
-    fn drop(&mut self) {
-        *self.0.taken.lock().unwrap_or_else(PoisonError::into_inner) = false;
-        self.0.freed.notify_one();
-    }
-}
-
 struct Open {
     guard: Guard,
     _turn: Turnstile,
@@ -123,9 +102,9 @@ impl Drop for Answered {
 }
 
 pub struct Dictation {
-    service: Arc<Service>,
+    pub(crate) service: Arc<Service>,
     current: Mutex<Option<Arc<Take>>>,
-    microphone: Arc<Gate>,
+    pub(crate) microphone: Arc<Gate>,
     ears: fn(Listening) -> Ears,
     stall: Duration,
 }
@@ -211,6 +190,7 @@ impl Dictation {
         let take = Arc::new(Take {
             listening,
             language,
+            deaf: AtomicUsize::new(0),
             stopped: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
             outcome: Mutex::new(Outcome::Pending),
@@ -247,10 +227,9 @@ impl Dictation {
         ending: Ending,
     ) -> Result<Started, CoreError> {
         self.service.ready()?;
-        let turn = Gate::enter(&self.microphone);
-        if take.cancelled() {
+        let Some(turn) = Gate::enter(&self.microphone, || take.cancelled()) else {
             return Ok(Started::Cancelled);
-        }
+        };
         let (sender, blocks) = channel();
         let open = Open {
             guard: microphone.open(sender)?,
@@ -265,7 +244,8 @@ impl Dictation {
 
     fn listen(&self, take: Arc<Take>, open: Open, blocks: Receiver<Block>, ending: Ending) {
         let service = self.service.clone();
-        let ears = (self.ears)(take.listening);
+        let deaf = take.deaf.load(Ordering::SeqCst);
+        let ears = (self.ears)(take.listening).deafened(deaf);
         let stall = self.stall;
         std::thread::spawn(move || {
             let _answered = Answered(take.clone());
