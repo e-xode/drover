@@ -28,7 +28,6 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 private const val MICROPHONE = "microphone"
-private const val FREE_SILENCE_MS = 2_000
 
 private const val SILENT_ATTEMPTS = 2
 private val FORMER_MODEL_FOLDERS = listOf("vosk-model-small-fr-0.22", "vosk-model-small-fr-0.22.part")
@@ -42,6 +41,7 @@ class DictationAsked {
   var live: Channel? = null
   var silence: Int = 6
   var longest: Int = 300
+  var silenceMs: Int = 1_500
 }
 
 @InvokeArg
@@ -343,12 +343,14 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private fun listenFreely(invoke: Invoke) {
-    val live = invoke.parseArgs(DictationAsked::class.java).live
+    val asked = invoke.parseArgs(DictationAsked::class.java)
+    val live = asked.live
+    val silenceMs = asked.silenceMs
     val judged: (Ending) -> Unit = { if (it != Ending.NOTHING) judge(it) }
     free?.stop()
     var own: FreeListening? = null
     val next = FreeListening({ started, soFar, done ->
-      Recording(activity, listening(invoke, FREE_SILENCE_MS), languagesFor(invoke), FREE_SILENCE_MS.toLong(), judged, started, soFar, done, free = true)
+      Recording(activity, listening(invoke, silenceMs), languagesFor(invoke), silenceMs.toLong(), judged, started, soFar, done, free = true)
     }, { listeningNow ->
       if (listeningNow) {
         invoke.resolve()

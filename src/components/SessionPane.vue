@@ -274,7 +274,7 @@ const { sending, submit } = useSend({
 const tabNamed = (tmuxName) => props.session.tabs.find((tab) => tab.tmuxName === tmuxName)
 const asking = ref('')
 const free = useFreeListening({
-  listen: (events, options) => backend.listenFreely(language(), events, options),
+  listen: (events, options) => backend.listenFreely(language(), events, { ...options, silence: fleet.dictationLimits.free }),
   goesOn: () => server.value,
   noted: actions.noteReading,
   halt: (over) => backend.listenFreelyStop(over),

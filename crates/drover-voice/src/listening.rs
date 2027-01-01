@@ -3,7 +3,7 @@ use crate::gate::{Gate, Turnstile};
 use crate::microphone::{Block, Guard, Microphone};
 use crate::service::Service;
 use crate::settings::Transcriber;
-use crate::speech::{hush_samples, Ears, Listening, Turn, Watch, Way};
+use crate::speech::{hush_samples, Ears, FreeSilence, Listening, Turn, Watch, Way};
 use crate::wav;
 use drover_core::settings::Language;
 use drover_core::CoreError;
@@ -57,6 +57,7 @@ type Tell = Box<dyn Fn(Told) + Send + Sync>;
 
 pub struct Session {
     language: Language,
+    silence: FreeSilence,
     hush: AtomicUsize,
     over: Mutex<bool>,
     teller: Tell,
@@ -349,11 +350,13 @@ impl FreeListening {
         dictation: &Dictation,
         ticket: usize,
         language: Language,
+        silence: FreeSilence,
         tell: impl Fn(Told) + Send + Sync + 'static,
     ) -> Option<Arc<Session>> {
         let _one_at_a_time = self.swapping();
         let session = Arc::new(Session {
             language,
+            silence,
             hush: AtomicUsize::new(0),
             over: Mutex::new(false),
             teller: Box::new(tell),
@@ -448,7 +451,7 @@ impl FreeListening {
         watching: Option<Watching>,
     ) {
         let (sentences, waiting) = sync_channel(MOST_WAITING);
-        let ears = (self.ears)(Listening::Free);
+        let ears = (self.ears)(Listening::Free(session.silence));
         let stall = self.stall;
         let transcribes = watching.as_ref().is_none_or(|watching| watching.goes_on);
         let captured = session.clone();
@@ -489,6 +492,7 @@ impl FreeListening {
 mod tests {
     use super::*;
     use crate::speech::tests::{loud, loud_watch, BUTTON};
+    use crate::speech::FreeSilence;
     use crate::stub::{speech, Answer, Cell, Server, Voice, KEY};
     use drover_core::keys::Secret;
     use std::sync::mpsc::Sender;
@@ -583,9 +587,15 @@ mod tests {
         let ticket = set.free.ticket();
         let session = set
             .free
-            .begin(&set.dictation, ticket, Language::Auto, move |told| {
-                let _ = sender.send(told);
-            })
+            .begin(
+                &set.dictation,
+                ticket,
+                Language::Auto,
+                FreeSilence::USUAL,
+                move |told| {
+                    let _ = sender.send(told);
+                },
+            )
             .expect("a session");
         (session, told)
     }
@@ -649,6 +659,38 @@ mod tests {
         assert_eq!(microphone.open_now(), 1);
         assert!(set.free.stop());
         wait_until(|| microphone.open_now() == 0);
+    }
+
+    #[test]
+    fn a_sentence_waits_for_the_silence_of_its_listening() {
+        let set = set(Answer::text("yes"));
+        let microphone = Hand::default();
+        let (sender, told) = channel();
+        let ticket = set.free.ticket();
+        let silence = FreeSilence::new(Some(3_000));
+        let session = set
+            .free
+            .begin(
+                &set.dictation,
+                ticket,
+                Language::Auto,
+                silence,
+                move |told| {
+                    let _ = sender.send(told);
+                },
+            )
+            .expect("a session");
+        assert!(matches!(
+            set.free.open(&session, &microphone),
+            Ok(Started::Recording)
+        ));
+        microphone.push(sentence());
+        assert!(matches!(next_of_all(&told), Told::Hearing(true)));
+        assert!(told.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(set.server.requests().is_empty());
+        microphone.push(quiet());
+        assert_eq!(next_sentence(&told), "yes");
+        set.free.stop();
     }
 
     #[test]
@@ -836,7 +878,13 @@ mod tests {
         assert!(!set.free.still_wanted(ticket));
         assert!(set
             .free
-            .begin(&set.dictation, ticket, Language::Auto, |_| {})
+            .begin(
+                &set.dictation,
+                ticket,
+                Language::Auto,
+                FreeSilence::USUAL,
+                |_| {}
+            )
             .is_none());
     }
 
@@ -872,9 +920,15 @@ mod tests {
         let ticket = set.free.ticket();
         let session = set
             .free
-            .begin(&set.dictation, ticket, Language::Auto, move |told| {
-                let _ = sender.send((told, open.open_now()));
-            })
+            .begin(
+                &set.dictation,
+                ticket,
+                Language::Auto,
+                FreeSilence::USUAL,
+                move |told| {
+                    let _ = sender.send((told, open.open_now()));
+                },
+            )
             .expect("a session");
         let reading = Reading {
             way,

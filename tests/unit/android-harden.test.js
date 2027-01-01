@@ -257,11 +257,13 @@ describe('free listening on the phone', () => {
     expect(driver).not.toMatch(/\bLog\.|println/)
   })
 
-  it('ends a sentence after two seconds of quiet, without waiting for a first word', () => {
+  it('ends a sentence after the chosen quiet, without waiting for a first word', () => {
     const recording = read('src-tauri/android/Recording.kt')
     const plugin = read('src-tauri/android/DictationPlugin.kt')
-    expect(plugin).toContain('private const val FREE_SILENCE_MS = 2_000')
-    expect(plugin).toContain('FREE_SILENCE_MS.toLong(), judged, started, soFar, done, free = true)')
+    expect(plugin).toContain('var silenceMs: Int = 1_500')
+    expect(plugin).toContain('val silenceMs = asked.silenceMs')
+    expect(plugin).toContain('silenceMs.toLong(), judged, started, soFar, done, free = true)')
+    expect(read('src-tauri/src/lib.rs')).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\s*struct ListeningAsked \{[^}]*silence_ms: u32,/)
     expect(plugin).toContain('val judged: (Ending) -> Unit = { if (it != Ending.NOTHING) judge(it) }')
     expect(recording).not.toContain('if (!free) awaitQuiet')
   })

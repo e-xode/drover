@@ -9,7 +9,7 @@ use drover_voice::microphone::Microphone;
 use drover_voice::output::Output;
 use drover_voice::service::{Service, VoiceState};
 use drover_voice::settings::Transcriber;
-use drover_voice::speech::{Limits, Listening, Way};
+use drover_voice::speech::{FreeSilence, Limits, Listening, Way};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
@@ -31,9 +31,14 @@ impl Voice {
         self.service.transcriber()
     }
 
+    pub fn keep(&self, keeping: bool) {
+        self.service.keep(keeping);
+    }
+
     pub fn leave(&self) {
         self.dictation.forget();
         self.free.leave();
+        self.keep(false);
     }
 }
 
@@ -185,10 +190,13 @@ pub async fn watch_reading(
     language: Language,
     ticket: usize,
     goes_on: bool,
+    silence: FreeSilence,
     live: Channel,
 ) -> Result<(), CoreError> {
     let report = move |told| pass_on(&live, told);
-    let begun = voice.free.begin(&voice.dictation, ticket, language, report);
+    let begun = voice
+        .free
+        .begin(&voice.dictation, ticket, language, silence, report);
     let Some(session) = begun else {
         return Ok(());
     };
@@ -234,10 +242,13 @@ pub async fn listen_freely(
     webview: Webview,
     language: Language,
     ticket: usize,
+    silence: FreeSilence,
     live: Channel,
 ) -> Result<(), CoreError> {
     let report = move |told| pass_on(&live, told);
-    let begun = voice.free.begin(&voice.dictation, ticket, language, report);
+    let begun = voice
+        .free
+        .begin(&voice.dictation, ticket, language, silence, report);
     let Some(session) = begun else {
         return Ok(());
     };
