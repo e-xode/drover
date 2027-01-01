@@ -6,6 +6,27 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.4] - 2027-01-01
+
+### Added
+
+- Free listening sends a sentence after 1.5 seconds of silence instead of 2; the settings offer 1,
+  1.5, 2 or 3 seconds, per device. The phone's speech service may stop sooner.
+- On Linux with speakers, « Stop when I speak » works after « Check the speakers »: Drover cancels
+  its own voice, and for that reads what the computer plays while it listens, in memory only.
+  Speakers plugged into a headphone jack may be taken for a headset: they are then neither checked
+  nor echo cancelled.
+- The settings show how long each step of the last exchange took, until free listening ends.
+
+### Changed
+
+- With « Online », a reply is read from its first sentence while the rest is prepared, and is
+  prepared while a noise delays it. The connection stays open between calls during free listening,
+  and closes after one minute unused; a call that fails on it is sent once more. In free listening,
+  only 0.3 s of the silence after your last words is still sent.
+
+  Nothing of this was tried on a real computer, a real phone or a real speech server.
+
 ## [0.32.3] - 2027-01-01
 
 ### Added

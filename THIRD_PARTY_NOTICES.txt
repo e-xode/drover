@@ -1436,6 +1436,22 @@ socket2 0.6.7
   MIT OR Apache-2.0 [1, 42]
   https://crates.io/crates/socket2/0.6.7
 
+sonora-aec3 0.3.0
+  BSD-3-Clause [218]
+  https://crates.io/crates/sonora-aec3/0.3.0
+
+sonora-common-audio 0.3.0
+  BSD-3-Clause [218]
+  https://crates.io/crates/sonora-common-audio/0.3.0
+
+sonora-fft 0.3.0
+  BSD-3-Clause [218]
+  https://crates.io/crates/sonora-fft/0.3.0
+
+sonora-simd 0.3.0
+  BSD-3-Clause [218]
+  https://crates.io/crates/sonora-simd/0.3.0
+
 soup3 0.9.0
   MIT [132]
   https://crates.io/crates/soup3/0.9.0
@@ -1457,7 +1473,7 @@ ssh-cipher 0.4.0
   https://crates.io/crates/ssh-cipher/0.4.0
 
 ssh-derive 0.4.2
-  Apache-2.0 OR MIT [1, 218]
+  Apache-2.0 OR MIT [1, 219]
   https://crates.io/crates/ssh-derive/0.4.2
 
 ssh-encoding 0.4.3
@@ -1469,23 +1485,23 @@ ssh-key 0.7.1
   https://crates.io/crates/ssh-key/0.7.1
 
 stable_deref_trait 1.2.1
-  MIT OR Apache-2.0 [1, 219]
+  MIT OR Apache-2.0 [1, 220]
   https://crates.io/crates/stable_deref_trait/1.2.1
 
 static_assertions 1.1.0
-  MIT OR Apache-2.0 [1, 220]
+  MIT OR Apache-2.0 [1, 221]
   https://crates.io/crates/static_assertions/1.1.0
 
 string_cache 0.11.0
-  MIT OR Apache-2.0 [1, 221]
+  MIT OR Apache-2.0 [1, 222]
   https://crates.io/crates/string_cache/0.11.0
 
 strsim 0.11.1
-  MIT [222]
+  MIT [223]
   https://crates.io/crates/strsim/0.11.1
 
 subtle 2.6.1
-  BSD-3-Clause [223]
+  BSD-3-Clause [224]
   https://crates.io/crates/subtle/2.6.1
 
 syn 2.0.119
@@ -1501,59 +1517,59 @@ sync_wrapper 1.0.3
   https://crates.io/crates/sync_wrapper/1.0.3
 
 synstructure 0.14.0
-  MIT [224]
+  MIT [225]
   https://crates.io/crates/synstructure/0.14.0
 
 tao 0.38.0
-  Apache-2.0 [60, 225]
+  Apache-2.0 [60, 226]
   https://crates.io/crates/tao/0.38.0
 
 tao-macros 0.1.4
-  MIT OR Apache-2.0 [1, 226, 227]
+  MIT OR Apache-2.0 [1, 227, 228]
   https://crates.io/crates/tao-macros/0.1.4
 
 tauri 2.13.1
-  Apache-2.0 OR MIT [19, 228]
+  Apache-2.0 OR MIT [19, 229]
   https://crates.io/crates/tauri/2.13.1
 
 tauri-codegen 2.8.1
-  Apache-2.0 OR MIT [19, 228]
+  Apache-2.0 OR MIT [19, 229]
   https://crates.io/crates/tauri-codegen/2.8.1
 
 tauri-macros 2.8.1
-  Apache-2.0 OR MIT [19, 228]
+  Apache-2.0 OR MIT [19, 229]
   https://crates.io/crates/tauri-macros/2.8.1
 
 tauri-plugin-biometric 2.5.0
-  Apache-2.0 OR MIT [229, 19, 228]
+  Apache-2.0 OR MIT [230, 19, 229]
   https://crates.io/crates/tauri-plugin-biometric/2.5.0
 
 tauri-plugin-dialog 2.9.0
-  Apache-2.0 OR MIT [229, 19, 228]
+  Apache-2.0 OR MIT [230, 19, 229]
   https://crates.io/crates/tauri-plugin-dialog/2.9.0
 
 tauri-plugin-fs 2.8.0
-  Apache-2.0 OR MIT [229, 19, 228]
+  Apache-2.0 OR MIT [230, 19, 229]
   https://crates.io/crates/tauri-plugin-fs/2.8.0
 
 tauri-plugin-opener 2.7.3
-  Apache-2.0 OR MIT [229, 19, 228]
+  Apache-2.0 OR MIT [230, 19, 229]
   https://crates.io/crates/tauri-plugin-opener/2.7.3
 
 tauri-runtime 2.13.1
-  Apache-2.0 OR MIT [19, 228]
+  Apache-2.0 OR MIT [19, 229]
   https://crates.io/crates/tauri-runtime/2.13.1
 
 tauri-runtime-wry 2.14.0
-  Apache-2.0 OR MIT [19, 228]
+  Apache-2.0 OR MIT [19, 229]
   https://crates.io/crates/tauri-runtime-wry/2.14.0
 
 tauri-utils 2.11.1
-  Apache-2.0 OR MIT [19, 228]
+  Apache-2.0 OR MIT [19, 229]
   https://crates.io/crates/tauri-utils/2.11.1
 
 tendril 0.5.1
-  MIT OR Apache-2.0 [1, 230]
+  MIT OR Apache-2.0 [1, 231]
   https://crates.io/crates/tendril/0.5.1
 
 thiserror 1.0.69
@@ -1573,15 +1589,15 @@ thiserror-impl 2.0.24
   https://crates.io/crates/thiserror-impl/2.0.24
 
 time 0.3.55
-  MIT OR Apache-2.0 [19, 231]
+  MIT OR Apache-2.0 [19, 232]
   https://crates.io/crates/time/0.3.55
 
 time-core 0.1.9
-  MIT OR Apache-2.0 [19, 231]
+  MIT OR Apache-2.0 [19, 232]
   https://crates.io/crates/time-core/0.1.9
 
 time-macros 0.2.32
-  MIT OR Apache-2.0 [19, 231]
+  MIT OR Apache-2.0 [19, 232]
   https://crates.io/crates/time-macros/0.2.32
 
 tinystr 0.8.5
@@ -1589,15 +1605,15 @@ tinystr 0.8.5
   https://crates.io/crates/tinystr/0.8.5
 
 tokio 1.55.0
-  MIT [232]
+  MIT [233]
   https://crates.io/crates/tokio/1.55.0
 
 tokio-macros 2.7.2
-  MIT [233]
+  MIT [234]
   https://crates.io/crates/tokio-macros/2.7.2
 
 tokio-util 0.7.20
-  MIT [232]
+  MIT [233]
   https://crates.io/crates/tokio-util/0.7.20
 
 toml 1.2.3+spec-1.1.0
@@ -1621,39 +1637,39 @@ toml_writer 1.2.0+spec-1.1.0
   https://crates.io/crates/toml_writer/1.2.0+spec-1.1.0
 
 tower 0.5.3
-  MIT [234]
+  MIT [235]
   https://crates.io/crates/tower/0.5.3
 
 tower-http 0.6.11
-  MIT [235]
+  MIT [236]
   https://crates.io/crates/tower-http/0.6.11
 
 tower-layer 0.3.3
-  MIT [234]
+  MIT [235]
   https://crates.io/crates/tower-layer/0.3.3
 
 tower-service 0.3.3
-  MIT [234]
+  MIT [235]
   https://crates.io/crates/tower-service/0.3.3
 
 tracing 0.1.45
-  MIT [236]
+  MIT [237]
   https://crates.io/crates/tracing/0.1.45
 
 tracing-attributes 0.1.32
-  MIT [236]
+  MIT [237]
   https://crates.io/crates/tracing-attributes/0.1.32
 
 tracing-core 0.1.37
-  MIT [236, 237]
+  MIT [237, 238]
   https://crates.io/crates/tracing-core/0.1.37
 
 tray-icon 0.27.0
-  MIT OR Apache-2.0 [1, 154, 238]
+  MIT OR Apache-2.0 [1, 154, 239]
   https://crates.io/crates/tray-icon/0.27.0
 
 try-lock 0.2.5
-  MIT [239]
+  MIT [240]
   https://crates.io/crates/try-lock/0.2.5
 
 typeid 1.0.3
@@ -1661,35 +1677,39 @@ typeid 1.0.3
   https://crates.io/crates/typeid/1.0.3
 
 typenum 1.20.1
-  MIT OR Apache-2.0 [240, 241, 242]
+  MIT OR Apache-2.0 [241, 242, 243]
   https://crates.io/crates/typenum/1.20.1
 
 unicode-ident 1.0.27
-  (MIT OR Apache-2.0) AND Unicode-3.0 [19, 8, 243]
+  (MIT OR Apache-2.0) AND Unicode-3.0 [19, 8, 244]
   https://crates.io/crates/unicode-ident/1.0.27
 
 unicode-segmentation 1.14.0
-  MIT OR Apache-2.0 [244, 1, 109]
+  MIT OR Apache-2.0 [245, 1, 109]
   https://crates.io/crates/unicode-segmentation/1.14.0
 
 unicode-width 0.2.3
-  MIT OR Apache-2.0 [244, 1, 109]
+  MIT OR Apache-2.0 [245, 1, 109]
   https://crates.io/crates/unicode-width/0.2.3
 
+unicode-xid 0.2.6
+  MIT OR Apache-2.0 [245, 1, 109]
+  https://crates.io/crates/unicode-xid/0.2.6
+
 universal-hash 0.6.1
-  MIT OR Apache-2.0 [1, 245]
+  MIT OR Apache-2.0 [1, 246]
   https://crates.io/crates/universal-hash/0.6.1
 
 untrusted 0.9.0
-  ISC [246]
+  ISC [247]
   https://crates.io/crates/untrusted/0.9.0
 
 ureq 3.6.1
-  MIT OR Apache-2.0 [1, 247]
+  MIT OR Apache-2.0 [1, 248]
   https://crates.io/crates/ureq/3.6.1
 
 ureq-proto 0.7.3
-  MIT OR Apache-2.0 [1, 248]
+  MIT OR Apache-2.0 [1, 249]
   https://crates.io/crates/ureq-proto/0.7.3
 
 url 2.5.9
@@ -1697,7 +1717,7 @@ url 2.5.9
   https://crates.io/crates/url/2.5.9
 
 urlpattern 0.6.0
-  MIT [249]
+  MIT [250]
   https://crates.io/crates/urlpattern/0.6.0
 
 utf8-zero 0.8.1
@@ -1705,23 +1725,23 @@ utf8-zero 0.8.1
   https://crates.io/crates/utf8-zero/0.8.1
 
 utf8_iter 1.1.0
-  Apache-2.0 OR MIT [250, 1, 251]
+  Apache-2.0 OR MIT [251, 1, 252]
   https://crates.io/crates/utf8_iter/1.1.0
 
 utf_types 1.0.0
-  Apache-2.0 OR MIT [252, 1, 251]
+  Apache-2.0 OR MIT [253, 1, 252]
   https://crates.io/crates/utf_types/1.0.0
 
 uuid 1.30.0
-  Apache-2.0 OR MIT [1, 253]
+  Apache-2.0 OR MIT [1, 254]
   https://crates.io/crates/uuid/1.30.0
 
 vt100 0.18.1
-  MIT [254]
+  MIT [255]
   https://crates.io/crates/vt100/0.18.1
 
 vte 0.15.0
-  Apache-2.0 OR MIT [19, 255]
+  Apache-2.0 OR MIT [19, 256]
   https://crates.io/crates/vte/0.15.0
 
 walkdir 2.5.1
@@ -1729,11 +1749,11 @@ walkdir 2.5.1
   https://crates.io/crates/walkdir/2.5.1
 
 want 0.3.2
-  MIT [256]
+  MIT [257]
   https://crates.io/crates/want/0.3.2
 
 web-time 1.1.0
-  MIT OR Apache-2.0 [257, 258]
+  MIT OR Apache-2.0 [258, 259]
   https://crates.io/crates/web-time/1.1.0
 
 web_atoms 0.3.0
@@ -1741,27 +1761,27 @@ web_atoms 0.3.0
   https://crates.io/crates/web_atoms/0.3.0
 
 webkit2gtk 3.1.0
-  MIT [259]
+  MIT [260]
   https://crates.io/crates/webkit2gtk/3.1.0
 
 webkit2gtk-sys 3.1.0
-  MIT [260]
+  MIT [261]
   https://crates.io/crates/webkit2gtk-sys/3.1.0
 
 webpki-roots 1.0.12
-  CDLA-Permissive-2.0 [261]
+  CDLA-Permissive-2.0 [262]
   https://crates.io/crates/webpki-roots/1.0.12
 
 webview2-com 0.39.1
-  MIT [262]
+  MIT [263]
   https://crates.io/crates/webview2-com/0.39.1
 
 webview2-com-macros 0.8.1
-  MIT [262]
+  MIT [263]
   https://crates.io/crates/webview2-com-macros/0.8.1
 
 webview2-com-sys 0.39.1
-  MIT [262]
+  MIT [263]
   https://crates.io/crates/webview2-com-sys/0.39.1
 
 winapi-util 0.1.11
@@ -1769,79 +1789,79 @@ winapi-util 0.1.11
   https://crates.io/crates/winapi-util/0.1.11
 
 window-vibrancy 0.8.1
-  Apache-2.0 OR MIT [1, 263, 264]
+  Apache-2.0 OR MIT [1, 264, 265]
   https://crates.io/crates/window-vibrancy/0.8.1
 
 windows 0.62.2
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows/0.62.2
 
 windows-collections 0.3.2
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-collections/0.3.2
 
 windows-core 0.62.2
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-core/0.62.2
 
 windows-future 0.3.2
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-future/0.3.2
 
 windows-implement 0.60.2
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-implement/0.60.2
 
 windows-interface 0.59.3
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-interface/0.59.3
 
 windows-link 0.101.0
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-link/0.101.0
 
 windows-link 0.2.1
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-link/0.2.1
 
 windows-numerics 0.3.1
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-numerics/0.3.1
 
 windows-result 0.4.1
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-result/0.4.1
 
 windows-strings 0.5.1
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-strings/0.5.1
 
 windows-sys 0.101.0
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-sys/0.101.0
 
 windows-sys 0.60.2
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-sys/0.60.2
 
 windows-sys 0.61.2
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-sys/0.61.2
 
 windows-targets 0.53.5
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-targets/0.53.5
 
 windows-threading 0.2.1
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-threading/0.2.1
 
 windows-version 0.1.7
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows-version/0.1.7
 
 windows_x86_64_msvc 0.53.1
-  MIT OR Apache-2.0 [265, 266]
+  MIT OR Apache-2.0 [266, 267]
   https://crates.io/crates/windows_x86_64_msvc/0.53.1
 
 winnow 1.0.5
@@ -1849,7 +1869,7 @@ winnow 1.0.5
   https://crates.io/crates/winnow/1.0.5
 
 wnaf 0.14.1
-  Apache-2.0 OR MIT [1, 267]
+  Apache-2.0 OR MIT [1, 268]
   https://crates.io/crates/wnaf/0.14.1
 
 writeable 0.6.4
@@ -1857,7 +1877,7 @@ writeable 0.6.4
   https://crates.io/crates/writeable/0.6.4
 
 wry 0.58.2
-  Apache-2.0 OR MIT [1, 268, 269]
+  Apache-2.0 OR MIT [1, 269, 270]
   https://crates.io/crates/wry/0.58.2
 
 x11 2.21.0
@@ -1881,19 +1901,19 @@ yoke-derive 0.8.4
   https://crates.io/crates/yoke-derive/0.8.4
 
 zbus 4.4.0
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zbus/4.4.0
 
 zbus 5.19.1
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zbus/5.19.1
 
 zbus_macros 4.4.0
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zbus_macros/4.4.0
 
 zbus_macros 5.19.1
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zbus_macros/5.19.1
 
 zbus_names 3.0.0
@@ -1901,15 +1921,15 @@ zbus_names 3.0.0
   https://crates.io/crates/zbus_names/3.0.0
 
 zbus_names 4.3.5
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zbus_names/4.3.5
 
 zcheapstr 1.4.0
-  MIT [271]
+  MIT [272]
   https://crates.io/crates/zcheapstr/1.4.0
 
 zerocopy 0.8.66
-  BSD-2-Clause OR Apache-2.0 OR MIT [272, 273, 274]
+  BSD-2-Clause OR Apache-2.0 OR MIT [273, 274, 275]
   https://crates.io/crates/zerocopy/0.8.66
 
 zerofrom 0.1.8
@@ -1941,7 +1961,7 @@ zerovec-derive 0.11.7
   https://crates.io/crates/zerovec-derive/0.11.7
 
 zlib-rs 0.6.10
-  Zlib [275]
+  Zlib [276]
   https://crates.io/crates/zlib-rs/0.6.10
 
 zmij 1.0.23
@@ -1949,19 +1969,19 @@ zmij 1.0.23
   https://crates.io/crates/zmij/1.0.23
 
 zvariant 4.2.0
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zvariant/4.2.0
 
 zvariant 5.15.1
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zvariant/5.15.1
 
 zvariant_derive 4.2.0
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zvariant_derive/4.2.0
 
 zvariant_derive 5.15.1
-  MIT [270]
+  MIT [271]
   https://crates.io/crates/zvariant_derive/5.15.1
 
 zvariant_utils 2.1.0
@@ -1977,143 +1997,143 @@ npm packages
 ================================================================================
 
 @babel/helper-string-parser 7.29.20
-  MIT [276]
+  MIT [277]
   https://www.npmjs.com/package/@babel/helper-string-parser/v/7.29.20
 
 @babel/helper-validator-identifier 7.29.20
-  MIT [276]
+  MIT [277]
   https://www.npmjs.com/package/@babel/helper-validator-identifier/v/7.29.20
 
 @babel/parser 7.29.21
-  MIT [277]
+  MIT [278]
   https://www.npmjs.com/package/@babel/parser/v/7.29.21
 
 @babel/types 7.29.20
-  MIT [276]
+  MIT [277]
   https://www.npmjs.com/package/@babel/types/v/7.29.20
 
 @intlify/core-base 11.7.0
-  MIT [278]
+  MIT [279]
   https://www.npmjs.com/package/@intlify/core-base/v/11.7.0
 
 @intlify/devtools-types 11.7.0
-  MIT [279]
+  MIT [280]
   https://www.npmjs.com/package/@intlify/devtools-types/v/11.7.0
 
 @intlify/message-compiler 11.7.0
-  MIT [278]
+  MIT [279]
   https://www.npmjs.com/package/@intlify/message-compiler/v/11.7.0
 
 @intlify/shared 11.7.0
-  MIT [278]
+  MIT [279]
   https://www.npmjs.com/package/@intlify/shared/v/11.7.0
 
 @jridgewell/sourcemap-codec 1.6.0
-  MIT [280]
+  MIT [281]
   https://www.npmjs.com/package/@jridgewell/sourcemap-codec/v/1.6.0
 
 @tauri-apps/api 2.13.0
-  Apache-2.0 OR MIT [19, 228]
+  Apache-2.0 OR MIT [19, 229]
   https://www.npmjs.com/package/@tauri-apps/api/v/2.13.0
 
 @tauri-apps/plugin-opener 2.7.3
-  MIT OR Apache-2.0 [229]
+  MIT OR Apache-2.0 [230]
   https://www.npmjs.com/package/@tauri-apps/plugin-opener/v/2.7.3
 
 @vue/compiler-core 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/compiler-core/v/3.5.48
 
 @vue/compiler-dom 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/compiler-dom/v/3.5.48
 
 @vue/compiler-sfc 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/compiler-sfc/v/3.5.48
 
 @vue/compiler-ssr 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/compiler-ssr/v/3.5.48
 
 @vue/devtools-api 6.6.4
-  MIT [282]
+  MIT [283]
   https://www.npmjs.com/package/@vue/devtools-api/v/6.6.4
 
 @vue/reactivity 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/reactivity/v/3.5.48
 
 @vue/runtime-core 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/runtime-core/v/3.5.48
 
 @vue/runtime-dom 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/runtime-dom/v/3.5.48
 
 @vue/server-renderer 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/server-renderer/v/3.5.48
 
 @vue/shared 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/@vue/shared/v/3.5.48
 
 @xterm/addon-fit 0.11.0
-  MIT [283]
+  MIT [284]
   https://www.npmjs.com/package/@xterm/addon-fit/v/0.11.0
 
 @xterm/addon-webgl 0.19.0
-  MIT [284]
+  MIT [285]
   https://www.npmjs.com/package/@xterm/addon-webgl/v/0.19.0
 
 @xterm/xterm 6.0.0
-  MIT [285]
+  MIT [286]
   https://www.npmjs.com/package/@xterm/xterm/v/6.0.0
 
 csstype 3.2.4
-  MIT [286]
+  MIT [287]
   https://www.npmjs.com/package/csstype/v/3.2.4
 
 entities 7.0.1
-  BSD-2-Clause [287]
+  BSD-2-Clause [288]
   https://www.npmjs.com/package/entities/v/7.0.1
 
 estree-walker 2.0.2
-  MIT [288]
+  MIT [289]
   https://www.npmjs.com/package/estree-walker/v/2.0.2
 
 estree-walker 2.0.2
-  MIT [288]
+  MIT [289]
   https://www.npmjs.com/package/estree-walker/v/2.0.2
 
 magic-string 0.30.21
-  MIT [289]
+  MIT [290]
   https://www.npmjs.com/package/magic-string/v/0.30.21
 
 nanoid 3.3.20
-  MIT [290]
+  MIT [291]
   https://www.npmjs.com/package/nanoid/v/3.3.20
 
 picocolors 1.1.1
-  ISC [291]
+  ISC [292]
   https://www.npmjs.com/package/picocolors/v/1.1.1
 
 postcss 8.5.35
-  MIT [292]
+  MIT [293]
   https://www.npmjs.com/package/postcss/v/8.5.35
 
 source-map-js 1.3.0
-  BSD-3-Clause [293]
+  BSD-3-Clause [294]
   https://www.npmjs.com/package/source-map-js/v/1.3.0
 
 vue 3.5.48
-  MIT [281]
+  MIT [282]
   https://www.npmjs.com/package/vue/v/3.5.48
 
 vue-i18n 11.7.0
-  MIT [278]
+  MIT [279]
   https://www.npmjs.com/package/vue-i18n/v/11.7.0
 
 ================================================================================
@@ -15292,37 +15312,43 @@ DEALINGS IN THE SOFTWARE.
 Licence text 218
 ================================================================================
 
-Copyright (c) 2024-2026 The RustCrypto Project Developers
+Copyright (c) 2011, The WebRTC Project Authors. All rights reserved.
+Copyright (c) 2016, Arun Raghavan and contributors. All rights reserved.
+Copyright (c) 2026, dignifiedquire. All rights reserved.
 
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
 
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 Licence text 219
 ================================================================================
 
-Copyright (c) 2017 Robert Grosse
+Copyright (c) 2024-2026 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -15352,6 +15378,36 @@ DEALINGS IN THE SOFTWARE.
 Licence text 220
 ================================================================================
 
+Copyright (c) 2017 Robert Grosse
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
+Licence text 221
+================================================================================
+
 MIT License
 
 Copyright (c) 2017 Nikolai Vazquez
@@ -15375,7 +15431,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 221
+Licence text 222
 ================================================================================
 
 Copyright (c) 2012-2013 Mozilla Foundation
@@ -15405,7 +15461,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 222
+Licence text 223
 ================================================================================
 
 The MIT License (MIT)
@@ -15433,7 +15489,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 223
+Licence text 224
 ================================================================================
 
 Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
@@ -15467,7 +15523,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Licence text 224
+Licence text 225
 ================================================================================
 
 Copyright 2016 Nika Layzell
@@ -15479,7 +15535,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 225
+Licence text 226
 ================================================================================
 
 SPDXVersion: SPDX-2.1
@@ -15502,7 +15558,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-Licence text 226
+Licence text 227
 ================================================================================
 
 MIT License
@@ -15528,7 +15584,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 227
+Licence text 228
 ================================================================================
 
 SPDXVersion: SPDX-2.1
@@ -15552,7 +15608,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-Licence text 228
+Licence text 229
 ================================================================================
 
 MIT License
@@ -15578,7 +15634,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 229
+Licence text 230
 ================================================================================
 
 SPDXVersion: SPDX-2.1
@@ -15603,7 +15659,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-Licence text 230
+Licence text 231
 ================================================================================
 
 Copyright (c) 2015 Keegan McAllister
@@ -15633,7 +15689,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 231
+Licence text 232
 ================================================================================
 
 Copyright (c) Jacob Pratt et al.
@@ -15657,7 +15713,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 232
+Licence text 233
 ================================================================================
 
 MIT License
@@ -15683,7 +15739,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 233
+Licence text 234
 ================================================================================
 
 MIT License
@@ -15710,7 +15766,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 234
+Licence text 235
 ================================================================================
 
 Copyright (c) 2019 Tower Contributors
@@ -15740,7 +15796,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 235
+Licence text 236
 ================================================================================
 
 Copyright (c) 2019-2021 Tower Contributors
@@ -15770,7 +15826,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 236
+Licence text 237
 ================================================================================
 
 Copyright (c) 2019 Tokio Contributors
@@ -15800,7 +15856,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 237
+Licence text 238
 ================================================================================
 
 The MIT License (MIT)
@@ -15826,7 +15882,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 238
+Licence text 239
 ================================================================================
 
 SPDXVersion: SPDX-2.1
@@ -15850,7 +15906,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-Licence text 239
+Licence text 240
 ================================================================================
 
 Copyright (c) 2018-2023 Sean McArthur
@@ -15875,13 +15931,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Licence text 240
+Licence text 241
 ================================================================================
 
 MIT OR Apache-2.0
 
 ================================================================================
-Licence text 241
+Licence text 242
 ================================================================================
 
                               Apache License
@@ -16087,7 +16143,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-Licence text 242
+Licence text 243
 ================================================================================
 
 The MIT License (MIT)
@@ -16113,7 +16169,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 243
+Licence text 244
 ================================================================================
 
 UNICODE LICENSE V3
@@ -16157,7 +16213,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ================================================================================
-Licence text 244
+Licence text 245
 ================================================================================
 
 Licensed under the Apache License, Version 2.0
@@ -16169,7 +16225,7 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 
 ================================================================================
-Licence text 245
+Licence text 246
 ================================================================================
 
 Copyright (c) 2019-2025 RustCrypto Developers
@@ -16199,7 +16255,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 246
+Licence text 247
 ================================================================================
 
 // Copyright 2015-2016 Brian Smith.
@@ -16217,7 +16273,7 @@ Licence text 246
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
-Licence text 247
+Licence text 248
 ================================================================================
 
 MIT License
@@ -16243,7 +16299,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 248
+Licence text 249
 ================================================================================
 
 Copyright 2022 Martin Algesten
@@ -16255,7 +16311,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 249
+Licence text 250
 ================================================================================
 
 MIT License
@@ -16281,7 +16337,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 250
+Licence text 251
 ================================================================================
 
 Copyright Mozilla Foundation
@@ -16328,7 +16384,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 
 ================================================================================
-Licence text 251
+Licence text 252
 ================================================================================
 
 Copyright Mozilla Foundation
@@ -16358,7 +16414,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 252
+Licence text 253
 ================================================================================
 
 Copyright Mozilla Foundation
@@ -16383,7 +16439,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 
 ================================================================================
-Licence text 253
+Licence text 254
 ================================================================================
 
 Copyright (c) 2014 The Rust Project Developers
@@ -16414,7 +16470,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 254
+Licence text 255
 ================================================================================
 
 The MIT License (MIT)
@@ -16440,7 +16496,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 255
+Licence text 256
 ================================================================================
 
 Copyright (c) 2016 Joe Wilm
@@ -16470,7 +16526,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 256
+Licence text 257
 ================================================================================
 
 Copyright (c) 2018-2019 Sean McArthur
@@ -16494,7 +16550,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Licence text 257
+Licence text 258
 ================================================================================
 
                                  Apache License
@@ -16700,7 +16756,7 @@ Licence text 257
    limitations under the License.
 
 ================================================================================
-Licence text 258
+Licence text 259
 ================================================================================
 
 MIT License
@@ -16726,7 +16782,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 259
+Licence text 260
 ================================================================================
 
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
@@ -16751,7 +16807,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 260
+Licence text 261
 ================================================================================
 
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
@@ -16774,7 +16830,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 261
+Licence text 262
 ================================================================================
 
 # Community Data License Agreement - Permissive - Version 2.0
@@ -16840,7 +16896,7 @@ of Data, including for example machine learning models and models'
 insights.
 
 ================================================================================
-Licence text 262
+Licence text 263
 ================================================================================
 
 MIT License
@@ -16866,7 +16922,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 263
+Licence text 264
 ================================================================================
 
 MIT License
@@ -16892,7 +16948,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 264
+Licence text 265
 ================================================================================
 
 SPDXVersion: SPDX-2.1
@@ -16916,7 +16972,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-Licence text 265
+Licence text 266
 ================================================================================
 
                                  Apache License
@@ -17122,7 +17178,7 @@ Licence text 265
    limitations under the License.
 
 ================================================================================
-Licence text 266
+Licence text 267
 ================================================================================
 
     MIT License
@@ -17148,7 +17204,7 @@ Licence text 266
     SOFTWARE
 
 ================================================================================
-Licence text 267
+Licence text 268
 ================================================================================
 
 Copyright (c) 2026 RustCrypto Developers
@@ -17179,7 +17235,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 268
+Licence text 269
 ================================================================================
 
 MIT License
@@ -17205,7 +17261,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 269
+Licence text 270
 ================================================================================
 
 SPDXVersion: SPDX-2.1
@@ -17230,7 +17286,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-Licence text 270
+Licence text 271
 ================================================================================
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -17260,7 +17316,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 271
+Licence text 272
 ================================================================================
 
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -17290,7 +17346,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 272
+Licence text 273
 ================================================================================
 
                                  Apache License
@@ -17496,7 +17552,7 @@ Licence text 272
    limitations under the License.
 
 ================================================================================
-Licence text 273
+Licence text 274
 ================================================================================
 
 Copyright 2019 The Fuchsia Authors.
@@ -17525,7 +17581,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Licence text 274
+Licence text 275
 ================================================================================
 
 Copyright 2023 The Fuchsia Authors
@@ -17555,7 +17611,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 275
+Licence text 276
 ================================================================================
 
 (C) 2024 Trifecta Tech Foundation
@@ -17579,7 +17635,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 ================================================================================
-Licence text 276
+Licence text 277
 ================================================================================
 
 MIT License
@@ -17606,7 +17662,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 277
+Licence text 278
 ================================================================================
 
 Copyright (C) 2012-2014 by various contributors (see AUTHORS)
@@ -17630,7 +17686,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Licence text 278
+Licence text 279
 ================================================================================
 
 The MIT License (MIT)
@@ -17655,7 +17711,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 279
+Licence text 280
 ================================================================================
 
 The MIT License (MIT)
@@ -17680,7 +17736,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 280
+Licence text 281
 ================================================================================
 
 Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
@@ -17704,7 +17760,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 281
+Licence text 282
 ================================================================================
 
 The MIT License (MIT)
@@ -17730,7 +17786,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Licence text 282
+Licence text 283
 ================================================================================
 
 The MIT License (MIT)
@@ -17756,7 +17812,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Licence text 283
+Licence text 284
 ================================================================================
 
 Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -17780,7 +17836,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Licence text 284
+Licence text 285
 ================================================================================
 
 Copyright (c) 2018, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -17804,7 +17860,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Licence text 285
+Licence text 286
 ================================================================================
 
 Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -17830,7 +17886,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Licence text 286
+Licence text 287
 ================================================================================
 
 Copyright (c) 2017-2018 Fredrik Nicol
@@ -17854,7 +17910,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Licence text 287
+Licence text 288
 ================================================================================
 
 Copyright (c) Felix Böhm
@@ -17870,7 +17926,7 @@ THIS IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRE
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Licence text 288
+Licence text 289
 ================================================================================
 
 Copyright (c) 2015-20 [these people](https://github.com/Rich-Harris/estree-walker/graphs/contributors)
@@ -17882,7 +17938,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 289
+Licence text 290
 ================================================================================
 
 Copyright 2018 Rich Harris
@@ -17894,7 +17950,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 290
+Licence text 291
 ================================================================================
 
 The MIT License (MIT)
@@ -17919,7 +17975,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 291
+Licence text 292
 ================================================================================
 
 ISC License
@@ -17939,7 +17995,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
-Licence text 292
+Licence text 293
 ================================================================================
 
 The MIT License (MIT)
@@ -17964,7 +18020,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Licence text 293
+Licence text 294
 ================================================================================
 
 Copyright (c) 2009-2011, Mozilla Foundation and contributors

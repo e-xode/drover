@@ -3,7 +3,7 @@ use crate::gate::{Gate, Turnstile};
 use crate::microphone::{Block, Guard, Microphone};
 use crate::service::Service;
 use crate::settings::Transcriber;
-use crate::speech::{hush_samples, Ears, Listening, Turn, Watch, Way};
+use crate::speech::{hush_samples, Ears, FreeSilence, Listening, Turn, Watch, Way};
 use crate::wav;
 use drover_core::settings::Language;
 use drover_core::CoreError;
@@ -57,6 +57,7 @@ type Tell = Box<dyn Fn(Told) + Send + Sync>;
 
 pub struct Session {
     language: Language,
+    silence: FreeSilence,
     hush: AtomicUsize,
     over: Mutex<bool>,
     teller: Tell,
@@ -104,7 +105,7 @@ impl Drop for Answered {
 }
 
 struct Open {
-    _guard: Guard,
+    guard: Guard,
     _turn: Turnstile,
 }
 
@@ -231,7 +232,7 @@ fn capture(
 fn follow(
     session: &Session,
     watching: Option<Watching>,
-    open: Open,
+    mut open: Open,
     ears: Ears,
     blocks: &Receiver<Block>,
     sentences: &SyncSender<Vec<i16>>,
@@ -242,6 +243,7 @@ fn follow(
     };
     match overhear(session, &mut watching, blocks, stall) {
         Overheard::Voice(sound) => {
+            open.guard.reading_over();
             session.tell(Told::Interrupted);
             if watching.goes_on {
                 capture(session, ears, &sound, blocks, sentences, stall);
@@ -348,11 +350,13 @@ impl FreeListening {
         dictation: &Dictation,
         ticket: usize,
         language: Language,
+        silence: FreeSilence,
         tell: impl Fn(Told) + Send + Sync + 'static,
     ) -> Option<Arc<Session>> {
         let _one_at_a_time = self.swapping();
         let session = Arc::new(Session {
             language,
+            silence,
             hush: AtomicUsize::new(0),
             over: Mutex::new(false),
             teller: Box::new(tell),
@@ -429,7 +433,7 @@ impl FreeListening {
         };
         let (sender, blocks) = channel();
         let open = Open {
-            _guard: microphone.open(sender)?,
+            guard: microphone.open(sender)?,
             _turn: turn,
         };
         if session.over() {
@@ -447,7 +451,7 @@ impl FreeListening {
         watching: Option<Watching>,
     ) {
         let (sentences, waiting) = sync_channel(MOST_WAITING);
-        let ears = (self.ears)(Listening::Free);
+        let ears = (self.ears)(Listening::Free(session.silence));
         let stall = self.stall;
         let transcribes = watching.as_ref().is_none_or(|watching| watching.goes_on);
         let captured = session.clone();
@@ -488,6 +492,7 @@ impl FreeListening {
 mod tests {
     use super::*;
     use crate::speech::tests::{loud, loud_watch, BUTTON};
+    use crate::speech::FreeSilence;
     use crate::stub::{speech, Answer, Cell, Server, Voice, KEY};
     use drover_core::keys::Secret;
     use std::sync::mpsc::Sender;
@@ -523,9 +528,15 @@ mod tests {
     }
 
     #[derive(Clone, Default)]
-    struct Hand(Arc<Mutex<Option<Sender<Block>>>>);
+    struct Hand(Arc<Mutex<Option<Sender<Block>>>>, Arc<AtomicUsize>);
 
     struct Held(Hand);
+
+    impl crate::microphone::Held for Held {
+        fn reading_over(&mut self) {
+            self.0 .1.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 
     impl Drop for Held {
         fn drop(&mut self) {
@@ -547,6 +558,10 @@ mod tests {
 
         fn open_now(&self) -> bool {
             self.sender().is_some()
+        }
+
+        fn readings_over(&self) -> usize {
+            self.1.load(Ordering::SeqCst)
         }
     }
 
@@ -572,9 +587,15 @@ mod tests {
         let ticket = set.free.ticket();
         let session = set
             .free
-            .begin(&set.dictation, ticket, Language::Auto, move |told| {
-                let _ = sender.send(told);
-            })
+            .begin(
+                &set.dictation,
+                ticket,
+                Language::Auto,
+                FreeSilence::USUAL,
+                move |told| {
+                    let _ = sender.send(told);
+                },
+            )
             .expect("a session");
         (session, told)
     }
@@ -638,6 +659,38 @@ mod tests {
         assert_eq!(microphone.open_now(), 1);
         assert!(set.free.stop());
         wait_until(|| microphone.open_now() == 0);
+    }
+
+    #[test]
+    fn a_sentence_waits_for_the_silence_of_its_listening() {
+        let set = set(Answer::text("yes"));
+        let microphone = Hand::default();
+        let (sender, told) = channel();
+        let ticket = set.free.ticket();
+        let silence = FreeSilence::new(Some(3_000));
+        let session = set
+            .free
+            .begin(
+                &set.dictation,
+                ticket,
+                Language::Auto,
+                silence,
+                move |told| {
+                    let _ = sender.send(told);
+                },
+            )
+            .expect("a session");
+        assert!(matches!(
+            set.free.open(&session, &microphone),
+            Ok(Started::Recording)
+        ));
+        microphone.push(sentence());
+        assert!(matches!(next_of_all(&told), Told::Hearing(true)));
+        assert!(told.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(set.server.requests().is_empty());
+        microphone.push(quiet());
+        assert_eq!(next_sentence(&told), "yes");
+        set.free.stop();
     }
 
     #[test]
@@ -825,7 +878,13 @@ mod tests {
         assert!(!set.free.still_wanted(ticket));
         assert!(set
             .free
-            .begin(&set.dictation, ticket, Language::Auto, |_| {})
+            .begin(
+                &set.dictation,
+                ticket,
+                Language::Auto,
+                FreeSilence::USUAL,
+                |_| {}
+            )
             .is_none());
     }
 
@@ -861,9 +920,15 @@ mod tests {
         let ticket = set.free.ticket();
         let session = set
             .free
-            .begin(&set.dictation, ticket, Language::Auto, move |told| {
-                let _ = sender.send((told, open.open_now()));
-            })
+            .begin(
+                &set.dictation,
+                ticket,
+                Language::Auto,
+                FreeSilence::USUAL,
+                move |told| {
+                    let _ = sender.send((told, open.open_now()));
+                },
+            )
             .expect("a session");
         let reading = Reading {
             way,
@@ -942,6 +1007,22 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmed_voice_says_at_once_that_the_reading_is_over() {
+        for goes_on in [true, false] {
+            let set = set(Answer::text("yes"));
+            let microphone = Hand::default();
+            let told = overheard(&set, &microphone, Way::HEADSET, goes_on, true);
+            microphone.push(quiet());
+            assert_eq!(microphone.readings_over(), 0);
+            microphone.push(voice(600, 5_000));
+            assert!(matches!(after_watching(&told), (Told::Interrupted, _)));
+            assert_eq!(microphone.readings_over(), 1);
+            set.free.stop();
+            wait_until(|| !microphone.open_now());
+        }
+    }
+
+    #[test]
     fn on_speakers_the_first_second_never_interrupts() {
         let set = set(Answer::text("yes"));
         let microphone = Hand::default();
@@ -984,6 +1065,7 @@ mod tests {
         ));
         assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
         assert!(set.server.requests().is_empty());
+        assert_eq!(microphone.readings_over(), 0);
     }
 
     #[test]

@@ -1,7 +1,9 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { secondsShown } from '../shared/dictationLimits'
 import { guardedFromNow } from '../shared/tapGuard'
+import { fleet } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
 
 defineProps({
@@ -11,7 +13,7 @@ defineProps({
   watched: { type: Boolean, default: false }
 })
 const emit = defineEmits(['start', 'close'])
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const cancel = ref(null)
 
 const start = guardedFromNow(() => emit('start'))
@@ -21,7 +23,7 @@ onMounted(() => cancel.value.focus())
 
 <template>
   <BaseDialog :title="t('listening.title')" @close="emit('close')">
-    <p>{{ t('listening.how') }}</p>
+    <p>{{ t('listening.how', { seconds: secondsShown(fleet.dictationLimits.free, locale) }) }}</p>
     <p v-if="host">{{ t('listening.host', { host }) }}</p>
     <p v-if="spoken">{{ t(watched ? 'listening.spokenWatched' : 'listening.spoken') }}</p>
     <p class="muted">{{ t(desk ? 'listening.endDesktop' : 'listening.end') }}</p>

@@ -29,6 +29,7 @@ pub fn setup(app: &tauri::App, data_dir: &Path) {
 pub fn leave(webview: &Webview) {
     if let Some(speech) = webview.try_state::<Arc<SpeechService>>() {
         speech.cancel();
+        speech.keep(false);
         quiet(webview, &speech);
     }
 }

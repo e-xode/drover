@@ -1,6 +1,6 @@
 use crate::address::{same_origin, Address};
 use crate::key::{check_key, KeyCell};
-use crate::service::{bearer, failure, locked, now, recent, refusals, Line, Memory, MOST_REFUSALS};
+use crate::service::{failure, locked, now, recent, refusals, Line, Memory, MOST_REFUSALS};
 use crate::settings::{read_settings, word, write_settings};
 use drover_core::keys::Secret;
 use drover_core::CoreError;
@@ -10,9 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-use ureq::http::header::{AUTHORIZATION, CONTENT_TYPE, EXPECT};
-use ureq::tls::RootCerts;
-use ureq::Proxy;
 
 pub const SPEECH_FILE: &str = "speech.json";
 const ROUTE: &str = "/audio/speech";
@@ -162,7 +159,6 @@ fn unreadable(err: ureq::Error) -> CoreError {
 impl Line {
     fn say(&self, call: &Call, text: &str) -> Result<Reply, CoreError> {
         let url = format!("{}{ROUTE}", call.address.as_str());
-        let proxy = self.proxy_for(&url)?;
         let body = serde_json::json!({
             "model": call.model,
             "voice": call.name,
@@ -170,14 +166,13 @@ impl Line {
             "response_format": FORMAT,
         })
         .to_string();
-        let mut response = self
-            .agent(proxy, LONGEST_CALL)
-            .post(url)
-            .header(AUTHORIZATION, bearer(&call.key)?)
-            .header(CONTENT_TYPE, "application/json")
-            .header(EXPECT, "100-continue")
-            .send(body.as_bytes())
-            .map_err(failure)?;
+        let mut response = self.send(
+            &url,
+            &call.key,
+            "application/json",
+            body.as_bytes(),
+            LONGEST_CALL,
+        )?;
         match response.status().as_u16() {
             401 | 403 => Ok(Reply::Refused),
             413 => Err(CoreError::VoiceTooLong),
@@ -209,11 +204,7 @@ impl SpeechService {
             calling: Mutex::default(),
             cancelled: AtomicU64::new(0),
             hushed: AtomicU64::new(0),
-            line: Line {
-                roots: RootCerts::WebPki,
-                proxy: Proxy::try_from_env(),
-                longest_call: LONGEST_CALL,
-            },
+            line: Line::new(LONGEST_CALL),
         }
     }
 
@@ -242,11 +233,16 @@ impl SpeechService {
         Ok(self.settings.load()?.voice)
     }
 
+    pub fn keep(&self, keeping: bool) {
+        self.line.keep(keeping);
+    }
+
     pub fn choose(&self, voice: SpeechVoice) -> Result<SpeechState, CoreError> {
         if !SpeechVoice::CHOICES.contains(&voice) {
             return Err(CoreError::InvalidInput("voice".to_string()));
         }
         self.cancel();
+        self.keep(false);
         {
             let _memory = self.memory();
             let mut settings = self.settings.load()?;
@@ -264,6 +260,7 @@ impl SpeechService {
     ) -> Result<SpeechState, CoreError> {
         let address = Address::parse(address)?;
         let (model, name) = (word(model, "model")?, word(name, "name")?);
+        self.keep(false);
         {
             let mut memory = self.memory();
             let mut settings = self.settings.load()?;
@@ -285,6 +282,7 @@ impl SpeechService {
         if let Some(key) = &key {
             check_key(key)?;
         }
+        self.keep(false);
         {
             let mut memory = self.memory();
             match key {
@@ -530,6 +528,32 @@ mod tests {
         assert_eq!(fetch(&set, "a"), Err("voice_paused"));
         assert_eq!(set.server.requests().len(), MOST_REFUSALS);
         assert!(!written(&set).contains(KEY));
+    }
+
+    #[test]
+    fn a_kept_connection_serves_the_next_reply_until_a_change_or_the_end() {
+        let set = set(Answer::ok("sound"));
+        set.service.keep(true);
+        assert!(fetch(&set, "a").is_ok() && fetch(&set, "b").is_ok());
+        assert_eq!(set.server.connections(), 1);
+        set.service.choose(SpeechVoice::Server).expect("a choice");
+        set.server.wait_until_open(0);
+        set.service.keep(true);
+        assert!(fetch(&set, "a").is_ok());
+        set.service
+            .set_key(key(), &set.server.address)
+            .expect("a key");
+        set.server.wait_until_open(0);
+        set.service.keep(true);
+        assert!(fetch(&set, "a").is_ok());
+        set.service
+            .set_address(&set.server.address, "own-model", "")
+            .expect("an address");
+        set.server.wait_until_open(0);
+        set.service.keep(true);
+        assert!(fetch(&set, "a").is_ok());
+        set.service.keep(false);
+        set.server.wait_until_open(0);
     }
 
     #[test]

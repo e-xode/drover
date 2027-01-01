@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockBackend } from '../../src/backend/mock'
 import { createVoice } from '../../src/backend/voice'
 import { DEFAULT_LIMITS } from '../../src/shared/dictationLimits'
+import FreeListeningDialog from '../../src/components/FreeListeningDialog.vue'
 import VoiceSettings from '../../src/components/VoiceSettings.vue'
 import { i18n } from '../../src/i18n'
 import { DEFAULT_DICTATE, comboOf, isDefaultShortcut, pressesCombo, readDictateShortcut, refusalOf, writeDictateShortcut } from '../../src/shared/shortcuts'
@@ -319,5 +320,34 @@ describe('the shortcut that dictates', () => {
     const { state, storage, actions } = store('')
     actions.setShortcut(['alt', 'M'])
     expect([state.shortcut, readDictateShortcut(storage)]).toEqual([['alt', 'M'], ['alt', 'M']])
+  })
+})
+
+describe('the silence that sends a sentence in free listening', () => {
+  afterEach(() => {
+    actions.setDictationLimits(DEFAULT_LIMITS)
+    fleet.voice = NO_VOICE
+    i18n.global.locale.value = 'en'
+  })
+
+  const pressed = (html) => [...html.matchAll(/aria-pressed="true"[^>]*>([^<]*)</g)].map(([, text]) => text.trim())
+
+  async function shown(component, language, free, props) {
+    actions.setDictationLimits({ free })
+    fleet.voice = SERVER
+    i18n.global.locale.value = language
+    return renderToString(createSSRApp(component, props).use(i18n))
+  }
+
+  it('is offered in the settings, with the usual one and a half seconds', async () => {
+    const html = await shown(VoiceSettings, 'fr', 1500)
+    expect(html).toContain('Écoute libre\u00a0: envoyer après un silence de')
+    expect(pressed(html)).toEqual(expect.arrayContaining(['1,5 s']))
+    expect(pressed(await shown(VoiceSettings, 'en', 3000))).toEqual(expect.arrayContaining(['3 s']))
+  })
+
+  it('is said before free listening starts', async () => {
+    expect(await shown(FreeListeningDialog, 'fr', 1500)).toContain('après 1,5 s de silence')
+    expect(await shown(FreeListeningDialog, 'en', 2000)).toContain('after 2 s of silence')
   })
 })

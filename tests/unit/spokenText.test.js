@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MOST_SPOKEN, spokenText } from '../../src/shared/spokenText'
+import { MOST_SPOKEN, piecesOf, spokenText } from '../../src/shared/spokenText'
 
 const PHRASES = { code: 'Code on screen.', table: 'Table on screen.', rest: 'The rest is on screen.' }
 const said = (reply) => spokenText(reply, PHRASES)
@@ -79,5 +79,67 @@ describe('the reply as it is read aloud', () => {
       expect([reply, said(reply)]).toEqual([reply, ''])
     }
     expect(said('42')).toBe('42')
+  })
+})
+
+describe('the pieces a reply is sent in', () => {
+  const sentence = (length, end = '.') => `${'word '.repeat(length).slice(0, length - 2).trimEnd()}x${end}`
+  const whole = (text) => {
+    const pieces = piecesOf(text)
+    expect(pieces.join(' ')).toBe(text)
+    expect(pieces.every((piece) => piece.trim())).toBe(true)
+    return pieces
+  }
+
+  it('leaves a short reply whole', () => {
+    expect(whole('I fixed it.')).toEqual(['I fixed it.'])
+    expect(whole('No end of sentence here')).toEqual(['No end of sentence here'])
+  })
+
+  it('keeps the first piece short, then lets the pieces grow', () => {
+    const lengths = whole(Array.from({ length: 30 }, () => sentence(38)).join(' ')).map((piece) => piece.length)
+    expect(lengths[0]).toBeLessThanOrEqual(60)
+    expect(lengths[1]).toBeGreaterThan(lengths[0])
+    expect(lengths[2]).toBeGreaterThan(lengths[1])
+    expect(lengths[3]).toBeGreaterThan(lengths[2])
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(360)
+  })
+
+  it('joins very short sentences until the first piece is about forty characters', () => {
+    const [first] = whole(`Done. Fixed. All tests pass now. ${sentence(60)} ${sentence(60)}`)
+    expect(first).toBe('Done. Fixed. All tests pass now.')
+  })
+
+  it('cuts at a sentence end only, also after a closing quote or bracket', () => {
+    const text = `It says "the export has been fixed today." (The tests for it all pass now!) Version 0.32 is ready? ${sentence(90)}`
+    for (const piece of whole(text).slice(0, -1)) {
+      expect(piece).toMatch(/[.!?…]["')]?$/)
+    }
+    expect(piecesOf(text)[0]).toBe('It says "the export has been fixed today."')
+  })
+
+  it('cuts a first sentence that is too long at a comma, else between words', () => {
+    const clause = 'word '.repeat(20).trim()
+    const commas = whole(`${clause}, ${clause}, ${clause}.`)
+    expect(commas[0]).toBe(`${clause},`)
+    const spaces = whole(`${'word '.repeat(60).trim()}.`)
+    expect(spaces[0].length).toBeLessThanOrEqual(160)
+    expect(spaces[0].endsWith('word')).toBe(true)
+    const early = whole(`So, ${'word '.repeat(60).trim()}.`)
+    expect(early[0].length).toBeGreaterThan(40)
+  })
+
+  it('never sends a piece that holds no letter and no digit', () => {
+    const question = 'Before the checks that follow, I ask you : « Voulez-vous continuer ? »'
+    expect(whole(question)).toEqual([question])
+    for (const mark of ['!', '...']) {
+      const text = `${sentence(90)} ${mark} ${sentence(90)}`
+      expect(whole(text)).toEqual([`${sentence(90)} ${mark}`, sentence(90)])
+    }
+    expect(whole(`... ${sentence(90)}`)).toEqual([`... ${sentence(90)}`])
+  })
+
+  it('keeps a word that cannot be cut', () => {
+    expect(whole(`${'x'.repeat(300)}.`)).toHaveLength(1)
   })
 })

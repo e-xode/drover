@@ -151,7 +151,9 @@ entry is a file of Drover's own under `~/.claude/skills/drover/`; its settings a
 (`crates/drover-voice`, `src-tauri/android`)
 
 - With « Online », Drover sends the sound over HTTPS to the address the user saved, and nowhere
-  else; no redirection is followed and the key goes to that address only. With « This phone »
+  else; no redirection is followed and the key goes to that address only. While free listening is
+  on, the connection to that address, and to the speech address, may stay open between two calls,
+  unused for one minute at most; it closes when free listening ends. With « This phone »
   (Android, the default there), the phone's own speech service listens and Drover gets its text.
   Drover itself opens the microphone only to notice a voice, on the device, while a reply is read
   aloud or the speakers are checked, or to send the sound to the user's server: for one dictation
@@ -162,7 +164,7 @@ entry is a file of Drover's own under `~/.claude/skills/drover/`; its settings a
   them at any time.
 - A dictated text is pasted once, without Enter. Only the user sends it, except in free listening,
   turned on for one tab, after a confirmation the first time on a device: each sentence is then sent
-  after 2 seconds of silence, but never into a tab known to be waiting, never when the states could
+  after the silence chosen on that device, 1, 1.5 (usual), 2 or 3 seconds, but never into a tab known to be waiting, never when the states could
   not be read, and never words that start with `!` or `/`. An agent that reports no state is not
   known to wait.
 - Spoken replies, off by default and only in free listening: the last reply of the Claude Code tab
@@ -172,8 +174,12 @@ entry is a file of Drover's own under `~/.claude/skills/drover/`; its settings a
   the device only, and at most the last 1.5 seconds are held in memory. Nothing is sent before a
   voice is confirmed; with « Online » the held 1.5 seconds are then sent with what follows, as a
   sentence of free listening, and with the phone's speech service they are dropped. On speakers
-  this needs the system's echo cancellation and a check passed on that device. The check of the speakers
-  listens too, on the device, and sends nothing of what it hears. Neither the reply nor its sound is logged or written to disk.
+  this needs the system's echo cancellation or, on Linux, Drover's own, and a check passed on that
+  device. For its own, Drover reads what the computer plays, other applications included, only
+  while it listens during a reading or that check, in memory only: that recording is never sent,
+  logged or written to disk. The check of the speakers listens too, on the device, and sends nothing
+  of what it hears. Neither the reply nor its sound is logged or written to disk. The durations of
+  the last exchange are kept in memory until free listening ends, never a word or a sound.
 - With voice to text off, there is no microphone anywhere.
 
 **Core without Tauri** — `crates/drover-core` and `crates/drover-voice` must build and be tested
