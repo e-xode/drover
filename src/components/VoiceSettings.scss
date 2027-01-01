@@ -65,10 +65,23 @@
   &__row + &__hint {
     margin-top: $space-3;
   }
+
+  &__hint--under {
+    flex: 1 0 100%;
+    margin: 0 0 $space-1;
+  }
+
+  &__hint--field {
+    padding-left: calc(#{$voice-label-width} + #{$space-3});
+  }
 }
 
 @media (max-width: $breakpoint-narrow) {
   .voice__label {
     flex: 0 0 auto;
+  }
+
+  .voice__hint--field {
+    padding-left: 0;
   }
 }

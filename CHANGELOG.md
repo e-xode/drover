@@ -6,6 +6,11 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Settings, Voice to text**: the note that says where your voice goes now sits right under the
+  address of your server, or under « This phone », instead of at the bottom of the page.
+
 ## [0.31.0] - 2026-12-31
 
 ### Fixed
