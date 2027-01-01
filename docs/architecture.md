@@ -765,7 +765,7 @@ error detail is logged.
 
 Free listening (`src/shared/useFreeListening.js`) keeps one tab of Claude Code or OpenCode listening
 until the user taps the mic. A hold of two seconds on the mic, or on the dictation shortcut, starts
-it, after a confirmation the first time on a device (`drover.listening`); one instance across the
+it, after a confirmation the first time for a destination, this phone or a server's host (`drover.listening`); one instance across the
 panes owns the mode. With « My server » the core keeps the microphone open (`listening.rs`):
 `listening_start` opens a session, a sentence is cut after two seconds of silence, each one is
 transcribed in turn, at most five wait, and the channel tells `transcribing`, `sentence`, `failed`
