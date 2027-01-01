@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { createShortcutHold } from '../shared/shortcutHold'
 import { pressesCombo } from '../shared/shortcuts'
 import { useBarPresses } from '../shared/useBarPresses'
 import AnswerKeys from './AnswerKeys.vue'
@@ -27,7 +28,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['dictate', 'stop', 'send', 'keys', 'key', 'hold', 'sleep', 'abandon'])
 const { t } = useI18n()
-const { shown, mic, arrow, ripe, key } = useBarPresses({
+const { shown, mic, arrow, holdable, key } = useBarPresses({
   live: () => ({
     place: props.dictates && !props.answering,
     recording: props.recording,
@@ -62,19 +63,28 @@ const icon = computed(() => {
 })
 const disabled = computed(() => !shown.value.recording && !shown.value.awake && !shown.value.transcribing && (props.frozen || props.listening))
 
-function onShortcut(event) {
-  if (!props.shortcut || !pressesCombo(event, props.shortcut) || document.querySelector('[role="dialog"]')) {
-    return
-  }
-  event.preventDefault()
-  event.stopPropagation()
-  if (!event.repeat && !disabled.value) {
-    key()
-  }
-}
+const shortcutHold = createShortcutHold({
+  matches: (event) => Boolean(props.shortcut) && pressesCombo(event, props.shortcut),
+  blocked: () => Boolean(document.querySelector('[role="dialog"]')),
+  disabled: () => disabled.value,
+  holdable,
+  press: key,
+  hold: () => emit('hold')
+})
 
-onMounted(() => window.addEventListener('keydown', onShortcut, true))
-onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut, true))
+watch(() => props.shortcut, shortcutHold.cancel)
+
+onMounted(() => {
+  window.addEventListener('keydown', shortcutHold.keydown, true)
+  window.addEventListener('keyup', shortcutHold.keyup, true)
+  window.addEventListener('blur', shortcutHold.blur)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', shortcutHold.keydown, true)
+  window.removeEventListener('keyup', shortcutHold.keyup, true)
+  window.removeEventListener('blur', shortcutHold.blur)
+  shortcutHold.stop()
+})
 </script>
 
 <template>
@@ -101,14 +111,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut, true))
           'control-bar__mic--recording': shown.recording,
           'control-bar__mic--quiet': shown.arrow,
           'control-bar__mic--awake': shown.awake && !shown.recording,
-          'control-bar__mic--transcribing': shown.transcribing && !shown.awake,
-          'control-bar__mic--ripe': ripe
+          'control-bar__mic--transcribing': shown.transcribing && !shown.awake
         }"
         type="button"
         :disabled="disabled"
         :title="label"
         :aria-label="label"
         @touchstart="mic.touchstart"
+        @touchmove="mic.touchmove"
         @touchend="mic.touchend"
         @touchcancel="mic.touchcancel"
         @mousedown="mic.mousedown"

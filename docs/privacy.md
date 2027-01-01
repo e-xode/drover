@@ -1,6 +1,6 @@
 # Drover privacy policy
 
-Last updated: 2026-12-31. [Version française](#politique-de-confidentialité-de-drover) below.
+Last updated: 2027-01-01. [Version française](#politique-de-confidentialité-de-drover) below.
 
 Drover is published by **E-XODE**, which you can reach through <https://www.e-xode.net>. This policy
 covers the Drover application on Android (`net.e_xode.drover`), Windows and Linux. It describes what
@@ -128,7 +128,7 @@ program there acts on it when you confirm, with the arrow that appears under the
 Code or OpenCode, or with your keyboard. A program that does not take pasted text as one block (a
 pager, a yes or no question in one key) acts on it as on typing.
 
-Hands-free is turned on by holding the mic on a tab of Claude Code or OpenCode and confirming. While
+Hands-free is turned on by holding the mic, or the dictation shortcut, for two seconds on a tab of Claude Code or OpenCode and confirming. While
 it is on and that tab is on screen, Drover reads the microphone itself to recognise your keyword,
 with a detector that runs on your device (Vosk and its French model, carried by the application).
 That sound stays in memory, and is neither kept nor sent. After the keyword, the transcription you
@@ -211,7 +211,7 @@ public.
 
 # Politique de confidentialité de Drover
 
-Dernière mise à jour : 2026-12-31.
+Dernière mise à jour : 2027-01-01.
 
 Drover est édité par **E-XODE**, que vous pouvez joindre par <https://www.e-xode.net>. Cette
 politique porte sur l'application Drover pour Android (`net.e_xode.drover`), Windows et Linux. Elle
@@ -351,7 +351,7 @@ lui-même : le programme agit quand vous validez, avec la flèche affichée sous
 Code ou d'OpenCode, ou avec votre clavier. Un programme qui ne reçoit pas un texte collé d'un seul
 bloc (un pageur, une question à une touche) agit dessus comme sur une frappe.
 
-Le mode mains libres s'active par un appui long sur le micro d'un onglet de Claude Code ou
+Le mode mains libres s'active en maintenant le micro, ou le raccourci de dictée, pendant deux secondes sur un onglet de Claude Code ou
 d'OpenCode, puis une confirmation. Tant qu'il est actif et que cet onglet est à l'écran, Drover lit
 lui-même le micro pour reconnaître votre mot-clé, avec un détecteur qui fonctionne sur votre
 appareil (Vosk et son modèle français, embarqués dans l'application). Ce son reste en mémoire, il
