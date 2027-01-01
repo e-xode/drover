@@ -14,6 +14,7 @@ packages on the development server, for testing; they are the same everywhere, C
 | Android app bundle (`.aab`, arm64) for Google Play, signed with the release key | GitHub Actions | workflow `installers` (tag `v*`) | workflow artifact `drover-play-<version>`, 90 days |
 | Android (`.apk` and `.aab`, arm64), for testing | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
 | iOS application in the simulator, a trial that is never released | GitHub Actions, macOS | workflow `ios-simulator` (by hand) | workflow artifact `drover-ios-simulator-<version>` (screen captures and logs), 7 days |
+| Captures of the screens on a simulated Android phone, from a debug x86_64 package that is never released | GitHub Actions | workflow `ios-simulator` (by hand, `phone: android`) | workflow artifact `drover-android-emulator-<version>` (screen captures and logs), 7 days |
 
 ## Releases
 
@@ -323,7 +324,20 @@ built in `dist` (`npm run build`).
 (and Android with the release key), and by hand Windows, Linux and Android, where each target
 can be switched off. Linux is built there in the same Debian container as on the server.
 `linux-repository` and `aur` run after a release or by hand, on `main` only. `ios-simulator`
-runs by hand, on macOS: it builds the application for the iOS simulator, starts the demonstration
-there and keeps screen captures. No schedule, no matrix, no other macOS job.
-`ios-simulator` stores no Rust cache, and `tauri ios init` installs the tools it needs with
-Homebrew, at no pinned version.
+runs by hand. Its iPhone job runs on macOS: it builds the application for the iOS simulator, starts
+the demonstration there and keeps screen captures. Its Android job runs on Linux: it builds the
+debug package, starts it in an emulator and keeps screen captures. No schedule, no matrix, no other
+macOS job. `ios-simulator` stores no Rust cache. At no pinned version, `tauri ios init` installs the
+tools it needs with Homebrew, and the Android job takes the emulator, the system image and
+platform-tools from Google's `sdkmanager`.
+
+Its input `phone` picks the device. Both keep captures in English and in French, of the list of
+sessions and of one session. `iphone` names them `ios-list-<lang>.png` and
+`ios-session-<lang>.png`: `scripts/ios-tour.mjs` adds a tour to the built page, which chooses the
+language, turns voice to text off in the demonstration and presses on at fixed times, and the
+workflow captures at fixed times too, so look at each file before using it. The key screen
+(`ios-keys-<lang>-not-for-publication.png`) speaks of Android. `android` runs on Linux:
+`scripts/android-captures.mjs` drives the debug package in an emulator through the web view's
+debugging protocol, writes `android-keys-<lang>.png`, `android-list-<lang>.png` and
+`android-session-<lang>.png`, and fails with the text of the page when a screen is not the expected
+one.
