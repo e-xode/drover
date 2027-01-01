@@ -51,12 +51,11 @@ The iPhone version is in development, coming soon.
 
 <p align="center">
   <img src="docs/images/iphone-list.png" width="260" alt="Drover on an iPhone: every machine and its sessions in one list, with a mark on those waiting for you">
-  <img src="docs/images/iphone-session.png" width="260" alt="Drover on an iPhone: a Claude Code session in a tab, with the microphone at the bottom">
+  <img src="docs/images/iphone-session.png" width="260" alt="Drover on an iPhone: a Claude Code session in a tab, in its terminal">
 </p>
 
 Every machine and session in your pocket: the whole list, then one tap to the terminal where the
-agent is working, and a microphone to answer it. Shown in the built-in demonstration, with
-invented machines.
+agent is working. Shown in the built-in demonstration, with invented machines.
 
 ## The Drover session engine
 

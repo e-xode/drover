@@ -13,7 +13,7 @@ packages on the development server, for testing; they are the same everywhere, C
 | Android (`.apk`, arm64), signed with the release key | GitHub Actions | workflow `installers` (tag `v*`) | the release |
 | Android app bundle (`.aab`, arm64) for Google Play, signed with the release key | GitHub Actions | workflow `installers` (tag `v*`) | workflow artifact `drover-play-<version>`, 90 days |
 | Android (`.apk` and `.aab`, arm64), for testing | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
-| iOS application in the simulator, a trial that is never released | GitHub Actions, macOS | workflow `ios-simulator` (by hand) | workflow artifact `drover-ios-simulator-<version>` (screen captures and logs), 7 days |
+| iOS application in the simulator: in development, not published yet | GitHub Actions, macOS | workflow `ios-simulator` (by hand) | workflow artifact `drover-ios-simulator-<version>` (screen captures and logs), 7 days |
 
 ## Releases
 
