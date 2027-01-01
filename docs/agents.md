@@ -1,8 +1,7 @@
 # Coding agents in a tab
 
-A new tab starts Claude Code, OpenCode or a shell. Any other agent is typed in a shell tab; the
-tab then carries its name for as long as it runs in front, recognised by its command word and by
-nothing else. Three labels, and no other: **proven** is what a throw-away GitHub runner showed
+A new tab opens a shell, and an agent is typed in it; the tab then carries its name for as long as
+it runs in front, recognised by its command word and by nothing else. Three labels, and no other: **proven** is what a throw-away GitHub runner showed
 with the real agent of the version named, installed from its official source and talking to a
 local stand-in for the model, in a tab of the engine; **built, not proven** is written and
 unit-tested but was never seen with the real agent; **not supported** is not there.
