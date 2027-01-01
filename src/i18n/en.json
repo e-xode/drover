@@ -373,6 +373,7 @@
     "setup": "Spoken replies are not set up on this machine.",
     "setUp": "Set up",
     "silent": "Claude gave no text to read. Restart Claude Code in this tab.",
+    "missed": "No reply text reached this device. Another device listening to this tab may have taken it.",
     "tmux": "Spoken replies need a tab of Drover's engine.",
     "noSound": "The online service gave no sound.",
     "deviceFailed": "The voice of this device could not speak.",

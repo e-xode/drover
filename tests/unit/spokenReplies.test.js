@@ -1,4 +1,4 @@
-import { effectScope, nextTick, reactive, ref } from 'vue'
+import { effectScope, nextTick, reactive, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAloud, REOPEN_MS } from '../../src/shared/aloud'
 import { draftId } from '../../src/shared/prompt'
@@ -53,6 +53,8 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const mic = { open: false, slow: null }
   const voiceState = { sounding: false, end: () => {} }
   const answers = [...replies]
+  const engine = { kept: null, slow: 0, failures: [] }
+  const listing = shallowRef({})
   const tabNamed = (name) => session.tabs.find((tab) => tab.tmuxName === name)
   const report = (key) => key && reports.push(key)
   const readHold = async (name) => (tabNamed(name)?.state?.name === 'waiting' ? 'waiting' : '')
@@ -149,13 +151,26 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
       idOf: (name) => draftId('m1', name),
       tabNamed,
       attached: (name) => Boolean(panes.value[name]?.attached),
+      listed: () => listing.value,
       speaker: () => chosen.value,
       reply: async (name, action) => {
         events.push(['reply', action, name])
         if (refused[action]) {
           throw { code: refused[action] }
         }
-        return action === 'take' ? (answers.shift() ?? null) : null
+        if (action === 'off') {
+          return null
+        }
+        const failure = action === 'take' ? engine.failures.shift() : null
+        if (failure) {
+          throw { code: failure }
+        }
+        const kept = action === 'take' ? engine.kept : null
+        engine.kept = null
+        if (action === 'take' && engine.slow) {
+          await new Promise((resolve) => setTimeout(resolve, engine.slow))
+        }
+        return kept
       },
       hooks: async () => listed,
       voice: out,
@@ -171,19 +186,34 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   async function state(name, tmuxName = 'tab-1') {
     since += 1
     tabNamed(tmuxName).state = { name, kind: null, since }
+    listing.value = {}
     await flush()
   }
 
-  async function turn() {
-    await state('working')
+  async function list() {
+    listing.value = {}
+    await flush()
+  }
+
+  async function finish(text = answers.shift() ?? null) {
+    engine.kept = text
     await state('done')
+  }
+
+  async function turn(text) {
+    await state('working')
+    await finish(text)
   }
 
   const of = (name) => events.filter(([event]) => event === name)
   const said = () => opened.at(-1).said
 
-  return { ...made, events, of, state, turn, said, opened, mic, onScreen, chosen, panes, reports, scope, voiceState, aloud, tabNamed }
+  return { ...made, engine, events, of, state, list, finish, turn, said, opened, mic, onScreen, chosen, panes, reports, scope, voiceState, aloud, tabNamed }
 }
+
+const takes = (world) => world.of('reply').filter(([, action]) => action === 'take').length
+const spoken = (world) => world.of('voice').map(([, words]) => words)
+const EVERY_RETRY_MS = TAKE_AGAIN_MS.reduce((total, delay) => total + delay, 0)
 
 async function started(options) {
   const world = setup(options)
@@ -289,7 +319,7 @@ describe('what stops the voice', () => {
     world.onScreen.value = ID
     await pass(10_000)
     expect(world.of('voice')).toHaveLength(1)
-    expect(world.of('reply').filter(([, action]) => action === 'take')).toHaveLength(1)
+    expect(takes(world)).toBe(2)
   })
 
   it('is the end of the listening, which also tells the engine', async () => {
@@ -348,6 +378,7 @@ describe('when the reply is asked and read', () => {
     await world.state('working')
     expect(world.of('reply')).toEqual([
       ['reply', 'arm', 'tab-1'],
+      ['reply', 'take', 'tab-1'],
       ['reply', 'arm', 'tab-1']
     ])
   })
@@ -362,18 +393,19 @@ describe('when the reply is asked and read', () => {
     }
   })
 
-  it('asks an empty answer again twice, then says once that there was no text', async () => {
+  it('asks an empty answer again three times, then says once that there was no text', async () => {
     const world = await started({ replies: [] })
     await world.turn()
-    await pass(TAKE_AGAIN_MS[0] + TAKE_AGAIN_MS[1])
-    expect(world.of('reply').filter(([, action]) => action === 'take')).toHaveLength(3)
+    await pass(EVERY_RETRY_MS)
+    expect(takes(world)).toBe(5)
     expect(world.spoken.notice.value).toBe('silent')
     expect(world.of('voice')).toEqual([])
   })
 
   it('reads the reply that arrives on the second try, without its code', async () => {
-    const world = await started({ replies: [null, 'Fixed.\n```\nrm -rf /\n```'] })
-    await world.turn()
+    const world = await started()
+    await world.turn(null)
+    world.engine.kept = 'Fixed.\n```\nrm -rf /\n```'
     await pass(TAKE_AGAIN_MS[0])
     expect(world.of('voice')).toEqual([['voice', 'Fixed. Code on screen.', false]])
     expect(world.spoken.notice.value).toBe('')
@@ -387,19 +419,157 @@ describe('when the reply is asked and read', () => {
     expect(world.of('reply')).toEqual([['reply', 'arm', 'tab-1']])
   })
 
-  it('drops a reply asked for a turn that a new one replaced', async () => {
-    const world = await started({ replies: [null, 'Old answer.'] })
-    await world.turn()
+  it('drops a reply on its way only when a sentence sent by voice replaced its turn', async () => {
+    const world = await started()
     await world.state('working')
-    await pass(5000)
+    world.engine.slow = 3000
+    await world.finish()
+    world.said().sentence('and add a test')
+    await pass(10_000)
+    expect(world.of('enter')).toHaveLength(1)
     expect(world.of('voice')).toEqual([])
+  })
+
+  it('still reads a reply that arrives after the next turn started', async () => {
+    const world = await started()
+    await world.state('working')
+    world.engine.slow = 3000
+    await world.finish()
+    await world.state('working')
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['I fixed it.'])
+  })
+
+  it('still reads a reply that arrives after a second end of the same turn', async () => {
+    const world = await started()
+    await world.state('working')
+    world.engine.slow = 3000
+    await world.finish()
+    await world.state('done')
+    await pass(20_000)
+    expect(spoken(world)).toEqual(['I fixed it.'])
+    expect(world.spoken.notice.value).toBe('')
+  })
+
+  it('keeps a reply that waits its turn when the next turn starts', async () => {
+    const world = await started()
+    await world.state('working')
+    world.said().hearing(true)
+    await world.finish()
+    await world.state('working')
+    world.said().hearing(false)
+    await pass(SETTLE_MS)
+    expect(spoken(world)).toEqual(['I fixed it.'])
+  })
+
+  it('keeps a reply that waits its turn when Claude then waits, and says both', async () => {
+    const world = await started()
+    await world.state('working')
+    world.said().hearing(true)
+    await world.finish()
+    await world.state('waiting')
+    world.said().hearing(false)
+    await pass(SETTLE_MS + 2 * (SPEAK_MS + REOPEN_MS))
+    expect(spoken(world)).toEqual(['I fixed it.', PHRASES.waiting])
+  })
+
+  it('drops the phrase of a wait that ended before it could be said', async () => {
+    const world = await started()
+    world.said().hearing(true)
+    await world.state('waiting')
+    await world.state('working')
+    world.said().hearing(false)
+    await pass(10_000)
+    expect(world.of('voice')).toEqual([])
+  })
+
+  it('reads once a reply whose end was missed between two listings', async () => {
+    const world = await started()
+    await world.state('working')
+    world.engine.kept = 'Missed.'
+    await world.state('working')
+    await pass(SPEAK_MS + REOPEN_MS)
+    await world.state('working')
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['Missed.'])
+  })
+
+  it('reads a text said before a late arm', async () => {
+    const world = await started()
+    world.engine.kept = 'Said early.'
+    await world.state('working')
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['Said early.'])
+  })
+
+  it('reads a text that arrives five seconds after the turn ended', async () => {
+    const world = await started()
+    await world.turn(null)
+    await pass(5000)
+    world.engine.kept = 'Late.'
+    await pass(EVERY_RETRY_MS - 5000)
+    expect(spoken(world)).toEqual(['Late.'])
+  })
+
+  it.each(['timeout', 'link_lost', 'unreachable', 'engine_unreachable'])('asks again after %s', async (code) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.state('working')
+    world.engine.failures = [code]
+    await world.finish()
+    await pass(TAKE_AGAIN_MS[0])
+    expect(spoken(world)).toEqual(['I fixed it.'])
+    expect(world.reports).toEqual([])
+  })
+
+  it('reports a failure that lasts through every try, once', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.state('working')
+    world.engine.failures = ['timeout', 'timeout', 'timeout', 'timeout']
+    await world.finish()
+    await pass(EVERY_RETRY_MS)
+    expect(takes(world)).toBe(5)
+    expect(world.reports).toEqual(['errors.timeout'])
+    expect(world.spoken.notice.value).toBe('')
+  })
+
+  it('does not ask again after a refusal of the engine', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.state('working')
+    world.engine.failures = ['reply_restart']
+    await world.finish()
+    await pass(EVERY_RETRY_MS)
+    expect(takes(world)).toBe(2)
+    expect(world.spoken.notice.value).toBe('restart')
+  })
+
+  it('says a reply was missed once one had been read, until the next one is', async () => {
+    const world = await started()
+    await world.turn()
+    await pass(SPEAK_MS + REOPEN_MS)
+    await world.turn(null)
+    await pass(EVERY_RETRY_MS)
+    expect(world.spoken.notice.value).toBe('missed')
+    await world.turn('Next.')
+    expect(world.spoken.notice.value).toBe('')
+  })
+
+  it('says nothing of a miss when the reply of that turn was already read', async () => {
+    const world = await started()
+    await world.turn()
+    await pass(SPEAK_MS + REOPEN_MS)
+    await world.state('done')
+    await pass(EVERY_RETRY_MS)
+    expect(world.spoken.notice.value).toBe('')
   })
 
   it('waits while he speaks, and drops the reply when his sentence is sent', async () => {
     const world = await started()
     await world.state('working')
     world.said().hearing(true)
-    await world.state('done')
+    await world.finish()
     await pass(3000)
     expect(world.of('voice')).toEqual([])
     world.said().hearing(false)
@@ -419,7 +589,7 @@ describe('when the reply is asked and read', () => {
     const world = await started()
     await world.state('working')
     world.said().hearing(true)
-    await world.state('done')
+    await world.finish()
     world.said().hearing(false)
     await pass(50)
     world.said().transcribing(true)
@@ -432,9 +602,9 @@ describe('when the reply is asked and read', () => {
   })
 
   it('does not start in that gap either when the reply arrives inside it', async () => {
-    const world = await started({ replies: [null, 'I fixed it.'] })
-    await world.state('working')
-    await world.state('done')
+    const world = await started()
+    await world.turn(null)
+    world.engine.kept = 'I fixed it.'
     await pass(TAKE_AGAIN_MS[0] - 60)
     world.said().hearing(true)
     await pass(10)
@@ -450,7 +620,7 @@ describe('when the reply is asked and read', () => {
     const world = await started()
     await world.state('working')
     world.said().hearing(true)
-    await world.state('done')
+    await world.finish()
     world.said().transcribing(true)
     world.said().transcribing(false)
     world.said().sentence('no, forget it, annule')
@@ -466,7 +636,7 @@ describe('when the reply is asked and read', () => {
     const world = await started()
     await world.state('working')
     world.said().hearing(true)
-    await world.state('done')
+    await world.finish()
     world.said().hearing(false)
     await pass(SETTLE_MS - 1)
     expect(world.of('voice')).toEqual([])
@@ -478,7 +648,7 @@ describe('when the reply is asked and read', () => {
     const world = await started()
     await world.state('working')
     world.said().partial('um')
-    await world.state('done')
+    await world.finish()
     await pass(PARTIAL_STALE_MS - 1)
     expect(world.of('voice')).toEqual([])
     await pass(1 + SETTLE_MS)
@@ -501,6 +671,106 @@ describe('when the reply is asked and read', () => {
     await flush()
     expect(world.of('voice')).toHaveLength(2)
     expect(world.mic.open).toBe(false)
+  })
+
+  it('reads a text said while the tab keeps working, once, at the next listing', async () => {
+    const world = await started()
+    await world.state('working')
+    world.engine.kept = 'Half way.'
+    expect(world.of('voice')).toEqual([])
+    await world.list()
+    expect(spoken(world)).toEqual(['Half way.'])
+    await pass(SPEAK_MS + REOPEN_MS)
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['Half way.'])
+  })
+
+  it('asks at each listing while working, also on a tab that already worked when the listening started', async () => {
+    const world = setup()
+    await world.state('working')
+    world.free.start('tab-1')
+    await flush()
+    await world.list()
+    await world.list()
+    expect(takes(world)).toBe(2)
+  })
+
+  it.each([
+    ['for a tab that is not on screen', (world) => (world.onScreen.value = '')],
+    ['for a hidden window', () => (document.visibilityState = 'hidden')],
+    ['once spoken replies are off', (world) => (world.chosen.value = 'off')]
+  ])('asks nothing at a listing %s', async (_, away) => {
+    const world = await started()
+    await world.state('working')
+    away(world)
+    await flush()
+    const before = takes(world)
+    await world.list()
+    await world.list()
+    expect(takes(world)).toBe(before)
+  })
+
+  it('asks nothing at a listing of a tab that waits or is done', async () => {
+    const world = await started()
+    await world.turn()
+    await pass(EVERY_RETRY_MS)
+    const done = takes(world)
+    await world.list()
+    await world.state('waiting')
+    await world.list()
+    expect(takes(world)).toBe(done)
+  })
+
+  it('asks nothing more at a listing of a machine that gives no reply', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started({ refused: { arm: 'reply_tmux' } })
+    await world.state('working')
+    const before = takes(world)
+    await world.list()
+    expect(takes(world)).toBe(before)
+  })
+
+  it('says and changes nothing when a listing finds no text, or fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.turn()
+    await pass(SPEAK_MS + REOPEN_MS)
+    await world.state('working')
+    await world.list()
+    world.engine.failures = ['timeout']
+    await world.list()
+    await pass(10_000)
+    expect(world.spoken.notice.value).toBe('')
+    expect(world.reports).toEqual([])
+    expect(spoken(world)).toEqual(['I fixed it.'])
+  })
+
+  it('never has two takes on their way', async () => {
+    const world = await started()
+    await world.state('working')
+    const before = takes(world)
+    world.engine.slow = 12_000
+    await world.list()
+    await world.list()
+    await world.list()
+    expect(takes(world)).toBe(before + 1)
+    await pass(12_000)
+    await world.list()
+    expect(takes(world)).toBe(before + 2)
+  })
+
+  it('says nothing of a miss at the end of a turn whose reply was read while it worked', async () => {
+    const world = await started()
+    await world.turn()
+    await pass(SPEAK_MS + REOPEN_MS)
+    await world.state('working')
+    world.engine.kept = 'Half way.'
+    await world.list()
+    await pass(SPEAK_MS + REOPEN_MS)
+    await world.finish(null)
+    await pass(EVERY_RETRY_MS)
+    expect(world.spoken.notice.value).toBe('')
   })
 
   it.each([

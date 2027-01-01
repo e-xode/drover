@@ -657,6 +657,8 @@ export function createMockBackend(search, world = {}) {
     return params.get('speech') === 'unreachable' ? 'voice_unreachable' : null
   }
 
+  const answering = new Set()
+
   function replyRefusal() {
     const asked = params.get('reply')
     return ['engine', 'tmux', 'restart'].includes(asked) ? `reply_${asked}` : null
@@ -681,8 +683,12 @@ export function createMockBackend(search, world = {}) {
       found.state = { name, kind: null, since: turns }
       report()
     }
+    answering.add(tmuxName)
     become('working')
-    setTimeout(() => become('done'), TURN_MS)
+    setTimeout(() => {
+      answering.delete(tmuxName)
+      become('done')
+    }, TURN_MS)
   }
 
   function lacksTmux(host) {
@@ -1034,7 +1040,7 @@ export function createMockBackend(search, world = {}) {
       if (refusal) {
         return fail(refusal)
       }
-      return action === 'take' ? takenReply() : null
+      return action === 'take' && !answering.has(tmuxName) ? takenReply() : null
     },
     watchMinimised: () => () => {},
     async dictate(language, { recording = () => {}, dropped = () => {}, partial = () => {}, ending = () => {} } = {}, limits = DEFAULT_LIMITS) {

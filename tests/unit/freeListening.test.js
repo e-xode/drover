@@ -219,6 +219,16 @@ describe('free listening on a tab', () => {
     expect([run.inserts(), run.enters(), run.free.sending.value]).toEqual([['run the tests', 'and the lint'], 2, false])
   })
 
+  it('is no longer sending when the Enter fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const run = await listening()
+    run.panes.value['tab-1'].submit = () => {
+      throw new Error('gone')
+    }
+    await run.say('run the tests')
+    expect(run.free.sending.value).toBe(false)
+  })
+
   it('waits for the input to be empty again before the next sentence', async () => {
     const run = await listening()
     const pane = run.panes.value['tab-1']

@@ -6,6 +6,15 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.1] - 2027-01-01
+
+### Fixed
+
+- Claude's replies read aloud were often lost without a word: a reply that arrives late or while
+  Claude already works again is now read, and Drover says when none reached this device.
+- Replies are now read even while Claude has a task running in the background.
+  Neither fix was tried on a real phone.
+
 ## [0.32.0] - 2027-01-01
 
 ### Added
