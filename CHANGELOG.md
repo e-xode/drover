@@ -13,14 +13,15 @@ All notable changes to Drover are documented here. The format follows
 - « Stop when I speak », off until you turn it on, in the settings of spoken replies: in free
   listening, Drover listens while a reply is read, and your voice stops it. The detection stays on
   the device. With « Online », what you say goes on as a sentence, with the last 1.5 seconds held;
-  with the phone's speech service, the first words are lost. On Windows and Android only.
+  with the phone's speech service, the first words are lost. On Windows and Android, and on Linux
+  with a headset only: with speakers there, the settings say to use a headset or the button.
 - On speakers, « Check the speakers » reads a sentence first: your voice stops the reading only
   after that check passed for that voice and that output.
 - If the first sentence after an interruption sounds like the reply being read, it is not sent, and
   readings are no longer watched until free listening restarts.
 - The settings say what happened to the voice detection during the last reading.
 
-  Nothing of this was tried on a real Windows computer or on a real phone.
+  Nothing of this was tried on a real Windows computer, on a real Linux computer or on a real phone.
 
 ### Changed
 

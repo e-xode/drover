@@ -42,6 +42,7 @@ const interruptible = computed(() => chosen.value !== 'off' && fleet.voice.trans
 const checkable = computed(() => interruptible.value && fleet.interrupting.on && fleet.output.kind === 'speakers')
 const checkResult = computed(() => (checking.value ? '' : (fleet.interrupting.checks[checkKey(chosen.value, fleet.output)] ?? '')))
 const checkText = computed(() => ({ passed: 'replies.checkPassed', failed: 'replies.checkFailed' })[checkResult.value] ?? 'replies.checkHint')
+const lastReading = computed(() => (!fleet.interrupting.on || (checkable.value && !fleet.output.cancels && fleet.lastReading?.why === 'unchecked') ? null : fleet.lastReading))
 const speakable = computed(() => chosen.value !== 'server' || testable.value)
 
 function label(item) {
@@ -313,9 +314,12 @@ onBeforeUnmount(silence)
           <button class="choice" type="button" :aria-pressed="fleet.interrupting.on" @click="interrupt(true)">{{ t('replies.interruptOn') }}</button>
         </span>
         <p class="voice__hint voice__hint--under">{{ t('replies.interruptHint') }}</p>
-        <p v-if="fleet.interrupting.on && fleet.lastReading" class="voice__hint voice__hint--under">{{ t(`replies.why.${fleet.lastReading.why}`, { ms: fleet.lastReading.ms }) }}</p>
+        <p v-if="lastReading" class="voice__hint voice__hint--under">{{ t(`replies.why.${lastReading.why}`, { ms: lastReading.ms }) }}</p>
       </div>
-      <div v-if="checkable" class="voice__row">
+      <div v-if="checkable && !fleet.output.cancels" class="voice__row">
+        <p class="voice__message speech__no-cancel">{{ t('replies.noCancel') }}</p>
+      </div>
+      <div v-else-if="checkable" class="voice__row">
         <span class="voice__message speech__checked" :class="{ 'voice__message--failed': checkResult === 'failed', 'voice__message--quiet': !checkResult }" role="status">{{ t(checkText) }}</span>
         <button class="button speech__listen speech__check" type="button" :disabled="checking || !speakable" @click="check">{{ t('replies.check') }}</button>
       </div>

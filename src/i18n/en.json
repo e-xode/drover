@@ -390,6 +390,7 @@
     "checkHint": "Stay silent during the check.",
     "checkText": "This check makes sure that Drover does not take its own voice for yours. Please stay silent until the end of this sentence.",
     "checkPassed": "Speakers checked: you can interrupt the voice.",
+    "noCancel": "With speakers, this computer cannot tell your voice from Drover's: use a headset or the button.",
     "checkFailed": "Drover hears its own voice here: use a headset or the button.",
     "why": {
       "interrupted": "Last reading: stopped by your voice.",

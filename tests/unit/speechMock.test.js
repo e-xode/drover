@@ -87,7 +87,8 @@ describe('stopping the reading by voice in the preview', () => {
   it.each([
     ['', { kind: 'unknown', cancels: false, name: '' }],
     ['?output=headset', { kind: 'headset', cancels: true, name: 'Example headset' }],
-    ['?output=speakers', { kind: 'speakers', cancels: true, name: 'Example speakers' }]
+    ['?output=speakers', { kind: 'speakers', cancels: true, name: 'Example speakers' }],
+    ['?output=uncancelled', { kind: 'speakers', cancels: false, name: 'Example speakers' }]
   ])('gives the output of %s', async (query, output) => {
     expect((await after(createMockBackend(query).voiceOutput())).value).toEqual(output)
   })

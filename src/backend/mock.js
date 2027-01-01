@@ -144,7 +144,8 @@ const QUIET_MS = 2000
 const FREE_RETRY_MS = 1000
 const OUTPUTS = {
   headset: { kind: 'headset', cancels: true, name: 'Example headset' },
-  speakers: { kind: 'speakers', cancels: true, name: 'Example speakers' }
+  speakers: { kind: 'speakers', cancels: true, name: 'Example speakers' },
+  uncancelled: { kind: 'speakers', cancels: false, name: 'Example speakers' }
 }
 const HEARD_AFTER_MS = 1200
 const HEARD_MS = { voice: 600, echo: 600, short: 300 }

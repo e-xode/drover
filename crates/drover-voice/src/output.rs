@@ -43,7 +43,12 @@ pub fn system() -> Output {
     crate::windows::output()
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn system() -> Output {
+    crate::linux::output()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub fn system() -> Output {
     Output::unknown()
 }
@@ -84,11 +89,5 @@ mod tests {
         let read: Output = serde_json::from_str(told).expect("an output");
         assert_eq!(read, output(Kind::Headset, true, "a"));
         assert_eq!(serde_json::to_string(&read).expect("its words"), told);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_does_not_know_its_output() {
-        assert_eq!(system().way(), None);
     }
 }

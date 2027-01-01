@@ -390,6 +390,7 @@
     "checkHint": "Gardez le silence pendant la vérification.",
     "checkText": "Cette vérification s’assure que Drover ne prend pas sa propre voix pour la vôtre. Gardez le silence jusqu’à la fin de cette phrase.",
     "checkPassed": "Haut-parleurs vérifiés : vous pouvez couper la voix.",
+    "noCancel": "Avec des haut-parleurs, cet ordinateur ne distingue pas votre voix de celle de Drover : utilisez un casque ou le bouton.",
     "checkFailed": "Drover entend sa propre voix ici : utilisez un casque ou le bouton.",
     "why": {
       "interrupted": "Dernière lecture : arrêtée par votre voix.",
