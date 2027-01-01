@@ -40,7 +40,7 @@ type.
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
   the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`), the width you gave the column (`drover.columnWidth`) and the names of the sessions you hid from the
   column, in the local storage of the application (`drover.hidden`). The states you want a notice
-  for (`drover.notices`) and the machines you muted (`drover.quiet`) are kept there too; the notices
+  for (`drover.notices`) and the machines you muted (`drover.quiet`) and the sounds you turned off (`drover.sounds`) are kept there too; the notices
   themselves are made on the device, from the state of your sessions, and are not kept.
   Removing a machine, or changing its address or its account, erases the names hidden for it.
 
@@ -112,7 +112,8 @@ press the dictation shortcut or, in hands-free, say the keyword, and until you s
 or two minutes have passed. The sound is kept in memory, never written to disk, and sent over HTTPS
 to the address you typed, with your key and, when you chose French or English, that language. The
 text comes back. A recording where no speech is heard is not sent, Drover follows no redirection,
-and « Test » sends one second of silence. Who runs that server, and what it keeps, is between you
+and « Test » sends one second of silence. Drover leaves its own beeps out of the recording; with an
+audio output that is very late, a Bluetooth one for instance, a beep can still get in. Who runs that server, and what it keeps, is between you
 and them.
 
 An HTTP proxy of the system, named by its environment variables (`ALL_PROXY`, `HTTPS_PROXY`,
@@ -252,7 +253,7 @@ HTTPS à l'adresse que vous saisissez.
   chiffrée par une clé du Keystore d'Android qui ne demande pas votre empreinte. Drover ne la
   réaffiche jamais.
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
-  sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
+  sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), les sons que vous avez coupés (`drover.sounds`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
   dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
   avis (`drover.notices`) et les machines mises en silence (`drover.quiet`) y sont aussi gardés ;
   les avis eux-mêmes sont faits sur l'appareil, d'après l'état de vos sessions, et ne sont pas
@@ -335,7 +336,8 @@ que vous l'arrêtiez, que vous gardiez le silence ou que deux minutes soient pas
 gardé en mémoire, jamais écrit sur le disque, et envoyé en HTTPS à l'adresse que vous avez saisie,
 avec votre clé et, si vous avez choisi le français ou l'anglais, cette langue. Le texte revient. Un
 enregistrement où aucune parole n'est entendue n'est pas envoyé, Drover ne suit aucune redirection,
-et « Tester » envoie une seconde de silence. Qui exploite ce serveur, et ce qu'il en garde, se
+et « Tester » envoie une seconde de silence. Drover écarte ses propres bips de l'enregistrement ;
+avec une sortie audio très en retard, en Bluetooth par exemple, un bip peut encore y entrer. Qui exploite ce serveur, et ce qu'il en garde, se
 décide entre vous et lui.
 
 Un proxy HTTP du système, désigné par ses variables d'environnement (`ALL_PROXY`, `HTTPS_PROXY`,

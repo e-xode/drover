@@ -1,0 +1,36 @@
+@use '../styles/variables' as *;
+
+.sounds {
+  &__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: $space-3;
+    min-height: $touch-target + $space-2;
+    padding: $space-1 0;
+    border-bottom: 1px solid $color-border;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+
+    &--all {
+      border-bottom-color: $color-border-strong;
+      font-weight: 600;
+    }
+  }
+
+  &__name {
+    min-width: 0;
+    margin-right: auto;
+  }
+
+  &__row--muted &__name {
+    opacity: $opacity-lost;
+  }
+}

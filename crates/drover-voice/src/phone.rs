@@ -1,3 +1,4 @@
+use crate::listening::End;
 use crate::microphone::{samples, Block};
 use drover_core::CoreError;
 use std::sync::mpsc::Sender;
@@ -11,6 +12,13 @@ pub fn refusal(code: Option<&str>) -> CoreError {
     match code {
         Some(DENIED) => CoreError::DictationDenied,
         _ => CoreError::MicrophoneUnavailable,
+    }
+}
+
+pub fn ending(event: Option<&str>) -> End {
+    match event {
+        Some(LEFT) => End::Left,
+        _ => End::Stopped,
     }
 }
 
@@ -69,6 +77,12 @@ mod tests {
         for code in [Some("microphone_unavailable"), Some("other"), None] {
             assert_eq!(refusal(code).code(), "microphone_unavailable");
         }
+    }
+
+    #[test]
+    fn a_phone_left_is_not_a_microphone_taken_back() {
+        assert!(matches!(ending(Some(LEFT)), End::Left));
+        assert!(matches!(ending(Some(STOPPED)), End::Stopped));
     }
 
     #[test]

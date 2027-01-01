@@ -14,7 +14,10 @@ const DEVICE = {
   dictationStop: ['dictation_stop'],
   dictationCancel: ['dictation_cancel'],
   keywordWatch: ['keyword_start'],
-  keywordStop: ['keyword_stop']
+  keywordStop: ['keyword_stop'],
+  listenFreely: ['listening_start'],
+  listenFreelyStop: ['listening_stop'],
+  listenFreelyHush: ['listening_hush']
 }
 
 const CALLS = {
@@ -59,6 +62,9 @@ const CALLS = {
   dictationCancel: [],
   keywordWatch: ['ok majordome'],
   keywordStop: [true],
+  listenFreely: ['en'],
+  listenFreelyStop: [true],
+  listenFreelyHush: [750],
   windowFullscreen: [true],
   engineInstall: ['m1'],
   engineUpdate: ['m1'],
@@ -166,7 +172,10 @@ describe('the demonstration stays on the device', () => {
     for (const [name, args] of Object.entries(CALLS)) {
       const before = reached.length
       const pending = Promise.resolve(backend[name](...args)).catch((error) => error)
-      const result = name === 'keywordWatch' ? null : await pending
+      const result = ['keywordWatch', 'listenFreely'].includes(name) ? null : await pending
+      if (name === 'listenFreely') {
+        await vi.advanceTimersByTimeAsync(0)
+      }
       if (name === 'terminalOpen') {
         await result.write(new TextEncoder().encode('https://example.test/\r'))
         await result.resize(40, 24)

@@ -45,12 +45,13 @@ async function phone() {
   const shows = (text, what) => until(screen, (found) => found.includes(squeezed(text)), what)
   const sent = async () => (await screen()).includes(squeezed(`> ${DICTATED}`))
   const keyboard = () => field.evaluate((area) => (area.inputMode === 'none' ? 'closed' : 'asked for'))
-  const arrowState = async () => {
-    if ((await arrow.count()) === 0) {
-      return 'absent'
-    }
-    return (await arrow.isDisabled()) ? 'greyed' : 'ready'
-  }
+  const arrowState = () =>
+    arrow.evaluateAll(([button]) => {
+      if (!button) {
+        return 'absent'
+      }
+      return button.disabled ? 'greyed' : 'ready'
+    })
   const arrowBecomes = (state) => until(arrowState, (found) => found === state, `the send arrow should be ${state}`)
   const keyboardIs = (state) => until(keyboard, (found) => found === state, `the phone keyboard should be ${state}`)
 

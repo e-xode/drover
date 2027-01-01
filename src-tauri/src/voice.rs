@@ -4,12 +4,14 @@ use drover_core::settings::Language;
 use drover_core::CoreError;
 use drover_voice::dictation::{Dictation, Started};
 use drover_voice::key::KeyCell;
+use drover_voice::listening::{End, FreeListening, Told};
 use drover_voice::service::{Service, VoiceState};
 use drover_voice::settings::Transcriber;
 use drover_voice::speech::Listening;
+use serde::Serialize;
 use std::path::Path;
 use std::sync::Arc;
-use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
 use tauri::{Manager, State, Webview};
 
 pub type Shared<'a> = State<'a, Arc<Voice>>;
@@ -19,6 +21,7 @@ const ENDING: &str = r#"{"ending":true}"#;
 pub struct Voice {
     service: Arc<Service>,
     pub dictation: Dictation,
+    pub free: FreeListening,
     #[cfg(not(target_os = "android"))]
     pub keyword: drover_voice::keyword::Keyword,
     #[cfg(not(target_os = "android"))]
@@ -32,6 +35,7 @@ impl Voice {
 
     pub fn leave(&self) {
         self.dictation.forget();
+        self.free.leave();
         #[cfg(not(target_os = "android"))]
         self.keyword.stop();
     }
@@ -39,6 +43,34 @@ impl Voice {
 
 fn tell(live: &Channel, message: String) {
     if let Err(err) = live.send(InvokeResponseBody::Json(message)) {
+        eprintln!("{err}");
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Said {
+    Transcribing(bool),
+    Sentence(String),
+    Failed(&'static str),
+    Ended(&'static str),
+}
+
+impl From<Told> for Said {
+    fn from(told: Told) -> Self {
+        match told {
+            Told::Transcribing(on) => Said::Transcribing(on),
+            Told::Sentence(text) => Said::Sentence(text),
+            Told::Failed(err) => Said::Failed(err.code()),
+            Told::Ended(End::Stopped) => Said::Ended("stopped"),
+            Told::Ended(End::Left) => Said::Ended("left"),
+            Told::Ended(End::Failed(err)) => Said::Ended(err.code()),
+        }
+    }
+}
+
+fn pass_on(live: &Channel, told: Told) {
+    if let Err(err) = Said::from(told).body().and_then(|body| live.send(body)) {
         eprintln!("{err}");
     }
 }
@@ -65,8 +97,10 @@ pub fn setup(app: &tauri::App, data_dir: &Path) {
     let present = folder.as_deref().is_some_and(drover_voice::vosk::present);
     let key = key_cell(&app.config().identifier);
     let service = Arc::new(Service::new(data_dir, key, present));
+    let dictation = Dictation::new(service.clone());
     app.manage(Arc::new(Voice {
-        dictation: Dictation::new(service.clone()),
+        free: FreeListening::beside(&dictation),
+        dictation,
         service,
         keyword: Default::default(),
         keyword_folder: folder,
@@ -77,8 +111,10 @@ pub fn setup(app: &tauri::App, data_dir: &Path) {
 pub fn setup(app: &tauri::App, data_dir: &Path) {
     let key = key_cell(&app.config().identifier);
     let service = Arc::new(Service::new(data_dir, key, true));
+    let dictation = Dictation::new(service.clone());
     app.manage(Arc::new(Voice {
-        dictation: Dictation::new(service.clone()),
+        free: FreeListening::beside(&dictation),
+        dictation,
         service,
     }));
 }
@@ -87,15 +123,17 @@ pub fn setup(app: &tauri::App, data_dir: &Path) {
 fn microphone(
     _webview: Webview,
     _voice: &Arc<Voice>,
+    _free: bool,
 ) -> drover_voice::microphone::SystemMicrophone {
     drover_voice::microphone::SystemMicrophone
 }
 
 #[cfg(target_os = "android")]
-fn microphone(webview: Webview, voice: &Arc<Voice>) -> android::PluginMicrophone {
+fn microphone(webview: Webview, voice: &Arc<Voice>, free: bool) -> android::PluginMicrophone {
     android::PluginMicrophone {
         webview,
         voice: voice.clone(),
+        free,
     }
 }
 
@@ -111,13 +149,39 @@ pub async fn record(
     } else {
         Listening::Button
     };
-    let take = voice.dictation.begin(listening, language);
+    let take = voice
+        .free
+        .begin_dictation(&voice.dictation, listening, language);
     let voice = voice.clone();
     blocking(move || {
         let ending = move || tell(&live, ENDING.to_string());
         voice
             .dictation
-            .open(&take, &microphone(webview, &voice), ending)
+            .open(&take, &microphone(webview, &voice, false), ending)
+    })
+    .await
+}
+
+pub async fn listen_freely(
+    voice: &Arc<Voice>,
+    webview: Webview,
+    language: Language,
+    ticket: usize,
+    live: Channel,
+) -> Result<(), CoreError> {
+    #[cfg(not(target_os = "android"))]
+    voice.keyword.stop();
+    let report = move |told| pass_on(&live, told);
+    let begun = voice.free.begin(&voice.dictation, ticket, language, report);
+    let Some(session) = begun else {
+        return Ok(());
+    };
+    let voice = voice.clone();
+    blocking(move || {
+        voice
+            .free
+            .open(&session, &microphone(webview, &voice, true))
+            .map(|_| ())
     })
     .await
 }
@@ -144,6 +208,7 @@ pub async fn watch(voice: &Arc<Voice>, keyword: String, live: Channel) -> Result
         .ok_or(CoreError::KeywordModel)?;
     let voice = voice.clone();
     blocking(move || {
+        voice.free.interrupt(End::Stopped);
         voice.keyword.watch(
             Arc::new(SystemMicrophone),
             move || Watcher::open(&folder, &keyword),
@@ -174,8 +239,16 @@ pub async fn voice_choose(
 ) -> Result<VoiceState, CoreError> {
     let chosen = {
         let voice = voice.inner().clone();
-        blocking(move || voice.dictation.choose(transcriber)).await
+        blocking(move || {
+            let chosen = voice.dictation.choose(transcriber);
+            voice.free.interrupt(End::Stopped);
+            chosen
+        })
+        .await
     };
+    if let Err(err) = crate::stop_phone_listening(webview.clone(), true).await {
+        eprintln!("{err}");
+    }
     if let Err(err) = crate::leave_keyword(webview, voice.inner(), true).await {
         eprintln!("{err}");
     }
@@ -210,7 +283,7 @@ mod android {
     use base64::Engine;
     use drover_core::CoreError;
     use drover_voice::microphone::{Block, Guard, Microphone};
-    use drover_voice::phone::{refusal, Line};
+    use drover_voice::phone::{ending, refusal, Line};
     use serde::de::IgnoredAny;
     use serde::{Deserialize, Serialize};
     use std::sync::mpsc::Sender;
@@ -222,6 +295,7 @@ mod android {
     #[derive(Serialize)]
     struct Asked {
         live: Channel,
+        free: bool,
     }
 
     #[derive(Deserialize)]
@@ -233,6 +307,7 @@ mod android {
     pub struct PluginMicrophone {
         pub webview: Webview,
         pub voice: Arc<Voice>,
+        pub free: bool,
     }
 
     struct Listened {
@@ -249,23 +324,29 @@ mod android {
         refusal(code.as_deref())
     }
 
-    fn hear(line: &Line, voice: &Voice, body: InvokeResponseBody) {
+    fn over(voice: &Voice, free: bool, event: Option<&str>) {
+        if free {
+            voice.free.interrupt(ending(event));
+        } else {
+            voice.dictation.cancel();
+        }
+    }
+
+    fn hear(line: &Line, voice: &Voice, free: bool, body: InvokeResponseBody) {
         let told = body.deserialize::<Told>().ok();
         let (pcm, event) = told.map_or((None, None), |told| (told.pcm, told.event));
         match pcm.and_then(|pcm| STANDARD.decode(pcm).ok()) {
             Some(sound) => line.sound(&sound),
-            None => line.ended(event.as_deref(), || {
-                voice.dictation.cancel();
-            }),
+            None => line.ended(event.as_deref(), || over(voice, free, event.as_deref())),
         }
     }
 
     impl Microphone for PluginMicrophone {
         fn open(&self, blocks: Sender<Block>) -> Result<Guard, CoreError> {
             let line = Line::new(blocks);
-            let (heard, voice) = (line.clone(), self.voice.clone());
+            let (heard, voice, free) = (line.clone(), self.voice.clone(), self.free);
             let live = Channel::new(move |body| {
-                hear(&heard, &voice, body);
+                hear(&heard, &voice, free, body);
                 Ok(())
             });
             self.webview
@@ -274,7 +355,10 @@ mod android {
                 .run_mobile_plugin_with_webview::<IgnoredAny>(
                     &self.webview,
                     "startMicrophone",
-                    Asked { live },
+                    Asked {
+                        live,
+                        free: self.free,
+                    },
                 )
                 .map_err(refused)?;
             Ok(Box::new(Listened {

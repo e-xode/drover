@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import logo from '../../src-tauri/icons/128x128.png'
 import { backend } from '../backend'
 import { resolveLocale } from '../i18n'
 import { demo } from '../shared/demo'
@@ -11,6 +12,7 @@ import { NOTICE_STATES } from '../shared/notices'
 import { useCover } from '../shared/overlays'
 import { neighbour } from '../shared/roving'
 import { DEFAULT_DICTATE, NAMED_KEYS, comboOf, isDefaultShortcut, isModifierKey, refusalOf, shortcutsFor } from '../shared/shortcuts'
+import { SOUNDS } from '../shared/sounds'
 import { useBackLayer } from '../shared/useBackLayer'
 import { useNarrow } from '../shared/useNarrow'
 import { dictatesWith } from '../shared/voice'
@@ -19,10 +21,11 @@ import AppIcon from './AppIcon.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
 import LicencesDialog from './LicencesDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
+import SoundSettings from './SoundSettings.vue'
 import ThemeChooser from './ThemeChooser.vue'
 import VoiceSettings from './VoiceSettings.vue'
 
-const FAMILIES = ['general', 'appearance', 'notifications', 'keyboard', 'voice', 'deviceKey', 'about']
+const FAMILIES = ['general', 'appearance', 'notifications', 'sounds', 'keyboard', 'voice', 'deviceKey', 'about']
 const LINK_GROUPS = [
   { name: 'project', links: PROJECT_LINKS },
   { name: 'publisher', links: [PUBLISHER_LINK] }
@@ -76,10 +79,18 @@ const keyState = computed(() => {
 })
 const ownKeysOnly = computed(() => standing.value === 'none' && everyMachineHasItsKey(fleet.machines))
 const systemLanguage = computed(() => t(`settings.languageInText.${resolveLocale('auto')}`))
+function soundSummary({ on, off }) {
+  if (!on) {
+    return t('settings.sounds.off')
+  }
+  return off.length ? t('settings.sounds.some', { count: SOUNDS.length - off.length, total: SOUNDS.length }) : t('settings.sounds.on')
+}
+
 const summaries = computed(() => ({
   general: t(`settings.languages.${fleet.settings.language}`),
   appearance: t(`settings.theme.names.${fleet.appearance.name}`),
   notifications: '',
+  sounds: soundSummary(fleet.sounds),
   keyboard: '',
   voice: t(`settings.voice.choices.${fleet.voice.transcriber}`),
   deviceKey: KEY_SUMMARIES[standing.value] ? t(KEY_SUMMARIES[standing.value]) : '',
@@ -354,6 +365,7 @@ onBeforeUnmount(() => {
               </div>
             </section>
           </template>
+          <SoundSettings v-else-if="family === 'sounds'" />
           <section v-else-if="family === 'keyboard'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.shortcuts') }}</h3>
             <ul class="settings__keys">
@@ -399,12 +411,15 @@ onBeforeUnmount(() => {
             <p v-if="ownKeysOnly" class="settings__hint">{{ t('settings.deviceKey.hint') }}</p>
           </section>
           <template v-else>
-            <div class="settings__field">
-              <p class="settings__product">{{ t('app.name') }}</p>
-              <p class="settings__purpose">{{ t('about.purpose') }}</p>
-              <i18n-t class="settings__release" keypath="about.release" tag="p" scope="global">
-                <template #version><span class="settings__version">{{ VERSION }}</span></template>
-              </i18n-t>
+            <div class="settings__field settings__identity">
+              <img class="settings__logo" :src="logo" alt="" />
+              <div class="settings__names">
+                <p class="settings__product">{{ t('app.name') }}</p>
+                <p class="settings__purpose">{{ t('about.purpose') }}</p>
+                <i18n-t class="settings__release" keypath="about.release" tag="p" scope="global">
+                  <template #version><span class="settings__version">{{ VERSION }}</span></template>
+                </i18n-t>
+              </div>
             </div>
             <section v-for="group in LINK_GROUPS" :key="group.name" class="settings__field">
               <h3 class="settings__label">{{ t(`about.groups.${group.name}`) }}</h3>

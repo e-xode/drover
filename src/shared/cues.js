@@ -1,28 +1,53 @@
 import { within } from './within'
 
-const LEVEL = 0.4
+const HELD_LEVEL = 0.4
+const ATTACK_S = 0.004
+const FLOOR = 0.001
 const RESUME_MS = 500
+const HUSH_MARGIN_MS = 250
 const CUES = {
+  start: [[740, 0.05, 0.25], [1109, 0.08, 0.25]],
   heard: [[660, 0.09], [990, 0.12]],
-  sent: [[880, 0.09], [1175, 0.09], [1568, 0.16]],
-  cancelled: [[660, 0.12], [440, 0.18]],
-  unsent: [[330, 0.2], [0, 0.1], [330, 0.2], [0, 0.1], [262, 0.35]],
-  ended: [[660, 0.15], [523, 0.15], [392, 0.25]]
+  sent: [[1047, 0.1, 0.25, 1568]],
+  cancelled: [[880, 0.06, 0.25], [659, 0.08, 0.25]],
+  unsent: [[988, 0.06, 0.25], [740, 0.06, 0.25], [587, 0.14, 0.25]],
+  ended: [[1047, 0.2, 0.25, 698]]
+}
+
+function cueMilliseconds(name) {
+  return CUES[name].reduce((total, [, seconds]) => total + seconds * 1000, 0)
+}
+
+function shape(gain, at, seconds, peak) {
+  if (!peak) {
+    gain.value = HELD_LEVEL
+    return
+  }
+  gain.setValueAtTime(0, at)
+  gain.linearRampToValueAtTime(peak, at + ATTACK_S)
+  gain.exponentialRampToValueAtTime(FLOOR, at + seconds)
+}
+
+function pitch(parameter, at, seconds, frequency, glide) {
+  if (!glide) {
+    parameter.value = frequency
+    return
+  }
+  parameter.setValueAtTime(frequency, at)
+  parameter.exponentialRampToValueAtTime(glide, at + seconds)
 }
 
 function schedule(context, tones) {
   let at = context.currentTime
-  for (const [frequency, seconds] of tones) {
-    if (frequency) {
-      const oscillator = context.createOscillator()
-      const gain = context.createGain()
-      oscillator.frequency.value = frequency
-      gain.gain.value = LEVEL
-      oscillator.connect(gain)
-      gain.connect(context.destination)
-      oscillator.start(at)
-      oscillator.stop(at + seconds)
-    }
+  for (const [frequency, seconds, peak, glide] of tones) {
+    const oscillator = context.createOscillator()
+    const gain = context.createGain()
+    pitch(oscillator.frequency, at, seconds, frequency, glide)
+    shape(gain.gain, at, seconds, peak)
+    oscillator.connect(gain)
+    gain.connect(context.destination)
+    oscillator.start(at)
+    oscillator.stop(at + seconds)
     at += seconds
   }
   return (at - context.currentTime) * 1000
@@ -43,16 +68,25 @@ export function createCues(open = () => new AudioContext()) {
     }
   }
 
-  function play(name) {
+  function play(name, hush) {
     turn += 1
-    playing = sound(name)
+    playing = sound(name, hush)
     return playing
   }
 
-  async function sound(name) {
+  async function silence(name, hush) {
+    try {
+      await hush?.(cueMilliseconds(name) + HUSH_MARGIN_MS)
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  async function sound(name, hush) {
     try {
       context = context || open()
       await within(context.resume(), RESUME_MS)
+      await silence(name, hush)
       const length = schedule(context, CUES[name])
       await new Promise((resolve) => setTimeout(resolve, length))
     } catch (err) {

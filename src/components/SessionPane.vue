@@ -17,6 +17,7 @@ import { createHoldRead } from '../shared/holdRead'
 import { draftId, keepDraft } from '../shared/prompt'
 import { offersSend } from '../shared/promptControl'
 import { byCreation } from '../shared/sessions'
+import { audible, withStartSound } from '../shared/sounds'
 import { finishedTabs, stateLabelKey, tabState, waitingCount } from '../shared/states'
 import { useAgentControls } from '../shared/useAgentControls'
 import { useBackLayer } from '../shared/useBackLayer'
@@ -268,7 +269,7 @@ const handsFree = useHandsFree({
   stopKeyword: (forget) => backend.keywordStop(forget),
   watchAway: (left) => backend.watchMinimised(left),
   keyword: () => fleet.keyword,
-  play: cues.play,
+  play: audible((name) => cues.play(name, name === 'heard' ? backend.listenFreelyHush : undefined), () => fleet.sounds),
   rest: cues.rest,
   listen,
   cancel: cancelDictation,
@@ -285,6 +286,12 @@ const handsFree = useHandsFree({
   report
 })
 const { awake, hearing } = handsFree
+
+function dictateOnDemand() {
+  const tmuxName = props.activeTab
+  return withStartSound(cues, fleet.sounds, (began) => listen(tmuxName, { began }), () => awake.value, backend.listenFreelyHush)
+}
+
 const holds = computed(() => dictates.value && fleet.voice.keyword && offersSend(activeKind.value))
 
 async function backToTerminal() {
@@ -501,7 +508,7 @@ async function stop(tab) {
         @hold="asking = activeTab"
         @sleep="handsFree.end()"
         @abandon="cancelDictation"
-        @dictate="listen(activeTab)"
+        @dictate="dictateOnDemand"
         @stop="stopDictation"
         @send="submit(activeTab)"
         @keys="toggleKeys"

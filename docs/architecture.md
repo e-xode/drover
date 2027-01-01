@@ -708,8 +708,12 @@ The count bears an amber dot when a waiting tab is out of view. `src/shared/useT
 what is in view from an `IntersectionObserver`; no scroll listener nor timer runs.
 
 `src/shared/useDictation.js` calls the mic: `hush()` first, so that no on-screen keyboard opens,
-then the backend's `dictate`, which says when it records. The square, a change of tab or session,
-the pane going away and anything that covers it (the list of sessions on a narrow screen, the list of
+then the backend's `dictate`, which says when it records. With the start sound on (the choices are
+kept in `drover.sounds`, `src/shared/sounds.js`; the tones are in `src/shared/cues.js`), it is
+played at that moment. With « My server », the microphone is first hushed for as long as the beep
+lasts and 150 ms more (`listening_hush`), so that the beep is not taken for speech; on « This phone »
+the phone's speech service listens and nothing of Drover's is sent. The square, a change of tab or
+session, the pane going away and anything that covers it (the list of sessions on a narrow screen, the list of
 tabs, a dialog, the settings: `src/shared/overlays.js`) stop the recording; the back button and the closing of the
 tab cancel it. The
 text is pasted once, when the recording is over, into the terminal of the tab where the mic was

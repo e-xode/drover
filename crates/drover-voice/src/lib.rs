@@ -2,12 +2,14 @@
 
 pub mod address;
 pub mod dictation;
+mod gate;
 pub mod judge;
 pub mod key;
 #[cfg(not(target_os = "android"))]
 pub mod keyword;
 #[cfg(target_os = "linux")]
 mod linux;
+pub mod listening;
 pub mod microphone;
 pub mod phone;
 pub mod resample;
