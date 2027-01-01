@@ -5,6 +5,7 @@ const SOURCES = new URL('../../src/', import.meta.url)
 const SHOP = 'drv_shop_claude_1'
 const SHELL = 'drv_shop_bash_2'
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; wv)'
+const SPOKEN_MS = 5000
 const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64)'
 const PHONE_VOICE = { transcriber: 'device', choices: ['off', 'device', 'server'] }
 const DEVICE = {
@@ -193,7 +194,7 @@ describe('the demonstration stays on the device', () => {
     for (const [name, args] of Object.entries(CALLS)) {
       const before = reached.length
       const pending = Promise.resolve(backend[name](...args)).catch((error) => error)
-      await vi.advanceTimersByTimeAsync(400)
+      await vi.advanceTimersByTimeAsync(name === 'speechSpeak' ? SPOKEN_MS : 400)
       const result = name === 'listenFreely' ? null : await pending
       if (name === 'terminalOpen') {
         await result.write(new TextEncoder().encode('https://example.test/\r'))
