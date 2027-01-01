@@ -1349,6 +1349,7 @@ dependencies = [
  "android-native-keyring-store",
  "cpal",
  "drover-core",
+ "drover-winsys",
  "earshot",
  "futures",
  "keyring-core",
@@ -1366,6 +1367,8 @@ dependencies = [
 name = "drover-winsys"
 version = "0.32.2"
 dependencies = [
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 

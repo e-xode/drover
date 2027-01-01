@@ -308,7 +308,7 @@ describe('free listening on the phone', () => {
   it('lets the stream of a free listening run past the longest recording', () => {
     const stream = read('src-tauri/android/MicrophoneStream.kt')
     expect(stream).toContain('if (!free) sent++')
-    expect(read('src-tauri/android/DictationPlugin.kt')).toContain('}, asked.free)')
+    expect(read('src-tauri/android/DictationPlugin.kt')).toContain('}, asked.free, asked.cancelled)')
   })
 })
 
@@ -345,6 +345,50 @@ describe('the voice of the phone', () => {
     expect(speaking).toContain('audio.requestAudioFocus(request)')
     expect(speaking).toContain('audio.abandonAudioFocusRequest(it)')
     expect(speaking).toContain('TextToSpeech.getMaxSpeechInputLength()')
+  })
+})
+
+describe('the microphone of the phone during a reading', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  it('is asked to watch without cutting the voice or prompting for a permission', () => {
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(plugin).toContain('var watch: Boolean = false')
+    expect(plugin).toContain('var cancelled: Boolean = false')
+    expect(plugin).toContain('if (!asked.watch) speaking.hush()')
+    expect(plugin).toContain('freeStreamWanted = asked.free && !asked.watch')
+    expect(plugin).toMatch(/PermissionState\.GRANTED -> stream\(invoke\)\s*asked\.watch -> invoke\.reject\([^)]*"denied"\)/)
+    expect(plugin).toContain('if (unopened && asked.free && !asked.watch) freeOn = false')
+  })
+
+  it('cancels the echo on the speakers, fails where it cannot, and frees the canceller', () => {
+    const stream = read('src-tauri/android/MicrophoneStream.kt')
+    expect(stream).toContain('if (cancelled) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION')
+    expect(stream).toContain('AcousticEchoCanceler.create(microphone.audioSessionId) ?: return false')
+    expect(stream).toMatch(/setEnabled\(true\)\s*made\.getEnabled\(\)/)
+    expect(stream).toContain('if (next != null && cancelling(next) && records(next)) return next')
+    expect(stream).toMatch(/private fun close\(microphone: AudioRecord\) \{[^}]*\}[^}]*\}\s*canceller\?\.release\(\)/)
+    expect(stream).not.toMatch(/\bLog\.|println/)
+  })
+
+  it('tells the output it reads aloud on, and changes no audio mode', () => {
+    const speaking = read('src-tauri/android/Speaking.kt')
+    const plugin = read('src-tauri/android/DictationPlugin.kt')
+    expect(speaking).toContain('audio.getAudioDevicesForAttributes(attributes)')
+    expect(speaking).toContain('audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)')
+    expect(speaking).toContain('AcousticEchoCanceler.isAvailable()')
+    for (const type of ['WIRED_HEADSET', 'WIRED_HEADPHONES', 'USB_HEADSET', 'BLE_HEADSET']) {
+      expect(speaking).toContain(`AudioDeviceInfo.TYPE_${type}`)
+    }
+    expect(speaking).not.toMatch(/HEADSETS = setOf\([^)]*A2DP/s)
+    expect(plugin).toMatch(/@Command\s*fun voiceOutput\(invoke: Invoke\)/)
+    for (const key of ['kind', 'cancels', 'name']) {
+      expect(plugin).toContain(`put("${key}", output.${key})`)
+    }
+    for (const source of [speaking, plugin, read('src-tauri/android/MicrophoneStream.kt')]) {
+      expect(source).not.toContain('setMode(')
+    }
+    expect(read('scripts/android-harden.mjs')).not.toContain('MODIFY_AUDIO_SETTINGS')
   })
 })
 

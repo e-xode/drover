@@ -638,17 +638,22 @@ async fn listening_start(
     voice: voice::Shared<'_>,
     language: Language,
     live: tauri::ipc::Channel,
+    watch: Option<voice::WatchKind>,
 ) -> Result<(), CoreError> {
     let ticket = voice.free.ticket();
-    match voice.transcriber()? {
-        Transcriber::Off => Err(CoreError::DictationUnavailable),
-        Transcriber::Device if !voice.free.still_wanted(ticket) => Ok(()),
-        Transcriber::Device => {
+    match (voice.transcriber()?, watch) {
+        (Transcriber::Off, _) => Err(CoreError::DictationUnavailable),
+        (transcriber, Some(kind)) => {
+            let goes_on = kind.goes_on(transcriber);
+            voice::watch_reading(voice.inner(), webview, language, ticket, goes_on, live).await
+        }
+        (Transcriber::Device, None) if !voice.free.still_wanted(ticket) => Ok(()),
+        (Transcriber::Device, None) => {
             voice.dictation.forget();
             voice.free.stop();
             start_phone_listening(webview, language, live).await
         }
-        Transcriber::Server => {
+        (Transcriber::Server, None) => {
             voice::listen_freely(voice.inner(), webview, language, ticket, live).await
         }
     }
@@ -1205,6 +1210,7 @@ pub fn run() {
             voice::voice_address,
             voice::voice_key,
             voice::voice_test,
+            voice::voice_output,
             speaking::speech_get,
             speaking::speech_choose,
             speaking::speech_address,

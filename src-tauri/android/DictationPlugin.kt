@@ -48,6 +48,8 @@ class DictationAsked {
 class MicrophoneAsked {
   var live: Channel? = null
   var free: Boolean = false
+  var watch: Boolean = false
+  var cancelled: Boolean = false
 }
 
 @InvokeArg
@@ -201,11 +203,14 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     stopDriver()
     recording?.giveWay()
     microphoneWanted = true
-    speaking.hush()
-    freeStreamWanted = invoke.parseArgs(MicrophoneAsked::class.java).free
-    when (getPermissionState(MICROPHONE)) {
-      PermissionState.GRANTED -> stream(invoke)
-      PermissionState.PROMPT, PermissionState.PROMPT_WITH_RATIONALE ->
+    val asked = invoke.parseArgs(MicrophoneAsked::class.java)
+    if (!asked.watch) speaking.hush()
+    freeStreamWanted = asked.free && !asked.watch
+    val permission = getPermissionState(MICROPHONE)
+    when {
+      permission == PermissionState.GRANTED -> stream(invoke)
+      asked.watch -> invoke.reject("the microphone is not allowed", "denied")
+      permission == PermissionState.PROMPT || permission == PermissionState.PROMPT_WITH_RATIONALE ->
         requestPermissionForAlias(MICROPHONE, invoke, "allowedMicrophone")
       else -> refuseMicrophone(invoke)
     }
@@ -287,6 +292,16 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   fun stopSpeaking(invoke: Invoke) {
     speaking.hush()
     invoke.resolve()
+  }
+
+  @Command
+  fun voiceOutput(invoke: Invoke) {
+    val output = speaking.output()
+    invoke.resolve(JSObject().apply {
+      put("kind", output.kind)
+      put("cancels", output.cancels)
+      put("name", output.name)
+    })
   }
 
   @Command
@@ -372,7 +387,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     }, { ending ->
       if (microphone === own) microphone = null
       val unopened = !answered && ending == "microphone_unavailable"
-      if (unopened && asked.free) freeOn = false
+      if (unopened && asked.free && !asked.watch) freeOn = false
       holdScreen()
       if (unopened) {
         invoke.reject("the microphone did not open", ending)
@@ -380,7 +395,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
         if (!answered) invoke.resolve()
         tellEnd(live, ending)
       }
-    }, asked.free)
+    }, asked.free, asked.cancelled)
     own = next
     microphone = next
     holdScreen()

@@ -8,6 +8,7 @@ pub mod key;
 mod linux;
 pub mod listening;
 pub mod microphone;
+pub mod output;
 pub mod phone;
 pub mod resample;
 pub mod service;

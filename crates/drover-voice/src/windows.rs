@@ -1,7 +1,8 @@
 use crate::microphone::{Block, Guard};
+use crate::output::{Kind, Output};
 use crate::resample::Resampler;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
+use cpal::{DeviceType, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 use drover_core::CoreError;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -73,4 +74,86 @@ pub(crate) fn open(blocks: Sender<Block>) -> Result<Guard, CoreError> {
     }?;
     stream.play().map_err(unavailable)?;
     Ok(Box::new(stream))
+}
+
+struct Cancelled {
+    _capture: drover_winsys::Capture,
+    _silence: cpal::Stream,
+}
+
+fn harmless(err: &cpal::Error) -> bool {
+    matches!(
+        err.kind(),
+        ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied
+    )
+}
+
+fn silent<T: SizedSample>(
+    device: &cpal::Device,
+    config: StreamConfig,
+) -> Result<cpal::Stream, CoreError> {
+    device
+        .build_output_stream::<T, _, _>(
+            config,
+            |data, _| data.fill(<T as Sample>::EQUILIBRIUM),
+            |err| {
+                if !harmless(&err) {
+                    eprintln!("{err}");
+                }
+            },
+            None,
+        )
+        .map_err(unavailable)
+}
+
+fn play_silence() -> Result<cpal::Stream, CoreError> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .ok_or(CoreError::MicrophoneUnavailable)?;
+    let supported = device.default_output_config().map_err(unavailable)?;
+    let config = supported.config();
+    let stream = match supported.sample_format() {
+        SampleFormat::F32 => silent::<f32>(&device, config),
+        SampleFormat::I16 => silent::<i16>(&device, config),
+        SampleFormat::I32 => silent::<i32>(&device, config),
+        SampleFormat::U16 => silent::<u16>(&device, config),
+        _ => Err(CoreError::MicrophoneUnavailable),
+    }?;
+    stream.play().map_err(unavailable)?;
+    Ok(stream)
+}
+
+pub(crate) fn open_cancelled(blocks: Sender<Block>) -> Result<Guard, CoreError> {
+    let silence = play_silence()?;
+    let capture = drover_winsys::capture(move |block| {
+        let _ = blocks.send(block.to_vec());
+    })
+    .map_err(|err| {
+        eprintln!("{err}");
+        CoreError::MicrophoneUnavailable
+    })?;
+    Ok(Box::new(Cancelled {
+        _capture: capture,
+        _silence: silence,
+    }))
+}
+
+pub(crate) fn output() -> Output {
+    let Some(device) = cpal::default_host().default_output_device() else {
+        return Output::unknown();
+    };
+    match device.description() {
+        Ok(description) => Output {
+            kind: match description.device_type() {
+                DeviceType::Headphones | DeviceType::Headset => Kind::Headset,
+                _ => Kind::Speakers,
+            },
+            cancels: true,
+            name: description.name().to_string(),
+        },
+        Err(err) => {
+            eprintln!("{err}");
+            Output::unknown()
+        }
+    }
 }
