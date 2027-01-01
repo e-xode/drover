@@ -325,3 +325,5 @@ can be switched off. Linux is built there in the same Debian container as on the
 `linux-repository` and `aur` run after a release or by hand, on `main` only. `ios-simulator`
 runs by hand, on macOS: it builds the application for the iOS simulator, starts the demonstration
 there and keeps screen captures. No schedule, no matrix, no other macOS job.
+`ios-simulator` stores no Rust cache, and `tauri ios init` installs the tools it needs with
+Homebrew, at no pinned version.
