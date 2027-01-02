@@ -15,7 +15,7 @@ function filesUnder(folder) {
     .filter((path) => statSync(join(ROOT, path)).isFile())
 }
 
-const TRANSCRIBER = '.voice:first-child .voice__row:first-child .choice'
+const TRANSCRIBER = '.voice .setting-row:first-child .choice'
 
 function fakeApplication({ stored = {}, language = 'auto', missing = [] } = {}) {
   const pressed = []
@@ -91,7 +91,7 @@ describe('what the tour does in the application', () => {
   it('turns voice to text off in the settings before it holds the list and opens a session', async () => {
     const application = fakeApplication({ stored: { 'drover.demo': '{}' } })
     const tour = startTour(application)
-    const settings = ['.sidebar__settings', '#settings-family-voice', TRANSCRIBER, '.settings__header > button:last-child']
+    const settings = ['.sidebar__settings', '#settings-family-dictation', TRANSCRIBER, '.settings__header > button:last-child']
     await vi.advanceTimersByTimeAsync(60000)
     expect(application.pressed).toEqual(settings)
     await vi.advanceTimersByTimeAsync(90000)

@@ -5,7 +5,7 @@
   const SHOWN_WITHIN_MS = 30000
   const CLOSED_AFTER_MS = 500
   const LANGUAGE_CHOSEN = 'drover.tour.language'
-  const TRANSCRIBER = '.voice:first-child .voice__row:first-child .choice'
+  const TRANSCRIBER = '.voice .setting-row:first-child .choice'
   const STILL_MARKS = [
     '.state-mark--waiting .app-icon__ink, .state-mark--failed .app-icon__ink { stroke-dashoffset: 0 !important; transition: none !important; }',
     '.state-mark--waiting .app-icon__spot, .state-mark--failed .app-icon__spot { opacity: 1 !important; transition: none !important; }',
@@ -72,10 +72,10 @@
 
   async function turnVoiceOff() {
     await press('.sidebar__settings')
-    await press('#settings-family-voice')
+    await press('#settings-family-dictation')
     await shown(`${TRANSCRIBER} + .choice`)
     await press(TRANSCRIBER)
-    await shown(`${TRANSCRIBER}:first-child[aria-pressed="true"]`)
+    await shown(`${TRANSCRIBER}:first-child[aria-checked="true"]`)
     await press('.settings__header > button:last-child')
     await wait(CLOSED_AFTER_MS)
     document.activeElement?.blur()
