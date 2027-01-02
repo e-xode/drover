@@ -3,8 +3,15 @@ name: ios simulator
 on:
   workflow_dispatch:
     inputs:
+      phone:
+        description: Phone whose screens are captured
+        type: choice
+        default: iphone
+        options:
+          - iphone
+          - android
       runner:
-        description: macOS image that builds and runs the application
+        description: macOS image that builds and runs the application, for the iPhone
         type: choice
         default: macos-26
         options:
@@ -15,11 +22,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-simulator-${{ github.ref }}
+  group: ios-simulator-${{ inputs.phone }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   simulator:
+    if: inputs.phone == 'iphone'
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 90
     env:
@@ -76,7 +84,7 @@ jobs:
           test -d "$APP"
           git diff --exit-code -- Cargo.lock
 
-      - name: Start the application in the simulator
+      - name: Install the application in the simulator
         timeout-minutes: 20
         run: |
           udid=$(xcrun simctl list -j devices available | jq -r --arg runtime "$SIMULATOR_RUNTIME" --arg device "$SIMULATOR_DEVICE" 'first(.devices[$runtime][]? | select(.name == $device) | .udid) // empty')
@@ -88,25 +96,25 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time 9:41
           xcrun simctl install "$udid" "$APP"
-          launched=$(xcrun simctl launch "$udid" net.e-xode.drover)
-          echo "$launched"
-          echo "APP_PID=${launched##*: }" >> "$GITHUB_ENV"
 
-      - name: Capture the screen while the tour runs
-        timeout-minutes: 15
+      - name: Capture the screens while the tour runs, in English then in French
+        timeout-minutes: 20
         run: |
-          mkdir -p "$RUNNER_TEMP/ios/shots"
-          last=
-          for number in $(seq -w 1 36); do
-            sleep 10
-            kill -0 "$APP_PID"
-            shot="$RUNNER_TEMP/ios/shots/$number.png"
-            xcrun simctl io "$UDID" screenshot --type=png "$shot"
-            if [ -n "$last" ] && cmp -s "$last" "$shot"; then
-              rm "$shot"
-            else
-              last=$shot
-            fi
+          mkdir -p "$RUNNER_TEMP/ios"
+          for language in en fr; do
+            launched=$(xcrun simctl launch "$UDID" net.e-xode.drover)
+            echo "$launched"
+            pid=${launched##*: }
+            started=$SECONDS
+            for capture in "45 ios-keys-$language-not-for-publication" "150 ios-list-$language" "260 ios-session-$language"; do
+              read -r after name <<< "$capture"
+              while [ $((SECONDS - started)) -lt "$after" ]; do
+                sleep 5
+                kill -0 "$pid"
+              done
+              xcrun simctl io "$UDID" screenshot --type=png "$RUNNER_TEMP/ios/$name.png"
+            done
+            xcrun simctl terminate "$UDID" net.e-xode.drover
           done
 
       - name: Collect the logs and the crash reports
@@ -127,5 +135,83 @@ jobs:
         with:
           name: drover-ios-simulator-${{ env.VERSION }}
           path: ${{ runner.temp }}/ios/
+          retention-days: 7
+          overwrite: true
+
+  android:
+    if: inputs.phone == 'android'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      SYSTEM_IMAGE: system-images;android-36;google_apis;x86_64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Point to the SDK, NDK and JDK of the runner
+        run: |
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/avd" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/android" "$RUNNER_TEMP/avd"
+          df -h /
+
+      - name: Build a debug package for the emulator
+        run: |
+          npm ci --no-audit --no-fund
+          rustup target add x86_64-linux-android
+          npm run tauri -- android init --ci --skip-targets-install
+          npm run tauri -- icon src-tauri/icons/icon.png
+          git checkout -- src-tauri/icons
+          cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+          node scripts/android-harden.mjs "$(sed -n 's/^TARGET_SDK=//p' scripts/build-android.sh)"
+          npm run tauri -- android build --debug --apk --target x86_64 --ci
+          git diff --exit-code -- Cargo.lock
+          rm -rf target
+          df -h /
+
+      - name: Create and start the emulator
+        timeout-minutes: 15
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" --install emulator platform-tools "$SYSTEM_IMAGE" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name drover --package "$SYSTEM_IMAGE" --device pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd drover -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -camera-back none -camera-front none > "$RUNNER_TEMP/android/emulator.log" 2>&1 &
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do
+            sleep 5
+          done
+
+      - name: Capture the screens, in English then in French
+        timeout-minutes: 15
+        run: |
+          adb install "$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug*.apk')"
+          node scripts/android-captures.mjs "$RUNNER_TEMP/android"
+
+      - name: Collect the log of the phone
+        if: always()
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/android"
+          timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d > "$RUNNER_TEMP/android/logcat.txt" || echo "no log of the phone"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: drover-android-emulator-${{ env.VERSION }}
+          path: ${{ runner.temp }}/android/
           retention-days: 7
           overwrite: true
