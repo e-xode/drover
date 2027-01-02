@@ -8,8 +8,8 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
-- A folded machine shows only its line, with no message and no update offer: they appear when it is
-  opened, and a rename, a move or a new session that fails on it opens it.
+- A folded machine shows only its line, with no message and no update offer, a changed host key
+  included: they appear when it is opened, and a rename, a move or a new session that fails on it opens it.
 - A session you hide is now hidden on every device that reaches the same machine: it is kept on the
   machine, with the order of the sessions. What you had hidden on a device is sent to its machine the
   first time Drover lists it there, which hides again what another device has shown since. No engine
