@@ -34,9 +34,11 @@ checked.
 
 - **Where it is kept.** In the system keychain on a computer; on Android (11 or later, with a screen
   lock) under that lock, opened once per opening of Drover with the keys, and erased by Android if
-  the lock is removed. Where the device cannot keep it safely (a computer without a keychain, a
-  phone without a screen lock or before Android 11, an iPhone), it stays in memory and Drover asks
-  for it at each opening. It is never shown again and never written in the configuration file.
+  the lock is removed; on iPhone (test version, not tried on a device) in the keychain under the
+  passcode, Face ID or Touch ID, and erased if the passcode is removed. Where the device cannot
+  keep it safely (a computer without a keychain, a phone without a screen lock, Android before 11),
+  it stays in memory and Drover asks for it at each opening. It is never shown again and never
+  written in the configuration file.
 - **A refused password** is erased and never sent again by itself. The column and the terminal
   offer **Type the password**.
 - **It is also erased** when you accept a changed host key, when you switch the machine to a key

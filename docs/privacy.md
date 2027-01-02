@@ -22,6 +22,16 @@ text-to-speech service of the system, which on Android may send it to its publis
   code opens; Android erases that key, and the keys with it, if the screen lock is removed. Drover
   never sees your fingerprint or your code. A key file you import is chosen in the phone's file
   picker and read once; Drover keeps neither its address nor any access to it.
+- On iPhone (test version), the key of the device and the passwords of your machines are kept in
+  the system's Keychain, on this phone only and never synchronised to iCloud, and they open with
+  Face ID, Touch ID or the passcode; iOS erases them if the passcode is removed. Drover never sees
+  your face, your fingerprint or your passcode. The keys of your voice services are kept there
+  too, and Drover reads them without asking for Face ID or the passcode. Without a passcode, the
+  key of the device is kept in a file encrypted with your passphrase, as below, and a password stays in memory until Drover closes.
+  No key file can be imported yet. Drover keeps its data folder (your machines, your settings,
+  that file) out of the device's and iCloud backups, so that a restored iPhone starts from
+  scratch. What the interface remembers, such as the state of the display, is outside that folder
+  and can be part of a backup; the test version has no dictation, so no dictated text.
 - Where Drover has neither (a computer sometimes; a phone without a screen lock, or before
   Android 11), the key of the device is kept in the file `device_key` of the application data
   folder, encrypted with your passphrase; the passphrase is never stored and cannot be recovered.
@@ -245,8 +255,10 @@ The data stays on the device for as long as you keep it, except the texts of you
 removed after 24 hours as said above. Removing a machine in Drover erases its record, and its password,
 on the device; its sessions go on on the machine. On Android, clearing the application's data or uninstalling it
 deletes everything kept on the device, key included. On iPhone (test version), uninstalling Drover
-leaves the keys of your voice services in the system's Keychain: Drover erases them at its first launch after it is
-installed again. Without a new installation, they stay there. On a computer, the machines and the settings
+leaves in the system's Keychain what it kept there (the key of the device, the passwords of your
+machines, the keys of your voice services): Drover erases it at its first launch after it is
+installed again, or after the phone is restored from a backup. Without that, it stays there. On a
+computer, the machines and the settings
 are in the file `~/.drover/config.json`, what was read of the shared names and places in
 `~/.drover/shared.json`, the keys and the passwords of machines in the system keychain (entries of
 `dev.exode.drover`, the name Drover has kept there since its first versions) and, where the key is
@@ -310,6 +322,17 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   le verrouillage de l'écran est retiré. Drover ne voit jamais votre empreinte ni votre code. Un
   fichier de clé que vous importez est choisi dans le sélecteur du téléphone et lu une fois ;
   Drover n'en garde ni l'adresse ni un accès.
+- Sur iPhone (version d'essai), la clé de l'appareil et les mots de passe de vos machines sont
+  gardés dans le trousseau du système, sur ce seul téléphone et jamais synchronisés avec iCloud,
+  et ils s'ouvrent avec Face ID, Touch ID ou le code ; iOS les efface si le code est retiré. Drover
+  ne voit jamais votre visage, votre empreinte ni votre code. Les clés de vos services vocaux y
+  sont gardées aussi, et Drover les lit sans demander Face ID ni le code. Sans code sur le
+  téléphone, la clé de l'appareil est gardée dans un fichier chiffré par votre phrase de passe, comme ci-dessous, et un mot de passe
+  reste en mémoire jusqu'à la fermeture de Drover. Aucun fichier de clé ne peut encore être
+  importé. Drover tient son dossier de données (vos machines, vos réglages, ce fichier) hors des
+  sauvegardes de l'appareil et d'iCloud, pour qu'un iPhone restauré reparte de zéro. Ce que
+  l'interface retient, comme l'état de l'affichage, est hors de ce dossier et peut faire partie
+  d'une sauvegarde ; la version d'essai n'a pas de dictée, donc aucun texte dicté.
 - Là où Drover n'a ni l'un ni l'autre (parfois sur un ordinateur ; sur un téléphone sans
   verrouillage d'écran, ou avant Android 11), la clé de l'appareil est gardée dans le fichier
   `device_key` du dossier de données de l'application, chiffrée par votre phrase de passe ; la
@@ -556,8 +579,10 @@ Les données restent sur l'appareil tant que vous les gardez, sauf les textes de
 après 24 heures comme dit plus haut. Retirer une machine dans Drover efface son enregistrement, et
 son mot de passe, sur l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de
 l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur
-iPhone (version d'essai), désinstaller Drover laisse les clés de vos services vocaux dans le trousseau du système : Drover
-les efface à son premier lancement après une réinstallation. Sans réinstallation, elles y restent. Sur un
+iPhone (version d'essai), désinstaller Drover laisse dans le trousseau du système ce qu'il y
+gardait (la clé de l'appareil, les mots de passe de vos machines, les clés de vos services
+vocaux) : Drover l'efface à son premier lancement après une réinstallation, ou après la
+restauration du téléphone depuis une sauvegarde. Sans cela, ces éléments y restent. Sur un
 ordinateur, les machines et les réglages sont dans le fichier `~/.drover/config.json`, ce qui a été
 lu des noms et des places partagés dans `~/.drover/shared.json`, les clés et les mots de passe des
 machines dans le trousseau du système (entrées de `dev.exode.drover`, le nom que Drover y garde depuis ses

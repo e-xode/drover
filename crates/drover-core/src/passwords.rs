@@ -103,8 +103,11 @@ pub(crate) struct PasswordBook {
 }
 
 fn written(shelf: &dyn KeyShelf, id: &str, stored: &[u8]) -> Result<(), CoreError> {
-    let kept = shelf.save(id, stored).and_then(|()| shelf.load(id));
-    match kept {
+    let saved = shelf.save(id, stored);
+    if matches!(saved, Err(CoreError::KeyLocked)) {
+        return saved;
+    }
+    match saved.and_then(|()| shelf.load(id)) {
         Ok(Some(kept)) if kept.as_slice() == stored => Ok(()),
         Err(CoreError::KeyLocked) => {
             shelf.delete(id).map_err(|_| CoreError::PasswordStore)?;
@@ -275,6 +278,20 @@ mod tests {
         for other in others {
             assert!(destination(other).password_in(&stored).unwrap().is_none());
         }
+    }
+
+    #[test]
+    fn a_write_refused_by_a_locked_store_erases_no_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        let shelf = lock.password_shelf(dir.path());
+        written(shelf.as_ref(), "machine", b"old").unwrap();
+
+        lock.close();
+        let refused = written(shelf.as_ref(), "machine", b"new");
+        assert!(matches!(refused, Err(CoreError::KeyLocked)));
+        lock.open();
+        assert_eq!(shelf.load("machine").unwrap().unwrap().as_slice(), b"old");
     }
 
     #[test]

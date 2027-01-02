@@ -19,7 +19,8 @@ an existing Ed25519, ECDSA or RSA key imported from a file.
 | --- | --- | --- |
 | Linux, Windows with a keychain | system keychain (Secret Service, Windows Credential Manager): OpenSSH text on Linux, binary OpenSSH form on Windows | ready |
 | Android 11 or later with a secure screen lock | the store `drover` of `android-native-keyring-store`: a private SharedPreferences file whose entries are OpenSSH text encrypted (AES-GCM) by a key of the Android Keystore, which works for 30 seconds after the user authenticated with a strong biometric or the phone's code | locked until the user approves in the system sheet; ready without a prompt within 30 seconds of unlocking the phone |
-| No keychain; Android without a secure lock or before Android 11 | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
+| iPhone with a passcode (test version) | the system Keychain: generic password items of the service `drover`, never synchronised, accessible only while a passcode is set and on this phone only (`WhenPasscodeSetThisDeviceOnly`), opened by user presence (Face ID, Touch ID or the passcode) | locked until the user approves; having just unlocked the phone does not count |
+| No keychain; Android without a secure lock or before Android 11; iPhone without a passcode, or whose Keychain refuses | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
 
 The choice is made once, when the first key is saved: the keychain if it answers, the passphrase
 file otherwise. It is recorded next to the application's data (`device_key.storage`), for the
@@ -79,7 +80,8 @@ phone yet), the "keychain" is that Keystore-protected store, with the entry name
   missing key at the next use, empties that store and takes the next one (`drover-2`, …), whose
   number is the file `device_lock.turn` of the application data; an erased store met at start-up
   is deleted and reused. `device_lock.rs` holds this logic over the trait `Safe`, implemented for
-  Android by `Keystore` and in the tests by a fake that models an opened store.
+  Android by `Keystore`, for the iPhone by `ItemSafe` (below) and in the tests by a fake that
+  models an opened store.
 - A phone that already has a passphrase file keeps it (`SelectedStore` records the first choice).
   After an unlock with the passphrase, when the store can be opened, the key is written to it, read
   back, and the record set to `moving` (`move_to_device_lock`); the file stays. The library does
@@ -103,24 +105,64 @@ phone yet), the "keychain" is that Keystore-protected store, with the entry name
   (`capabilities/default.json` holds `core:default` and the opener's `allow-open-url` for `http`
   and `https` addresses, nothing else): the webview can call none of them.
 
-On iPhone the secrets go to the system Keychain (`crates/drover-apple`), under the services
-`drover` (the device lock, which the application does not use yet) and `drover-voice` (the keys of
-the voice services). iOS leaves them there when the application is uninstalled, so a new
-installation starts by erasing both services. An installation is recognised by the empty file
-`keychain.installed` of the data folder: present, nothing is erased; certainly absent, it is a
-first launch; when that cannot be told, nothing is erased. The order of a first launch is fixed: a
-draft `keychain.installed.tmp` is written, so that a folder which cannot be written prevents the
-erasure; both services are erased; the draft takes the marker's name; only then is the Keychain
-used. Until this has succeeded every read, write and removal fails, and each one tries again
-(`installation.rs`). A failure there is never reported as a locked Keychain, which would pass for
-a key that is still there.
+On iPhone the secrets go to the system Keychain (`crates/drover-apple`, compiled for that target
+only; built, not tried on a device), under the services `drover` (the device lock) and
+`drover-voice` (the keys of the voice services). The interface, the commands and the logic above
+`Safe` are those of Android.
+
+- The device key (`device-key`) and the machine passwords (`machine-password/<machine id>`) are
+  items of the service `drover`. `ItemSafe` (`device_lock.rs`, over the trait `Items`, tested with
+  a fake) is the `Safe` of the iPhone, `AppleItems` its items. The name of a store names only a
+  record, never an item, so that a reinstallation after an erasure does not lose what was written
+  under a later store. No key is imported yet: there is no file picker there (`canImport` is
+  false and there is no shelf of machine keys).
+- Witness and record. Removing the passcode erases the items, and an erased item looks like one
+  never written. Before its first secret, Drover therefore writes one more item, `witness`, under
+  the same protection, then an empty file `device_lock.<store>` in the data folder. A silent read
+  of the witness answers "locked" when it is there, which is enough. A record without a witness,
+  or without a passcode, means the keys were erased (`KeysErased`), also once a passcode is set
+  again; a witness without a record (a new data folder) gets its record back; no passcode and no
+  record, or a Keychain that refuses (status -34018 for instance), means there is no storage under
+  the lock: a first key then goes under a passphrase, while for a key already recorded in the
+  Keychain a refusal is an error.
+- Approval. Without one, every read is silent and answers "locked". The command that meets it
+  asks, from Rust, for the system's device authentication (`LAContext`,
+  `deviceOwnerAuthentication`, with the title sent by the interface as its reason), then tries once
+  more. The approved context is used for less than 30 seconds, counted both on the clock that
+  stops while the phone sleeps and on the wall clock (`lifetime.rs`), and is invalidated when the
+  window is suspended (`WindowEvent::Suspended`, sent when Drover stops being the active
+  application: left, or the phone locked), never on `Resumed` or `Focused`. This relies on an
+  order not proven on a device: if the authentication sheet itself suspends the window, it does so
+  before the new approval is stored. A sheet left unanswered for 120 seconds is invalidated and
+  counts as refused. A sheet still on screen is not cancelled by Drover: an answer that arrives
+  after the window was suspended is kept as a new approval. Keys and passwords already read stay in memory until the process ends, as on
+  Android: forgetting an approval closes only what has not been read.
+- The held `LAContext` is declared `Send` by hand (`unsafe impl Send`, `approval.rs`). It lives in
+  one mutex, which `with_approval` keeps locked during each Keychain call that uses the context, so
+  it moves between threads and is never used by two at once; `Sync` is not claimed. Apple does not
+  document the thread safety of this class: this rests on that reading.
+- iOS leaves Keychain items in place when the application is uninstalled, so a new installation
+  starts by erasing both services. An installation is recognised by the empty file
+  `keychain.installed` of the data folder: present, nothing is erased; certainly absent, it is a
+  first launch; when that cannot be told, nothing is erased. The order of a first launch is fixed:
+  a draft `keychain.installed.tmp` is written, so that a folder which cannot be written prevents
+  the erasure; both services are erased; the draft takes the marker's name; only then is the
+  Keychain used. Until this has succeeded every read, write and removal fails, and each one tries
+  again (`installation.rs`). A failure there is never reported as a locked Keychain, which would
+  pass for a key that is still there.
+- Backups. At each start, before that check, the data folder is excluded from the device's and
+  iCloud backups (`NSURLIsExcludedFromBackupKey`, `backup.rs`), so that a restored phone has no
+  marker, record, configuration or key file and starts from scratch, as on Android. A failure is
+  reported and does not stop the start. What the web view stores for the interface (its local
+  storage) is outside that folder and stays in backups; the iPhone has no dictation yet, so it
+  holds no dictated text.
 
 Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
 under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).
 Such a key is stored when the machine is saved, and deleted when the last machine using it is
 removed or given another key in the application. A name already in the keychain or cited by a
 machine is never written over. It needs a system keychain, or on Android the store above: without
-one, every machine uses the default key.
+one, and on iPhone for now, every machine uses the default key.
 
 ## Passwords
 
@@ -129,8 +171,8 @@ type `Password` is zeroised when dropped, shows as redacted in debug output, is 
 interface and never serialised back, and holds 1 to 1024 bytes without line break or NUL.
 `PasswordBook` keeps it in memory and, where the device can protect it, on a shelf of its own:
 the keychain account `machine-password/<machine id>` on Linux and Windows, the same name in the
-Keystore-protected store on Android, none on iOS. `keepsPasswords` of the key status says which
-case the device is in. A keychain that holds the device key and stops answering is an error
+Keystore-protected store on Android and in the Keychain on iPhone. `keepsPasswords` of the key
+status says which case the device is in. A keychain that holds the device key and stops answering is an error
 (`password_store`), never a silent fall back to memory.
 
 - What is kept, on the shelf as in memory, is the password with the destination it was typed for:
@@ -152,7 +194,7 @@ case the device is in. A keychain that holds the device key and stops answering 
   succeeded.
 - A new address, port or user needs the password typed again. A test with the stored password is
   made only when address, port, user and host key are those of the saved machine.
-- On Android the one approval of an opening reads the passwords with the keys; adding or editing
+- On a phone the one approval of an opening reads the passwords with the keys; adding or editing
   a machine and saving its host key ask for the system sheet if the store is closed.
 
 Sign-in (`ssh.rs`), after the host key is verified: a `none` request tells the methods;
@@ -402,8 +444,9 @@ opens, cmd, PowerShell or Git Bash, and installs with one PowerShell script that
 before it places it); a build without it refuses a Windows machine. On Windows a tab runs
 PowerShell in a pseudoconsole and the daemon is reached through a named pipe that only the same
 user, at the same integrity level, may open (`crates/drover-winsys`, which holds the unsafe
-calls to Windows, as `crates/drover-apple` holds those to Apple, for now the iPhone keychain of
-the voice service keys). None of the Windows paths has been tried on a real machine yet.
+calls to Windows, as `crates/drover-apple` holds those to Apple: the iPhone Keychain, the
+device authentication and the exclusion from backups). None of the Windows paths has been tried on
+a real machine yet.
 
 The Windows engine does not use the console of Windows when two files of Microsoft are beside
 it: `conpty.dll` and `OpenConsole.exe` of the package Microsoft.Windows.Console.ConPTY, which the

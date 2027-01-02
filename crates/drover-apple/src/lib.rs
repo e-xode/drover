@@ -1,5 +1,7 @@
 #[cfg(target_os = "ios")]
 mod approval;
+#[cfg(target_os = "ios")]
+mod backup;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod installation;
 #[cfg(target_os = "ios")]
@@ -11,6 +13,8 @@ mod status;
 
 #[cfg(target_os = "ios")]
 pub use approval::{approve, available, forget};
+#[cfg(target_os = "ios")]
+pub use backup::exclude_from_backups;
 #[cfg(target_os = "ios")]
 pub use keychain::{read, remove, start_in, write};
 pub use status::AppleError;
