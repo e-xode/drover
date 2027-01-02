@@ -53,11 +53,32 @@ export function createRoundTrip(note, now = () => performance.now()) {
     return sent
   }
 
-  const reply = (ask) => async (tmuxName, action) => {
+  function countTry(timed, ended, asked) {
+    if (ended === null || ended < timed.enteredAt || ended > asked) {
+      return null
+    }
+    if (timed.ended !== ended) {
+      Object.assign(timed, { ended, firstTake: asked, tries: 0 })
+    }
+    timed.tries += 1
+    return ended
+  }
+
+  function fetched(timed, ended, asked) {
+    if (ended === null) {
+      return { turn: asked - timed.enteredAt, fetch: now() - asked }
+    }
+    const times = { turn: ended - timed.enteredAt, noticed: timed.firstTake - ended, fetch: now() - timed.firstTake }
+    return timed.tries > 1 ? { ...times, tries: timed.tries } : times
+  }
+
+  const reply = (ask, doneAt = () => null) => async (tmuxName, action) => {
     const asked = now()
+    const timed = action === 'take' && exchange?.enteredAt <= asked && exchange.times.fetch === undefined ? exchange : null
+    const ended = timed && countTry(timed, doneAt(tmuxName), asked)
     const answer = await ask(tmuxName, action)
-    if (action === 'take' && answer && exchange?.enteredAt <= asked && exchange.times.fetch === undefined) {
-      tell(exchange, { turn: asked - exchange.enteredAt, fetch: now() - asked })
+    if (answer && timed && timed.times.fetch === undefined) {
+      tell(timed, fetched(timed, ended, asked))
     }
     return answer
   }

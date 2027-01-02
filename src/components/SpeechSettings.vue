@@ -14,7 +14,8 @@ import { actions, fleet } from '../stores/fleet'
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
 const SERVER_FAILURES = ['voice_key_refused', 'voice_paused', 'voice_unreachable']
 const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
-const STEPS = ['transcription', 'enter', 'turn', 'fetch', 'sound', 'wait', 'pieces']
+const STEPS = ['transcription', 'enter', 'turn', 'noticed', 'fetch', 'tries', 'sound', 'wait', 'pieces']
+const COUNTS = ['tries', 'pieces']
 
 const { t, locale } = useI18n()
 const address = ref('')
@@ -49,7 +50,7 @@ const seconds = computed(() => new Intl.NumberFormat(locale.value, { style: 'uni
 const times = computed(() =>
   STEPS.filter((step) => fleet.lastTimes?.[step] !== undefined).map((step) => {
     const measured = fleet.lastTimes[step]
-    return { step, shown: step === 'pieces' ? measured : seconds.value.format(measured / 1000) }
+    return { step, shown: COUNTS.includes(step) ? measured : seconds.value.format(measured / 1000) }
   })
 )
 

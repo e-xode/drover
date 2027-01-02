@@ -129,6 +129,41 @@ describe('the pieces a reply is sent in', () => {
     expect(early[0].length).toBeGreaterThan(40)
   })
 
+  it('starts a long first sentence at its first comma, semicolon or colon', () => {
+    for (const mark of [',', ';', ':']) {
+      const text = `${sentence(49, mark)} ${sentence(60)}`
+      expect(text).toHaveLength(110)
+      expect(whole(text)).toEqual([sentence(49, mark), sentence(60)])
+    }
+  })
+
+  it('does not cut there a piece under forty characters, nor one less than half of what follows', () => {
+    const early = `${sentence(39, ',')} ${sentence(70)}`
+    expect(whole(early)).toEqual([early])
+    const short = `${sentence(41, ',')} ${sentence(110)}`
+    expect(whole(short)).toEqual([short])
+    const tail = `${sentence(70, ',')} ${sentence(19)}`
+    expect(whole(tail)).toEqual([tail])
+  })
+
+  it('keeps whole a first sentence of eighty characters or less', () => {
+    const text = `${sentence(45, ',')} ${sentence(34)}`
+    expect(text).toHaveLength(80)
+    expect(whole(text)).toEqual([text])
+  })
+
+  it('never cuts inside a number', () => {
+    const text = `${'word '.repeat(9)}took 3,5 seconds ${'word '.repeat(8).trim()}.`
+    expect(text.length).toBeGreaterThan(80)
+    expect(whole(text)).toEqual([text])
+  })
+
+  it('cuts after a colon written with a space before it', () => {
+    const first = 'Voici la liste des changements que je viens de faire :'
+    const rest = 'le partage des fichiers, puis les textes des réglages.'
+    expect(whole(`${first} ${rest}`)).toEqual([first, rest])
+  })
+
   it('never sends a piece that holds no letter and no digit', () => {
     const question = 'Before the checks that follow, I ask you : « Voulez-vous continuer ? »'
     expect(whole(question)).toEqual([question])

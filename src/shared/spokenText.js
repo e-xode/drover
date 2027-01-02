@@ -16,6 +16,9 @@ const SAYABLE = /[\p{L}\p{N}]/u
 const SENTENCE_BREAK = /(?<=[.!?…]["'»”)\]]*) /
 const PIECE_TARGETS = [40, 80, 160, 320]
 const LONGEST_FIRST_PIECE = 160
+const LONGEST_WHOLE_FIRST = 80
+const CLAUSE_BREAK = /[,;:] /
+const SHORTEST_REST = 20
 
 function closingFence(mark) {
   return new RegExp(`^\\s*${mark[0]}{${mark.length},}\\s*$`)
@@ -138,6 +141,17 @@ function cutWhenLong(sentence) {
   return cut > 0 ? [sentence.slice(0, cut), sentence.slice(cut + 1)] : [sentence]
 }
 
+function cutAtClause(sentence) {
+  const found = sentence.length > LONGEST_WHOLE_FIRST ? CLAUSE_BREAK.exec(sentence) : null
+  if (!found) {
+    return null
+  }
+  const length = found.index + 1
+  const rest = sentence.length - length - 1
+  const balanced = length >= PIECE_TARGETS[0] && length <= LONGEST_FIRST_PIECE && rest >= SHORTEST_REST && rest <= 2 * length
+  return balanced ? [sentence.slice(0, length), sentence.slice(length + 1)] : null
+}
+
 function nearerTarget(piece, sentence, count) {
   const target = PIECE_TARGETS[Math.min(count, PIECE_TARGETS.length) - 1]
   return piece.length + 1 + sentence.length - target < target - piece.length
@@ -146,7 +160,7 @@ function nearerTarget(piece, sentence, count) {
 export function piecesOf(text) {
   const [first, ...others] = text.split(SENTENCE_BREAK)
   const pieces = []
-  for (const sentence of [...cutWhenLong(first), ...others]) {
+  for (const sentence of [...(cutAtClause(first) ?? cutWhenLong(first)), ...others]) {
     const piece = pieces.at(-1)
     const unsayable = !SAYABLE.test(sentence) || !SAYABLE.test(piece)
     if (piece && (unsayable || nearerTarget(piece, sentence, pieces.length))) {

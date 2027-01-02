@@ -6,6 +6,17 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.5] - 2027-01-02
+
+### Changed
+
+- « Last exchange », under the reply settings, now splits « Claude's turn »: the turn itself, how
+  long Drover then took to notice it had ended, and how many tries it took to fetch the reply when
+  the first one was not enough. Not tried on a real phone, computer or speech server.
+- With « Online », a long first sentence of a reply is now cut at its first comma, semicolon or
+  colon when that leaves two parts of a suitable length, so the voice starts sooner. Not tried with
+  a real speech server.
+
 ## [0.32.4] - 2027-01-01
 
 ### Added

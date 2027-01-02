@@ -13,7 +13,7 @@ import { focusTerminal, leaveTextField, muteKeyboard, unmuteKeyboard, whenKeyboa
 import { afterAsked, afterExit, afterReturn, afterStall, attemptsAfter, boundWait, exitCause, isTyped, mayBeUnsent, mayPass, openingState, reattachPlan, reattaches, stillAttached, veilOf, within } from '../shared/link'
 import { isCopyShortcut, wordEditSequence } from '../shared/keyboard'
 import { controlByte, isOneCharacter, textToBytes } from '../shared/bytes'
-import { statusReportHandler } from '../shared/statusReport'
+import { reportsDone, statusReportHandler } from '../shared/statusReport'
 import { spaced } from '../shared/prompt'
 import { createWriteQueue } from '../shared/writeQueue'
 import { linkTo } from '../shared/webAddress'
@@ -119,6 +119,7 @@ let redrawn = null
 let resumesAtAsk = 0
 let unlisten = null
 let unwatchKeyboard = null
+let doneAt = null
 const boundAsked = boundWait(askedTooLong)
 
 useBackLayer(() => Boolean(selected.value), endSelection)
@@ -165,6 +166,13 @@ function onInput(text) {
   if (closing.typed(text) && !takeControl(text)) {
     send(text)
   }
+}
+
+function onStatusReport(data) {
+  if (reportsDone(data)) {
+    doneAt = performance.now()
+  }
+  actions.stateReported(props.machineId)
 }
 
 function showContent() {
@@ -689,7 +697,7 @@ onMounted(() => {
   selection = selectionCopier(terminal, copyWhenShown)
   terminal.onSelectionChange(onSelectionChange)
   window.addEventListener('mouseup', onPointerReleased)
-  terminal.parser.registerOscHandler(STATUS_REPORT, statusReportHandler(() => actions.stateReported(props.machineId)))
+  terminal.parser.registerOscHandler(STATUS_REPORT, statusReportHandler(onStatusReport))
   terminal.parser.registerOscHandler(CLIPBOARD_REQUEST, clipboardRequestHandler(() => !output.muted() && mayWriteClipboard(), writeClipboard))
   host.value.addEventListener('paste', onPaste, true)
   unlisten = sendControl.listen(host.value)
@@ -861,6 +869,7 @@ defineExpose({
   disarmCtrl() {
     ctrlArmed.value = false
   },
+  doneAt: () => doneAt,
   input,
   insert,
   pasteBlocked,
