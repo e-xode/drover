@@ -20,10 +20,10 @@ pub fn check_key(key: &[u8]) -> Result<(), CoreError> {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub struct KeychainCell(drover_core::keys::KeyringStore);
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl KeychainCell {
     pub fn new(identifier: &str) -> Self {
         Self::at(identifier, VOICE_ACCOUNT)
@@ -38,7 +38,7 @@ impl KeychainCell {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl KeyCell for KeychainCell {
     fn load(&self) -> Result<Option<Secret>, CoreError> {
         drover_core::keys::SecretStore::load(&self.0)
@@ -50,6 +50,46 @@ impl KeyCell for KeychainCell {
 
     fn clear(&self) -> Result<(), CoreError> {
         drover_core::keys::SecretStore::delete(&self.0)
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub use apple::AppleCell;
+
+#[cfg(target_os = "ios")]
+mod apple {
+    use super::KeyCell;
+    use drover_apple::{AppleError, Protection};
+    use drover_core::keys::Secret;
+    use drover_core::CoreError;
+
+    const SERVICE: &str = "drover-voice";
+
+    pub struct AppleCell(&'static str);
+
+    impl AppleCell {
+        pub const VOICE: Self = Self(super::VOICE_ACCOUNT);
+        pub const SPEECH: Self = Self(super::SPEECH_ACCOUNT);
+    }
+
+    fn failure(err: AppleError) -> CoreError {
+        CoreError::KeyStore(format!(
+            "the storage of the voice service key failed: {err}"
+        ))
+    }
+
+    impl KeyCell for AppleCell {
+        fn load(&self) -> Result<Option<Secret>, CoreError> {
+            drover_apple::read(SERVICE, self.0).map_err(failure)
+        }
+
+        fn save(&self, key: &[u8]) -> Result<(), CoreError> {
+            drover_apple::write(SERVICE, self.0, key, Protection::Unlocked).map_err(failure)
+        }
+
+        fn clear(&self) -> Result<(), CoreError> {
+            drover_apple::remove(SERVICE, self.0).map_err(failure)
+        }
     }
 }
 
