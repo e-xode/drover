@@ -63,7 +63,8 @@ if you keep trying with a key it refuses.
 
 The names you give your machines, and their order, are the same on all your devices, with nothing
 to press and nothing shown about it. Nothing goes through a server of Drover's: each machine keeps
-its own name and place in a small file of your account, and every device that reaches it reads them.
+its own name and place in two small files of your account, and every device that reaches it reads
+them.
 
 - A machine that holds no name or no place is given them by the first device that reads it. The
   first device you update therefore gives its names and order to the machines it reaches, and the
@@ -85,10 +86,8 @@ its own name and place in a small file of your account, and every device that re
   invisible ones. A name you type with such characters (some emoji are built with them) stays on
   this device. The name « This computer » itself is not written until you give the computer a name.
 - A Windows machine reached over SSH is shared by its session engine, from version 0.34.0. With an
-  older engine everything works as before and each device keeps its own name and place for it.
-  Drover shows nothing about it and offers no update for this alone: the engine is replaced by the
-  updates Drover offers for other reasons, which are below 0.29.0, or with the agent hooks below
-  0.32.2. Where your SSH session to that PC has administrator rights and an engine an earlier
+  older engine, **Update the engine** appears under the machine: until you click it, everything
+  works as before and each device keeps its own name and place for it. Where your SSH session to that PC has administrator rights and an engine an earlier
   version started with them still runs, the name is read but not written until that engine ends.
 - « This computer » is shared on Linux and on Windows.
 - Every device needs a version of Drover that shares.

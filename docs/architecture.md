@@ -267,8 +267,11 @@ A Windows machine over SSH is read and written by its session engine, from 0.34.
 (`windows_cli::SHARING`; [session-engine.md](session-engine.md#the-name-and-place-of-a-windows-machine)),
 where its SSH server opens a shell of Windows; one that opens WSL is a Linux machine. The core asks
 the engine's version before it sends a word that writes, and sends none to an older engine: the
-machine is left unshared and nothing is shown for it. No update is offered for this alone: such an
-engine is replaced only by a click Drover offers for another reason.
+machine is left unshared. Its listing says `lacksNames`, for which the column shows the usual
+update button, labelled « Update the engine »: the engine is not outdated for anything else, and
+nothing is installed without a click. Every click that installs or updates the engine of a Windows
+machine over SSH replaces one older than `SHARING`, never by an older one. While Drover installs an
+engine, it does not list that machine on its own.
 
 ### A lost or slow connection
 

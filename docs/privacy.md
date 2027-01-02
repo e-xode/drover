@@ -33,6 +33,8 @@ text-to-speech service of the system, which on Android may send it to its publis
   place, a change not yet sent to it, and what tells two entries of one account apart: the
   identifier of the machine and the home folder, or on Windows the name of the computer and the
   engine's folder.
+- On « This computer », Drover writes that name and place by itself too, without being asked, in two
+  small files of your account on that computer; nothing goes over the network for it.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
   last theme is also kept in the local storage of the application, to show it from start-up, and so
   are the dictation language (`drover.dictation`), the silence that ends a dictation, its longest time
@@ -308,6 +310,9 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   place partagés de chaque machine, un changement pas encore envoyé, et ce qui distingue deux
   entrées d'un même compte : l'identifiant de la machine et le dossier personnel, ou sous Windows le
   nom de l'ordinateur et le dossier du moteur.
+- Sur « Cet ordinateur », Drover écrit aussi de lui-même ce nom et cette place, sans que vous le
+  demandiez, dans deux petits fichiers de votre compte sur cet ordinateur ; rien ne passe par le
+  réseau pour cela.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
   démarrage, de même que la langue de dictée (`drover.dictation`), le silence qui termine une dictée,

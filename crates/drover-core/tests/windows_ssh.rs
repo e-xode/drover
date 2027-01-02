@@ -3,7 +3,6 @@ use drover_core::engine_bundle::{bundled_engine_for, BundledEngine, WINDOWS};
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore};
 use drover_core::machines::NewMachine;
 use drover_core::tmux::{Listing, Session, StateKind, StateName, TabState};
-use drover_core::windows_cli::SHARING;
 use drover_core::{Drover, TerminalEvent, TerminalSink};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -228,20 +227,18 @@ async fn an_update_keeps_the_open_tab_and_shares_the_name(
     type_in(drover, terminal, "\"before-\" + (40 + 2)\r").await;
     assert!(wait_for(&bytes, "before-42").await, "{:?}", shown(&bytes));
     let listed = drover.sessions_list(machine).await.unwrap();
-    assert!(!listed.outdated);
+    assert!(!listed.outdated && listed.lacks_names);
     drover.machine_rename(machine, "kept here").unwrap();
     drover.shared_publish(machine).await.unwrap();
     assert!(!target.engine_folder.join(NAME_FILE).exists());
 
     reached("the previous engine is being updated with a tab open");
-    drover
-        .engine_install_needing(machine, SHARING)
-        .await
-        .unwrap();
+    drover.engine_install(machine).await.unwrap();
     assert_eq!(digest_on_disk(target, ENGINE_FILE), engine.sha256);
     type_in(drover, terminal, "\"after-\" + (50 + 5)\r").await;
     assert!(wait_for(&bytes, "after-55").await, "{:?}", shown(&bytes));
     let listed = drover.sessions_list(machine).await.unwrap();
+    assert!(!listed.lacks_names);
     assert_eq!(listed.sessions.len(), 1, "{:?}", listed.sessions);
     assert_eq!(listed.sessions[0].tabs[0].tmux_name, tab);
     reached("the tab outlived the update");

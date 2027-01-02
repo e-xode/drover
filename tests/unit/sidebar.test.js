@@ -83,3 +83,41 @@ describe('a machine in error in the sidebar', () => {
     actions.fold(machine.id, false)
   })
 })
+
+describe('the engine update under a Windows machine', () => {
+  const sectionOf = (html, label) => html.split('<section').find((section) => section.includes(`>${label}</span>`))
+  const render = async (machine, status) => {
+    fleet.status[machine.id] = { state: 'ok', error: null, needs: null, outdated: false, unsaved: false, ...status }
+    fleet.windows[machine.id] = true
+    return sectionOf(await renderToString(createSSRApp(SideBar).use(i18n)), machine.label)
+  }
+  let machine
+
+  beforeAll(async () => {
+    await openBackend()
+    await actions.start()
+    machine = fleet.machines[0]
+    actions.fold(machine.id, false)
+  })
+
+  it('says only to update the engine when the engine cannot share', async () => {
+    const section = await render(machine, { lacksNames: true })
+    expect(section).toContain('machine__update')
+    expect(section).toContain(i18n.global.t('machines.engineUpdatePlain'))
+    expect(section).not.toContain(i18n.global.t('machines.engineUpdate'))
+    expect(section).not.toContain(i18n.global.t('machines.engineUpdateWindows'))
+  })
+
+  it('keeps its label and the restart warning where the engine is outdated', async () => {
+    const section = await render(machine, { outdated: true, lacksNames: true })
+    expect(section).toContain(i18n.global.t('machines.engineUpdate'))
+    expect(section).toContain(i18n.global.t('machines.engineUpdateWindows'))
+  })
+
+  it('shows nothing where the engine already shares, or once folded', async () => {
+    expect(await render(machine, {})).not.toContain('machine__update')
+    actions.fold(machine.id, true)
+    expect(await render(machine, { lacksNames: true })).not.toContain('machine__update')
+    actions.fold(machine.id, false)
+  })
+})

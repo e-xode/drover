@@ -267,6 +267,7 @@ none has a reply; `tmux` tabs have no `DROVER_TAB`.
 | `windows_cli::NEEDED` | a Windows engine |
 | `engine_cli::CONVERSING` | this computer, on Linux |
 | `engine_cli::RECOMMENDED` | the update offered with the hooks, spoken replies included (`engine_update`) |
+| `windows_cli::SHARING` | every install or update on a Windows machine over SSH, the update offered in the column to share its name and place included |
 
 `engine_cli::REPLYING` is the floor for spoken replies: an engine between it and
 `engine_cli::RECOMMENDED` gives replies, and the update is offered, not required.
@@ -332,8 +333,8 @@ with a namespace has its own). Only the `ask` conversation reaches them, without
   not written over.
 
 The application sends `machine` only to an engine of 0.34.0 or later (`windows_cli::SHARING`), and
-reads the three lines of no older one. That floor replaces no engine: no click passes it. The
-contract stays 1: a word and lines were only added, and an older application skips the lines. This
+reads the three lines of no older one. An older engine is offered the update in the column, and
+works as before until the click. The contract stays 1: a word and lines were only added, and an older application skips the lines. This
 computer on Windows holds the same two files, which the application reads and writes itself
 (`local.rs`).
 

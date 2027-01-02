@@ -17,9 +17,9 @@ All notable changes to Drover are documented here. The format follows
 - Your devices take the names and the order the machines hold, in place of the ones they had.
   Everyone who uses the same account of a machine shares them: renaming it changes what all of them
   see.
-- A Windows machine reached over SSH is shared when its session engine is 0.34.0 or later. With an
-  older engine each device keeps its own name and place for it, and everything else works as
-  before. Drover offers no update for this alone.
+- A Windows machine reached over SSH is shared once its session engine is 0.34.0 or later. With an
+  older engine, « Update the engine » appears under it: until you click, everything works as before
+  and each device keeps its own name and place for it.
 - Linux and macOS machines need no engine update. Not tried on a real phone, computer or Windows
   machine.
 

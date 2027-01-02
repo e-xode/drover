@@ -238,6 +238,13 @@ impl Asker {
         engine_cli::judge_needing(found, offered, self.needed().max(floor))
     }
 
+    fn floor_at_a_click(&self, floor: Version) -> Version {
+        match self {
+            Asker::Local(_) => floor,
+            Asker::Windows(..) => floor.max(windows_cli::SHARING),
+        }
+    }
+
     fn listed(&self, version: Reply, rows: Reply) -> Result<Listing, CoreError> {
         let lacks_names =
             matches!(self, Asker::Windows(..)) && ask::older_than(&version, windows_cli::SHARING);
@@ -1321,6 +1328,7 @@ impl Drover {
             Err(err) => return Err(err),
         };
         let found = installed.as_deref().map(str::trim);
+        let floor = asker.floor_at_a_click(floor);
         let replaced = match asker.judged(found, engine.version, floor)? {
             Survey::Installed => return Ok(()),
             Survey::Absent => None,
@@ -3489,6 +3497,53 @@ mod tests {
         drover.shared_publish(&id).await.unwrap();
         assert_eq!(stub.commands(), sent + 2);
         assert!(drover.shared_due().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_click_replaces_a_windows_engine_that_cannot_share_and_never_by_an_older_one() {
+        let cases = [
+            ("0.29.0", "0.34.0", true),
+            ("0.33.0", "0.34.0", true),
+            ("0.34.0", "0.35.0", false),
+            ("0.33.0", "0.33.0", false),
+            ("0.33.0", "0.32.5", false),
+        ];
+        for (installed, offered, replaced) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let (drover, stub, id) = windows_desk(dir.path()).await;
+            stub.answer_in_turn(&["no probe line\n"]);
+            stub.answer_with(&said_by_an_engine(&[&engine_of(installed)]));
+            let engine = BundledEngine {
+                system: windows_cli::SYSTEM,
+                version: offered,
+                binary: b"MZ",
+                sha256: "0000000000000000000000000000000000000000000000000000000000000000",
+                console: &[],
+            };
+
+            let outcome = drover.engine_install_from(&id, &engine).await;
+
+            assert_eq!(stub.commands() > 2, replaced, "{installed} {offered}");
+            assert_eq!(outcome.is_ok(), !replaced, "{installed} {offered}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_listing_says_which_windows_engine_a_click_would_update_and_changes_nothing_else() {
+        for (version, updatable) in [("0.29.0", true), ("0.33.0", true), ("0.34.0", false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let (drover, stub, id) = windows_desk(dir.path()).await;
+            stub.answer_in_turn(&["no probe line\n"]);
+            stub.answer_with(&engine_listing(version, ""));
+
+            let listing = drover.sessions_list(&id).await.unwrap();
+
+            assert_eq!(listing.lacks_names, updatable, "{version}");
+            assert!(!listing.outdated && listing.engine.is_none(), "{version}");
+            assert_eq!(listing.sessions.len(), 1, "{version}");
+            let said = serde_json::to_value(&listing).unwrap();
+            assert_eq!(said["lacksNames"], updatable, "{version}");
+        }
     }
 
     #[tokio::test]

@@ -658,6 +658,7 @@ export function createMockBackend(search, world = {}) {
 
   const engines = new Set(world.engines ?? (params.has('windows') ? ['windows.example.test'] : []))
   const staleWindows = new Set(params.has('windows') && params.has('outdated') ? ['windows.example.test'] : [])
+  const unsharedWindows = new Set(params.has('windows') && params.has('unshared') ? ['windows.example.test'] : [])
 
   function isWindows(host) {
     return host.startsWith('windows')
@@ -1195,6 +1196,7 @@ export function createMockBackend(search, world = {}) {
       }
       engines.add(host)
       staleWindows.delete(host)
+      unsharedWindows.delete(host)
     },
     async engineUpdate() {
       await wait()
@@ -1245,6 +1247,7 @@ export function createMockBackend(search, world = {}) {
         sessions: (sessions[machineId] || []).map((session) => withNotices(notices, reads.get(machineId), { ...session, hidden: Boolean(session.hidden), tabs: session.tabs.map(read) })),
         engine: code ? { code, message: code } : null,
         outdated: isOutdated(host),
+        ...(unsharedWindows.has(host) && { lacksNames: true }),
         unsaved: params.has('unsaved') && host.startsWith('staging'),
         windowsBuild: host.startsWith('windows') ? 26100 : null
       }

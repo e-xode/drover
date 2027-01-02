@@ -187,7 +187,7 @@ pub struct Listing {
     pub windows_build: Option<u32>,
     #[serde(skip)]
     pub held: Option<Held>,
-    #[serde(skip)]
+    #[serde(rename = "lacksNames")]
     pub lacks_names: bool,
     #[serde(flatten)]
     pub sharing: Sharing,
