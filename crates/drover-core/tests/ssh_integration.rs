@@ -847,6 +847,12 @@ async fn the_name_of_a_machine_reaches_another_client(writer: &Bench, reader: &B
     other.shared_publish(&reader.machine).await.unwrap();
     one.sessions_list(&writer.machine).await.unwrap();
     assert_eq!(one.machines_list().unwrap()[0].label, "back");
+    other.machine_rename(&reader.machine, "first").unwrap();
+    other.shared_publish(&reader.machine).await.unwrap();
+    one.machine_rename(&writer.machine, "late").unwrap();
+    one.shared_publish(&writer.machine).await.unwrap();
+    assert_eq!(writer.says(kept).await, "first\n600\n");
+    assert_eq!(one.machines_list().unwrap()[0].label, "first");
 }
 
 async fn bench(target: &Target, user: &str) -> Bench {

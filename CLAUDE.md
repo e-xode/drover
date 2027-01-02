@@ -42,6 +42,14 @@ user's explicit action.
 by `quote_directory`. The
 interface sends names and choices, never shell text.
 
+**Machine names and order are shared through the machines** (`crates/drover-core/src/shared.rs`) —
+for a Linux or macOS machine, and for this computer, Drover writes two small files of the account,
+its name and its place, in `.local/share/drover/machine/` of its home folder, with or without an
+engine: after the user shares, renames or moves, or to put back what it had read there. A write
+never replaces a value the device has not seen. A value read from a machine is not trusted: bounded
+in size, refused with control or invisible characters, never the name of another machine or of this
+computer, and a name received is said to the user. A Windows machine over SSH is not shared yet.
+
 **Read `docs/session-engine.md`, § How it works inside, before changing the session engine** —
 `crates/drover-engine`, `crates/drover-winsys`, `engine_bundle.rs`, `engine_cli.rs`,
 `windows_cli.rs`, `local.rs`, `ask.rs`, `hooks.rs`, the engine's installation in `manager.rs`,

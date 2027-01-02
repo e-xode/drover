@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 pub const RANK_STEP: u64 = 1 << 20;
 pub const RANK_MAX: u64 = 1 << 50;
 pub const UNSET_LOCAL_LABELS: [&str; 2] = ["This computer", "Cet ordinateur"];
+pub const HELD_MAX: u64 = 512;
 const UNNAMED_MACHINE: &str = "default|";
 const ACCOUNT_MAX: usize = 512;
 const RETRY_AFTER: Duration = Duration::from_secs(300);
@@ -40,9 +41,15 @@ pub enum Found<T> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Write<T> {
+    pub value: T,
+    pub over: Option<T>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Due {
-    pub name: Option<String>,
-    pub rank: Option<u64>,
+    pub name: Option<Write<String>>,
+    pub rank: Option<Write<u64>>,
 }
 
 fn unseen_character(character: char) -> bool {
@@ -100,6 +107,20 @@ pub fn read_rank(raw: &str) -> Found<u64> {
     }
 }
 
+fn folded(name: &str) -> String {
+    name.replace('\u{fe0f}', "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_uppercase()
+        .to_lowercase()
+}
+
+fn names_this_computer(name: &str) -> bool {
+    let name = folded(name);
+    UNSET_LOCAL_LABELS.iter().any(|label| folded(label) == name)
+}
+
 fn account_of(raw: &str) -> String {
     if raw.len() > ACCOUNT_MAX {
         return String::new();
@@ -155,11 +176,26 @@ impl<T: Clone + PartialEq> Value<T> {
         self.pending = Some(value);
     }
 
-    fn written(&mut self, value: &T) {
-        if self.pending.as_ref() == Some(value) {
+    fn write(&self) -> Option<Write<T>> {
+        self.pending.clone().map(|value| Write {
+            value,
+            over: self.seen.clone(),
+        })
+    }
+
+    fn unheard_since(&self, write: &Option<Write<T>>) -> bool {
+        write.as_ref().is_none_or(|write| self.seen == write.over)
+    }
+
+    fn answered(&mut self, value: &T, sent: &str, held: &str) {
+        if held == sent {
+            if self.pending.as_ref() == Some(value) {
+                self.pending = None;
+            }
+            self.seen = Some(value.clone());
+        } else if !held.is_empty() {
             self.pending = None;
         }
-        self.seen = Some(value.clone());
     }
 }
 
@@ -313,7 +349,11 @@ impl Board {
                 .of(&machine.id)
                 .and_then(|record| record.incoming.clone());
             match incoming {
-                Some(name) if name == machine.label => self.record(&machine.id).incoming = None,
+                Some(name)
+                    if name == machine.label || !machine.local && names_this_computer(&name) =>
+                {
+                    self.record(&machine.id).incoming = None
+                }
                 Some(name) if follows => {
                     names[position] = name;
                     wished.push(position);
@@ -322,10 +362,11 @@ impl Board {
             }
         }
         while let Some(blocked) = wished.iter().position(|position| {
+            let wanted = folded(&names[*position]);
             names
                 .iter()
                 .enumerate()
-                .any(|(other, name)| other != *position && *name == names[*position])
+                .any(|(other, name)| other != *position && folded(name) == wanted)
         }) {
             let position = wished.remove(blocked);
             names[position].clone_from(&column[position].label);
@@ -410,8 +451,12 @@ impl Board {
         if shareable_name(&machine.label) {
             record.name.change(machine.label.clone());
         } else {
-            record.name = Value::default();
+            record.name.pending = None;
         }
+    }
+
+    fn was_read(&self, id: &str) -> bool {
+        self.of(id).is_some_and(|record| record.read)
     }
 
     pub fn moved(&mut self, column: &[Machine]) {
@@ -419,6 +464,7 @@ impl Board {
             .followers(column)
             .into_iter()
             .map(|machine| machine.id.as_str())
+            .filter(|id| self.was_read(id))
             .collect();
         let ranks: Vec<Option<u64>> = ids.iter().map(|id| self.rank_of(id)).collect();
         for ((id, before), after) in ids.iter().zip(&ranks).zip(respaced(&ranks)) {
@@ -432,6 +478,9 @@ impl Board {
         self.model = true;
         let followers = self.followers(column);
         for (place, machine) in (1u64..).zip(followers) {
+            if !self.was_read(&machine.id) {
+                continue;
+            }
             let record = self.record(&machine.id);
             record.incoming = None;
             if publishes_its_label(machine) {
@@ -446,24 +495,29 @@ impl Board {
         let due = Due {
             name: record
                 .name
-                .pending
-                .clone()
-                .filter(|name| shareable_name(name)),
-            rank: record.rank.pending,
+                .write()
+                .filter(|write| shareable_name(&write.value)),
+            rank: record.rank.write(),
         };
         (due.name.is_some() || due.rank.is_some()).then_some(due)
     }
 
-    pub fn written(&mut self, id: &str, due: &Due) {
+    pub fn answered(&mut self, column: &[Machine], id: &str, due: &Due, held: &Held) -> Taken {
         let Some(record) = self.machines.get_mut(id) else {
-            return;
+            return Taken::default();
         };
-        if let Some(name) = &due.name {
-            record.name.written(name);
+        if !record.name.unheard_since(&due.name) || !record.rank.unheard_since(&due.rank) {
+            return Taken::default();
         }
-        if let Some(rank) = &due.rank {
-            record.rank.written(rank);
+        if let Some(write) = &due.name {
+            record.name.answered(&write.value, &write.value, &held.name);
         }
+        if let Some(write) = &due.rank {
+            record
+                .rank
+                .answered(&write.value, &write.value.to_string(), &held.rank);
+        }
+        self.receive(column, id, held)
     }
 
     pub fn unsupported(&mut self, id: &str) {
@@ -578,6 +632,7 @@ struct Kept {
     heard: HashMap<String, Held>,
     failed: HashMap<String, Instant>,
     failure: Option<CoreError>,
+    untold: bool,
 }
 
 impl Kept {
@@ -585,6 +640,22 @@ impl Kept {
         *self.stamps.entry(id.to_string()).or_default() += 1;
         self.heard.remove(id);
     }
+
+    fn may_write(&self, id: &str) -> bool {
+        self.failed
+            .get(id)
+            .is_none_or(|failed| failed.elapsed() >= RETRY_AFTER)
+    }
+}
+
+fn apply(config: &ConfigStore, taken: &Taken) -> Result<bool, CoreError> {
+    for (renamed, label) in &taken.labels {
+        config.rename_machine(renamed, label)?;
+    }
+    if let Some(order) = &taken.order {
+        config.order_machines(order)?;
+    }
+    Ok(!taken.labels.is_empty() || taken.order.is_some())
 }
 
 pub struct SharedStore {
@@ -670,14 +741,7 @@ impl SharedStore {
         }
         let changed = self.change(&mut kept, |board| {
             let column = config.list()?;
-            let taken = board.receive(&column, id, held);
-            for (renamed, label) in &taken.labels {
-                config.rename_machine(renamed, label)?;
-            }
-            if let Some(order) = &taken.order {
-                config.order_machines(order)?;
-            }
-            Ok(!taken.labels.is_empty() || taken.order.is_some())
+            apply(config, &board.receive(&column, id, held))
         })?;
         kept.heard.insert(id.to_string(), held.clone());
         Ok(changed)
@@ -723,12 +787,19 @@ impl SharedStore {
         if before != column {
             for machine in &column {
                 kept.touch(&machine.id);
-                kept.failed.remove(&machine.id);
             }
-            self.change(&mut kept, |board| {
+            let changed = self.change(&mut kept, |board| {
+                let before = board.clone();
                 board.moved(&column);
-                Ok(())
+                Ok(column
+                    .iter()
+                    .map(|machine| machine.id.clone())
+                    .filter(|id| board.of(id) != before.of(id))
+                    .collect::<Vec<_>>())
             })?;
+            for id in changed {
+                kept.failed.remove(&id);
+            }
         }
         Ok(column)
     }
@@ -750,6 +821,7 @@ impl SharedStore {
         let mut kept = self.kept();
         kept.touch(id);
         kept.failed.remove(id);
+        kept.heard.clear();
         self.change(&mut kept, |board| {
             board.forget(id);
             Ok(())
@@ -776,29 +848,40 @@ impl SharedStore {
         Ok(board.due(&config.list()?, id))
     }
 
-    pub fn all_due(&self, config: &ConfigStore) -> Result<Vec<String>, CoreError> {
+    pub fn waits(&self, config: &ConfigStore, id: &str) -> Result<bool, CoreError> {
         let mut kept = self.kept();
-        let board = self.load(&mut kept)?;
-        let column = config.list()?;
-        Ok(column
-            .iter()
-            .filter(|machine| board.due(&column, &machine.id).is_some())
-            .map(|machine| machine.id.clone())
-            .collect())
+        if !kept.may_write(id) || !self.load(&mut kept)?.has_pending(id) {
+            return Ok(false);
+        }
+        Ok(self.load(&mut kept)?.due(&config.list()?, id).is_some())
     }
 
-    pub fn written(&self, id: &str, due: &Due) -> Result<(), CoreError> {
+    pub fn all_waiting(&self, config: &ConfigStore) -> Result<Vec<String>, CoreError> {
+        let mut waiting = Vec::new();
+        for machine in config.list()? {
+            if self.waits(config, &machine.id)? {
+                waiting.push(machine.id);
+            }
+        }
+        Ok(waiting)
+    }
+
+    pub fn answered(
+        &self,
+        config: &ConfigStore,
+        id: &str,
+        due: &Due,
+        held: &Held,
+    ) -> Result<(), CoreError> {
         let mut kept = self.kept();
         kept.touch(id);
         kept.failed.remove(id);
-        self.change(&mut kept, |board| {
-            board.written(id, due);
-            Ok(())
-        })
-    }
-
-    pub fn has_pending(&self, id: &str) -> Result<bool, CoreError> {
-        Ok(self.load(&mut self.kept())?.has_pending(id))
+        let changed = self.change(&mut kept, |board| {
+            let column = config.list()?;
+            apply(config, &board.answered(&column, id, due, held))
+        })?;
+        kept.untold |= changed;
+        Ok(())
     }
 
     pub fn write_failed(&self, id: &str) {
@@ -809,18 +892,12 @@ impl SharedStore {
         self.kept().failed.remove(id);
     }
 
-    pub fn may_write_again(&self, id: &str) -> bool {
-        self.kept()
-            .failed
-            .get(id)
-            .is_none_or(|failed| failed.elapsed() >= RETRY_AFTER)
-    }
-
     pub fn fill(&self, id: &str, sharing: &mut Sharing) -> Result<(), CoreError> {
         let mut kept = self.kept();
         let board = self.load(&mut kept)?;
         sharing.renamed_from = board.was(id);
         sharing.share_offered = board.offered();
+        sharing.machines_changed |= std::mem::take(&mut kept.untold);
         if let Some(failure) = kept.failure.take() {
             sharing.sharing_failure = Some(failure);
         }
@@ -887,10 +964,66 @@ mod tests {
         column.iter().map(|machine| machine.id.as_str()).collect()
     }
 
-    fn write_all(board: &mut Board, column: &[Machine], id: &str) -> Option<Due> {
+    type Sent = (Option<String>, Option<u64>);
+
+    fn sends(name: &str, rank: u64) -> Sent {
+        (Some(name.to_string()), Some(rank))
+    }
+
+    fn due_of(board: &Board, column: &[Machine], id: &str) -> Option<Sent> {
+        board.due(column, id).map(|due| {
+            (
+                due.name.map(|write| write.value),
+                due.rank.map(|write| write.value),
+            )
+        })
+    }
+
+    fn name_due(board: &Board, column: &[Machine], id: &str) -> Option<String> {
+        due_of(board, column, id).and_then(|(name, _)| name)
+    }
+
+    fn rank_due(board: &Board, column: &[Machine], id: &str) -> Option<u64> {
+        due_of(board, column, id).and_then(|(_, rank)| rank)
+    }
+
+    fn answer_to(board: &Board, id: &str, due: &Due) -> Held {
+        let record = board.of(id).unwrap();
+        let name = due
+            .name
+            .as_ref()
+            .map(|write| write.value.clone())
+            .or_else(|| record.name.seen.clone());
+        let rank = due
+            .rank
+            .as_ref()
+            .map(|write| write.value)
+            .or(record.rank.seen);
+        held(
+            &name.unwrap_or_default(),
+            &rank.map(|rank| rank.to_string()).unwrap_or_default(),
+        )
+    }
+
+    fn write_all(board: &mut Board, column: &mut [Machine], id: &str) -> Option<Sent> {
+        let sent = due_of(board, column, id)?;
         let due = board.due(column, id)?;
-        board.written(id, &due);
-        Some(due)
+        let answer = answer_to(board, id, &due);
+        let taken = board.answered(column, id, &due, &answer);
+        apply(column, &taken);
+        Some(sent)
+    }
+
+    fn answers(board: &mut Board, column: &mut [Machine], id: &str, due: &Due, held: &Held) {
+        let taken = board.answered(column, id, due, held);
+        apply(column, &taken);
+    }
+
+    fn reads_nothing(board: &mut Board, column: &mut [Machine]) {
+        let ids: Vec<String> = column.iter().map(|machine| machine.id.clone()).collect();
+        for id in ids {
+            hears(board, column, &id, "", "");
+        }
     }
 
     #[test]
@@ -957,9 +1090,10 @@ mod tests {
     #[test]
     fn a_refused_value_leaves_the_local_name_and_is_not_written_over() {
         let mut board = Board::default();
-        board.share(&[remote("a", "Dev")]);
         let mut column = vec![remote("a", "Dev")];
-        write_all(&mut board, &column, "a");
+        reads_nothing(&mut board, &mut column);
+        board.share(&column);
+        write_all(&mut board, &mut column, "a").unwrap();
         hears(&mut board, &mut column, "a", "bad\u{202e}name", "nonsense");
         assert_eq!(labels(&column), ["Dev"]);
         assert_eq!(board.due(&column, "a"), None);
@@ -974,10 +1108,7 @@ mod tests {
         column[0].label = "Mine".to_string();
         board.renamed(&column, "a");
         hears(&mut board, &mut column, "a", "Dev", "5");
-        assert_eq!(
-            board.due(&column, "a").unwrap().name.as_deref(),
-            Some("Mine")
-        );
+        assert_eq!(name_due(&board, &column, "a").as_deref(), Some("Mine"));
         hears(&mut board, &mut column, "a", "Theirs", "5");
         assert_eq!(labels(&column), ["Theirs"]);
         assert_eq!(board.due(&column, "a"), None);
@@ -1005,10 +1136,15 @@ mod tests {
         let sent = board.due(&column, "a").unwrap();
         column[0].label = "Dev".to_string();
         board.renamed(&column, "a");
-        board.written("a", &sent);
+        let answer = answer_to(&board, "a", &sent);
+        answers(&mut board, &mut column, "a", &sent, &answer);
+        assert_eq!(labels(&column), ["Dev"]);
         assert_eq!(
-            board.due(&column, "a").unwrap().name.as_deref(),
-            Some("Dev")
+            board.due(&column, "a").unwrap().name,
+            Some(Write {
+                value: "Dev".to_string(),
+                over: Some("Other".to_string())
+            })
         );
     }
 
@@ -1018,13 +1154,7 @@ mod tests {
         let mut column = vec![remote("a", "Dev")];
         hears(&mut board, &mut column, "a", "Dev", "7");
         hears(&mut board, &mut column, "a", "", "");
-        assert_eq!(
-            board.due(&column, "a"),
-            Some(Due {
-                name: Some("Dev".to_string()),
-                rank: Some(7)
-            })
-        );
+        assert_eq!(due_of(&board, &column, "a"), Some(sends("Dev", 7)));
         let mut silent = Board::default();
         hears(&mut silent, &mut column, "a", "", "");
         assert_eq!(silent.due(&column, "a"), None);
@@ -1038,38 +1168,28 @@ mod tests {
             here("h", "This computer"),
             remote("b", "Staging"),
         ];
+        reads_nothing(&mut board, &mut column[..2]);
         board.share(&column);
         assert!(!board.offered());
+        assert_eq!(board.due(&column, "b"), None);
         assert_eq!(
-            write_all(&mut board, &column, "a"),
-            Some(Due {
-                name: Some("Dev".to_string()),
-                rank: Some(RANK_STEP)
-            })
+            write_all(&mut board, &mut column, "a"),
+            Some(sends("Dev", RANK_STEP))
         );
         assert_eq!(
-            write_all(&mut board, &column, "h"),
-            Some(Due {
-                name: None,
-                rank: Some(2 * RANK_STEP)
-            })
+            write_all(&mut board, &mut column, "h"),
+            Some((None, Some(2 * RANK_STEP)))
         );
         hears(&mut board, &mut column, "b", "", "");
         assert_eq!(
-            write_all(&mut board, &column, "b"),
-            Some(Due {
-                name: Some("Staging".to_string()),
-                rank: Some(3 * RANK_STEP)
-            })
+            write_all(&mut board, &mut column, "b"),
+            Some(sends("Staging", 3 * RANK_STEP))
         );
         column.insert(1, remote("c", "New"));
         hears(&mut board, &mut column, "c", "", "");
         assert_eq!(
-            write_all(&mut board, &column, "c"),
-            Some(Due {
-                name: Some("New".to_string()),
-                rank: Some(RANK_STEP + RANK_STEP / 2)
-            })
+            write_all(&mut board, &mut column, "c"),
+            Some(sends("New", RANK_STEP + RANK_STEP / 2))
         );
     }
 
@@ -1077,6 +1197,7 @@ mod tests {
     fn a_machine_that_was_off_and_already_shared_keeps_what_it_holds() {
         let mut board = Board::default();
         let mut column = vec![remote("a", "Dev"), remote("b", "Staging")];
+        reads_nothing(&mut board, &mut column[..1]);
         board.share(&column);
         hears(&mut board, &mut column, "b", "Theirs", "9");
         assert_eq!(labels(&column), ["Theirs", "Dev"]);
@@ -1088,16 +1209,14 @@ mod tests {
         for unset in UNSET_LOCAL_LABELS {
             let mut board = Board::default();
             let mut column = vec![here("h", unset)];
+            reads_nothing(&mut board, &mut column);
             board.share(&column);
-            assert_eq!(board.due(&column, "h").unwrap().name, None);
+            assert_eq!(due_of(&board, &column, "h"), Some((None, Some(RANK_STEP))));
             hears(&mut board, &mut column, "h", "", "");
-            assert_eq!(board.due(&column, "h").unwrap().name, None);
+            assert_eq!(name_due(&board, &column, "h"), None);
             column[0].label = "Desk".to_string();
             board.renamed(&column, "h");
-            assert_eq!(
-                board.due(&column, "h").unwrap().name.as_deref(),
-                Some("Desk")
-            );
+            assert_eq!(name_due(&board, &column, "h").as_deref(), Some("Desk"));
         }
     }
 
@@ -1214,12 +1333,12 @@ mod tests {
     fn a_drag_publishes_ranks_without_the_share_button() {
         let mut board = Board::default();
         let mut column = vec![remote("a", "A"), remote("b", "B")];
-        hears(&mut board, &mut column, "a", "", "");
+        reads_nothing(&mut board, &mut column);
         column.reverse();
         board.moved(&column);
-        assert_eq!(board.due(&column, "b").unwrap().rank, Some(RANK_STEP));
-        assert_eq!(board.due(&column, "a").unwrap().rank, Some(2 * RANK_STEP));
-        assert_eq!(board.due(&column, "a").unwrap().name, None);
+        assert_eq!(rank_due(&board, &column, "b"), Some(RANK_STEP));
+        assert_eq!(rank_due(&board, &column, "a"), Some(2 * RANK_STEP));
+        assert_eq!(name_due(&board, &column, "a"), None);
     }
 
     #[test]
@@ -1228,6 +1347,7 @@ mod tests {
         let mut second = remote("b", "Second");
         second.host_key = "ssh-ed25519 a".to_string();
         let mut column = vec![remote("a", "First"), second];
+        reads_nothing(&mut board, &mut column);
         board.share(&column);
         assert!(board.due(&column, "a").is_some());
         assert_eq!(board.due(&column, "b"), None);
@@ -1307,12 +1427,16 @@ mod tests {
         let id = config.list().unwrap()[0].id.clone();
         let path = dir.path().join("shared.json");
         let store = SharedStore::at(path.clone());
+        store.receive(&config, &id, 0, &held("", "")).unwrap();
         store.share(&config).unwrap();
         let again = SharedStore::at(path.clone());
-        assert_eq!(again.all_due(&config).unwrap(), std::slice::from_ref(&id));
+        assert_eq!(
+            again.all_waiting(&config).unwrap(),
+            std::slice::from_ref(&id)
+        );
         std::fs::write(&path, "not json").unwrap();
         let broken = SharedStore::at(path.clone());
-        assert!(broken.all_due(&config).unwrap().is_empty());
+        assert!(broken.all_waiting(&config).unwrap().is_empty());
         assert!(dir.path().join("shared.json.bak").exists());
         let mut sharing = Sharing::default();
         broken.fill(&id, &mut sharing).unwrap();
@@ -1335,7 +1459,9 @@ mod tests {
         let stamp = store.stamp(&id);
         store.rename(&config, &id, "Mine").unwrap();
         let due = store.due(&config, &id).unwrap().unwrap();
-        store.written(&id, &due).unwrap();
+        store
+            .answered(&config, &id, &due, &held("Mine", ""))
+            .unwrap();
         let heard = store
             .receive(&config, &id, stamp, &held("Desk", ""))
             .unwrap();
@@ -1354,6 +1480,165 @@ mod tests {
         let store = SharedStore::at(dir.path().join("shared.json"));
         store.rename(&config, &id, "Desk").unwrap();
         store.order(&config, std::slice::from_ref(&id)).unwrap();
-        assert!(store.all_due(&config).unwrap().is_empty());
+        assert!(store.all_waiting(&config).unwrap().is_empty());
+    }
+
+    fn renamed_here(board: &mut Board, column: &mut [Machine], label: &str) -> Due {
+        column[0].label = label.to_string();
+        board.renamed(column, "a");
+        board.due(column, "a").unwrap()
+    }
+
+    #[test]
+    fn a_write_the_machine_refused_takes_its_value_and_drops_ours() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Old")];
+        hears(&mut board, &mut column, "a", "Old", "5");
+        let due = renamed_here(&mut board, &mut column, "Ours");
+        assert_eq!(due.name.as_ref().unwrap().over.as_deref(), Some("Old"));
+        answers(&mut board, &mut column, "a", &due, &held("Theirs", "5"));
+        assert_eq!(labels(&column), ["Theirs"]);
+        assert_eq!(board.was("a").as_deref(), Some("Ours"));
+        assert_eq!(board.due(&column, "a"), None);
+        hears(&mut board, &mut column, "a", "Theirs", "5");
+        assert_eq!(labels(&column), ["Theirs"]);
+        assert_eq!(board.due(&column, "a"), None);
+    }
+
+    #[test]
+    fn a_name_typed_while_a_refused_write_was_in_flight_is_dropped_too() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Old")];
+        hears(&mut board, &mut column, "a", "Old", "");
+        let due = renamed_here(&mut board, &mut column, "Ours");
+        renamed_here(&mut board, &mut column, "Ours again");
+        answers(&mut board, &mut column, "a", &due, &held("Theirs", ""));
+        assert_eq!(labels(&column), ["Theirs"]);
+        assert_eq!(board.due(&column, "a"), None);
+    }
+
+    #[test]
+    fn a_value_adopted_while_a_write_was_in_flight_is_not_lost() {
+        for answer in ["Ours", "Theirs"] {
+            let mut board = Board::default();
+            let mut column = vec![remote("a", "Old")];
+            hears(&mut board, &mut column, "a", "Old", "");
+            let due = renamed_here(&mut board, &mut column, "Ours");
+            hears(&mut board, &mut column, "a", "Theirs", "");
+            answers(&mut board, &mut column, "a", &due, &held(answer, ""));
+            assert_eq!(labels(&column), ["Theirs"]);
+            assert_eq!(board.due(&column, "a"), None);
+            hears(&mut board, &mut column, "a", answer, "");
+            assert_eq!(labels(&column), [answer]);
+        }
+    }
+
+    #[test]
+    fn a_write_refused_by_a_value_that_cannot_be_read_is_given_up() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Old")];
+        hears(&mut board, &mut column, "a", "Old", "");
+        let due = renamed_here(&mut board, &mut column, "Ours");
+        answers(&mut board, &mut column, "a", &due, &held("bad\u{202e}", ""));
+        assert_eq!(labels(&column), ["Ours"]);
+        assert_eq!(board.due(&column, "a"), None);
+    }
+
+    #[test]
+    fn a_machine_never_read_is_given_no_place_by_a_drag_or_by_the_share() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "A"), remote("b", "B"), remote("c", "C")];
+        hears(&mut board, &mut column, "a", "", "");
+        hears(&mut board, &mut column, "b", "", "");
+        column.rotate_right(1);
+        board.moved(&column);
+        assert_eq!(board.due(&column, "c"), None);
+        assert!(board.due(&column, "a").is_some());
+        board.share(&column);
+        assert_eq!(board.due(&column, "c"), None);
+        column[0].label = "Typed".to_string();
+        board.renamed(&column, "c");
+        assert_eq!(
+            board.due(&column, "c"),
+            Some(Due {
+                name: Some(Write {
+                    value: "Typed".to_string(),
+                    over: None
+                }),
+                rank: None
+            })
+        );
+    }
+
+    #[test]
+    fn a_name_too_odd_to_share_stays_here_and_forgets_nothing() {
+        for odd in ["Dev\u{a0}box", "Team \u{1f469}\u{200d}\u{1f4bb}"] {
+            let mut board = Board::default();
+            let mut column = vec![remote("a", "Dev")];
+            hears(&mut board, &mut column, "a", "Dev", "5");
+            column[0].label = odd.to_string();
+            board.renamed(&column, "a");
+            assert_eq!(board.due(&column, "a"), None);
+            hears(&mut board, &mut column, "a", "Dev", "5");
+            assert_eq!(labels(&column), [odd]);
+            assert_eq!(board.was("a"), None);
+        }
+    }
+
+    #[test]
+    fn a_name_that_looks_like_another_or_like_this_computer_is_not_adopted() {
+        for taken in ["forge", "FORGE", "Forge\u{fe0f}", "F\u{fe0f}orge"] {
+            let mut board = Board::default();
+            let mut column = vec![remote("a", "One"), remote("b", "Forge")];
+            hears(&mut board, &mut column, "a", taken, "");
+            assert_eq!(labels(&column), ["One", "Forge"], "{taken:?}");
+        }
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "One"), remote("b", "Big  box")];
+        hears(&mut board, &mut column, "a", "big box", "");
+        assert_eq!(labels(&column), ["One", "Big  box"]);
+        for reserved in [
+            "This computer",
+            "this  COMPUTER",
+            "Cet ordinateur",
+            "Cet ordinateur\u{fe0f}",
+        ] {
+            let mut board = Board::default();
+            let mut column = vec![remote("a", "One")];
+            hears(&mut board, &mut column, "a", reserved, "");
+            assert_eq!(labels(&column), ["One"], "{reserved:?}");
+            assert_eq!(board.was("a"), None);
+        }
+        let mut board = Board::default();
+        let mut column = vec![here("h", "Desk")];
+        hears(&mut board, &mut column, "h", "Cet ordinateur", "");
+        assert_eq!(labels(&column), ["Cet ordinateur"]);
+        let mut column = vec![remote("a", "forge")];
+        hears(&mut board, &mut column, "a", "Forge", "");
+        assert_eq!(labels(&column), ["Forge"]);
+    }
+
+    #[test]
+    fn the_second_entry_of_an_account_follows_once_the_first_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(dir.path().join("config.json"));
+        for (id, label) in [("a", "First"), ("b", "Second")] {
+            let mut machine = remote(id, label);
+            machine.host_key =
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+                    .to_string();
+            config.add(machine).unwrap();
+        }
+        let store = SharedStore::at(dir.path().join("shared.json"));
+        store.receive(&config, "a", 0, &held("First", "3")).unwrap();
+        store.receive(&config, "b", 0, &held("First", "3")).unwrap();
+        assert_eq!(config.get("b").unwrap().label, "Second");
+        config.remove("a").unwrap();
+        store.forget("a").unwrap();
+        let stamp = store.stamp("b");
+        assert!(store
+            .receive(&config, "b", stamp, &held("First", "3"))
+            .unwrap());
+        assert_eq!(config.get("b").unwrap().label, "First");
     }
 }

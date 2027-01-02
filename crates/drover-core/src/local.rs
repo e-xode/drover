@@ -4,7 +4,7 @@ use crate::engine_cli::{self, Survey, Version, CONVERSING};
 use crate::error::CoreError;
 use crate::images;
 use crate::keys::write_private;
-use crate::shared::Held;
+use crate::shared::{Due, Held, HELD_MAX};
 use crate::windows_cli;
 use std::ffi::OsString;
 use std::fs;
@@ -37,7 +37,6 @@ const PASTED: &str = "paste-";
 const IMAGE_AGE: Duration = Duration::from_secs(24 * 3600);
 const RUNTIME_VARIABLE: &str = "DROVER_ENGINE_RUNTIME_DIR";
 const VERSION_MAX: u64 = 256;
-const HELD_MAX: u64 = 512;
 const NAMES_FOLDER: &str = ".local/share/drover/machine";
 const MACHINE_ID_FILE: &str = "/etc/machine-id";
 const MACHINE_ID_LENGTH: usize = 32;
@@ -279,6 +278,14 @@ fn first_line(path: &Path) -> Result<String, CoreError> {
     Ok(text.split('\n').next().unwrap_or_default().to_string())
 }
 
+fn write_over(path: &Path, value: &str, over: Option<&str>) -> Result<(), CoreError> {
+    let current = first_line(path)?;
+    if current.is_empty() || current == value || over == Some(current.as_str()) {
+        write_private(path, format!("{value}\n").as_bytes())?;
+    }
+    Ok(())
+}
+
 struct Helper {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -415,15 +422,16 @@ impl LocalEngine {
         }))
     }
 
-    pub fn hold(&self, name: Option<&str>, rank: Option<u64>) -> Result<(), CoreError> {
+    pub fn hold(&self, due: &Due) -> Result<Held, CoreError> {
         let files = self.names.as_ref().ok_or(CoreError::EngineUnsupported)?;
-        if let Some(name) = name {
-            write_private(&files.name, format!("{name}\n").as_bytes())?;
+        if let Some(write) = &due.name {
+            write_over(&files.name, &write.value, write.over.as_deref())?;
         }
-        if let Some(rank) = rank {
-            write_private(&files.rank, format!("{rank}\n").as_bytes())?;
+        if let Some(write) = &due.rank {
+            let over = write.over.map(|rank| rank.to_string());
+            write_over(&files.rank, &write.value.to_string(), over.as_deref())?;
         }
-        Ok(())
+        self.held()?.ok_or(CoreError::EngineUnsupported)
     }
 
     pub fn keeping_its_runtime_in(mut self, folder: &Path) -> Self {

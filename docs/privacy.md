@@ -242,7 +242,8 @@ voice servers in the system keychain, under
 
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
 folder `~/.cache/drover`, the shared name and place (`~/.local/share/drover/machine`, or
-`machine.name` and `machine.rank` in `%LOCALAPPDATA%\drover-engine`), the hooks you asked for (« Remove » in the window of the machine, or
+`machine.name` and `machine.rank` in `%LOCALAPPDATA%\drover-engine`; another device that had read
+them writes them again, until you remove the machine from it), the hooks you asked for (« Remove » in the window of the machine, or
 delete `~/.copilot/hooks/drover.json`, `~/.grok/hooks/drover.json` and
 `~/.claude/skills/drover`) and, if it is installed, the
 engine ([session-engine.md](session-engine.md#removing-the-engine) says how). The engine's list of
@@ -533,7 +534,8 @@ côté, et les clés de vos serveurs vocaux dans le trousseau du système, sous 
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
 `~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, le nom et la place partagés
 (`~/.local/share/drover/machine`, ou `machine.name` et `machine.rank` dans
-`%LOCALAPPDATA%\drover-engine`), les hooks que vous avez demandés
+`%LOCALAPPDATA%\drover-engine` ; un autre appareil qui les avait lus les écrit à nouveau, tant que
+vous n'y retirez pas la machine), les hooks que vous avez demandés
 (« Retirer » dans la fenêtre de la machine, ou supprimez `~/.copilot/hooks/drover.json`,
 `~/.grok/hooks/drover.json` et `~/.claude/skills/drover`) et, s'il est installé, le moteur (la marche à suivre est dans
 [session-engine.md](session-engine.md#removing-the-engine)). La liste de vos onglets tenue par le

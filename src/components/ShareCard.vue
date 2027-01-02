@@ -7,9 +7,14 @@ import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 
 const { t } = useI18n()
-const shown = computed(() => asksToShare(fleet))
 const failure = ref('')
+const shown = computed(() => asksToShare(fleet) || Boolean(failure.value))
 const busy = ref(false)
+
+function close() {
+  failure.value = ''
+  actions.dismissShare()
+}
 
 async function share() {
   busy.value = true
@@ -28,7 +33,7 @@ async function share() {
   <div v-if="shown" class="share-card">
     <div class="share-card__head">
       <p class="share-card__text">{{ t('machines.shareText') }}</p>
-      <button class="button button--ghost button--icon" type="button" :data-tip="t('common.close')" :aria-label="t('common.close')" @click="actions.dismissShare()"><AppIcon name="close" /></button>
+      <button class="button button--ghost button--icon" type="button" :data-tip="t('common.close')" :aria-label="t('common.close')" @click="close"><AppIcon name="close" /></button>
     </div>
     <button class="button share-card__share" type="button" :disabled="busy" @click="share">{{ t('machines.share') }}</button>
     <p v-if="failure" class="error-text share-card__failure" role="alert">{{ t(failure) }}</p>

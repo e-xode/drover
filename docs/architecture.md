@@ -210,34 +210,6 @@ to `-z`, `.` is `-0`, a space is `-1` and any other character is `-9<hex code po
 is written as it is. A name too long once written is refused, never cut. Commands carry only the
 written name. The order of machines is the order of the `machines` array of `config.json`.
 
-### Names and order shared between devices
-
-`shared.rs`, with the merge in `manager.rs`. Each machine holds its own name and rank, one line
-each, in `~/.local/share/drover/machine/<id>.name` and `.rank`, where `<id>` is `/etc/machine-id`,
-or `default` where there is none, so that machines that share a home folder keep their own. This
-computer on Windows holds `machine.name` and `machine.rank` in `drover-engine`, under the local
-application data. A file is written to a temporary one, readable by the account only, then renamed.
-
-The listing script reads the two files with shell built-ins, before the sessions, and prints three
-lines (`__drover_machine_account`, `__drover_machine_name`, `__drover_machine_rank`); the core
-keeps the first of each. Writing is `tmux::share_command`, with the name validated and quoted; this
-computer is read and written by the core itself (`local.rs`). No engine and no contract change.
-
-`shared.json`, beside `config.json`, keeps for each machine the last value seen and a change not yet
-sent. A value that changed on the machine is taken; a change made here is written when the machine
-answers, unless another device wrote first; a value that disappeared is written again; a value never
-seen is written only by the device whose user pressed the share button, or for what that user
-renamed or moved. Ranks are spaced so that a move usually rewrites one. Machines without a rank keep
-their place and the others fill the remaining places.
-
-What comes from a machine is untrusted: a name of at most 64 characters, with no control, invisible
-or direction-override character, not already borne by another machine of the device, and a rank in
-bounds; anything else leaves the local value. Nothing but the name and the place is taken, and
-nothing is read before the host key is checked. Two entries of a device that reach one account keep
-one place: only one follows.
-
-Windows machines over SSH are not read or written yet.
-
 - Create: `tmux new-session -d`, then, for an agent, its command is typed into the shell with
   `send-keys`, as a user would. Leaving the agent returns to the shell.
 - New session: a shell in the home directory, under the reserved name `auto--<n>`. It is shown under
@@ -252,6 +224,40 @@ Windows machines over SSH are not read or written yet.
 - Stop a tab: `tmux kill-session`, as soon as its close button is used.
 
 One SSH connection per machine carries all its channels; it is reopened when needed.
+
+### Names and order shared between devices
+
+`shared.rs`, with the merge in `manager.rs`. Each machine holds its own name and rank, one line
+each, in `~/.local/share/drover/machine/<id>.name` and `.rank`, where `<id>` is `/etc/machine-id`,
+or `default` where there is none, so that machines that share a home folder keep their own. This
+computer on Windows holds `machine.name` and `machine.rank` in `drover-engine`, under the local
+application data. A file is written to a temporary one, readable by the account only, then renamed.
+
+The listing script reads the first line of each file, 512 bytes at most (`head`, started only for a
+file that exists), before the sessions, and prints three lines (`__drover_machine_account`,
+`__drover_machine_name`, `__drover_machine_rank`); the core keeps the first of each. Writing is
+`tmux::share_command`, with the values validated and quoted. It replaces a value only where the
+machine holds nothing, the value the device last saw or the new one, then prints what the machine
+holds; where that is another value, the core takes it and drops its own. Two devices that write in
+the same instant are not locked against each other. This computer is read and written the same way
+by the core itself (`local.rs`). No engine and no contract change.
+
+`shared.json`, beside `config.json`, keeps for each machine the last value seen and a change not yet
+sent. A value that changed on the machine is taken; a change made here is written when the machine
+answers, unless another device wrote first; a value that disappeared is written again; a value never
+seen is written only by the device whose user pressed the share button, or for what that user
+renamed or moved. A machine the device has never read is given no rank. Ranks are spaced so that a
+move usually rewrites one. Machines without a rank keep their place and the others fill the
+remaining places. A listing answers before anything is written: the application publishes after it,
+and a failed write waits 5 minutes, a new change or a listing that failed.
+
+What comes from a machine is untrusted: a name of at most 64 characters, with no control, invisible
+or direction-override character, not looking like the name of another machine of the device
+(capitals, spacing and emoji variant aside) or like « This computer », and a rank in bounds; anything else leaves the local value. Nothing but the name and the place is taken, and
+nothing is read before the host key is checked. Two entries of a device that reach one account keep
+one place: only one follows.
+
+Windows machines over SSH are not read or written yet.
 
 ### A lost or slow connection
 

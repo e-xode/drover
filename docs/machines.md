@@ -67,18 +67,22 @@ account, and every device that reaches it reads them.
 
 - **Once**, on the device whose names and order you want: « Share this device's names and order », at
   the bottom of the column. Renaming or moving a machine shares that change too, without the button.
-- The last change wins. A machine that is off receives it when Drover reaches it again, unless
-  another device has written it meanwhile.
+- The first change to reach a machine wins: Drover never writes over a name or a place that the
+  device has not read. A change made while a machine is off is sent when Drover reaches it again,
+  unless another device has written it meanwhile; the other one is then shown.
 - A name that changed from another device is said under the machine, with the user and address it
   is reached at, until you close the line. The address, the port, the user and the host key of a
   machine are never taken from it.
-- A name is not taken if another of your machines already has it, or if it holds more than 64
-  characters or invisible ones.
+- A name is not taken if another of your machines already has it (capitals and spacing aside), if
+  it is « This computer » for a machine reached over SSH, or if it holds more than 64 characters or
+  invisible ones. A name you type with such characters (some emoji are built with them) stays on
+  this device.
 - Windows machines reached over SSH are not shared yet. « This computer » is, on Linux and Windows.
 - Every device needs a version of Drover that shares.
 
 The files are `~/.local/share/drover/machine/` on Linux and macOS, and `machine.name` and
-`machine.rank` in `%LOCALAPPDATA%\drover-engine` for « This computer » on Windows.
+`machine.rank` in `%LOCALAPPDATA%\drover-engine` for « This computer » on Windows. If you remove
+them, a device that had read them writes them again.
 
 ## This computer
 

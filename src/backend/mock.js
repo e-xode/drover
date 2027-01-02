@@ -1265,6 +1265,9 @@ export function createMockBackend(search, world = {}) {
       return machines.map((machine) => ({ ...machine }))
     },
     async machinesShare() {
+      if (params.get('share') === 'fail') {
+        return fail('unreachable')
+      }
       shareOffered = false
     },
     async machineRenameSeen(machineId) {

@@ -192,14 +192,19 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     startGrace(machineId)
   }
 
+  function noted(machineId) {
+    const { renamedFrom, unshared } = state.status[machineId] || {}
+    return { ...(renamedFrom && { renamedFrom }), ...(unshared && { unshared }) }
+  }
+
   function carried(machineId) {
-    return state.status[machineId]?.settled ? { settled: true } : {}
+    return { ...(state.status[machineId]?.settled && { settled: true }), ...noted(machineId) }
   }
 
   function showError(machineId, failure) {
     if (!mayPass(failure.code)) {
       endGrace(machineId)
-      state.status[machineId] = { state: 'error', error: failure }
+      state.status[machineId] = { state: 'error', error: failure, ...noted(machineId) }
       return
     }
     state.status[machineId] = { state: 'error', error: failure, ...carried(machineId) }
@@ -213,7 +218,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     endGrace(machineId)
     const { needs, outdated } = state.status[machineId] || {}
-    state.status[machineId] = { state: 'busy', error: null, needs, outdated: Boolean(outdated) }
+    state.status[machineId] = { state: 'busy', error: null, needs, outdated: Boolean(outdated), ...noted(machineId) }
   }
 
   function waitLonger(machineId) {
@@ -999,6 +1004,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     replaceMachine(updated)
     forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
+      delete state.status[machine.id]?.renamedFrom
+      delete state.status[machine.id]?.unshared
       delete state.sessions[machine.id]
       delete stamps[machine.id]
       forgetHiddenOf(machine.id)

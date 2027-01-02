@@ -1,13 +1,16 @@
 import { readFileSync } from 'node:fs'
-import { createSSRApp, reactive } from 'vue'
+import { createSSRApp, effectScope, nextTick, reactive, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it, vi } from 'vitest'
+import HostKeyDialog from '../../src/components/HostKeyDialog.vue'
 import SideBar from '../../src/components/SideBar.vue'
 import { createMockBackend } from '../../src/backend/mock'
 import en from '../../src/i18n/en.json'
 import fr from '../../src/i18n/fr.json'
 import { i18n } from '../../src/i18n'
 import { addressOf, asksToShare, sharedOnto } from '../../src/shared/sharing'
+import { useDragSlot } from '../../src/shared/useDragSlot'
+import { useFollowedName } from '../../src/shared/useFollowedName'
 import { createFleetActions, fleet } from '../../src/stores/fleet'
 
 function memory() {
@@ -85,6 +88,29 @@ describe('the names and order shared between devices', () => {
 
   it('says which address a machine has', () => {
     expect(addressOf({ user: 'dev', host: 'dev.example.test', port: 2222 })).toBe('dev@dev.example.test:2222')
+    expect(addressOf({ user: 'dev', host: '2001:db8::1', port: 22 })).toBe('dev@[2001:db8::1]:22')
+  })
+
+  it('shows the address in the window that asks to check a host key', async () => {
+    const machine = { id: 'm1', label: 'Dev', host: '2001:db8::1', port: 2222, user: 'dev', hostKeyFingerprint: '' }
+    const context = {}
+    const html = await renderToString(createSSRApp(HostKeyDialog, { machine }).use(i18n), context)
+    expect(html + Object.values(context.teleports ?? {}).join('')).toContain('dev@[2001:db8::1]:2222')
+  })
+
+  it('keeps an untouched name field on the name another device gave, and a typed one as typed', async () => {
+    const scope = effectScope()
+    const name = ref('Dev')
+    const form = reactive({ label: 'Dev' })
+    scope.run(() => useFollowedName(form, () => name.value))
+    name.value = 'Forge'
+    await nextTick()
+    expect(form.label).toBe('Forge')
+    form.label = 'Mine'
+    name.value = 'Anvil'
+    await nextTick()
+    expect(form.label).toBe('Mine')
+    scope.stop()
   })
 
   it('names this computer as the core does before it has a name of its own', () => {
@@ -139,6 +165,28 @@ describe('the names and order shared between devices', () => {
     expect(asksToShare(state)).toBe(false)
   })
 
+  it('does not ask to share where no machine is reached over a connection', async () => {
+    const { state } = await listed('share')
+    state.machines = [{ id: 'm1', label: 'This computer', local: true }]
+    expect(asksToShare(state)).toBe(false)
+  })
+
+  it('says that sharing failed and still offers it', async () => {
+    const context = await listed('share=fail')
+    await expect(context.actions.shareMachines()).rejects.toMatchObject({ code: 'unreachable' })
+    expect(asksToShare(context.state)).toBe(true)
+  })
+
+  it('keeps the line about a rename while the machine is in error or slow', async () => {
+    for (const code of ['host_key_changed', 'unreachable', 'machine_busy']) {
+      const { state, actions, api } = await listed('renamed')
+      api.sessionsList = () => Promise.reject({ code, message: code })
+      await actions.refreshSessions('m1')
+      expect(state.status.m1.state).not.toBe('ok')
+      expect(state.status.m1.renamedFrom).toBe('Old server')
+    }
+  })
+
   it('keeps the card closed on the device once closed', async () => {
     const context = await listed('share')
     expect(asksToShare(context.state)).toBe(true)
@@ -173,5 +221,53 @@ describe('the names and order shared between devices', () => {
     fleet.collapsed = ['m1']
     expect(await renderToString(createSSRApp(SideBar).use(i18n))).not.toContain('machine__renamed')
     fleet.collapsed = []
+  })
+})
+
+describe('a lifted machine', () => {
+  function element(box, closest) {
+    return {
+      dataset: {},
+      style: {},
+      getBoundingClientRect: () => box,
+      closest: closest ?? (() => null),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setPointerCapture: () => {}
+    }
+  }
+
+  it('says when it is held and when it is let go', () => {
+    const listeners = {}
+    vi.stubGlobal('window', { addEventListener: (type, listener) => (listeners[type] = listener), removeEventListener: () => {} })
+    vi.stubGlobal('document', { activeElement: null })
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const box = (top) => ({ top, height: 20 })
+    const slot = element(box(0))
+    const items = [element(box(0)), element(box(20))]
+    const container = element(box(0))
+    container.querySelectorAll = () => items
+    container.querySelector = () => slot
+    items.forEach((item, index) => {
+      item.parentElement = container
+      item.dataset.dragId = `m${index + 1}`
+    })
+    const area = { ...element({ top: 0, bottom: 100, height: 100 }), scrollTop: 0, scrollHeight: 100, clientHeight: 100 }
+    const held = vi.fn()
+    const dropped = vi.fn()
+    const drag = useDragSlot({ scroller: { value: area }, axis: 'y', ids: () => '', onDrop: dropped, onHold: held })
+    const pointer = (clientY) => ({ pointerId: 1, isPrimary: true, button: 0, pointerType: 'mouse', clientX: 0, clientY })
+    drag.start({ ...pointer(5), target: { closest: () => null }, currentTarget: { closest: () => items[0] } })
+    expect(held).not.toHaveBeenCalled()
+    listeners.pointermove(pointer(35))
+    expect(held.mock.calls).toEqual([[true]])
+    listeners.pointerup(pointer(35))
+    expect(held.mock.calls).toEqual([[true], [false]])
+    expect(dropped).toHaveBeenCalledWith(['m2', 'm1'], container, 'm1')
+    warned.mockRestore()
+    vi.unstubAllGlobals()
   })
 })

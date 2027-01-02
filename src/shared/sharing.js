@@ -30,14 +30,15 @@ export function writeShareDismissed(storage) {
 }
 
 export function asksToShare(fleet) {
-  if (!fleet.shareOffered || fleet.shareDismissed) {
+  if (!fleet.shareOffered || fleet.shareDismissed || fleet.machines.every((machine) => machine.local)) {
     return false
   }
   return fleet.machines.every((machine) => !UNREAD.includes(fleet.status[machine.id]?.state ?? 'idle'))
 }
 
 export function addressOf(machine) {
-  return `${machine.user}@${machine.host}:${machine.port}`
+  const host = machine.host.includes(':') ? `[${machine.host}]` : machine.host
+  return `${machine.user}@${host}:${machine.port}`
 }
 
 export function sharedOnto(shown, listed) {
