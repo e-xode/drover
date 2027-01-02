@@ -49,7 +49,7 @@ const props = defineProps({
   tab: { type: Object, required: true },
   active: { type: Boolean, default: false }
 })
-const emit = defineEmits(['settled'])
+const emit = defineEmits(['settled', 'type-password'])
 const { t } = useI18n()
 const coarse = window.matchMedia('(pointer: coarse)').matches
 const dictates = computed(() => dictatesWith(fleet.voice))
@@ -937,7 +937,8 @@ defineExpose({
         <p class="terminal-pane__reason">{{ t(veil.message) }}</p>
         <p v-if="stillUnanswered" class="terminal-pane__unanswered">{{ t('terminal.stillUnanswered') }}</p>
         <p class="terminal-pane__frozen">{{ t('terminal.frozen') }}</p>
-        <button class="button terminal-pane__retry" type="button" :disabled="veil.retrying" @click="reconnectNow">
+        <button v-if="veil.password" class="button terminal-pane__retry" type="button" @click="emit('type-password')">{{ t('key.typePassword') }}</button>
+        <button v-else class="button terminal-pane__retry" type="button" :disabled="veil.retrying" @click="reconnectNow">
           {{ veil.retrying ? t('terminal.reconnecting') : t('common.retry') }}
         </button>
       </div>

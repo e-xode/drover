@@ -1,7 +1,30 @@
 export const IMPORT_KEY = '+import'
+export const PASSWORD = '+password'
+export const PASSWORD_ERRORS = ['password_needed', 'password_refused', 'password_unavailable', 'password_second_step', 'password_expired', 'password_store']
+const NEW_PASSWORD_ERRORS = ['password_needed', 'password_refused', 'password_expired']
+const ASKING_ERRORS = ['password_needed', 'password_refused']
+
+export function asksForPassword(code) {
+  return ASKING_ERRORS.includes(code)
+}
+
+export function wantsNewPassword(code) {
+  return NEW_PASSWORD_ERRORS.includes(code)
+}
+
+export function signInChoice(machine) {
+  return machine?.signIn === 'password' ? PASSWORD : machine?.key || ''
+}
+
+export function signInOf({ choice, password }) {
+  if (choice !== PASSWORD) {
+    return { signIn: 'key' }
+  }
+  return password ? { signIn: 'password', password } : { signIn: 'password' }
+}
 
 export function newKeySelection(choice = '') {
-  return { choice, path: '', filePassphrase: '', listed: false }
+  return { choice, path: '', filePassphrase: '', listed: false, password: '' }
 }
 
 const OFFER_TITLES = { missing: 'key.offerTitle', unreadable: 'key.noneTitle' }
@@ -67,5 +90,8 @@ export function everyMachineHasItsKey(machines) {
 }
 
 export function keySource({ choice, path, filePassphrase }) {
+  if (choice === PASSWORD) {
+    return { key: '', file: null }
+  }
   return choice === IMPORT_KEY ? { key: '', file: { path, filePassphrase: filePassphrase || null } } : { key: choice, file: null }
 }
