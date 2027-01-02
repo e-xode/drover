@@ -22,11 +22,12 @@ function fakeApplication({ stored = {}, language = 'auto', missing = [] } = {}) 
   const asked = []
   const printed = []
   const listeners = {}
+  const added = []
   const session = new Map(Object.entries(stored))
   const location = { reload: vi.fn() }
   const document = {
     createElement: () => ({ style: {}, append: (text) => printed.push(text) }),
-    documentElement: { append: () => {} },
+    documentElement: { append: (element) => added.push(element) },
     activeElement: null,
     querySelector: (selector) => (missing.includes(selector) ? null : { click: () => pressed.push(selector) })
   }
@@ -40,7 +41,7 @@ function fakeApplication({ stored = {}, language = 'auto', missing = [] } = {}) 
     }
   }
   const sessionStorage = { getItem: (key) => session.get(key) ?? null, setItem: (key, value) => session.set(key, value) }
-  return { window, document, sessionStorage, location, pressed, asked, printed, listeners, session }
+  return { window, document, sessionStorage, location, pressed, asked, printed, listeners, session, added }
 }
 
 function startTour({ window, document, sessionStorage, location }) {
@@ -67,6 +68,15 @@ describe('what the tour does in the application', () => {
     expect(application.location.reload).toHaveBeenCalledOnce()
     expect(application.session.has('drover.tour.language')).toBe(true)
     expect(application.pressed).toEqual([])
+  })
+
+  it('holds the state marks still, as a capture of the other screens does', async () => {
+    const application = fakeApplication()
+    await startTour(application)
+    const rules = application.added.map((element) => element.textContent).join('')
+    for (const mark of ['waiting', 'failed', 'working']) {
+      expect(rules).toContain(`.state-mark--${mark} `)
+    }
   })
 
   it('enters the demonstration once the language is set', async () => {

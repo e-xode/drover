@@ -334,7 +334,7 @@ platform-tools from Google's `sdkmanager`.
 Its input `phone` picks the device. Both keep captures in English and in French, of the list of
 sessions and of one session. `iphone` names them `ios-list-<lang>.png` and
 `ios-session-<lang>.png`: `scripts/ios-tour.mjs` adds a tour to the built page, which chooses the
-language, turns voice to text off in the demonstration and presses on at fixed times, and the
+language, turns voice to text off in the demonstration, holds the state marks still and presses on at fixed times, and the
 workflow captures at fixed times too, so look at each file before using it. The key screen
 (`ios-keys-<lang>-not-for-publication.png`) speaks of Android. `android` runs on Linux:
 `scripts/android-captures.mjs` drives the debug package in an emulator through the web view's

@@ -6,6 +6,11 @@
   const CLOSED_AFTER_MS = 500
   const LANGUAGE_CHOSEN = 'drover.tour.language'
   const TRANSCRIBER = '.voice:first-child .voice__row:first-child .choice'
+  const STILL_MARKS = [
+    '.state-mark--waiting .app-icon__ink, .state-mark--failed .app-icon__ink { stroke-dashoffset: 0 !important; transition: none !important; }',
+    '.state-mark--waiting .app-icon__spot, .state-mark--failed .app-icon__spot { opacity: 1 !important; transition: none !important; }',
+    '.state-mark--working .app-icon__lit { opacity: 1 !important; transition: none !important; }'
+  ]
   const report = document.createElement('pre')
   Object.assign(report.style, {
     position: 'fixed',
@@ -51,6 +56,12 @@
     await press(selector)
   }
 
+  function holdMarksStill() {
+    const rules = document.createElement('style')
+    rules.textContent = STILL_MARKS.join('\n')
+    document.documentElement.append(rules)
+  }
+
   async function chooseLanguage() {
     const { invoke } = window.__TAURI_INTERNALS__
     const { language } = await invoke('settings_get')
@@ -71,6 +82,7 @@
   }
 
   async function tour() {
+    holdMarksStill()
     if (sessionStorage.getItem('drover.demo')) {
       await turnVoiceOff()
       await pressAfter('button.session', LIST_HOLD_MS)
