@@ -1,0 +1,307 @@
+name: app store
+run-name: app store ${{ inputs.stage }} from installers run ${{ inputs.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Number of a successful installers run, which supplies the session engines and fixes the commit
+        type: string
+        required: true
+      stage:
+        description: How far to go (build = a device build, not signed, nothing sent)
+        type: choice
+        options: [build]
+        default: build
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-store
+  cancel-in-progress: false
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.run.outputs.run_id }}
+      commit: ${{ steps.run.outputs.commit }}
+      version: ${{ steps.run.outputs.version }}
+      event: ${{ steps.run.outputs.event }}
+      ref: ${{ steps.run.outputs.ref }}
+      windows_signed: ${{ steps.run.outputs.windows_signed }}
+      linux_engine: ${{ steps.run.outputs.linux_engine }}
+      windows_engine: ${{ steps.run.outputs.windows_engine }}
+      console: ${{ steps.run.outputs.console }}
+      digests: ${{ steps.run.outputs.digests }}
+    steps:
+      - name: The run is a successful run of installers in this repository, of a commit on main, and holds the engines
+        id: run
+        shell: bash
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          [ "$STAGE" = "build" ] || refuse "unknown stage"
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || refuse "not a run number"
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            -q '[.path, .conclusion, .event, .head_repository.full_name, .head_branch, .head_sha] | @tsv')"
+          IFS=$'\t' read -r path conclusion event repository ref commit <<< "$run"
+          [ "$path" = ".github/workflows/installers.yml" ] || refuse "not a run of installers"
+          [ "$conclusion" = "success" ] || refuse "the run did not succeed"
+          [ "$repository" = "$GITHUB_REPOSITORY" ] || refuse "the run is from another repository"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || refuse "the run names no commit"
+          version="$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$commit" -H 'Accept: application/vnd.github.raw+json' | jq -r .version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "the version of the commit is not of the form X.Y.Z"
+          case "$event" in
+            push) [ "$ref" = "v$version" ] || refuse "the run is not of the tag of version $version" ;;
+            workflow_dispatch) ;;
+            *) refuse "the run was started by $event" ;;
+          esac
+          position="$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main" -q .status)"
+          case "$position" in ahead|identical) ;; *) refuse "the commit of the run is not on main" ;; esac
+          names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" -q '.artifacts[] | select(.expired == false) | .name')"
+          holds() { grep -qxF -- "$1" <<< "$names"; }
+          linux_engine="drover-engine-$version"
+          windows_engine="drover-engine-windows-$version"
+          console="drover-console-$version"
+          digests="drover-engine-digests-$version"
+          holds "$digests" || refuse "the run holds no $digests (expired, or a run older than this record)"
+          holds "$linux_engine" || refuse "the run holds no $linux_engine (expired, or the Windows installer was unticked)"
+          holds "$console" || refuse "the run holds no $console (expired)"
+          windows_signed=true
+          if ! holds "$windows_engine"; then
+            [ "$event" = "workflow_dispatch" ] && holds "$windows_engine-unsigned" || refuse "the run holds no $windows_engine (expired)"
+            windows_engine="$windows_engine-unsigned"
+            windows_signed=false
+          fi
+          {
+            echo "run_id=$RUN_ID"
+            echo "commit=$commit"
+            echo "version=$version"
+            echo "event=$event"
+            echo "ref=$ref"
+            echo "windows_signed=$windows_signed"
+            echo "linux_engine=$linux_engine"
+            echo "windows_engine=$windows_engine"
+            echo "console=$console"
+            echo "digests=$digests"
+          } >> "$GITHUB_OUTPUT"
+          signature=signed
+          [ "$windows_signed" = "true" ] || signature=unsigned
+          {
+            echo "Drover $version, to be built"
+            echo
+            echo "- commit: $commit"
+            echo "- ref: $ref ($event, installers run $RUN_ID)"
+            echo "- Windows session engine: $signature"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          STAGE: ${{ inputs.stage }}
+
+  build:
+    needs: source
+    if: inputs.stage == 'build'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      VERSION: ${{ needs.source.outputs.version }}
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Select Xcode
+        run: |
+          [ -f src-tauri/ios/PrivacyInfo.xcprivacy ] || { echo "this commit has no privacy manifest"; exit 1; }
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          df -h /
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.source.outputs.linux_engine }}
+          path: ${{ runner.temp }}/artifacts/linux
+          run-id: ${{ needs.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.source.outputs.windows_engine }}
+          path: ${{ runner.temp }}/artifacts/windows
+          run-id: ${{ needs.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.source.outputs.console }}
+          path: ${{ runner.temp }}/artifacts/console
+          run-id: ${{ needs.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.source.outputs.digests }}
+          path: ${{ runner.temp }}/artifacts/digests
+          run-id: ${{ needs.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: The engines are the ones the run announced, the console files have their pinned digests
+        id: engines
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          artifacts="$RUNNER_TEMP/artifacts"
+          digest() { shasum -a 256 -- "$1" | cut -d' ' -f1; }
+          holds_only() { [ "$(ls -A -- "$artifacts/$1" | LC_ALL=C sort)" = "$(printf '%s\n' "${@:2}" | LC_ALL=C sort)" ]; }
+          holds_only linux drover-engine-linux-x86_64 drover-engine-linux-x86_64.sha256 || refuse "the Linux engine artifact does not hold its two files alone"
+          holds_only windows drover-engine-windows-x86_64.exe drover-engine-windows-x86_64.exe.sha256 || refuse "the Windows engine artifact does not hold its two files alone"
+          holds_only console conpty.dll OpenConsole.exe || refuse "the console artifact does not hold its two files alone"
+          holds_only digests engine-digests.txt || refuse "the record of the run does not hold engine-digests.txt alone"
+          for file in "$artifacts"/*/*; do
+            [ -f "$file" ] && [ ! -L "$file" ] || refuse "$file is not a file"
+          done
+          announced() { awk -v name="$1" '$1 == name { print $2 }' "$artifacts/digests/engine-digests.txt"; }
+          check() {
+            [[ "$2" =~ ^[0-9a-f]{64}$ ]] || refuse "the run announced no digest for $1"
+            [ "$(digest "$1")" = "$2" ] || refuse "$1 is not the engine the run announced"
+            [ "$(cut -d' ' -f1 "$1.sha256")" = "$2" ] || refuse "$1.sha256 does not hold the announced digest"
+          }
+          kind=signed
+          [ "$WINDOWS_SIGNED" = "true" ] || kind=unsigned
+          linux="$(announced linux-x86_64)"
+          windows="$(announced "windows-x86_64-$kind")"
+          check "$artifacts/linux/drover-engine-linux-x86_64" "$linux"
+          check "$artifacts/windows/drover-engine-windows-x86_64.exe" "$windows"
+          for file in conpty.dll OpenConsole.exe; do
+            pinned="$(grep -A1 -F "\"$file\"," crates/drover-core/src/engine_bundle.rs | sed -n 's/^ *"\([0-9a-f]\{64\}\)",$/\1/p')"
+            [ -n "$pinned" ] && [ "$(digest "$artifacts/console/$file")" = "$pinned" ] || refuse "$file does not have its pinned digest"
+          done
+          mkdir "$RUNNER_TEMP/engine"
+          cp "$artifacts"/linux/* "$artifacts"/windows/* "$artifacts"/console/* "$RUNNER_TEMP/engine/"
+          echo "linux=$linux" >> "$GITHUB_OUTPUT"
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
+        env:
+          WINDOWS_SIGNED: ${{ needs.source.outputs.windows_signed }}
+
+      - name: Give the folder of the engines to cargo, which Xcode calls without the environment of this step
+        run: |
+          for config in .cargo/config.toml .cargo/config src-tauri/.cargo/config.toml src-tauri/.cargo/config; do
+            [ ! -e "$config" ] || { echo "$config exists: nothing is overwritten"; exit 1; }
+          done
+          mkdir -p .cargo
+          printf '[env]\nDROVER_ENGINE_DIR = "%s"\n' "$RUNNER_TEMP/engine" > .cargo/config.toml
+
+      - name: Generate the Xcode project and archive the application for a device, not signed
+        run: |
+          npm ci --no-audit --no-fund
+          rustup target add aarch64-apple-ios
+          config="{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$BUILD_NUMBER\"}}}"
+          npm run tauri -- ios init --ci --skip-targets-install --config "$config"
+          npm run tauri -- icon src-tauri/icons/icon.png
+          git checkout -- src-tauri/icons
+          npm run tauri -- ios build --archive-only --no-sign --ci --target aarch64 --features bundled-engine,bundled-windows-engine --config "$config"
+          git diff --exit-code -- Cargo.lock
+
+      - name: Add the privacy manifest, then check what was built
+        id: archive
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          archives="$(find src-tauri/gen/apple -type d -name '*.xcarchive' -prune)"
+          [ -n "$archives" ] && [ "$(wc -l <<< "$archives")" -eq 1 ] || refuse "expected one archive, found: ${archives:-none}"
+          apps="$(find "$archives" -type d -name '*.app' -prune)"
+          [ -n "$apps" ] && [ "$(wc -l <<< "$apps")" -eq 1 ] || refuse "expected one application, found: ${apps:-none}"
+          plutil -lint src-tauri/ios/PrivacyInfo.xcprivacy
+          cp src-tauri/ios/PrivacyInfo.xcprivacy "$apps/PrivacyInfo.xcprivacy"
+          value() { /usr/libexec/PlistBuddy -c "Print :$1" "$apps/Info.plist"; }
+          expect() { [ "$(value "$1")" = "$2" ] || refuse "$1 is $(value "$1"), expected $2"; }
+          expect CFBundleIdentifier net.e-xode.drover
+          expect CFBundleShortVersionString "$VERSION"
+          expect CFBundleVersion "$BUILD_NUMBER"
+          expect DTPlatformName iphoneos
+          expect CFBundleSupportedPlatforms:0 iPhoneOS
+          binary="$apps/$(value CFBundleExecutable)"
+          [ "$(lipo -archs "$binary")" = "arm64" ] || refuse "the application is not arm64 alone: $(lipo -archs "$binary")"
+          for digest in "$LINUX_SHA256" "$WINDOWS_SHA256"; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || refuse "no digest to look for"
+            LC_ALL=C grep -qaF -- "$digest" "$binary" || refuse "the application does not carry the engine $digest"
+          done
+          echo "path=$archives" >> "$GITHUB_OUTPUT"
+          echo "binary=$binary" >> "$GITHUB_OUTPUT"
+        env:
+          LINUX_SHA256: ${{ steps.engines.outputs.linux }}
+          WINDOWS_SHA256: ${{ steps.engines.outputs.windows }}
+
+      - name: Print the uses of Apple's required reason APIs, for the privacy manifest
+        run: |
+          symbols="$(nm -u "$BINARY")"
+          named="$(strings -a "$BINARY")"
+          [ -n "$symbols" ] && [ -n "$named" ] || { echo "nm or strings read nothing of the application"; exit 1; }
+          matches() {
+            local found status=0
+            found="$(grep "$@")" || status=$?
+            case "$status" in
+              0) sort -u <<< "$found" ;;
+              1) echo "none" ;;
+              *) echo "grep failed with $status"; exit "$status" ;;
+            esac
+          }
+          echo "Imported symbols:"
+          matches -E '^_(stat|fstat|fstatat|lstat|getattrlist|getattrlistbulk|fgetattrlist|getattrlistat|statfs|statvfs|fstatfs|fstatvfs|mach_absolute_time)$|NSUserDefaults|UITextInputMode|NSURL(Creation|ContentModification)DateKey|NSURLVolume|NSFile(Creation|Modification)Date|NSFileSystem(Free)?Size' <<< "$symbols"
+          echo "Selectors and keys named in the binary:"
+          matches -xE 'systemUptime|activeInputModes|standardUserDefaults|creationDate|modificationDate|fileModificationDate|systemFreeSize|systemSize' <<< "$named"
+        env:
+          BINARY: ${{ steps.archive.outputs.binary }}
+
+      - name: Print the options of the Apple tools of this image
+        run: |
+          xcodebuild -help 2>&1 || echo "xcodebuild -help ended with $?"
+          xcrun altool --help 2>&1 || echo "altool --help ended with $?"
+
+      - name: Pack the archive
+        id: package
+        run: |
+          mkdir "$RUNNER_TEMP/package"
+          package="$RUNNER_TEMP/package/drover-ios-$VERSION-$BUILD_NUMBER.xcarchive.tar.gz"
+          COPYFILE_DISABLE=1 tar -C "$(dirname "$ARCHIVE")" -czf "$package" "$(basename "$ARCHIVE")"
+          sha256="$(shasum -a 256 -- "$package" | cut -d' ' -f1)"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          {
+            echo "iOS archive, not signed, nothing sent"
+            echo
+            echo "- commit: $COMMIT"
+            echo "- version: $VERSION"
+            echo "- build number: $BUILD_NUMBER"
+            echo "- SHA-256 of $(basename "$package"): $sha256"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          ARCHIVE: ${{ steps.archive.outputs.path }}
+          COMMIT: ${{ needs.source.outputs.commit }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drover-ios-archive-${{ needs.source.outputs.version }}-${{ github.run_number }}.${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

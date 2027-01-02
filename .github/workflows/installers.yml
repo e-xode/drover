@@ -120,7 +120,7 @@ jobs:
           name: drover-engine-${{ needs.version.outputs.number }}
           path: target/engine/*
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: true
 
   engine-windows:
@@ -161,7 +161,7 @@ jobs:
           name: drover-engine-windows-${{ needs.version.outputs.number }}-unsigned
           path: engine/*
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: true
       - name: Fetch the pinned console package of Microsoft for the Linux and Android packages, checked by its digests and signatures
         shell: pwsh
@@ -916,3 +916,37 @@ jobs:
         run: gh workflow run aur.yml -R "$GITHUB_REPOSITORY" --ref main -f "version=$VERSION"
         env:
           VERSION: ${{ needs.version.outputs.number }}
+
+  engine-digests:
+    name: engine digests
+    needs: [version, engine, engine-windows, engine-windows-sign, windows, windows-sign, linux, android]
+    if: ${{ !cancelled() && needs.version.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Record the digests that the jobs which built the session engines announced
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/digests"
+          : > "$RUNNER_TEMP/digests/engine-digests.txt"
+          record() {
+            [ -n "$2" ] || return 0
+            [[ "$2" =~ ^[0-9a-f]{64}$ ]] || { echo "$1: the announced digest is not a SHA-256"; exit 1; }
+            echo "$1 $2" >> "$RUNNER_TEMP/digests/engine-digests.txt"
+          }
+          record linux-x86_64 "$LINUX_SHA256"
+          record windows-x86_64-unsigned "$UNSIGNED_SHA256"
+          record windows-x86_64-signed "$SIGNED_SHA256"
+          cat "$RUNNER_TEMP/digests/engine-digests.txt"
+        env:
+          LINUX_SHA256: ${{ needs.engine.outputs.sha256 }}
+          UNSIGNED_SHA256: ${{ needs.engine-windows.outputs.sha256 }}
+          SIGNED_SHA256: ${{ needs.engine-windows-sign.outputs.sha256 }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drover-engine-digests-${{ needs.version.outputs.number }}
+          path: ${{ runner.temp }}/digests/engine-digests.txt
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
