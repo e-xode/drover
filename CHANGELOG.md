@@ -15,6 +15,8 @@ All notable changes to Drover are documented here. The format follows
   retried by itself. It is also forgotten when you accept a changed host key. Where the device
   cannot keep it safely, it is asked at each opening. Two-step sign-in is not supported. Not tried
   on a real phone, iPhone, Windows or macOS machine.
+- A version before 0.35.0 cannot read the machine list once a machine signs in with a password:
+  set it back to a key before going back.
 
 ### Changed
 
