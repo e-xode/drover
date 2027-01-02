@@ -41,6 +41,7 @@ check_core() {
   cargo test --locked -p drover-core --features keyring-store --lib
   cargo test --locked -p drover-core --features keyring-store,bundled-engine --lib engine_bundle
   cargo test --locked -p drover-voice
+  cargo test --locked -p drover-apple
 
   say "SSH integration test"
   "$ROOT/scripts/test-ssh.sh"
