@@ -983,6 +983,16 @@ async fn sessions_order(
 }
 
 #[tauri::command]
+async fn session_hide(
+    drover: Shared<'_>,
+    machine_id: String,
+    session: String,
+    hidden: bool,
+) -> Result<(), CoreError> {
+    drover.session_hide(&machine_id, &session, hidden).await
+}
+
+#[tauri::command]
 async fn tabs_order(
     drover: Shared<'_>,
     machine_id: String,
@@ -1212,6 +1222,7 @@ pub fn run() {
             machine_rename,
             machines_order,
             sessions_order,
+            session_hide,
             tabs_order,
             session_rename,
             session_delete,

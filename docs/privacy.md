@@ -45,11 +45,13 @@ text-to-speech service of the system, which on Android may send it to its publis
   Whether your voice stops the reading, and the result of the speaker checks with the name of the
   audio output (`drover.interrupting`).
 - The state of the display: whether you skipped the creation of the key, the machines you folded,
-  the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`), the width you gave the column (`drover.columnWidth`) and the names of the sessions you hid from the
-  column, in the local storage of the application (`drover.hidden`). The states you want a notice
-  for (`drover.notices`) and the machines you muted (`drover.quiet`) and the sounds you turned off (`drover.sounds`) are kept there too; the notices
-  themselves are made on the device, from the state of your sessions, and are not kept.
-  Removing a machine, or changing its address or its account, erases the names hidden for it.
+  the finished sessions you have already looked at, whether the row of keys is unfolded (`drover.keys`)
+  and the width you gave the column (`drover.columnWidth`), in the local storage of the application.
+  The states you want a notice for (`drover.notices`) and the machines you muted (`drover.quiet`) and
+  the sounds you turned off (`drover.sounds`) are kept there too; the notices themselves are made on
+  the device, from the state of your sessions, and are not kept. The names of the sessions you hid
+  with an earlier version stay there (`drover.hidden`) until their machine has taken them; removing
+  a machine, or changing its address or its account, erases them.
 - The texts of your dictations and of free listening of the last 24 hours, with their time,
   including those that were not sent, in `drover.transcripts` in the local storage of the
   application, not encrypted by Drover. Beyond 500 texts or 200,000 characters, the oldest go first.
@@ -70,7 +72,9 @@ To the machines you have added, over an encrypted SSH connection:
 - what you type or paste into a terminal;
 - the images you paste into a terminal (10 MB at most), copied to `~/.cache/drover/images` on the
   machine; images older than a day are deleted there at the next paste;
-- the commands that list, open, name, order and close your sessions;
+- the commands that list, open, name, order, hide and close your sessions. Which sessions you hid
+  from the column is kept on the machine, with their order (in the engine's list of your tabs, or on
+  the `tmux` session), so that your other devices hide them too;
 - Drover's session engine, only when you ask for it to be installed or updated. It runs on the
   machine, does not listen on the network and does not write terminal content to disk. On the
   machine, the engine keeps a list of your open tabs (name, order, title, folder, agent and the
@@ -224,7 +228,7 @@ are in the file `~/.drover/config.json`, the keys in the system keychain (entrie
 `dev.exode.drover`, the name Drover has kept there since its first versions) and, where the key is
 protected by a passphrase, in the application data folder: `~/.local/share/net.e-xode.drover` on
 Linux, `%APPDATA%\net.e-xode.drover` on Windows. What the interface remembers (folded machines,
-hidden sessions, the texts of the last 24 hours) is in that folder on Linux and in
+the texts of the last 24 hours) is in that folder on Linux and in
 `%LOCALAPPDATA%\net.e-xode.drover` on Windows. The voice to text settings are in `voice.json` of the
 application data folder, those of spoken replies in `speech.json` beside it, and the keys of your
 voice servers in the system keychain, under
@@ -305,12 +309,14 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   Si votre voix arrête la lecture, et le résultat des vérifications des haut-parleurs avec le nom de
   la sortie audio (`drover.interrupting`).
 - L'état de l'affichage : le fait d'avoir passé la création de la clé, les machines repliées, les
-  sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), les sons que vous avez coupés (`drover.sounds`), la largeur donnée à la colonne (`drover.columnWidth`) et le nom des sessions que vous avez masquées de la colonne,
-  dans le stockage local de l'application (`drover.hidden`). Les états pour lesquels vous voulez un
+  sessions terminées déjà consultées, la ligne de touches dépliée ou non (`drover.keys`), les sons
+  que vous avez coupés (`drover.sounds`) et la largeur donnée à la colonne (`drover.columnWidth`),
+  dans le stockage local de l'application. Les états pour lesquels vous voulez un
   avis (`drover.notices`) et les machines mises en silence (`drover.quiet`) y sont aussi gardés ;
   les avis eux-mêmes sont faits sur l'appareil, d'après l'état de vos sessions, et ne sont pas
-  gardés. Retirer une machine, ou changer son
-  adresse ou son compte, efface les noms masqués pour elle.
+  gardés. Le nom des sessions que vous avez masquées avec une version antérieure y reste
+  (`drover.hidden`) jusqu'à ce que leur machine les ait reprises ; retirer une machine, ou changer
+  son adresse ou son compte, les efface.
 - Les textes de vos dictées et de l'écoute libre des dernières 24 heures, avec leur heure, y compris
   ceux qui ne sont pas partis, dans `drover.transcripts`, dans le stockage local de l'application,
   sans chiffrement de la part de Drover. Au-delà de 500 textes ou de 200 000 caractères, les plus
@@ -332,7 +338,10 @@ Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
 - les images que vous collez dans un terminal (10 Mo au plus), copiées dans
   `~/.cache/drover/images` sur la machine ; les images de plus d'un jour y sont supprimées au
   collage suivant ;
-- les commandes qui listent, ouvrent, nomment, ordonnent et ferment vos sessions ;
+- les commandes qui listent, ouvrent, nomment, ordonnent, masquent et ferment vos sessions. Quelles
+  sessions vous avez masquées de la colonne est gardé sur la machine, avec leur ordre (dans la liste
+  de vos onglets que tient le moteur, ou sur la session `tmux`), pour que vos autres appareils les
+  masquent aussi ;
 - le moteur de sessions de Drover, seulement quand vous demandez son installation ou sa mise à
   jour. Il fonctionne sur la machine, n'écoute pas sur le réseau et n'écrit pas le contenu des
   terminaux sur le disque. Sur la machine, le moteur garde la liste de vos onglets ouverts (nom,
@@ -501,8 +510,8 @@ ordinateur, les machines et les réglages sont dans le fichier `~/.drover/config
 le trousseau du système (entrées de `dev.exode.drover`, le nom que Drover y garde depuis ses
 premières versions) et, quand la clé est protégée par une phrase de passe, dans le dossier de
 données de l'application : `~/.local/share/net.e-xode.drover` sous Linux,
-`%APPDATA%\net.e-xode.drover` sous Windows. Ce que l'interface retient (machines repliées, sessions
-masquées, textes des dernières 24 heures) est dans ce dossier sous Linux et dans
+`%APPDATA%\net.e-xode.drover` sous Windows. Ce que l'interface retient (machines repliées,
+textes des dernières 24 heures) est dans ce dossier sous Linux et dans
 `%LOCALAPPDATA%\net.e-xode.drover` sous Windows. Les réglages de la dictée vocale sont dans
 `voice.json` du dossier de données de l'application, ceux des réponses parlées dans `speech.json` à
 côté, et les clés de vos serveurs vocaux dans le trousseau du système, sous `net.e-xode.drover`. Supprimez-les pour tout retirer.

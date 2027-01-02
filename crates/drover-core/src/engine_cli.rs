@@ -87,6 +87,11 @@ pub fn order_command(position: u32, tabs: &[&str]) -> Result<String, CoreError> 
     ))
 }
 
+pub fn place_command(position: u32, tab: &str) -> Result<String, CoreError> {
+    validate_tmux_name(tab)?;
+    Ok(format!(r#""$e" order {position} {tab}"#))
+}
+
 pub fn rename_command(current: &str, renamed: &str) -> Result<String, CoreError> {
     validate_tmux_name(current)?;
     validate_tmux_name(renamed)?;

@@ -8,7 +8,7 @@ import { forgetFormerListening } from '../shared/listeningAsked'
 import { readDictateShortcut, writeDictateShortcut } from '../shared/shortcuts'
 import { NO_SPEECH, NO_VOICE } from '../shared/voice'
 import { normalizeError } from '../shared/errors'
-import { hiddenKey, readHidden, writeHidden } from '../shared/hidden'
+import { hiddenKey, isHidden, readHidden, writeHidden } from '../shared/hidden'
 import { IMPORT_KEY, keySource } from '../shared/keys'
 import { isSkipRemembered, readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
 import { GRACE_MS, mayPass, retriesAlone, retryDelay } from '../shared/link'
@@ -77,6 +77,8 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   const retries = {}
   const pendingOrder = {}
   const pendingTabs = {}
+  const pendingHidden = {}
+  const handedOver = new Set()
   const writing = {}
   const listing = {}
   const listingNext = {}
@@ -93,8 +95,18 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     const ordered = names ? inOrder(sessions, names, 'name') : sessions
     return ordered.map((session) => {
       const tabs = pendingTabs[selectionKey(machineId, session.name)]
-      return tabs ? { ...session, tabs: inOrder(session.tabs, tabs, 'tmuxName') } : session
+      const arranged = tabs ? { ...session, tabs: inOrder(session.tabs, tabs, 'tmuxName') } : session
+      const hidden = shownHidden(machineId, session)
+      return hidden === Boolean(session.hidden) ? arranged : { ...arranged, hidden }
     })
+  }
+
+  function shownHidden(machineId, session) {
+    const write = pendingHidden[selectionKey(machineId, session.name)]
+    if (write) {
+      return write.hidden
+    }
+    return Boolean(session.hidden) || state.hidden.includes(hiddenKey(machineId, session.name))
   }
 
   function inTurn(machineId, write) {
@@ -232,6 +244,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       forgetSeen(machineId, sessions)
       forgetHidden(machineId, sessions)
       announce(machineId, sessions)
+    }
+    settlePeeked(machineId)
+    if (listsEngineTabs(refusal)) {
+      handOverHidden(machineId, sessions)
     }
   }
 
@@ -433,10 +449,6 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     state.hidden = keys
     writeHidden(keys, storage)
-    const holding = new Set(keys.map((key) => key.slice(0, key.lastIndexOf('/'))))
-    if (state.peeked.some((machineId) => !holding.has(machineId))) {
-      state.peeked = state.peeked.filter((machineId) => holding.has(machineId))
-    }
   }
 
   function forgetHidden(machineId, sessions) {
@@ -451,12 +463,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     keepHidden(state.hidden.filter((key) => !key.startsWith(hiddenKey(machineId, ''))))
   }
 
-  function hide(machineId, session) {
-    const key = hiddenKey(machineId, session)
-    keepHidden([...state.hidden.filter((item) => item !== key), key])
-  }
-
-  function unhide(machineId, session) {
+  function forgetHiddenHere(machineId, session) {
     const key = hiddenKey(machineId, session)
     keepHidden(state.hidden.filter((item) => item !== key))
   }
@@ -464,6 +471,66 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   function renameHidden(machineId, session, name) {
     const before = hiddenKey(machineId, session)
     keepHidden(state.hidden.map((key) => (key === before ? hiddenKey(machineId, name) : key)))
+  }
+
+  function handOverHidden(machineId, sessions) {
+    if (renaming) {
+      return
+    }
+    sessions.forEach((session) => {
+      const key = hiddenKey(machineId, session.name)
+      if (!state.hidden.includes(key) || handedOver.has(key)) {
+        return
+      }
+      handedOver.add(key)
+      if (session.hidden) {
+        forgetHiddenHere(machineId, session.name)
+      } else {
+        hide(machineId, session.name).catch((error) => console.error(error))
+      }
+    })
+  }
+
+  function showHidden(machineId) {
+    state.sessions[machineId] = placed(machineId, state.sessions[machineId] || [])
+    settlePeeked(machineId)
+  }
+
+  function settlePeeked(machineId) {
+    if (state.peeked.includes(machineId) && !state.sessions[machineId]?.some((session) => session.hidden)) {
+      peek(machineId, false)
+    }
+  }
+
+  async function setHidden(machineId, session, hidden) {
+    const key = selectionKey(machineId, session)
+    const previous = isHidden(state, machineId, session)
+    const write = { hidden }
+    pendingHidden[key] = write
+    showHidden(machineId)
+    try {
+      await inTurn(machineId, () => api.sessionHide(machineId, session, hidden))
+    } catch (error) {
+      if (pendingHidden[key] === write) {
+        pendingHidden[key] = { hidden: previous }
+        showHidden(machineId)
+        delete pendingHidden[key]
+      }
+      throw error
+    }
+    forgetHiddenHere(machineId, session)
+    await refreshSessions(machineId)
+    if (pendingHidden[key] === write) {
+      delete pendingHidden[key]
+    }
+  }
+
+  function hide(machineId, session) {
+    return setHidden(machineId, session, true)
+  }
+
+  function unhide(machineId, session) {
+    return setHidden(machineId, session, false)
   }
 
   function peek(machineId, open) {
@@ -735,6 +802,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     endGrace(machineId)
     keepSeen((key) => !key.startsWith(seenKey(machineId, '')))
     forgetHiddenOf(machineId)
+    settlePeeked(machineId)
     setQuiet(machineId, false)
     delete stamps[machineId]
     reconcileSelection()
@@ -859,6 +927,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       delete state.sessions[machine.id]
       delete stamps[machine.id]
       forgetHiddenOf(machine.id)
+      settlePeeked(machine.id)
     }
     if (!moved && hostKey && hostKey !== machine.hostKey) {
       replaceMachine(await api.machineTrustHostKey(machine.id, hostKey))
@@ -1051,10 +1120,11 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   function forgetSession(machineId, session, tabs) {
-    unhide(machineId, session)
+    forgetHiddenHere(machineId, session)
     dropNotices(machineId, session)
     tabs.forEach((tab) => keepDraft(draftId(machineId, tab.tmuxName), ''))
     state.sessions[machineId] = (state.sessions[machineId] || []).filter((item) => item.name !== session)
+    settlePeeked(machineId)
     delete state.activeTab[selectionKey(machineId, session)]
     if (state.selection?.machineId === machineId && state.selection.session === session) {
       state.selection = null
@@ -1073,7 +1143,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   async function addSession(machineId) {
     const created = await api.sessionCreate(machineId, DEFAULT_COLS, DEFAULT_ROWS)
-    unhide(machineId, created.name)
+    forgetHiddenHere(machineId, created.name)
     await refreshSessions(machineId)
     select(machineId, created.name)
     selectTab(machineId, created.name, created.tabs[0].tmuxName)

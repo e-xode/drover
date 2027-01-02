@@ -10,6 +10,14 @@ All notable changes to Drover are documented here. The format follows
 
 - A folded machine shows only its line, with no message and no update offer: they appear when it is
   opened, and an action that fails on it opens it.
+- A session you hide is now hidden on every device that reaches the same machine: it is kept on the
+  machine, with the order of the sessions. What you had hidden on a device is sent to its machine the
+  first time Drover lists it there. No engine update is needed.
+- Update every device: an earlier version shows the hidden sessions, at the end of its list, and
+  moving a session or a tab there shows them again everywhere.
+- A hidden session of a machine that cannot be reached can no longer be hidden or shown until it
+  answers again.
+- Not tried on a real phone, computer or Windows machine.
 
 ## [0.33.0] - 2027-01-02
 

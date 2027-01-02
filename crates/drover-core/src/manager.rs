@@ -287,6 +287,18 @@ fn whole(listing: Listing) -> Result<Vec<Session>, CoreError> {
     }
 }
 
+async fn ask_to_order(asker: &Asker, writes: Vec<(u32, Vec<&str>)>) -> Result<(), CoreError> {
+    let requests = writes
+        .into_iter()
+        .map(|(position, names)| ask::order(position, &names))
+        .collect::<Result<Vec<_>, _>>()?;
+    let _held = asker.hold();
+    let replies = asker.ask(requests).await?;
+    replies
+        .into_iter()
+        .try_for_each(|reply| ask::accepted(reply).map(drop))
+}
+
 fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, CoreError> {
     engine_cli::refused(&output)?;
     match output.status {
@@ -1336,6 +1348,24 @@ impl Drover {
         self.write_order(machine_id, &sessions).await
     }
 
+    pub async fn session_hide(
+        &self,
+        machine_id: &str,
+        session: &str,
+        hidden: bool,
+    ) -> Result<(), CoreError> {
+        validate_session_name(session)?;
+        let sessions = whole(self.sessions_at_a_click(machine_id).await?)?;
+        let Some(target) = sessions.iter().find(|known| known.name == session) else {
+            return Err(CoreError::InvalidInput("session".to_string()));
+        };
+        if let Way::Asked(asker) = self.way(machine_id).await? {
+            return ask_to_order(&asker, tmux::hiding_writes(&target.tabs, hidden)).await;
+        }
+        let command = tmux::hide_command(&target.tabs, hidden)?;
+        tmux::refusal(&self.change(machine_id, &command).await?)
+    }
+
     pub async fn tabs_order(
         &self,
         machine_id: &str,
@@ -1357,15 +1387,7 @@ impl Drover {
 
     async fn write_order(&self, machine_id: &str, sessions: &[Session]) -> Result<(), CoreError> {
         if let Way::Asked(asker) = self.way(machine_id).await? {
-            let requests = tmux::order_writes(sessions)
-                .into_iter()
-                .map(|(position, names)| ask::order(position, &names))
-                .collect::<Result<Vec<_>, _>>()?;
-            let _held = asker.hold();
-            let replies = asker.ask(requests).await?;
-            return replies
-                .into_iter()
-                .try_for_each(|reply| ask::accepted(reply).map(drop));
+            return ask_to_order(&asker, tmux::order_writes(sessions)).await;
         }
         let command = tmux::order_command(sessions)?;
         tmux::refusal(&self.change(machine_id, &command).await?)
@@ -1387,6 +1409,7 @@ impl Drover {
             label: name.clone(),
             name,
             order: None,
+            hidden: false,
             tabs: vec![tab],
         })
     }
@@ -1414,8 +1437,11 @@ impl Drover {
         let index = tmux::next_index(&existing, session);
         let name = tmux_name(session, kind, index)?;
         let order = tmux::next_order(&existing, session);
-        self.start_tab(machine_id, name, directory.as_deref(), order, cols, rows)
-            .await
+        let mut tab = self
+            .start_tab(machine_id, name, directory.as_deref(), order, cols, rows)
+            .await?;
+        tab.order = tmux::rank(tab.order);
+        Ok(tab)
     }
 
     async fn sessions_for_a_new_tab(&self, machine_id: &str) -> Result<Vec<Session>, CoreError> {
@@ -1929,6 +1955,7 @@ mod tests {
         TabCreate,
         SessionRename,
         SessionsOrder,
+        SessionHide,
         TabsOrder,
         TabRename,
         TabKill,
@@ -1937,13 +1964,14 @@ mod tests {
 
     const READS: [(Asked, u16); 2] = [(Asked::List, 0), (Asked::HookStates, 0)];
 
-    const CHANGES: [(Asked, u16); 10] = [
+    const CHANGES: [(Asked, u16); 11] = [
         (Asked::HookChange, 0),
         (Asked::Reply, 0),
         (Asked::SessionCreate, 1),
         (Asked::TabCreate, 1),
         (Asked::SessionRename, 1),
         (Asked::SessionsOrder, 1),
+        (Asked::SessionHide, 1),
         (Asked::TabsOrder, 1),
         (Asked::TabRename, 0),
         (Asked::TabKill, 0),
@@ -1968,6 +1996,7 @@ mod tests {
                 .map(drop),
             Asked::SessionRename => drover.session_rename(id, "a", "b").await.map(drop),
             Asked::SessionsOrder => drover.sessions_order(id, &["a".to_string()]).await,
+            Asked::SessionHide => drover.session_hide(id, "a", true).await,
             Asked::TabsOrder => drover.tabs_order(id, "a", &tabs).await,
             Asked::TabRename => drover.tab_rename(id, "drv_a_bash_1", "title").await,
             Asked::TabKill => drover.tab_kill(id, "drv_a_bash_1").await,
@@ -2001,6 +2030,26 @@ mod tests {
         drop(pending);
         assert!(!connection.is_held(), "{what:?}");
         held
+    }
+
+    #[tokio::test]
+    async fn a_session_name_with_shell_text_is_never_hidden_or_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, host_key) = plain_drover(dir.path());
+        let (port, accepted) = counted_port().await;
+        let machine = drover
+            .machine_add(machine_at("refused", port, &host_key))
+            .unwrap();
+        for refused in ["a;id", "a'$(id)'", "a b", "a|b"] {
+            assert!(
+                drover
+                    .session_hide(&machine.id, refused, true)
+                    .await
+                    .is_err(),
+                "{refused}"
+            );
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test(flavor = "multi_thread")]

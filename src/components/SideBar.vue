@@ -168,11 +168,7 @@ function guardRepeatedClick(event) {
 
 async function setAside(event, machineId, session, aside) {
   guardRepeatedClick(event)
-  if (aside) {
-    actions.hide(machineId, session)
-  } else {
-    actions.unhide(machineId, session)
-  }
+  attempt(machineId, () => (aside ? actions.hide(machineId, session) : actions.unhide(machineId, session)))
   if (event.detail === 0) {
     await nextTick()
     list.value?.querySelector(`[data-shelf="${machineId}"]`)?.focus()

@@ -18,7 +18,6 @@ export function keptInDemo(settings, now = Date.now()) {
   }))
   return {
     'drover.collapsed': JSON.stringify(['m3']),
-    'drover.hidden': JSON.stringify(['m1/notes']),
     'drover.quiet': JSON.stringify(['m4']),
     'drover.seen': JSON.stringify({ 'm1/drv_docs_opencode_1': DOCS_FINISHED_SINCE }),
     'drover.transcripts': JSON.stringify(transcripts)

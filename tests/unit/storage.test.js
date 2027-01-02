@@ -77,7 +77,7 @@ describe('what the interface keeps on the device', () => {
   it('is left byte for byte as it was by the demonstration, which keeps its own in memory', async () => {
     const { local, read, after, dictated } = await demonstrationOr(true)
     expect(Object.fromEntries(local.kept)).toEqual(REAL)
-    expect(read).toEqual([['m3'], ['m1/notes'], { 'm1/drv_docs_opencode_1': 1002 }, ['m4'], false, 'auto', 6])
+    expect(read).toEqual([['m3'], [], { 'm1/drv_docs_opencode_1': 1002 }, ['m4'], false, 'auto', 6])
     expect(after).toEqual(['m3'])
     expect(dictated).toBe(4)
   })
