@@ -1,5 +1,6 @@
 use crate::error::CoreError;
 use crate::keys::Secret;
+use crate::machines::Machine;
 use crate::shelf::KeyShelf;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
@@ -41,17 +42,70 @@ impl<'de> Deserialize<'de> for Password {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Destination {
+    host: String,
+    port: u16,
+    user: String,
+    fingerprint: String,
+}
+
+impl Destination {
+    pub(crate) fn of(machine: &Machine) -> Self {
+        Self {
+            host: machine.host.clone(),
+            port: machine.port,
+            user: machine.user.clone(),
+            fingerprint: machine.host_key_fingerprint.clone(),
+        }
+    }
+
+    fn is_verified(&self) -> bool {
+        !self.fingerprint.is_empty()
+    }
+
+    fn heading(&self) -> Vec<u8> {
+        let port = self.port.to_string();
+        [self.host.as_str(), &port, &self.user, &self.fingerprint, ""]
+            .join("\0")
+            .into_bytes()
+    }
+
+    fn stored(&self, password: &Password) -> Secret {
+        let heading = self.heading();
+        let typed = password.reveal().as_bytes();
+        let mut stored = Zeroizing::new(Vec::with_capacity(heading.len() + typed.len()));
+        stored.extend_from_slice(&heading);
+        stored.extend_from_slice(typed);
+        stored
+    }
+
+    fn password_in(&self, stored: &[u8]) -> Result<Option<Password>, CoreError> {
+        let Some(typed) = stored.strip_prefix(self.heading().as_slice()) else {
+            return Ok(None);
+        };
+        let typed = std::str::from_utf8(typed).map_err(|_| CoreError::PasswordStore)?;
+        Password::new(typed.to_string())
+            .map(Some)
+            .map_err(|_| CoreError::PasswordStore)
+    }
+}
+
+struct Bound {
+    destination: Destination,
+    password: Password,
+}
+
 #[derive(Default)]
 pub(crate) struct PasswordBook {
     shelf: Option<Box<dyn KeyShelf>>,
-    held: Mutex<HashMap<String, Password>>,
+    held: Mutex<HashMap<String, Bound>>,
 }
 
-fn written(shelf: &dyn KeyShelf, id: &str, password: &Password) -> Result<(), CoreError> {
-    let typed = password.reveal().as_bytes();
-    let kept = shelf.save(id, typed).and_then(|()| shelf.load(id));
+fn written(shelf: &dyn KeyShelf, id: &str, stored: &[u8]) -> Result<(), CoreError> {
+    let kept = shelf.save(id, stored).and_then(|()| shelf.load(id));
     match kept {
-        Ok(Some(kept)) if kept.as_slice() == typed => Ok(()),
+        Ok(Some(kept)) if kept.as_slice() == stored => Ok(()),
         Err(CoreError::KeyLocked) => {
             shelf.delete(id).map_err(|_| CoreError::PasswordStore)?;
             Err(CoreError::KeyLocked)
@@ -61,11 +115,6 @@ fn written(shelf: &dyn KeyShelf, id: &str, password: &Password) -> Result<(), Co
             Err(CoreError::PasswordStore)
         }
     }
-}
-
-fn read_back(secret: &Secret) -> Result<Password, CoreError> {
-    let typed = std::str::from_utf8(secret).map_err(|_| CoreError::PasswordStore)?;
-    Password::new(typed.to_string()).map_err(|_| CoreError::PasswordStore)
 }
 
 impl PasswordBook {
@@ -80,53 +129,91 @@ impl PasswordBook {
         self.shelf.as_deref()
     }
 
-    fn held(&self) -> Result<MutexGuard<'_, HashMap<String, Password>>, CoreError> {
+    fn held(&self) -> Result<MutexGuard<'_, HashMap<String, Bound>>, CoreError> {
         self.held.lock().map_err(|_| CoreError::PasswordStore)
     }
 
-    pub(crate) fn keep(&self, id: &str, password: Password, stores: bool) -> Result<(), CoreError> {
+    pub(crate) fn keep(
+        &self,
+        id: &str,
+        destination: Destination,
+        password: Password,
+        stores: bool,
+    ) -> Result<bool, CoreError> {
         let mut held = self.held()?;
-        if let Some(shelf) = self.shelf().filter(|_| stores) {
-            written(shelf, id, &password)?;
+        let shelf = self.shelf().filter(|_| stores && destination.is_verified());
+        if let Some(shelf) = shelf {
+            written(shelf, id, &destination.stored(&password))?;
         }
-        held.insert(id.to_string(), password);
-        Ok(())
+        let stored = shelf.is_some();
+        let bound = Bound {
+            destination,
+            password,
+        };
+        held.insert(id.to_string(), bound);
+        Ok(stored)
+    }
+
+    pub(crate) fn typed(
+        &self,
+        id: &str,
+        destination: &Destination,
+    ) -> Result<Option<Password>, CoreError> {
+        let held = self.held()?;
+        let bound = held
+            .get(id)
+            .filter(|bound| bound.destination == *destination);
+        Ok(bound.map(|bound| bound.password.clone()))
     }
 
     pub(crate) fn load(
         &self,
         id: &str,
+        destination: &Destination,
         refused: bool,
         stores: impl FnOnce() -> bool,
     ) -> Result<Option<Password>, CoreError> {
-        let mut held = self.held()?;
-        if let Some(password) = held.get(id) {
-            return Ok(Some(password.clone()));
+        if let Some(password) = self.typed(id, destination)? {
+            return Ok(Some(password));
         }
-        if refused {
+        if refused || !destination.is_verified() {
             return Ok(None);
         }
+        let mut held = self.held()?;
         let Some(shelf) = self.shelf() else {
             return Ok(None);
         };
-        let password = match shelf.load(id) {
-            Ok(Some(secret)) => read_back(&secret)?,
+        let stored = match shelf.load(id) {
+            Ok(Some(stored)) => stored,
             Ok(None) => return Ok(None),
             Err(CoreError::KeyLocked) => return Err(CoreError::KeyLocked),
             Err(_) if !stores() => return Ok(None),
             Err(_) => return Err(CoreError::PasswordStore),
         };
-        held.insert(id.to_string(), password.clone());
+        let Some(password) = destination.password_in(&stored)? else {
+            let _ = shelf.delete(id);
+            return Ok(None);
+        };
+        let bound = Bound {
+            destination: destination.clone(),
+            password: password.clone(),
+        };
+        held.insert(id.to_string(), bound);
         Ok(Some(password))
     }
 
-    pub(crate) fn forget(&self, id: &str, stores: impl FnOnce() -> bool) -> Result<(), CoreError> {
+    pub(crate) fn forget(
+        &self,
+        id: &str,
+        stores: impl FnOnce() -> bool,
+    ) -> Result<bool, CoreError> {
         let mut held = self.held()?;
         held.remove(id);
         let deleted = self.shelf().map_or(Ok(()), |shelf| shelf.delete(id));
         match deleted {
+            Ok(()) => Ok(true),
             Err(_) if stores() => Err(CoreError::PasswordStore),
-            _ => Ok(()),
+            Err(_) => Ok(false),
         }
     }
 }
@@ -156,6 +243,37 @@ mod tests {
         ] {
             let refused = Password::new(typed.to_string()).unwrap_err();
             assert_eq!(refused.to_string(), "invalid input: password");
+        }
+    }
+
+    fn destination(change: impl FnOnce(&mut Destination)) -> Destination {
+        let mut destination = Destination {
+            host: "dev.example.test".to_string(),
+            port: 22,
+            user: "demo".to_string(),
+            fingerprint: "SHA256:made-up".to_string(),
+        };
+        change(&mut destination);
+        destination
+    }
+
+    #[test]
+    fn a_stored_password_is_read_back_only_for_the_destination_it_was_typed_for() {
+        let typed_for = destination(|_| {});
+        let stored = typed_for.stored(&Password::new(TYPED.to_string()).unwrap());
+        let read = typed_for.password_in(&stored).unwrap().unwrap();
+        assert_eq!(read.reveal(), TYPED);
+
+        let others: [fn(&mut Destination); 6] = [
+            |other| other.host = "moved.example.test".to_string(),
+            |other| other.port = 2,
+            |other| other.port = 222,
+            |other| other.user = "other".to_string(),
+            |other| other.fingerprint = "SHA256:other".to_string(),
+            |other| other.fingerprint.clear(),
+        ];
+        for other in others {
+            assert!(destination(other).password_in(&stored).unwrap().is_none());
         }
     }
 

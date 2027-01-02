@@ -108,6 +108,20 @@ describe('signing in with a password', () => {
     })
   })
 
+  it('takes up a move that was saved although the update failed', async () => {
+    const { state, api, actions } = setup('?empty')
+    const machine = await add(actions, 'open')
+    const applied = api.machineUpdate
+    api.machineUpdate = async (...change) => {
+      await applied(...change)
+      throw { code: 'password_store' }
+    }
+    const form = { ...FORM, host: 'bench.example.test' }
+    const saving = actions.saveMachine({ machine, form, hostKey: 'ssh-ed25519 AAAA', selection: typed('open') })
+    await expect(settled(saving)).rejects.toMatchObject({ code: 'password_store' })
+    expect(state.machines[0].host).toBe('bench.example.test')
+  })
+
   it('asks at each opening where the device cannot keep it', async () => {
     const { state, api, actions } = setup('?password&passwords=memory')
     expect((await api.keyStatus()).keepsPasswords).toBe(false)

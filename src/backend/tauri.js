@@ -120,7 +120,7 @@ export function createTauriBackend() {
     localAvailable: () => invoke('local_available'),
     machineAddLocal: (label) => invoke('machine_add_local', { label }),
     machineRemove: (machineId) => invoke('machine_remove', { machineId }),
-    machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey }),
+    machineTrustHostKey: (machineId, hostKey) => invoke('machine_trust_host_key', { machineId, hostKey, approval: approval('key.approveOpen') }),
     imageUpload: (machineId, bytes) => invoke('image_upload', { machineId, data: bytesToBase64(bytes) }),
     ...createVoice(invoke, forgetSheet),
     ...createSpeech(invoke),

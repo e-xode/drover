@@ -932,11 +932,14 @@ async fn machine_remove(drover: Shared<'_>, machine_id: String) -> Result<(), Co
 
 #[tauri::command]
 async fn machine_trust_host_key(
+    app: AppHandle,
     drover: Shared<'_>,
     machine_id: String,
     host_key: String,
+    approval: Option<Approval>,
 ) -> Result<Machine, CoreError> {
-    drover.machine_trust_host_key(&machine_id, &host_key).await
+    let attempt = || drover.machine_trust_host_key(&machine_id, &host_key);
+    approved(&app, drover.inner(), &approval, attempt).await
 }
 
 #[tauri::command]

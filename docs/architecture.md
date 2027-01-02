@@ -117,14 +117,27 @@ Keystore-protected store on Android, none on iOS. `keepsPasswords` of the key st
 case the device is in. A keychain that holds the device key and stops answering is an error
 (`password_store`), never a silent fall back to memory.
 
-- A password is stored and read back before the machine is written to `config.json`, and deleted
-  if that write fails.
+- What is kept, on the shelf as in memory, is the password with the destination it was typed for:
+  host, port, user and host key (on the shelf, its SHA-256 fingerprint). It is read back only when
+  all four are those of the machine as configured now; otherwise the entry is erased where that is
+  possible and the password is asked again (`password_needed`). No erase has to succeed for a
+  password to stay with its destination.
+- A password is stored and read back before a new machine is written to `config.json`, and deleted
+  if that write fails. For a new address, port or user, the old one is erased first, then the
+  configuration is written, then the new one is kept.
 - It is erased when the machine refuses it, is removed or is set back to a key, and when a changed
   host key is trusted.
-- A new address, port or user needs it typed again. A test with the stored password is made only
-  when address, port, user and host key are those of the saved machine.
+- A machine without a saved host key has no password on the shelf. One typed in this run stays in
+  memory and is stored, bound to the key, when the first key is saved; one the shelf already holds
+  is not used then.
+- `passwordRefused` in `config.json` keeps a stored password from being read where an erase may
+  have failed: after a refusal, and after a first host key saved while the keychain does not
+  answer. It is removed when a new password is stored, or on a change to a key whose erase
+  succeeded.
+- A new address, port or user needs the password typed again. A test with the stored password is
+  made only when address, port, user and host key are those of the saved machine.
 - On Android the one approval of an opening reads the passwords with the keys; adding or editing
-  a machine asks for the system sheet if the store is closed.
+  a machine and saving its host key ask for the system sheet if the store is closed.
 
 Sign-in (`ssh.rs`), after the host key is verified: a `none` request tells the methods;
 keyboard-interactive is tried where offered, and only a single hidden prompt is answered with the

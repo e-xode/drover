@@ -960,6 +960,29 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
+  function forgetListingOf(machineId) {
+    delete state.sessions[machineId]
+    delete stamps[machineId]
+    forgetHiddenOf(machineId)
+    settlePeeked(machineId)
+  }
+
+  async function adoptSavedMove(machine) {
+    let saved
+    try {
+      saved = (await api.machinesList()).find((item) => item.id === machine.id)
+    } catch (error) {
+      console.error(error)
+      return
+    }
+    if (!saved || (saved.host === machine.host && saved.port === machine.port && saved.user === machine.user)) {
+      return
+    }
+    replaceMachine(saved)
+    forgetListingOf(machine.id)
+    await reconnect(machine.id)
+  }
+
   async function updateMachine(machine, form, hostKey, selection) {
     const signIn = signInOf(selection)
     const { name } = await resolveKey(selection)
@@ -971,15 +994,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       if (name && name !== machine.key) {
         await releaseKey(name)
       }
+      await adoptSavedMove(machine)
       throw error
     }
     replaceMachine(updated)
     forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
-      delete state.sessions[machine.id]
-      delete stamps[machine.id]
-      forgetHiddenOf(machine.id)
-      settlePeeked(machine.id)
+      forgetListingOf(machine.id)
     }
     if (!moved && hostKey && hostKey !== machine.hostKey) {
       replaceMachine(await api.machineTrustHostKey(machine.id, hostKey))

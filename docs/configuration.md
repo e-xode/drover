@@ -49,7 +49,9 @@ Close Drover, edit, start it again.
   in this file: Drover asks for it and keeps it as
   [machines.md](machines.md#signing-in-with-a-password) says. A version before 0.35.0 refuses a
   file that has `signIn`: set such a machine back to a key before going back.
-- After a machine refuses its password, Drover writes `"passwordRefused": true` beside it, so that
-  the old one is never sent again, and removes it when you type another.
+- Drover writes `"passwordRefused": true` beside a machine whose stored password must not be used
+  again: after the machine refused it, or when a first host key is saved while the keychain does not
+  answer. It removes it when it stores a new password, or when you set the machine back to a key and
+  the old password could be erased. A version before 0.35.0 refuses a file that has it.
 - An invalid file is reported and never overwritten. No private key, passphrase or password is
   stored in it.
