@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { claudeBox, createPasteGate, createPromptWatcher, inputCursor, inputState, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
+import { claudeBox, createPasteGate, createPromptWatcher, inputCursor, inputState, onAnswerRow, opencodeBox, pasteBlock } from '../../src/panes/promptWatcher'
 
 const COLS = 46
 const RULE = '─'.repeat(COLS)
@@ -274,6 +274,131 @@ function dialogTerminal(screen) {
 
 const MENU = [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No']
 
+const KEYS = '  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel'
+const SELECT_KEYS = '  ↑/↓ to navigate · enter to select · esc to cancel'
+
+const question = (answer, { keys = KEYS, first = '    1. Red' } = {}) => [RULE, '  Ask · Colour', '', '  Which colour do you prefer?', '', first, '       About red', '    2. Blue', '       About blue', ...answer, '', keys]
+
+const EMPTY_ANSWER = question(['  ❯ 3. Type something else'])
+
+const PLAN = [
+  '   Would you like to proceed?',
+  '',
+  '     1. Yes, and use auto mode',
+  '     2. Yes, manually approve edits',
+  '   ❯ 3. Tell Claude what to change',
+  '        shift+tab to approve with this feedback',
+  '',
+  '   ctrl+g to edit in Vim · ~/.claude/plans/a-plan.md · esc to cancel'
+]
+
+describe('the free-text answer of a question of Claude Code', () => {
+  function asked(screen, row, column, { kind = 'claude', engine = true } = {}) {
+    const fake = fakeTerminal(screen)
+    Object.assign(fake.buffer, { cursorY: row, cursorX: column })
+    return { ...fake, answers: () => onAnswerRow(fake.terminal, { kind, engine }) }
+  }
+
+  const answers = (screen, row, column, options) => asked(screen, row, column, options).answers()
+
+  it('is the numbered row that holds the cursor, empty or typed', () => {
+    expect(answers(EMPTY_ANSWER, 9, 7)).toBe(true)
+    expect(answers(question(['  ❯ 3. green, please']), 9, 20)).toBe(true)
+    expect(answers(question(['  > 3. green']), 9, 12)).toBe(true)
+    expect(answers(question(['  ❯ 3. green'], { keys: '  ↑/↓ to navigate · ←/→ to switch · enter to submit · esc to cancel' }), 9, 12)).toBe(true)
+  })
+
+  it('is followed on the rows its words wrap onto', () => {
+    const wrapped = question(['  ❯ 3. a long answer that', '       goes on', '', '       and on'])
+    expect(answers(wrapped, 12, 13)).toBe(true)
+    expect(answers(wrapped, 10, 14)).toBe(true)
+  })
+
+  it('is found on a phone, where the keys under it wrap', () => {
+    const narrow = [RULE, '    2. Blue', '  ❯ 3. Type something else', '   ', '  enter to submit · ctrl+g to edit in ', '  Vim · esc to cancel']
+    expect(answers(narrow, 2, 7)).toBe(true)
+  })
+
+  it('is the ticked row of a question with several answers', () => {
+    const keys = '  ↑/↓ to navigate · enter to confirm · ctrl+g to edit in Vim · esc to cancel'
+    const several = [RULE, '    1. [ ] Red', '  ❯ 2. [✔] purple', '       Submit', '', keys]
+    expect(answers(several, 2, 17)).toBe(true)
+    expect(answers(several.with(2, '  ❯ 2. [ ] Type something else'), 2, 11)).toBe(true)
+    expect(answers(several.with(2, '  ❯ 2. [ ] Blue'), 2, 2)).toBe(false)
+    expect(answers(several.with(2, '  ❯    Submit'), 2, 0)).toBe(false)
+  })
+
+  it('is not a numbered option', () => {
+    const screen = question(['    3. Type something else'], { keys: SELECT_KEYS, first: '  ❯ 1. Red' })
+    expect(answers(screen, 5, 2)).toBe(false)
+    expect(answers(EMPTY_ANSWER, 5, 2)).toBe(false)
+    expect(answers(question(['  ❯ 3. Green'], { keys: SELECT_KEYS }), 9, 12)).toBe(false)
+  })
+
+  it('is not a permission menu, even on the row of it that takes words', () => {
+    expect(answers(CLAUDE_MENU, 5, 1)).toBe(false)
+    const amended = [' Do you want to proceed?', '   1. Yes', ' ❯ 2. No, and tell Claude what to do differently', '', ' esc to cancel']
+    expect(answers(amended, 2, 10)).toBe(false)
+    expect(answers(PLAN, 4, 8)).toBe(false)
+    expect(answers(['  Exit plan mode?', '', '  ❯ 1. Yes', '    2. No', '', '  enter to confirm · esc to cancel'], 2, 9)).toBe(false)
+  })
+
+  it('is not a quoted row, which the cursor does not reach', () => {
+    const quoted = ['● The dialog reads:', '  ❯ 3. Type something else', KEYS, RULE, '❯ ', RULE]
+    expect(answers(quoted, 4, 2)).toBe(false)
+    expect(answers([...quoted.slice(0, 2), '', 'and nothing asks'], 1, 7)).toBe(false)
+  })
+
+  it('is not read on a history scrolled back, in the copy mode of tmux, nor for another program', () => {
+    const scrolled = asked(EMPTY_ANSWER, 9, 7)
+    scrolled.buffer.baseY = 4
+    expect(scrolled.answers()).toBe(false)
+    const copying = asked(EMPTY_ANSWER.with(0, `${' '.repeat(30)}[4/92]`), 9, 7, { engine: false })
+    copying.buffer.type = 'alternate'
+    expect(copying.answers()).toBe(false)
+    for (const kind of ['bash', 'opencode', 'codex']) {
+      expect(answers(EMPTY_ANSWER, 9, 7, { kind })).toBe(false)
+    }
+  })
+
+  it('takes dictated text, but is not the prompt that the send arrow needs', () => {
+    const { terminal } = asked(EMPTY_ANSWER, 9, 7)
+    const screen = { kind: 'claude', engine: true, drawn: true }
+    expect(pasteBlock(terminal, screen)).toBe('prompt')
+    expect(pasteBlock(terminal, { ...screen, answer: true })).toBe('')
+    expect(inputState(terminal, screen)).toBe('hidden')
+    expect(claudeBox(EMPTY_ANSWER, COLS)).toBeNull()
+    expect(inputCursor(terminal, screen)).toBeNull()
+    expect(inputCursor(terminal, { ...screen, answer: true })).toEqual({ row: 9, column: 7 })
+  })
+
+  it('is told by the watch only while the tab waits and is on screen', () => {
+    const said = []
+    const found = []
+    const state = { waits: false, active: true }
+    const fake = asked(EMPTY_ANSWER, 9, 7)
+    createPromptWatcher(fake.terminal, {
+      kind: () => 'claude',
+      active: () => state.active,
+      wanted: () => false,
+      found: (value) => found.push(value),
+      filled: () => {},
+      waits: () => state.waits,
+      answered: (value) => said.push(value)
+    })
+    fake.render(9, 9)
+    expect(fake.read).toHaveLength(0)
+    state.waits = true
+    fake.render(9, 9)
+    fake.buffer.cursorX = 2
+    fake.render(9, 9)
+    state.active = false
+    fake.render(9, 9)
+    expect(said).toEqual([false, true, false, false])
+    expect(found).not.toContain(true)
+  })
+})
+
 describe('where dictated text may be pasted', () => {
   const block = (screen, kind, { engine = true, drawn = true, alternate = false, scrolled = false } = {}) => {
     const fake = dialogTerminal(screen)
@@ -367,7 +492,7 @@ describe('where dictated text may be pasted', () => {
 
   it('is asked by the terminal pane before it pastes, and told to the dictation', () => {
     const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
-    expect(pane).toMatch(/function insert\(text\) \{\s*if \(disposed \|\| !isAttached\(\) \|\| !pasteGate\.lets\(\)\) \{\s*return false/)
+    expect(pane).toMatch(/function insert\(text, \{ answer = false \} = \{\}\) \{\s*if \(disposed \|\| !isAttached\(\) \|\| !pasteGate\.lets\(answer\)\) \{\s*return false/)
     expect(pane).toMatch(/screen: \(\) => \(\{ kind: props\.tab\.kind, engine: props\.tab\.engine, drawn: shown\(\) \}\)/)
     expect(pane).toMatch(/return received\.value && !output\?\.behind\(\)/)
     expect(pane).toMatch(/insert,\s*pasteBlocked,\s*releasePaste:/)

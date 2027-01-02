@@ -842,8 +842,25 @@ or `!`) row between two rules, whichever its renderer, and OpenCode, the block o
 of the terminal; no timer runs. A menu, a permission question, a full-screen program or a history
 scrolled back has no prompt, and so a greyed arrow.
 
-Nothing dictated is pasted there either: before a paste the screen is read once (`createPasteGate`).
-A tab of Claude Code or OpenCode takes the text only where its prompt is; a shell tab or another
+A question of Claude Code takes words on one of its numbered rows, « Type something else », and
+dictated text may go there too (`onAnswerRow`), though the tab waits. The row is recognised only
+when all of this holds, in a tab of Claude Code whose screen is neither scrolled back nor in the
+copy mode of `tmux`: the cursor is inside the words of a `❯ N.` row, or of the rows they wrap onto
+(on a numbered option it stays on the `❯`); and what is under it ends with the keys of a question,
+« enter to submit … esc to cancel », or « enter to confirm … esc to cancel » for a row with a box
+to tick. A permission menu, the plan approval and its « Tell Claude what to change » have neither.
+It is not the prompt: no send arrow is offered there, and the user submits with Enter or ↵. Only a
+dictation started with the cursor on that row is pasted there: a text kept for the prompt waits for
+the prompt. Seen
+with Claude Code 2.1.358; another wording of that line would only leave the mic greyed. The row is
+read from the cursor, after a drawing, only while the tab waits and is on screen with voice to text
+on, and once more before the paste. Only a dictation asked for with the mic goes there: free
+listening keeps refusing a tab that waits. On a touch screen the bar does not offer the mic there
+yet.
+
+Nothing dictated is pasted on a screen without a prompt either: before a paste the screen is read
+once (`createPasteGate`). A tab of Claude Code or OpenCode takes the text only where its prompt is,
+or on the free-text answer above; a shell tab or another
 agent refuses it over a history scrolled back and, for a tab of the engine, over a full-screen
 program (`tmux` always draws one, so its tabs are not told apart there); no tab takes it before it
 has drawn anything. A refused text is kept like one for a tab that waits, and only while one is kept
@@ -898,8 +915,8 @@ session, the pane going away and anything that covers it (the list of sessions o
 the list of tabs, a dialog, the settings: `src/shared/overlays.js`) stop the recording; the back
 button and the closing of the tab cancel it. The text is pasted once, when the recording is over,
 into the terminal of the tab where the mic was tapped, never followed by Enter: only the arrow or
-the keyboard sends it. While that tab waits for an answer (its states are read again just before),
-its terminal is not attached or its screen refuses it, the text is kept in memory and pasted
+the keyboard sends it. While that tab waits for an answer (its states are read again just before)
+and its screen is not on the free-text answer of a question, its terminal is not attached or its screen refuses it, the text is kept in memory and pasted
 afterwards. A text dictated for Claude Code or OpenCode is marked with that agent
 (`src/shared/prompt.js`) and is never pasted while the tab runs anything else; words dictated
 afterwards for what the tab runs then replace it. `KeptNotice.vue` says why a text waits, and
@@ -930,7 +947,7 @@ drawings of the terminal only while it has text, and neither writes to the termi
 size. It draws nothing where the cursor is not at the input (`inputCursor`): history scrolled back,
 no prompt of Claude Code or OpenCode on screen or the cursor outside it, a full-screen program in a
 tab of the engine, the copy mode of `tmux`, a terminal that is not live, a tab that waits for an
-answer. A full-screen program in a tab of `tmux` cannot be told apart, and the text is drawn at its
+answer elsewhere than on a free-text answer. A full-screen program in a tab of `tmux` cannot be told apart, and the text is drawn at its
 cursor. The words are kept in memory while the recording lasts, and are neither logged nor sent to
 the machine: the one paste at the end is unchanged.
 

@@ -78,8 +78,8 @@ text-to-speech service of the system, which on Android may send it to its publis
   text. « Erase all » (Settings, Dictation, Transcripts) removes them all.
 
 Terminal content is kept in memory only, while it is displayed. A dictated text that cannot be
-inserted yet (the tab waits for your answer, its connection is down, or the states of its agent
-cannot be read) is kept in memory until it is; it is also among the texts of the last 24 hours
+inserted yet (the tab waits for your answer and the dictation was not started on the free-text
+answer of a question, its connection is down, or the states of its agent cannot be read) is kept in memory until it is; it is also among the texts of the last 24 hours
 described above. On Android, Drover keeps all of this out of the system backup and out of a transfer
 to another device.
 

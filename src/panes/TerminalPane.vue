@@ -31,7 +31,7 @@ import { createHeldOutput } from './heldOutput'
 import { createLinks } from './links'
 import { createPaneGrid } from './paneGrid'
 import { clipboardText, pasteInto } from './pasting'
-import { createPasteGate, createPromptWatcher, inputState } from './promptWatcher'
+import { createPasteGate, createPromptWatcher, inputState, onAnswerRow } from './promptWatcher'
 import { useSelectionClosing } from './selectionClosing'
 import SelectionTools from './SelectionTools.vue'
 import { terminalOptions, themeOptions } from './terminalOptions'
@@ -74,6 +74,7 @@ const statusError = ref('')
 const offered = ref(null)
 const received = ref(false)
 const prompted = ref(false)
+const answerRow = ref(false)
 const pasteBlocked = ref('')
 const selected = shallowRef(null)
 const sendControl = createSendControl({
@@ -400,10 +401,13 @@ function followFrame() {
 function watchPrompt() {
   return createPromptWatcher(terminal, {
     kind: () => props.tab.kind,
+    engine: () => props.tab.engine,
     active: () => props.active,
     wanted: () => sendControl.pending.value,
     found: (value) => (prompted.value = value),
-    filled: sendControl.filled
+    filled: sendControl.filled,
+    waits: () => !coarse && props.tab.state?.name === 'waiting',
+    answered: (value) => (answerRow.value = value)
   })
 }
 
@@ -614,14 +618,18 @@ function input() {
   return inputState(terminal, { kind: props.tab.kind, engine: props.tab.engine, drawn: shown() })
 }
 
-function insert(text) {
-  if (disposed || !isAttached() || !pasteGate.lets()) {
+function insert(text, { answer = false } = {}) {
+  if (disposed || !isAttached() || !pasteGate.lets(answer)) {
     return false
   }
   settleInput()
   sendControl.dictated()
   paste(spaced(text, textBeforeCursor()))
   return true
+}
+
+function holdsAnswerRow() {
+  return !coarse && !disposed && isAttached() && shown() && onAnswerRow(terminal, { kind: props.tab.kind, engine: props.tab.engine })
 }
 
 function settleInput() {
@@ -631,8 +639,11 @@ function settleInput() {
 }
 
 function paste(text) {
+  const answering = holdsAnswerRow()
   pasteInto(terminal, text)
-  sendControl.inserted()
+  if (!answering) {
+    sendControl.inserted()
+  }
   promptWatcher?.refresh()
 }
 
@@ -644,6 +655,7 @@ function followVoice(on) {
     promptWatcher.dispose()
     promptWatcher = null
     prompted.value = false
+    answerRow.value = false
   }
 }
 
@@ -685,7 +697,7 @@ onMounted(() => {
   links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
   composition = createComposition(terminal, { coarse, intercept: takeControl })
   preview = createDictationPreview(terminal, {
-    screen: () => (state.value === 'attached' && received.value && !veil.value ? { kind: props.tab.kind, engine: props.tab.engine } : null)
+    screen: () => (state.value === 'attached' && received.value && !veil.value ? { kind: props.tab.kind, engine: props.tab.engine, answer: !coarse } : null)
   })
   pasteGate = createPasteGate(terminal, {
     screen: () => ({ kind: props.tab.kind, engine: props.tab.engine, drawn: shown() }),
@@ -734,6 +746,7 @@ watch(
       touchScroll.stop()
       terminal.blur()
       gpu.release()
+      promptWatcher?.refresh()
       return
     }
     await nextTick()
@@ -755,7 +768,7 @@ watch(columnDragging, (dragging) => {
   }
 })
 
-watch([() => props.tab.kind, () => props.tab.engine], () => {
+watch([() => props.tab.kind, () => props.tab.engine, () => props.tab.state?.name], () => {
   promptWatcher?.refresh()
   pasteGate?.look()
   preview?.refresh()
@@ -874,6 +887,8 @@ defineExpose({
   insert,
   pasteBlocked,
   releasePaste: () => pasteGate?.release(),
+  answerRow,
+  holdsAnswerRow,
   preview: (text) => preview?.show(text),
   submit() {
     return closing.enter() && sendControl.submit()
