@@ -117,18 +117,20 @@ fn config_store(_app: &tauri::App, data_dir: &Path) -> tauri::Result<ConfigStore
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn with_machine_keys(drover: Drover, _data_dir: &Path) -> Drover {
-    drover.with_shelf(Box::new(drover_core::shelf::KeychainShelf::new(
-        KEYCHAIN_SERVICE,
-    )))
+    use drover_core::shelf::KeychainShelf;
+    drover
+        .with_shelf(Box::new(KeychainShelf::new(KEYCHAIN_SERVICE)))
+        .with_password_shelf(Box::new(KeychainShelf::of_passwords(KEYCHAIN_SERVICE)))
 }
 
 #[cfg(target_os = "android")]
 fn with_machine_keys(drover: Drover, data_dir: &Path) -> Drover {
-    drover.with_shelf(Box::new(drover_core::shelf::RememberingShelf::new(
-        Box::new(drover_core::device_lock::LockShelf::new(device_lock(
-            data_dir,
-        ))),
-    )))
+    use drover_core::device_lock::LockShelf;
+    drover
+        .with_shelf(Box::new(drover_core::shelf::RememberingShelf::new(
+            Box::new(LockShelf::new(device_lock(data_dir))),
+        )))
+        .with_password_shelf(Box::new(LockShelf::of_passwords(device_lock(data_dir))))
 }
 
 #[cfg(target_os = "ios")]
@@ -829,11 +831,14 @@ async fn key_release(drover: Shared<'_>, name: String) -> Result<(), CoreError> 
 
 #[tauri::command]
 async fn machine_update(
+    app: AppHandle,
     drover: Shared<'_>,
     machine_id: String,
     change: MachineChange,
+    approval: Option<Approval>,
 ) -> Result<Machine, CoreError> {
-    let machine = drover.machine_update(&machine_id, change).await?;
+    let attempt = || drover.machine_update(&machine_id, change.clone());
+    let machine = approved(&app, drover.inner(), &approval, attempt).await?;
     publish_one(drover.inner(), machine_id);
     Ok(machine)
 }
@@ -896,8 +901,18 @@ async fn machine_probe(drover: Shared<'_>, host: String, port: u16) -> Result<Pr
 }
 
 #[tauri::command]
-async fn machine_add(drover: Shared<'_>, machine: NewMachine) -> Result<Machine, CoreError> {
-    drover.machine_add(machine)
+async fn machine_add(
+    app: AppHandle,
+    drover: Shared<'_>,
+    machine: NewMachine,
+    approval: Option<Approval>,
+) -> Result<Machine, CoreError> {
+    let attempt = || {
+        let drover = drover.inner().clone();
+        let machine = machine.clone();
+        blocking(move || drover.machine_add(machine))
+    };
+    approved(&app, drover.inner(), &approval, attempt).await
 }
 
 #[tauri::command]

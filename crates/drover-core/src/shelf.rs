@@ -5,6 +5,10 @@ use std::sync::Mutex;
 
 const NAME_MAX: usize = 40;
 const FALLBACK_NAME: &str = "key";
+pub(crate) const KEY_ACCOUNT: &str = "machine-key";
+pub(crate) const PASSWORD_ACCOUNT: &str = "machine-password";
+#[cfg(feature = "keyring-store")]
+const PROBE: &str = "probe";
 
 pub trait KeyShelf: Send + Sync {
     fn load(&self, name: &str) -> Result<Option<Secret>, CoreError>;
@@ -12,6 +16,9 @@ pub trait KeyShelf: Send + Sync {
     fn delete(&self, name: &str) -> Result<(), CoreError>;
     fn opens_with_device_lock(&self) -> bool {
         false
+    }
+    fn takes_secrets(&self) -> Option<bool> {
+        None
     }
 }
 
@@ -60,11 +67,16 @@ impl KeyShelf for RememberingShelf {
     fn opens_with_device_lock(&self) -> bool {
         self.shelf.opens_with_device_lock()
     }
+
+    fn takes_secrets(&self) -> Option<bool> {
+        self.shelf.takes_secrets()
+    }
 }
 
 #[cfg(feature = "keyring-store")]
 pub struct KeychainShelf {
     service: String,
+    kind: &'static str,
 }
 
 #[cfg(feature = "keyring-store")]
@@ -72,11 +84,19 @@ impl KeychainShelf {
     pub fn new(service: &str) -> Self {
         Self {
             service: service.to_string(),
+            kind: KEY_ACCOUNT,
+        }
+    }
+
+    pub fn of_passwords(service: &str) -> Self {
+        Self {
+            service: service.to_string(),
+            kind: PASSWORD_ACCOUNT,
         }
     }
 
     fn entry(&self, name: &str) -> crate::keys::KeyringStore {
-        crate::keys::KeyringStore::new(&self.service, &format!("machine-key/{name}"))
+        crate::keys::KeyringStore::new(&self.service, &format!("{}/{name}", self.kind))
     }
 }
 
@@ -95,6 +115,10 @@ impl KeyShelf for KeychainShelf {
     fn delete(&self, name: &str) -> Result<(), CoreError> {
         use crate::keys::SecretStore;
         self.entry(name).delete()
+    }
+
+    fn takes_secrets(&self) -> Option<bool> {
+        self.load(PROBE).is_ok().then_some(true)
     }
 }
 

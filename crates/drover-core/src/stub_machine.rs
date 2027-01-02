@@ -14,6 +14,8 @@ const PIPE_SIZE: usize = 64 * 1024;
 const LOOK_EVERY: Duration = Duration::from_millis(10);
 const LOOKS: usize = 1000;
 pub const STUB_PASSWORD: &str = "made-up password";
+const EXPIRED: &[u8] =
+    b"WARNING: Your password has expired.\nPassword change required but no TTY available.\n";
 
 type Prompts = &'static [(Cow<'static, str>, bool)];
 
@@ -115,6 +117,7 @@ type Terminal = (ChannelId, server::Handle);
 struct Mood {
     sign_in: SignIn,
     passwords_received: AtomicU64,
+    password_expired: AtomicBool,
     refusing_channels: AtomicBool,
     answers_left: AtomicI64,
     answer: Mutex<Vec<u8>>,
@@ -221,6 +224,12 @@ impl server::Handler for Visitor {
             return Ok(());
         }
         self.mood.commands.fetch_add(1, Ordering::SeqCst);
+        if self.mood.password_expired.load(Ordering::SeqCst) {
+            session.extended_data(channel, 1, EXPIRED.to_vec())?;
+            session.exit_status_request(channel, 1)?;
+            session.eof(channel)?;
+            return session.close(channel);
+        }
         if self.mood.answers_left.fetch_sub(1, Ordering::SeqCst) <= 0 {
             return Ok(());
         }
@@ -289,6 +298,7 @@ impl StubMachine {
         let mood = Arc::new(Mood {
             sign_in,
             passwords_received: AtomicU64::new(0),
+            password_expired: AtomicBool::new(false),
             refusing_channels: AtomicBool::new(false),
             answers_left: AtomicI64::new(i64::MAX),
             answer: Mutex::new(b"done\n".to_vec()),
@@ -317,6 +327,10 @@ impl StubMachine {
 
     pub fn passwords_received(&self) -> u64 {
         self.mood.passwords_received.load(Ordering::SeqCst)
+    }
+
+    pub fn expire_password(&self) {
+        self.mood.password_expired.store(true, Ordering::SeqCst);
     }
 
     pub fn connections(&self) -> u64 {

@@ -276,6 +276,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             user: target.user.clone(),
             host_key: host_key.public_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
 
@@ -583,6 +585,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
                 user: machine.user.clone(),
                 key: added.name.clone(),
                 host_key: None,
+                sign_in: None,
+                password: None,
             },
         )
         .await
@@ -660,6 +664,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             user: target.user.clone(),
             host_key: host_key.public_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     assert!(matches!(
@@ -675,6 +681,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             user: target.user.clone(),
             host_key: stranger_key,
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     match stranger.sessions_list(&forged.id).await {
@@ -797,6 +805,9 @@ impl Bench {
             host_key,
             key: String::new(),
             file: None,
+            sign_in: Default::default(),
+            password: None,
+            machine_id: None,
         }
     }
 
@@ -882,6 +893,8 @@ async fn bench(target: &Target, user: &str) -> Bench {
             user: user.to_string(),
             host_key: host_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     let vault = DeviceKeyVault::new(Box::new(PassphraseFileStore::new(
@@ -1537,6 +1550,9 @@ async fn a_server_that_hangs_up_at_the_first_refusal_refuses_the_key(host: &str,
         host_key: probe.host_key.public_key.clone(),
         key: String::new(),
         file: None,
+        sign_in: Default::default(),
+        password: None,
+        machine_id: None,
     };
     for _ in 0..4 {
         assert!(matches!(
@@ -1597,6 +1613,9 @@ async fn a_key_is_tried_before_anything_is_saved(
             path: path.to_string(),
             file_passphrase: None,
         }),
+        sign_in: Default::default(),
+        password: None,
+        machine_id: None,
     };
 
     assert!(matches!(
@@ -1645,6 +1664,8 @@ async fn a_key_is_tried_before_anything_is_saved(
             user: user.to_string(),
             host_key: probe.host_key.public_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     let before = accepted.load(Ordering::SeqCst);
@@ -1666,6 +1687,8 @@ async fn a_key_is_tried_before_anything_is_saved(
                 user: user.to_string(),
                 host_key: probe.host_key.public_key.clone(),
                 key: String::new(),
+                sign_in: Default::default(),
+                password: None,
             })
             .unwrap();
         others.push(twin.id);

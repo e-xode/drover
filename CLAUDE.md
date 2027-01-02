@@ -28,10 +28,12 @@ Node.js 24, Vue 3.5, Vite 8, vue-i18n, xterm.js; Rust (stable), Tauri 2, russh. 
 **No confidential information** — no real host name, address, user, key, fingerprint or token in
 code, tests, docs or commits. Examples use `*.example.test`.
 
-**No secret in clear, ever** — the device key exists unencrypted only in memory and in the system
-keychain. Nothing writes it, a passphrase or a password to a file, a log, an event or an error
-message. The interface never receives the private key. The keys of the user's transcription and
-speech services follow the same rule: typed once, handed to the core, never shown again.
+**No secret in clear, ever** — the device key and the password of a machine exist unencrypted only
+in memory and in the system keychain (on Android, the store under the screen lock). Nothing writes
+them or a passphrase to a file, a log, an event, a command line or an error message. The interface
+never receives the private key, and never gets a saved password back. A password a machine refuses
+is erased and never sent again by itself. The keys of the user's transcription and speech services
+are also typed once, handed to the core and never shown again.
 
 **The host key is checked before anything is sent** — no connection path skips
 `ssh::Connection::open`'s comparison, and no code accepts a new or changed host key without the

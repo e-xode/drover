@@ -14,12 +14,13 @@ use crate::keys::{
 use crate::local::{LocalEngine, LocalTerminal};
 use crate::machines::{
     new_machine_id, validate_host, validate_port, validate_user, Machine, MachineChange,
-    MachineTest, NewMachine, LABEL_MAX,
+    MachineTest, NewMachine, SignInMethod, LABEL_MAX,
 };
 use crate::names::{
     automatic_number, session_name_for, through_sh, tmux_name, validate_session_name,
     validate_tmux_name, TabKind,
 };
+use crate::passwords::{Password, PasswordBook};
 use crate::reply::{self, ReplyAction};
 use crate::settings::{Language, Settings};
 use crate::shared::{Due, Held as HeldNames, Reached, SharedStore, Sharing};
@@ -37,7 +38,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify};
@@ -45,6 +46,8 @@ use tokio::sync::{Mutex, Notify};
 const NO_FLOOR: Version = (0, 0, 0);
 const LOCAL_PATIENCE: Duration = Duration::from_secs(20);
 const INSTALL_PATIENCE: Duration = Duration::from_secs(90);
+const UNANSWERED_PASSWORDS: u8 = 2;
+const PASSWORD_EXPIRED: &str = "Password change required but no TTY available";
 
 pub enum TerminalEvent {
     Data(Vec<u8>),
@@ -55,12 +58,56 @@ pub type TerminalSink = Arc<dyn Fn(u64, TerminalEvent) + Send + Sync>;
 
 type MachineLink = Arc<Mutex<LinkState>>;
 
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    KeyRefused,
+    PasswordRefused,
+    PasswordUnavailable,
+    PasswordSecondStep,
+    PasswordExpired,
+    Unanswered,
+}
+
+impl Stop {
+    fn after(err: &CoreError) -> Option<Self> {
+        match err {
+            CoreError::AuthFailed => Some(Stop::KeyRefused),
+            CoreError::PasswordRefused => Some(Stop::PasswordRefused),
+            CoreError::PasswordUnavailable => Some(Stop::PasswordUnavailable),
+            CoreError::PasswordSecondStep => Some(Stop::PasswordSecondStep),
+            CoreError::PasswordExpired => Some(Stop::PasswordExpired),
+            _ => None,
+        }
+    }
+
+    fn error(self) -> CoreError {
+        match self {
+            Stop::KeyRefused => CoreError::AuthFailed,
+            Stop::PasswordRefused => CoreError::PasswordRefused,
+            Stop::PasswordUnavailable => CoreError::PasswordUnavailable,
+            Stop::PasswordSecondStep => CoreError::PasswordSecondStep,
+            Stop::PasswordExpired => CoreError::PasswordExpired,
+            Stop::Unanswered => CoreError::Unreachable(
+                "the machine did not answer after the password was sent".to_string(),
+            ),
+        }
+    }
+}
+
 #[derive(Default)]
 struct LinkState {
     connection: Option<Arc<Connection>>,
-    refused: bool,
+    stopped: Option<Stop>,
+    unanswered: u8,
     remote: Option<Remote>,
     local: Option<bool>,
+}
+
+impl LinkState {
+    fn try_again(&mut self) {
+        self.stopped = None;
+        self.unanswered = 0;
+    }
 }
 
 enum TerminalLink {
@@ -323,7 +370,23 @@ async fn ask_to_order(asker: &Asker, writes: Vec<(u32, Vec<&str>)>) -> Result<()
         .try_for_each(|reply| ask::accepted(reply).map(drop))
 }
 
+fn says_the_password_expired(output: &ExecOutput) -> bool {
+    output.status != Some(0) && output.stderr.contains(PASSWORD_EXPIRED)
+}
+
+fn is_the_saved_machine(machine: &Machine, test: &MachineTest, host_key: &PublicKey) -> bool {
+    machine.sign_in == SignInMethod::Password
+        && machine.host == test.host
+        && machine.port == test.port
+        && machine.user == test.user
+        && parse_host_key(&machine.host_key)
+            .is_ok_and(|saved| saved.key_data() == host_key.key_data())
+}
+
 fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, CoreError> {
+    if says_the_password_expired(&output) {
+        return Err(CoreError::PasswordExpired);
+    }
     engine_cli::refused(&output)?;
     match output.status {
         Some(0) => Ok(output.stdout),
@@ -335,6 +398,7 @@ fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, Co
 pub struct Drover {
     vault: DeviceKeyVault,
     shelf: Option<Box<dyn KeyShelf>>,
+    passwords: PasswordBook,
     picked: std::sync::Mutex<Option<PickedKey>>,
     config: ConfigStore,
     connections: Mutex<HashMap<String, MachineLink>>,
@@ -375,6 +439,7 @@ impl Drover {
             publishing: Mutex::new(HashMap::new()),
             vault,
             shelf: None,
+            passwords: PasswordBook::default(),
             picked: std::sync::Mutex::new(None),
             config,
             connections: Mutex::new(HashMap::new()),
@@ -440,6 +505,34 @@ impl Drover {
     pub fn with_shelf(mut self, shelf: Box<dyn KeyShelf>) -> Self {
         self.shelf = Some(shelf);
         self
+    }
+
+    pub fn with_password_shelf(mut self, shelf: Box<dyn KeyShelf>) -> Self {
+        self.passwords = PasswordBook::on(shelf);
+        self
+    }
+
+    fn keeps_passwords(&self) -> bool {
+        self.passwords.shelf().is_some_and(|shelf| {
+            shelf
+                .takes_secrets()
+                .unwrap_or_else(|| self.vault.protects_at_rest())
+        })
+    }
+
+    fn password_of(&self, machine_id: &str) -> Result<Password, CoreError> {
+        self.passwords
+            .load(machine_id, || self.keeps_passwords())?
+            .ok_or(CoreError::PasswordNeeded)
+    }
+
+    fn keep_password(&self, machine_id: &str, password: Password) -> Result<(), CoreError> {
+        self.passwords
+            .keep(machine_id, password, self.keeps_passwords())
+    }
+
+    fn forget_password(&self, machine_id: &str) -> Result<(), CoreError> {
+        self.passwords.forget(machine_id, || self.keeps_passwords())
     }
 
     fn shelf(&self) -> Result<&dyn KeyShelf, CoreError> {
@@ -626,10 +719,15 @@ impl Drover {
         validate_host(&change.host)?;
         validate_user(&change.user)?;
         validate_port(change.port)?;
-        self.require_known_key(&change.key)?;
         let previous = self.config.get(id)?;
         if previous.local {
             return Err(CoreError::InvalidInput("machine".to_string()));
+        }
+        let sign_in = change.sign_in.unwrap_or(previous.sign_in);
+        change.sign_in = Some(sign_in);
+        match sign_in {
+            SignInMethod::Key => self.require_known_key(&change.key)?,
+            SignInMethod::Password => change.key.clear(),
         }
         let moved = change.host != previous.host || change.port != previous.port;
         change.host_key = match (moved, change.host_key.as_deref()) {
@@ -640,15 +738,54 @@ impl Drover {
             (false, Some(_)) => return Err(CoreError::InvalidInput("hostKey".to_string())),
             (false, None) => None,
         };
-        let machine = self.config.update_machine(id, &change)?;
-        if moved || machine.user != previous.user || machine.key != previous.key {
-            self.drop_connection(id).await;
+        let typed = change
+            .password
+            .take()
+            .filter(|_| sign_in == SignInMethod::Password);
+        let retargeted = moved || change.user != previous.user;
+        let lacks_the_password = sign_in == SignInMethod::Password && typed.is_none();
+        if lacks_the_password && (previous.sign_in != SignInMethod::Password || retargeted) {
+            return Err(CoreError::PasswordNeeded);
+        }
+        let retyped = typed.is_some();
+        let link = self.link(id).await;
+        let mut held = match retyped {
+            true => Some(link.lock().await),
+            false => None,
+        };
+        if let Some(password) = typed {
+            self.keep_password(id, password)?;
+        }
+        let machine = match self.config.update_machine(id, &change) {
+            Ok(machine) => machine,
+            Err(err) => {
+                if retyped {
+                    self.forget_password(id)?;
+                }
+                return Err(err);
+            }
+        };
+        let signs_in_otherwise =
+            machine.key != previous.key || machine.sign_in != previous.sign_in || retyped;
+        if retargeted || signs_in_otherwise {
+            let mut state = match held.take() {
+                Some(state) => state,
+                None => link.lock().await,
+            };
+            let outdated = std::mem::take(&mut *state).connection;
+            drop(state);
+            if let Some(connection) = outdated {
+                connection.close().await;
+            }
         }
         if moved || machine.user != previous.user {
             self.shared.forget(&self.config, id);
         }
         if machine.key != previous.key {
             self.forget_unused_key(&previous.key)?;
+        }
+        if sign_in == SignInMethod::Key && previous.sign_in == SignInMethod::Password {
+            self.forget_password(id)?;
         }
         if machine.label != previous.label {
             self.shared.renamed(&self.config, id);
@@ -658,7 +795,7 @@ impl Drover {
 
     pub async fn machine_reconnect(&self, id: &str) -> Result<(), CoreError> {
         self.config.get(id)?;
-        self.link(id).await.lock().await.refused = false;
+        self.link(id).await.lock().await.try_again();
         Ok(())
     }
 
@@ -684,6 +821,9 @@ impl Drover {
         validate_user(&test.user)?;
         validate_port(test.port)?;
         let host_key = parse_host_key(&test.host_key)?;
+        if test.sign_in == SignInMethod::Password {
+            return self.password_test(&test, &host_key).await;
+        }
         let device_key = match &test.file {
             Some(file) => Arc::new(
                 self.key_from(home, &file.path, file.file_passphrase.as_deref())?
@@ -697,6 +837,81 @@ impl Drover {
         let credential = Credential::Key(device_key);
         let connection =
             Connection::open(&test.host, test.port, &test.user, &host_key, credential).await?;
+        self.checked(connection).await
+    }
+
+    async fn password_test(
+        &self,
+        test: &MachineTest,
+        host_key: &PublicKey,
+    ) -> Result<(), CoreError> {
+        let Some(typed) = &test.password else {
+            return self.stored_password_test(test, host_key).await;
+        };
+        let credential = Credential::Password {
+            password: Arc::new(typed.clone()),
+            sent: Arc::default(),
+        };
+        let connection =
+            Connection::open(&test.host, test.port, &test.user, host_key, credential).await?;
+        self.checked(connection).await
+    }
+
+    async fn stored_password_test(
+        &self,
+        test: &MachineTest,
+        host_key: &PublicKey,
+    ) -> Result<(), CoreError> {
+        let id = test
+            .machine_id
+            .as_deref()
+            .ok_or(CoreError::PasswordNeeded)?;
+        let link = self.link(id).await;
+        let mut current = link.lock().await;
+        if !is_the_saved_machine(&self.config.get(id)?, test, host_key) {
+            return Err(CoreError::PasswordNeeded);
+        }
+        let sent = Arc::new(AtomicBool::new(false));
+        let credential = Credential::Password {
+            password: Arc::new(self.password_of(id)?),
+            sent: sent.clone(),
+        };
+        let opened =
+            Connection::open(&test.host, test.port, &test.user, host_key, credential).await;
+        let connection = match opened {
+            Ok(connection) => connection,
+            Err(err) => {
+                let password_sent = sent.load(Ordering::SeqCst);
+                return Err(self.failed_sign_in(id, &mut current, err, password_sent));
+            }
+        };
+        current.try_again();
+        drop(current);
+        self.checked(connection).await
+    }
+
+    fn failed_sign_in(
+        &self,
+        machine_id: &str,
+        link: &mut LinkState,
+        failed: CoreError,
+        password_sent: bool,
+    ) -> CoreError {
+        link.stopped = Stop::after(&failed);
+        match failed {
+            CoreError::PasswordRefused => self.forget_password(machine_id).err().unwrap_or(failed),
+            CoreError::Unreachable(_) | CoreError::Timeout | CoreError::Ssh(_) if password_sent => {
+                link.unanswered = link.unanswered.saturating_add(1);
+                if link.unanswered >= UNANSWERED_PASSWORDS {
+                    link.stopped = Some(Stop::Unanswered);
+                }
+                failed
+            }
+            _ => failed,
+        }
+    }
+
+    async fn checked(&self, connection: Connection) -> Result<(), CoreError> {
         let connection = Arc::new(connection);
         let checked = self.check(&connection).await;
         connection.close().await;
@@ -776,11 +991,38 @@ impl Drover {
 
     pub fn key_status(&self) -> Result<KeyStatus, CoreError> {
         let mut status = self.vault.status()?;
-        if status.state != KeyState::Locked && self.machine_keys_are_closed()? {
+        if status.state != KeyState::Locked
+            && (self.machine_keys_are_closed()? || self.passwords_are_closed()?)
+        {
             status.state = KeyState::Locked;
             status.needs_passphrase = false;
         }
-        Ok(status)
+        Ok(self.with_password_keeping(status))
+    }
+
+    fn with_password_keeping(&self, mut status: KeyStatus) -> KeyStatus {
+        status.keeps_passwords = self.keeps_passwords();
+        status
+    }
+
+    fn passwords_open_with_device_lock(&self) -> bool {
+        self.passwords
+            .shelf()
+            .is_some_and(|shelf| shelf.opens_with_device_lock())
+    }
+
+    fn passwords_are_closed(&self) -> Result<bool, CoreError> {
+        if !self.passwords_open_with_device_lock() {
+            return Ok(false);
+        }
+        for machine in self.config.list()? {
+            if machine.sign_in == SignInMethod::Password
+                && matches!(self.password_of(&machine.id), Err(CoreError::KeyLocked))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn lock_shelf(&self) -> Option<&dyn KeyShelf> {
@@ -816,12 +1058,14 @@ impl Drover {
         passphrase: Option<&str>,
         replace_unreadable: bool,
     ) -> Result<KeyStatus, CoreError> {
-        self.vault.create(passphrase, replace_unreadable)
+        let status = self.vault.create(passphrase, replace_unreadable)?;
+        Ok(self.with_password_keeping(status))
     }
 
     pub fn key_unlock(&self, passphrase: &str) -> Result<KeyStatus, CoreError> {
-        if self.lock_shelf().is_none() {
-            return self.vault.unlock(passphrase);
+        if self.lock_shelf().is_none() && !self.passwords_open_with_device_lock() {
+            let status = self.vault.unlock(passphrase)?;
+            return Ok(self.with_password_keeping(status));
         }
         let status = self.vault.status()?;
         let asks_a_passphrase = status.needs_passphrase && passphrase.is_empty();
@@ -846,7 +1090,7 @@ impl Drover {
         let (key, _) = self.key_from(home, path, file_passphrase)?;
         let status = self.vault.import(key, passphrase, replace)?;
         self.forget_picked(path)?;
-        Ok(status)
+        Ok(self.with_password_keeping(status))
     }
 
     pub async fn reset_connections(&self) {
@@ -906,7 +1150,14 @@ impl Drover {
         validate_host(&new.host)?;
         validate_user(&new.user)?;
         validate_port(new.port)?;
-        self.require_known_key(&new.key)?;
+        let sign_in = new.sign_in;
+        let key = match sign_in {
+            SignInMethod::Key => {
+                self.require_known_key(&new.key)?;
+                new.key
+            }
+            SignInMethod::Password => String::new(),
+        };
         let host_key = HostKeyInfo::from_public_key(&parse_host_key(&new.host_key)?)?;
         let machine = Machine {
             id: new_machine_id(),
@@ -916,10 +1167,20 @@ impl Drover {
             user: new.user,
             host_key: host_key.public_key,
             host_key_fingerprint: host_key.fingerprint,
-            key: new.key,
+            key,
+            sign_in,
             local: false,
         };
-        self.config.add(machine.clone())?;
+        let typed = new.password.filter(|_| sign_in == SignInMethod::Password);
+        if let Some(password) = typed {
+            self.keep_password(&machine.id, password)?;
+        }
+        if let Err(err) = self.config.add(machine.clone()) {
+            if sign_in == SignInMethod::Password {
+                self.forget_password(&machine.id)?;
+            }
+            return Err(err);
+        }
         Ok(machine)
     }
 
@@ -1105,6 +1366,9 @@ impl Drover {
         self.connections.lock().await.remove(id);
         self.publishing.lock().await.remove(id);
         self.shared.forget(&self.config, id);
+        if removed.sign_in == SignInMethod::Password {
+            self.forget_password(id)?;
+        }
         self.forget_unused_key(&key)?;
         Ok(())
     }
@@ -1157,8 +1421,8 @@ impl Drover {
                 return Ok(existing.clone());
             }
         }
-        if current.refused {
-            return Err(CoreError::AuthFailed);
+        if let Some(stop) = current.stopped {
+            return Err(stop.error());
         }
         let machine = self.config.get(machine_id)?;
         if machine.local {
@@ -1167,23 +1431,31 @@ impl Drover {
         if machine.host_key.is_empty() {
             return Err(CoreError::HostKeyUnknown);
         }
-        let device_key = self.machine_key(&machine.key)?;
+        let sent = Arc::new(AtomicBool::new(false));
+        let credential = match machine.sign_in {
+            SignInMethod::Key => Credential::Key(self.machine_key(&machine.key)?),
+            SignInMethod::Password => Credential::Password {
+                password: Arc::new(self.password_of(machine_id)?),
+                sent: sent.clone(),
+            },
+        };
         let host_key = parse_host_key(&machine.host_key)?;
         let opened = Connection::open(
             &machine.host,
             machine.port,
             &machine.user,
             &host_key,
-            Credential::Key(device_key),
+            credential,
         )
         .await;
         let connection = match opened {
             Ok(connection) => Arc::new(connection),
             Err(err) => {
-                current.refused = matches!(err, CoreError::AuthFailed);
-                return Err(err);
+                let password_sent = sent.load(Ordering::SeqCst);
+                return Err(self.failed_sign_in(machine_id, &mut current, err, password_sent));
             }
         };
+        current.unanswered = 0;
         current.connection = Some(connection.clone());
         current.remote = None;
         Ok(connection)
@@ -1215,7 +1487,19 @@ impl Drover {
             }
             Err(err) => return Err(err),
         };
-        read_output(&connection, output)
+        let read = read_output(&connection, output);
+        if matches!(read, Err(CoreError::PasswordExpired)) {
+            self.stop_on_expiry(machine_id, &connection).await;
+        }
+        read
+    }
+
+    async fn stop_on_expiry(&self, id: &str, expired: &Arc<Connection>) {
+        if expired.has_terminals() {
+            return;
+        }
+        self.link(id).await.lock().await.stopped = Some(Stop::PasswordExpired);
+        self.drop_broken(id, expired).await;
     }
 
     pub async fn image_upload(&self, machine_id: &str, data: Vec<u8>) -> Result<String, CoreError> {
@@ -1912,7 +2196,7 @@ mod tests {
     use super::*;
     use crate::hooks::{HookAction, HookAgent};
     use crate::keys::SelectedStore;
-    use crate::stub_machine::StubMachine;
+    use crate::stub_machine::{SignIn, StubMachine, STUB_PASSWORD};
     use std::time::{Duration, Instant};
     use tokio::net::TcpListener;
 
@@ -1958,6 +2242,8 @@ mod tests {
                     user: "dev".to_string(),
                     host_key: any_key.clone(),
                     key: String::new(),
+                    sign_in: SignInMethod::Key,
+                    password: None,
                 })
                 .unwrap();
             ids.push(machine.id);
@@ -2153,7 +2439,7 @@ mod tests {
             .unwrap();
 
         drover.machine_check(&machine.id).await.unwrap();
-        drover.link(&machine.id).await.lock().await.refused = true;
+        drover.link(&machine.id).await.lock().await.stopped = Some(Stop::KeyRefused);
         drover.machine_check(&machine.id).await.unwrap();
 
         assert!(matches!(
@@ -2386,7 +2672,7 @@ mod tests {
             let link = drover.link(&machine.id).await;
             let mut current = link.lock().await;
             current.connection = None;
-            current.refused = true;
+            current.stopped = Some(Stop::KeyRefused);
         }
 
         drover.drop_broken(&machine.id, &broken).await;
@@ -2595,6 +2881,8 @@ mod tests {
             user: machine.user.clone(),
             key: machine.key.clone(),
             host_key: None,
+            sign_in: None,
+            password: None,
         };
         change(&mut wanted);
         wanted
@@ -2621,6 +2909,8 @@ mod tests {
             user: "dev".to_string(),
             host_key: host_key.to_string(),
             key: String::new(),
+            sign_in: SignInMethod::Key,
+            password: None,
         }
     }
 
@@ -2739,7 +3029,7 @@ mod tests {
             .machine_add(machine_at("refused", port, &host_key))
             .unwrap();
 
-        drover.link(&machine.id).await.lock().await.refused = true;
+        drover.link(&machine.id).await.lock().await.stopped = Some(Stop::KeyRefused);
         for _ in 0..5 {
             assert!(matches!(
                 drover.sessions_list(&machine.id).await,
@@ -2821,6 +3111,8 @@ mod tests {
             user: "dev".to_string(),
             host_key: added.public_key.clone(),
             key: key.to_string(),
+            sign_in: SignInMethod::Key,
+            password: None,
         };
         assert!(matches!(
             drover.machine_add(machine("absent")),
@@ -3212,6 +3504,530 @@ mod tests {
         assert_eq!(drover.key_list().unwrap().len(), 2);
         drover.key_release("id_work").unwrap();
         assert_eq!(drover.key_list().unwrap().len(), 1);
+    }
+
+    #[derive(Default, Clone)]
+    struct Keychain(MemoryShelf);
+
+    impl Keychain {
+        fn held(&self) -> Vec<Vec<u8>> {
+            self.0 .0.lock().unwrap().values().cloned().collect()
+        }
+    }
+
+    impl KeyShelf for Keychain {
+        fn load(&self, name: &str) -> Result<Option<crate::keys::Secret>, CoreError> {
+            self.0.load(name)
+        }
+        fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
+            self.0.save(name, secret)
+        }
+        fn delete(&self, name: &str) -> Result<(), CoreError> {
+            self.0.delete(name)
+        }
+        fn takes_secrets(&self) -> Option<bool> {
+            Some(true)
+        }
+    }
+
+    struct BrokenKeychain {
+        inner: Keychain,
+        loses_writes: bool,
+    }
+
+    impl KeyShelf for BrokenKeychain {
+        fn load(&self, name: &str) -> Result<Option<crate::keys::Secret>, CoreError> {
+            self.inner.load(name)
+        }
+        fn save(&self, name: &str, _secret: &[u8]) -> Result<(), CoreError> {
+            if self.loses_writes {
+                return self.inner.save(name, b"damaged");
+            }
+            Err(CoreError::KeyStore("made-up failure".to_string()))
+        }
+        fn delete(&self, name: &str) -> Result<(), CoreError> {
+            self.inner.delete(name)
+        }
+        fn takes_secrets(&self) -> Option<bool> {
+            Some(true)
+        }
+    }
+
+    const MISTYPED: &str = "mistyped password";
+
+    fn password(typed: &str) -> Password {
+        Password::new(typed.to_string()).unwrap()
+    }
+
+    fn opened_with(dir: &Path, shelf: impl KeyShelf + 'static) -> Drover {
+        Drover::new(
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir, None))),
+            ConfigStore::new(dir.join("config.json")),
+        )
+        .with_password_shelf(Box::new(shelf))
+    }
+
+    fn password_machine(stub: &StubMachine, typed: &str) -> NewMachine {
+        NewMachine {
+            sign_in: SignInMethod::Password,
+            password: Some(password(typed)),
+            ..machine_at("stub", stub.port, &stub.host_key)
+        }
+    }
+
+    fn stored_test(machine: &Machine) -> MachineTest {
+        MachineTest {
+            host: machine.host.clone(),
+            port: machine.port,
+            user: machine.user.clone(),
+            host_key: machine.host_key.clone(),
+            key: String::new(),
+            file: None,
+            sign_in: SignInMethod::Password,
+            password: None,
+            machine_id: Some(machine.id.clone()),
+        }
+    }
+
+    async fn signing_in(drover: &Drover, id: &str) -> &'static str {
+        drover
+            .connection(id)
+            .await
+            .map_or_else(|err| err.code(), |_| "signed_in")
+    }
+
+    async fn ten_at_once(drover: &Arc<Drover>, id: &str) -> Vec<&'static str> {
+        let asked: Vec<_> = (0..10)
+            .map(|_| {
+                let (drover, id) = (drover.clone(), id.to_string());
+                tokio::spawn(async move { signing_in(&drover, &id).await })
+            })
+            .collect();
+        let mut answers = Vec::new();
+        for one in asked {
+            answers.push(one.await.unwrap());
+        }
+        answers
+    }
+
+    #[tokio::test]
+    async fn a_password_is_kept_and_sent_once_for_every_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let keychain = Keychain::default();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = Arc::new(opened_with(dir.path(), keychain.clone()));
+        let mut new = password_machine(&stub, STUB_PASSWORD);
+        new.key = "id_unknown".to_string();
+
+        let machine = drover.machine_add(new).unwrap();
+
+        assert!(machine.key.is_empty() && machine.sign_in == SignInMethod::Password);
+        assert_eq!(keychain.held(), [STUB_PASSWORD.as_bytes().to_vec()]);
+        assert_eq!(ten_at_once(&drover, &machine.id).await, ["signed_in"; 10]);
+        assert_eq!(stub.passwords_received(), 1);
+
+        let restarted = opened_with(dir.path(), keychain);
+        assert_eq!(signing_in(&restarted, &machine.id).await, "signed_in");
+        assert_eq!(stub.passwords_received(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_saved_password_is_never_sent_to_a_machine_with_another_host_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let other = StubMachine::start().await;
+        let drover = opened_with(dir.path(), Keychain::default());
+        let mut new = password_machine(&stub, STUB_PASSWORD);
+        new.host_key.clone_from(&other.host_key);
+        let machine = drover.machine_add(new).unwrap();
+
+        assert_eq!(signing_in(&drover, &machine.id).await, "host_key_changed");
+        assert_eq!(stub.passwords_received(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_refused_password_is_forgotten_and_never_sent_again_by_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let keychain = Keychain::default();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = Arc::new(opened_with(dir.path(), keychain.clone()));
+        let machine = drover
+            .machine_add(password_machine(&stub, MISTYPED))
+            .unwrap();
+
+        let answers = ten_at_once(&drover, &machine.id).await;
+
+        assert_eq!(answers, ["password_refused"; 10]);
+        assert_eq!(stub.passwords_received(), 1);
+        assert!(keychain.held().is_empty());
+        let restarted = opened_with(dir.path(), keychain);
+        assert_eq!(signing_in(&restarted, &machine.id).await, "password_needed");
+        drover.machine_reconnect(&machine.id).await.unwrap();
+        assert_eq!(signing_in(&drover, &machine.id).await, "password_needed");
+        assert_eq!(stub.passwords_received(), 1);
+
+        drover
+            .machine_update(
+                &machine.id,
+                change_of(&machine, |change| {
+                    change.password = Some(password(STUB_PASSWORD))
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(signing_in(&drover, &machine.id).await, "signed_in");
+        assert_eq!(stub.passwords_received(), 2);
+    }
+
+    #[tokio::test]
+    async fn two_sends_without_an_answer_stop_until_the_user_asks() {
+        let dir = tempfile::tempdir().unwrap();
+        let keychain = Keychain::default();
+        let stub = StubMachine::start_signing_in(SignIn::HangsUpOnPassword).await;
+        let drover = opened_with(dir.path(), keychain.clone());
+        let machine = drover
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+
+        for _ in 0..4 {
+            assert_eq!(signing_in(&drover, &machine.id).await, "unreachable");
+        }
+
+        assert_eq!(stub.passwords_received(), 2);
+        assert_eq!(stub.connections(), 2);
+        assert_eq!(keychain.held().len(), 1);
+        drover.machine_reconnect(&machine.id).await.unwrap();
+        assert_eq!(signing_in(&drover, &machine.id).await, "unreachable");
+        assert_eq!(stub.passwords_received(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_second_sign_in_step_stops_and_keeps_the_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let keychain = Keychain::default();
+        let stub = StubMachine::start_signing_in(SignIn::CodeAfterPassword).await;
+        let drover = opened_with(dir.path(), keychain.clone());
+        let machine = drover
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+
+        for _ in 0..3 {
+            assert_eq!(
+                signing_in(&drover, &machine.id).await,
+                "password_second_step"
+            );
+        }
+
+        assert_eq!(stub.passwords_received(), 1);
+        assert_eq!(keychain.held().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_new_address_port_or_user_needs_the_password_typed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = opened_with(dir.path(), Keychain::default());
+        let machine = drover
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+        let written = std::fs::read(dir.path().join("config.json")).unwrap();
+
+        let changes: [fn(&mut MachineChange, &str); 3] = [
+            |change, host_key| {
+                change.host = "moved.example.test".to_string();
+                change.host_key = Some(host_key.to_string());
+            },
+            |change, host_key| {
+                change.port = 2222;
+                change.host_key = Some(host_key.to_string());
+            },
+            |change, _| change.user = "other".to_string(),
+        ];
+        for change in changes {
+            let refused = drover
+                .machine_update(
+                    &machine.id,
+                    change_of(&machine, |wanted| change(wanted, &stub.host_key)),
+                )
+                .await;
+            assert!(matches!(refused, Err(CoreError::PasswordNeeded)));
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join("config.json")).unwrap(),
+            written
+        );
+
+        let renamed = drover
+            .machine_update(
+                &machine.id,
+                change_of(&machine, |change| {
+                    change.label = "renamed".to_string();
+                    change.sign_in = None;
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(renamed.sign_in, SignInMethod::Password);
+        assert_eq!(signing_in(&drover, &machine.id).await, "signed_in");
+    }
+
+    #[tokio::test]
+    async fn the_stored_password_is_tried_only_on_the_machine_it_was_saved_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let other = StubMachine::start().await;
+        let drover = opened_with(dir.path(), Keychain::default());
+        let machine = drover
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+
+        let changes: [fn(&mut MachineTest); 5] = [
+            |test| test.host = "localhost".to_string(),
+            |test| test.port = 2222,
+            |test| test.user = "other".to_string(),
+            |test| test.machine_id = None,
+            |test| test.host_key.clear(),
+        ];
+        for (number, change) in changes.into_iter().enumerate() {
+            let mut test = stored_test(&machine);
+            change(&mut test);
+            let refused = drover.machine_test(dir.path(), test).await;
+            assert!(refused.is_err(), "{number}");
+        }
+        let mut test = stored_test(&machine);
+        test.host_key.clone_from(&other.host_key);
+        assert!(matches!(
+            drover.machine_test(dir.path(), test).await,
+            Err(CoreError::PasswordNeeded)
+        ));
+        assert_eq!(stub.passwords_received(), 0);
+
+        drover
+            .machine_test(dir.path(), stored_test(&machine))
+            .await
+            .unwrap();
+        assert_eq!(stub.passwords_received(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_refused_test_forgets_the_stored_password_and_not_for_a_typed_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let keychain = Keychain::default();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = opened_with(dir.path(), keychain.clone());
+        let machine = drover
+            .machine_add(password_machine(&stub, MISTYPED))
+            .unwrap();
+
+        let mut typed = stored_test(&machine);
+        typed.password = Some(password("another mistake"));
+        assert!(matches!(
+            drover.machine_test(dir.path(), typed).await,
+            Err(CoreError::PasswordRefused)
+        ));
+        assert_eq!(keychain.held().len(), 1);
+
+        assert!(matches!(
+            drover.machine_test(dir.path(), stored_test(&machine)).await,
+            Err(CoreError::PasswordRefused)
+        ));
+        assert!(keychain.held().is_empty());
+        assert_eq!(signing_in(&drover, &machine.id).await, "password_refused");
+        assert_eq!(stub.passwords_received(), 2);
+    }
+
+    #[tokio::test]
+    async fn without_protected_storage_a_password_is_asked_at_each_opening() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = MemoryShelf::default();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = opened_with(dir.path(), shelf.clone());
+        let machine = drover
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+
+        assert!(!drover.key_status().unwrap().keeps_passwords);
+        assert!(shelf.0.lock().unwrap().is_empty());
+        assert_eq!(signing_in(&drover, &machine.id).await, "signed_in");
+        let restarted = opened_with(dir.path(), shelf);
+        assert_eq!(signing_in(&restarted, &machine.id).await, "password_needed");
+        assert_eq!(stub.passwords_received(), 1);
+        let kept = opened_with(dir.path(), Keychain::default());
+        assert!(kept.key_status().unwrap().keeps_passwords);
+    }
+
+    #[tokio::test]
+    async fn a_password_that_cannot_be_stored_saves_nothing() {
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        for loses_writes in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let keychain = Keychain::default();
+            let drover = opened_with(
+                dir.path(),
+                BrokenKeychain {
+                    inner: keychain.clone(),
+                    loses_writes,
+                },
+            );
+
+            let refused = drover.machine_add(password_machine(&stub, STUB_PASSWORD));
+
+            assert!(matches!(refused, Err(CoreError::PasswordStore)));
+            assert!(keychain.held().is_empty());
+            assert!(drover.machines_list().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_password_is_erased_when_the_configuration_cannot_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let keychain = Keychain::default();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = opened_with(dir.path(), keychain.clone());
+        drover.machines_list().unwrap();
+        std::fs::create_dir(dir.path().join("config.json.tmp")).unwrap();
+
+        let refused = drover.machine_add(password_machine(&stub, STUB_PASSWORD));
+
+        assert!(matches!(refused, Err(CoreError::Io(_))));
+        assert!(keychain.held().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_password_goes_with_its_machine_and_with_a_change_to_a_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let keychain = Keychain::default();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = opened_with(dir.path(), keychain.clone());
+        let first = drover
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+        let second = drover
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+
+        drover.machine_remove(&first.id).await.unwrap();
+        assert_eq!(keychain.held().len(), 1);
+        let keyed = drover
+            .machine_update(
+                &second.id,
+                change_of(&second, |change| change.sign_in = Some(SignInMethod::Key)),
+            )
+            .await
+            .unwrap();
+        assert!(keychain.held().is_empty());
+        assert!(matches!(
+            drover
+                .machine_update(
+                    &second.id,
+                    change_of(&keyed, |change| {
+                        change.sign_in = Some(SignInMethod::Password)
+                    })
+                )
+                .await,
+            Err(CoreError::PasswordNeeded)
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_expired_password_is_told_apart_and_not_tried_again_by_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = opened_with(dir.path(), Keychain::default());
+        let machine = drover
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+        stub.expire_password();
+
+        for _ in 0..3 {
+            assert!(matches!(
+                drover.sessions_list(&machine.id).await,
+                Err(CoreError::PasswordExpired)
+            ));
+        }
+
+        assert_eq!(stub.passwords_received(), 1);
+        assert_eq!(stub.commands(), 1);
+    }
+
+    #[tokio::test]
+    async fn one_approval_opens_the_stored_passwords() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let under =
+            || drover_under(dir.path(), &lock).with_password_shelf(lock.password_shelf(dir.path()));
+        let machine = under()
+            .machine_add(password_machine(&stub, STUB_PASSWORD))
+            .unwrap();
+        assert!(lock.holds(&format!("machine-password/{}", machine.id)));
+
+        lock.close();
+        let started = under();
+        let locked = started.key_status().unwrap();
+        assert_eq!(locked.state, KeyState::Locked);
+        assert!(!locked.needs_passphrase && locked.keeps_passwords);
+        assert_eq!(started.key_unlock("").unwrap().state, KeyState::Locked);
+        assert_eq!(signing_in(&started, &machine.id).await, "key_locked");
+
+        lock.open();
+        assert_eq!(started.key_unlock("").unwrap().state, KeyState::Missing);
+        lock.close();
+        assert_eq!(signing_in(&started, &machine.id).await, "signed_in");
+
+        lock.open();
+        lock.erase();
+        lock.restart();
+        lock.set_without_lock(true);
+        let unlocked_phone = under();
+        assert!(!unlocked_phone.key_status().unwrap().keeps_passwords);
+        assert_eq!(
+            signing_in(&unlocked_phone, &machine.id).await,
+            "password_needed"
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_returned_or_written_holds_a_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let drover = opened_with(dir.path(), Keychain::default());
+        let typed = serde_json::json!({
+            "label": "stub",
+            "host": "127.0.0.1",
+            "port": stub.port,
+            "user": "dev",
+            "hostKey": stub.host_key,
+            "signIn": "password",
+            "password": MISTYPED,
+        });
+        let new: NewMachine = serde_json::from_value(typed).unwrap();
+        let described = format!("{new:?}");
+        let machine = drover.machine_add(new).unwrap();
+        let refused = drover.connection(&machine.id).await.err().unwrap();
+        drover.machine_reconnect(&machine.id).await.unwrap();
+        let needed = drover.connection(&machine.id).await.err().unwrap();
+        let change = change_of(&machine, |change| {
+            change.password = Some(password(MISTYPED))
+        });
+        let mut returned = vec![
+            described,
+            format!("{change:?}"),
+            serde_json::to_string(&machine).unwrap(),
+            serde_json::to_string(&drover.machine_update(&machine.id, change).await.unwrap())
+                .unwrap(),
+            std::fs::read_to_string(dir.path().join("config.json")).unwrap(),
+            serde_json::to_string(&drover.machines_list().unwrap()).unwrap(),
+            serde_json::to_string(&drover.key_status().unwrap()).unwrap(),
+        ];
+        for err in [refused, needed] {
+            returned.push(format!("{err} {err:?}"));
+            returned.push(serde_json::to_string(&err).unwrap());
+        }
+        for text in &returned {
+            assert!(!text.contains(MISTYPED), "{text}");
+        }
+        assert!(returned[2].contains(r#""signIn":"password""#));
     }
 
     fn holding(name: &str, rank: &str) -> String {

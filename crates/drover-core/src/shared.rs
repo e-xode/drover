@@ -953,6 +953,7 @@ mod tests {
             host_key: format!("ssh-ed25519 {id}"),
             host_key_fingerprint: String::new(),
             key: String::new(),
+            sign_in: Default::default(),
             local: false,
         }
     }
