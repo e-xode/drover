@@ -17,6 +17,11 @@ All notable changes to Drover are documented here. The format follows
   device and iCloud backups, so that a restored iPhone starts from scratch, as on Android. Not
   tried on a real iPhone.
 
+### Fixed
+
+- On Android, cancelling the fingerprint or phone code prompt while changing a machine's password no
+  longer erases the password kept before.
+
 ## [0.35.1] - 2027-01-02
 
 ### Changed

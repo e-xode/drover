@@ -134,7 +134,8 @@ only; built, not tried on a device), under the services `drover` (the device loc
   application: left, or the phone locked), never on `Resumed` or `Focused`. This relies on an
   order not proven on a device: if the authentication sheet itself suspends the window, it does so
   before the new approval is stored. A sheet left unanswered for 120 seconds is invalidated and
-  counts as refused. Keys and passwords already read stay in memory until the process ends, as on
+  counts as refused. A sheet still on screen is not cancelled by Drover: an answer that arrives
+  after the window was suspended is kept as a new approval. Keys and passwords already read stay in memory until the process ends, as on
   Android: forgetting an approval closes only what has not been read.
 - The held `LAContext` is declared `Send` by hand (`unsafe impl Send`, `approval.rs`). It lives in
   one mutex, which `with_approval` keeps locked during each Keychain call that uses the context, so
