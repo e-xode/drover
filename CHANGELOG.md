@@ -14,7 +14,8 @@ All notable changes to Drover are documented here. The format follows
 ### Fixed
 
 - Cancelling the system prompt while the first key was created, then removing the screen lock, no
-  longer leaves Drover unable to create or import a key.
+  longer leaves Drover unable to create a key. A phone already stuck that way gets out by setting a
+  screen lock again. Not tried on a real phone.
 - A key already in the system store is no longer written over by the one moving there from a
   passphrase file.
 - A store that locks just after saving a key no longer reports the replacement as failed.

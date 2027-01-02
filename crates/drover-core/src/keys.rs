@@ -350,6 +350,11 @@ impl SecretStore for SelectedStore {
                 self.record(storage)
             }
             Storage::Passphrase | Storage::Moving => {
+                if decode_stored(secret).is_ok_and(|key| !key.is_encrypted()) {
+                    return Err(CoreError::KeyStore(
+                        "a key without a passphrase is never written to a file".to_string(),
+                    ));
+                }
                 if self.recorded()? == Some(Storage::Moving) {
                     self.keychain()?.delete()?;
                 }
@@ -1045,6 +1050,16 @@ mod tests {
             vault.unlock("correct horse").unwrap().public_key,
             public_key
         );
+    }
+
+    #[test]
+    fn a_key_without_a_passphrase_never_reaches_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SelectedStore::new(dir.path(), None);
+        let secret = encode_unprotected(&generated()).unwrap();
+
+        assert!(matches!(store.save(&secret), Err(CoreError::KeyStore(_))));
+        assert!(!dir.path().join("device_key").exists());
     }
 
     #[test]
