@@ -22,7 +22,7 @@ use crate::names::{
 };
 use crate::reply::{self, ReplyAction};
 use crate::settings::{Language, Settings};
-use crate::shared::{Due, Held as HeldNames, SharedStore, Sharing};
+use crate::shared::{Due, Held as HeldNames, Reached, SharedStore, Sharing};
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
     parse_host_key, probe_host_key, Connection, ExecOutput, Held, HostKeyInfo, Probe,
@@ -623,7 +623,7 @@ impl Drover {
             self.drop_connection(id).await;
         }
         if moved || machine.user != previous.user {
-            self.shared.forget(id);
+            self.shared.forget(&self.config, id);
         }
         if machine.key != previous.key {
             self.forget_unused_key(&previous.key)?;
@@ -924,7 +924,7 @@ impl Drover {
     }
 
     pub fn machine_rename_seen(&self, id: &str) -> Result<(), CoreError> {
-        self.shared.close_note(id)
+        self.shared.close_note(&self.config, id)
     }
 
     pub fn shared_due(&self) -> Result<Vec<String>, CoreError> {
@@ -952,8 +952,9 @@ impl Drover {
         if self.shared.due(&self.config, machine_id)?.is_none() {
             return Ok(());
         }
+        let sent_to = Reached::of(&self.config.get(machine_id)?);
         let written = match self.takes_names(machine_id).await {
-            Ok(false) => return self.shared.unsupported(machine_id),
+            Ok(false) => return self.shared.unsupported(&self.config, machine_id),
             Ok(true) => {
                 let Some(due) = self.shared.sending(&self.config, machine_id)? else {
                     return Ok(());
@@ -965,7 +966,10 @@ impl Drover {
             Err(err) => Err(err),
         };
         match written {
-            Ok((due, held)) => self.shared.answered(&self.config, machine_id, &due, &held),
+            Ok((due, held)) => {
+                self.shared
+                    .answered(&self.config, machine_id, &sent_to, &due, &held)
+            }
             Err(err) => {
                 self.shared.write_failed(machine_id);
                 Err(err)
@@ -1009,7 +1013,7 @@ impl Drover {
         let followed = self
             .merge_shared(machine_id, stamp, heard, &mut sharing)
             .await;
-        if let Err(err) = followed.and(self.shared.fill(machine_id, &mut sharing)) {
+        if let Err(err) = followed.and(self.shared.fill(&self.config, machine_id, &mut sharing)) {
             sharing.sharing_failure = Some(err);
         }
         sharing
@@ -1029,7 +1033,7 @@ impl Drover {
             }
         } else if self.runs_windows(machine_id).await {
             sharing.unshared = true;
-            self.shared.unsupported(machine_id)?;
+            self.shared.unsupported(&self.config, machine_id)?;
             None
         } else {
             heard
@@ -1052,7 +1056,7 @@ impl Drover {
         self.drop_connection(id).await;
         self.connections.lock().await.remove(id);
         self.publishing.lock().await.remove(id);
-        self.shared.forget(id);
+        self.shared.forget(&self.config, id);
         self.forget_unused_key(&key)?;
         Ok(())
     }

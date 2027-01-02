@@ -232,9 +232,27 @@ impl<T: Clone + PartialEq> Value<T> {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Reached {
+    host: String,
+    port: u16,
+    user: String,
+}
+
+impl Reached {
+    pub fn of(machine: &Machine) -> Self {
+        Self {
+            host: machine.host.clone(),
+            port: machine.port,
+            user: machine.user.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 struct Record {
+    reached: Option<Reached>,
     name: Value<String>,
     rank: Value<u64>,
     incoming: Option<String>,
@@ -277,6 +295,23 @@ pub struct Taken {
 }
 
 impl Board {
+    pub fn keep_to(&mut self, column: &[Machine]) {
+        self.machines.retain(|id, record| {
+            column.iter().any(|machine| {
+                machine.id == *id
+                    && record
+                        .reached
+                        .as_ref()
+                        .is_none_or(|reached| *reached == Reached::of(machine))
+            })
+        });
+        for machine in column {
+            if let Some(record) = self.machines.get_mut(&machine.id) {
+                record.reached = Some(Reached::of(machine));
+            }
+        }
+    }
+
     fn of(&self, id: &str) -> Option<&Record> {
         self.machines.get(id)
     }
@@ -754,15 +789,23 @@ impl SharedStore {
         Ok(board)
     }
 
+    fn board(&self, kept: &mut Kept, column: &[Machine]) -> Result<Board, CoreError> {
+        let mut board = self.load(kept)?.clone();
+        board.keep_to(column);
+        Ok(board)
+    }
+
     fn change<T>(
         &self,
         kept: &mut Kept,
-        change: impl FnOnce(&mut Board) -> Result<T, CoreError>,
+        config: &ConfigStore,
+        change: impl FnOnce(&mut Board, &[Machine]) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let before = self.load(kept)?;
-        let mut board = before.clone();
-        let outcome = change(&mut board)?;
-        if board != *before {
+        let column = config.list()?;
+        let mut board = self.board(kept, &column)?;
+        let outcome = change(&mut board, &column)?;
+        board.keep_to(&column);
+        if board != *self.load(kept)? {
             let bytes =
                 serde_json::to_vec_pretty(&board).map_err(|err| CoreError::Io(err.to_string()))?;
             write_private(&self.path, &bytes)?;
@@ -790,9 +833,8 @@ impl SharedStore {
         if settled && kept.heard.get(id) == Some(held) {
             return Ok(false);
         }
-        let changed = self.change(&mut kept, |board| {
-            let column = config.list()?;
-            apply(config, &board.receive(&column, id, held))
+        let changed = self.change(&mut kept, config, |board, column| {
+            apply(config, &board.receive(column, id, held))
         })?;
         kept.heard.insert(id.to_string(), held.clone());
         Ok(changed)
@@ -816,8 +858,8 @@ impl SharedStore {
     fn note_rename(&self, kept: &mut Kept, config: &ConfigStore, id: &str) {
         kept.touch(id);
         kept.failed.remove(id);
-        let noted = self.change(kept, |board| {
-            board.renamed(&config.list()?, id);
+        let noted = self.change(kept, config, |board, column| {
+            board.renamed(column, id);
             Ok(())
         });
         kept.set_aside(noted);
@@ -835,7 +877,7 @@ impl SharedStore {
             for machine in &column {
                 kept.touch(&machine.id);
             }
-            let noted = self.change(&mut kept, |board| {
+            let noted = self.change(&mut kept, config, |board, _| {
                 let before = board.clone();
                 board.moved(&column);
                 Ok(column
@@ -861,46 +903,46 @@ impl SharedStore {
             kept.touch(&machine.id);
             kept.failed.remove(&machine.id);
         }
-        self.change(&mut kept, |board| {
-            board.share(&column);
+        self.change(&mut kept, config, |board, column| {
+            board.share(column);
             Ok(())
         })
     }
 
-    pub fn forget(&self, id: &str) {
+    pub fn forget(&self, config: &ConfigStore, id: &str) {
         let mut kept = self.kept();
         kept.touch(id);
         kept.failed.remove(id);
         kept.heard.clear();
-        let forgotten = self.change(&mut kept, |board| {
+        let forgotten = self.change(&mut kept, config, |board, _| {
             board.forget(id);
             Ok(())
         });
         kept.set_aside(forgotten);
     }
 
-    pub fn unsupported(&self, id: &str) -> Result<(), CoreError> {
-        self.change(&mut self.kept(), |board| {
+    pub fn unsupported(&self, config: &ConfigStore, id: &str) -> Result<(), CoreError> {
+        self.change(&mut self.kept(), config, |board, _| {
             board.unsupported(id);
             Ok(())
         })
     }
 
-    pub fn close_note(&self, id: &str) -> Result<(), CoreError> {
-        self.change(&mut self.kept(), |board| {
+    pub fn close_note(&self, config: &ConfigStore, id: &str) -> Result<(), CoreError> {
+        self.change(&mut self.kept(), config, |board, _| {
             board.close_note(id);
             Ok(())
         })
     }
 
     pub fn due(&self, config: &ConfigStore, id: &str) -> Result<Option<Due>, CoreError> {
-        let mut kept = self.kept();
-        Ok(self.load(&mut kept)?.due(&config.list()?, id))
+        let column = config.list()?;
+        Ok(self.board(&mut self.kept(), &column)?.due(&column, id))
     }
 
     pub fn sending(&self, config: &ConfigStore, id: &str) -> Result<Option<Due>, CoreError> {
-        self.change(&mut self.kept(), |board| {
-            Ok(board.sending(&config.list()?, id))
+        self.change(&mut self.kept(), config, |board, column| {
+            Ok(board.sending(column, id))
         })
     }
 
@@ -909,7 +951,8 @@ impl SharedStore {
         if !kept.may_write(id) || !self.load(&mut kept)?.has_pending(id) {
             return Ok(false);
         }
-        Ok(self.load(&mut kept)?.due(&config.list()?, id).is_some())
+        let column = config.list()?;
+        Ok(self.board(&mut kept, &column)?.due(&column, id).is_some())
     }
 
     pub fn all_waiting(&self, config: &ConfigStore) -> Result<Vec<String>, CoreError> {
@@ -926,15 +969,18 @@ impl SharedStore {
         &self,
         config: &ConfigStore,
         id: &str,
+        sent_to: &Reached,
         due: &Due,
         held: &Held,
     ) -> Result<(), CoreError> {
+        if Reached::of(&config.get(id)?) != *sent_to {
+            return Ok(());
+        }
         let mut kept = self.kept();
         kept.touch(id);
         kept.failed.remove(id);
-        let changed = self.change(&mut kept, |board| {
-            let column = config.list()?;
-            apply(config, &board.answered(&column, id, due, held))
+        let changed = self.change(&mut kept, config, |board, column| {
+            apply(config, &board.answered(column, id, due, held))
         })?;
         kept.untold |= changed;
         Ok(())
@@ -952,9 +998,14 @@ impl SharedStore {
         self.kept().failed.remove(id);
     }
 
-    pub fn fill(&self, id: &str, sharing: &mut Sharing) -> Result<(), CoreError> {
+    pub fn fill(
+        &self,
+        config: &ConfigStore,
+        id: &str,
+        sharing: &mut Sharing,
+    ) -> Result<(), CoreError> {
         let mut kept = self.kept();
-        let board = self.load(&mut kept)?;
+        let board = self.board(&mut kept, &config.list()?)?;
         sharing.renamed_from = board.was(id);
         sharing.share_offered = board.offered();
         sharing.machines_changed |= std::mem::take(&mut kept.untold);
@@ -1500,7 +1551,7 @@ mod tests {
         assert!(broken.all_waiting(&config).unwrap().is_empty());
         assert!(dir.path().join("shared.json.bak").exists());
         let mut sharing = Sharing::default();
-        broken.fill(&id, &mut sharing).unwrap();
+        broken.fill(&config, &id, &mut sharing).unwrap();
         assert!(matches!(
             sharing.sharing_failure,
             Some(CoreError::ConfigInvalid(_))
@@ -1520,8 +1571,9 @@ mod tests {
         let stamp = store.stamp(&id);
         store.rename(&config, &id, "Mine").unwrap();
         let due = store.sending(&config, &id).unwrap().unwrap();
+        let sent_to = Reached::of(&config.get(&id).unwrap());
         store
-            .answered(&config, &id, &due, &held("Mine", ""))
+            .answered(&config, &id, &sent_to, &due, &held("Mine", ""))
             .unwrap();
         let heard = store
             .receive(&config, &id, stamp, &held("Desk", ""))
@@ -1766,11 +1818,88 @@ mod tests {
         store.receive(&config, "b", 0, &held("First", "3")).unwrap();
         assert_eq!(config.get("b").unwrap().label, "Second");
         config.remove("a").unwrap();
-        store.forget("a");
+        store.forget(&config, "a");
         let stamp = store.stamp("b");
         assert!(store
             .receive(&config, "b", stamp, &held("First", "3"))
             .unwrap());
         assert_eq!(config.get("b").unwrap().label, "First");
+    }
+
+    fn reached_machine(id: &str, label: &str) -> Machine {
+        let mut machine = remote(id, label);
+        machine.host_key =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+                .to_string();
+        machine
+    }
+
+    #[test]
+    fn what_was_kept_for_another_address_or_user_is_never_used_again() {
+        let changes: [fn(&mut Machine); 3] = [
+            |machine| machine.host = "moved.example.test".to_string(),
+            |machine| machine.port = 2222,
+            |machine| machine.user = "other".to_string(),
+        ];
+        for change in changes {
+            let dir = tempfile::tempdir().unwrap();
+            let config = ConfigStore::new(dir.path().join("config.json"));
+            config.add(reached_machine("a", "First")).unwrap();
+            let path = dir.path().join("shared.json");
+            let store = SharedStore::at(path.clone());
+            store.receive(&config, "a", 0, &held("First", "3")).unwrap();
+            store
+                .receive(&config, "a", 0, &held("Theirs", "3"))
+                .unwrap();
+            store.rename(&config, "a", "Mine").unwrap();
+            let sent_to = Reached::of(&config.get("a").unwrap());
+            let sent = store.sending(&config, "a").unwrap().unwrap();
+            let left = std::fs::read(&path).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir_all(path.join("held")).unwrap();
+
+            let mut moved = config.get("a").unwrap();
+            change(&mut moved);
+            config.remove("a").unwrap();
+            config.add(moved).unwrap();
+            store.forget(&config, "a");
+
+            assert_eq!(store.due(&config, "a").unwrap(), None);
+            std::fs::remove_dir_all(&path).unwrap();
+            std::fs::write(&path, &left).unwrap();
+            for store in [store, SharedStore::at(path.clone())] {
+                assert_eq!(store.due(&config, "a").unwrap(), None);
+                assert!(store.all_waiting(&config).unwrap().is_empty());
+                let mut sharing = Sharing::default();
+                store.fill(&config, "a", &mut sharing).unwrap();
+                assert_eq!(sharing.renamed_from, None);
+                assert!(!sharing.share_offered);
+            }
+            let again = SharedStore::at(path.clone());
+            again.rename(&config, "a", "New").unwrap();
+            again
+                .answered(&config, "a", &sent_to, &sent, &held("Other", "9"))
+                .unwrap();
+            assert_eq!(config.get("a").unwrap().label, "New");
+            let due = again.due(&config, "a").unwrap().unwrap();
+            assert_eq!(due.rank, None);
+            let name = due.name.unwrap();
+            assert_eq!((name.over, name.unanswered.len()), (None, 0));
+        }
+    }
+
+    #[test]
+    fn a_record_kept_without_its_address_is_taken_for_the_entry_that_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(dir.path().join("config.json"));
+        config.add(reached_machine("a", "First")).unwrap();
+        let path = dir.path().join("shared.json");
+        let earlier = r#"{"model":false,"met":true,"machines":{"a":{"name":{"seen":"First","pending":"Mine"},"read":true}}}"#;
+        std::fs::write(&path, earlier).unwrap();
+        let store = SharedStore::at(path.clone());
+        assert!(store.waits(&config, "a").unwrap());
+        store.receive(&config, "a", 0, &held("First", "")).unwrap();
+        let kept = std::fs::read_to_string(&path).unwrap();
+        assert!(kept.contains("a.example.test"), "{kept}");
     }
 }

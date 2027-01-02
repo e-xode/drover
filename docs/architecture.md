@@ -245,15 +245,16 @@ instant are not locked against each other. This computer is read and written the
 by the core itself (`local.rs`). No engine and no contract change.
 
 `shared.json`, beside `config.json`, keeps for each machine the last value seen and a change not yet
-sent. A value that changed on the machine is taken; a change made here is written when the machine
+sent, with the host, port and user they were recorded for: what no longer matches an entry is not
+used. A value that changed on the machine is taken; a change made here is written when the machine
 answers, unless another device wrote first; a value that disappeared is written again; a value never
 seen is written only by the device whose user pressed the share button, or for what that user
 renamed or moved. A machine the device has never read is given no rank. Ranks are spaced so that a
 move usually rewrites one. Machines without a rank keep their place and the others fill the
 remaining places. A listing answers before anything is written: the application publishes after it,
 and a failed write waits 5 minutes, a new change or a listing that failed. A `shared.json` that
-cannot be used stops the sharing only: the failure is told, and listings and changes to the
-machines go on.
+cannot be used stops the sharing only: listings and changes to the machines go on, and a failure met
+during them is only logged to the console.
 
 What comes from a machine is untrusted: a name of at most 64 characters, with no control, invisible
 or direction-override character, not looking like the name of another machine of the device

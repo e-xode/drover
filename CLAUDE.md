@@ -47,11 +47,11 @@ for a Linux or macOS machine, and for this computer, Drover writes two small fil
 its name and its place, with or without an engine: in `.local/share/drover/machine/` of its home
 folder, or, for a Windows computer, in `%LOCALAPPDATA%\drover-engine`. It writes after the user
 shares, renames or moves, and to put back what it had read there; once the user has shared, also to
-a machine added later that holds nothing. A write never replaces a value the device has not seen,
-except when two devices write in the same instant. A value read from a machine is not trusted:
-bounded in size, refused with control or invisible characters, never the name of another machine or
-of this computer, and a name received is said to the user. A Windows machine over SSH is not shared
-yet.
+a machine added later that holds nothing. A write never replaces a value the device has neither
+seen nor sent itself, except when two devices write in the same instant. A value read from a
+machine is not trusted: bounded in size, refused with control or invisible characters, never the
+name of another machine or of this computer, and a name received is said to the user. A Windows
+machine over SSH is not shared yet.
 
 **Read `docs/session-engine.md`, § How it works inside, before changing the session engine** —
 `crates/drover-engine`, `crates/drover-winsys`, `engine_bundle.rs`, `engine_cli.rs`,
