@@ -12,6 +12,7 @@ Drover is for people who run many agents on many machines. It
 keeps them all in one list: every machine, every session, one click from the terminal where the
 agent is working.
 
+**[drover.e-xode.net](https://drover.e-xode.net/en)** presents Drover, with screenshots.
 **[Download the latest release](https://github.com/e-xode/drover/releases/latest)** for Windows,
 Linux and Android, or [install from the Linux repositories](#try-it).
 
@@ -87,7 +88,8 @@ doing, live. What each agent shows, and how it was tried: [docs/agents.md](docs/
 ## Try it
 
 **Windows and Android**: take the installer (`.exe`) or the Android package (`.apk`, arm64) from the
-[releases page](https://github.com/e-xode/drover/releases/latest).
+[releases page](https://github.com/e-xode/drover/releases/latest). Android is also
+[on Google Play](https://play.google.com/store/apps/details?id=net.e_xode.drover).
 
 **Linux** (x86_64): add Drover's repository once, and updates come with your system's.
 
@@ -127,6 +129,7 @@ Then open <http://localhost:1420>.
 
 ## Going further
 
+- [Website](https://drover.e-xode.net/en): features, download and help, in English and French.
 - [Machines](docs/machines.md): what a machine needs, adding one, keys and host keys, everyday
   gestures, this computer, a Windows PC.
 - [The session engine](docs/session-engine.md): install, update, removal, sessions kept by `tmux`.
@@ -145,3 +148,4 @@ you, you can [sponsor it on GitHub](https://github.com/sponsors/e-xode).
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Drover is released under the
 [MIT licence](LICENSE).
+Drover is published by [E-XODE](https://www.e-xode.net/en/products/drover).

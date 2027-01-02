@@ -349,7 +349,7 @@ release is what it was before.
 keys of the AUR in `packaging/aur/known_hosts` were read from `aur.archlinux.org` on 2026-12-29.
 
 The package is installed by opening the `.apk` on the phone (installation from this source has to
-be allowed once). Publication on Google Play is prepared, not done: [google-play.md](google-play.md).
+be allowed once). The application is also on Google Play: [google-play.md](google-play.md).
 
 The build disables Android's system backup and device-to-device transfer for the application
 (`scripts/android-harden.mjs`, `src-tauri/android/data_extraction_rules.xml`), so that neither the

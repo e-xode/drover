@@ -59,7 +59,7 @@ describe('store listing of the repository', () => {
   it('fits the limits of Google Play in every language', () => {
     const listing = readListing(STORE)
     expect(listing.locales.map((locale) => locale.language)).toEqual(['en-US', 'fr-FR'])
-    expect(listing.details.contactWebsite).toBe('https://www.e-xode.net')
+    expect(listing.details.contactWebsite).toBe('https://drover.e-xode.net')
     expect(listing.locales.every((locale) => locale.images.length === 2)).toBe(true)
   })
 
