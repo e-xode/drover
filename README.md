@@ -45,6 +45,18 @@ colour only where it means something, and a design made to be looked at all day.
 - **Free listening on one tab**: hold the mic for two seconds; each sentence is sent after a
   silence, until you tap the mic.
 
+## On iPhone
+
+The iPhone version is in development.
+
+<p align="center">
+  <img src="docs/images/iphone-list.png" width="260" alt="Drover on an iPhone: every machine and its sessions in one list, with a mark on those waiting for you">
+  <img src="docs/images/iphone-session.png" width="260" alt="Drover on an iPhone: a Claude Code session in a tab, in its terminal">
+</p>
+
+Every machine and session in your pocket: the whole list, then one tap to the terminal where the
+agent is working. Shown in the built-in demonstration, with invented machines.
+
 ## The Drover session engine
 
 Sessions have to live on the machine, or they would end with your connection. Drover brings its
