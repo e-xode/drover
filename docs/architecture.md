@@ -103,6 +103,18 @@ phone yet), the "keychain" is that Keystore-protected store, with the entry name
   (`capabilities/default.json` holds `core:default` and the opener's `allow-open-url` for `http`
   and `https` addresses, nothing else): the webview can call none of them.
 
+On iPhone the secrets go to the system Keychain (`crates/drover-apple`), under the services
+`drover` (the device lock, which the application does not use yet) and `drover-voice` (the keys of
+the voice services). iOS leaves them there when the application is uninstalled, so a new
+installation starts by erasing both services. An installation is recognised by the empty file
+`keychain.installed` of the data folder: present, nothing is erased; certainly absent, it is a
+first launch; when that cannot be told, nothing is erased. The order of a first launch is fixed: a
+draft `keychain.installed.tmp` is written, so that a folder which cannot be written prevents the
+erasure; both services are erased; the draft takes the marker's name; only then is the Keychain
+used. Until this has succeeded every read, write and removal fails, and each one tries again
+(`installation.rs`). A failure there is never reported as a locked Keychain, which would pass for
+a key that is still there.
+
 Keys of their own: `shelf.rs`. A machine may use a key imported for it, kept in the keychain
 under `machine-key/<name>`; `config.json` holds only the names (`keys`, and `key` on a machine).
 Such a key is stored when the machine is saved, and deleted when the last machine using it is

@@ -1218,6 +1218,10 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            #[cfg(target_os = "ios")]
+            if let Err(err) = drover_core::device_lock::start_in(&data_dir) {
+                eprintln!("{err}");
+            }
             let drover = Drover::new(build_vault(&data_dir), config_store(app, &data_dir)?);
             let drover = with_this_computer(app, drover)?;
             app.manage(Arc::new(with_machine_keys(drover, &data_dir)));

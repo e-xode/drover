@@ -1,12 +1,15 @@
 use crate::approval::{silent, with_approval};
+use crate::installation::Installation;
 use crate::status::{self, of_status, presence, AppleError};
-use crate::Protection;
+use crate::{Protection, SERVICES};
 use objc2::rc::Retained;
 use objc2_core_foundation::{CFBoolean, CFData, CFDictionary, CFRetained, CFString, CFType};
 use objc2_local_authentication::LAContext;
 use objc2_security as security;
 use objc2_security::{SecAccessControl, SecAccessControlCreateFlags};
+use std::path::Path;
 use std::ptr::{null, null_mut, NonNull};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use zeroize::Zeroizing;
 
 const _: () = assert!(
@@ -43,7 +46,7 @@ impl<'a> Attributes<'a> {
     }
 }
 
-fn item<'a>(service: &'a CFString, account: &'a CFString) -> Attributes<'a> {
+fn items_of(service: &CFString) -> Attributes<'_> {
     unsafe {
         Attributes::new()
             .with(
@@ -51,12 +54,15 @@ fn item<'a>(service: &'a CFString, account: &'a CFString) -> Attributes<'a> {
                 security::kSecClassGenericPassword.as_ref(),
             )
             .with(security::kSecAttrService, service.as_ref())
-            .with(security::kSecAttrAccount, account.as_ref())
             .with(
                 security::kSecAttrSynchronizable,
                 CFBoolean::new(false).as_ref(),
             )
     }
+}
+
+fn item<'a>(service: &'a CFString, account: &'a CFString) -> Attributes<'a> {
+    unsafe { items_of(service).with(security::kSecAttrAccount, account.as_ref()) }
 }
 
 fn value_of(context: &Retained<LAContext>) -> &CFType {
@@ -99,7 +105,36 @@ fn taken(found: *const CFType) -> Result<Zeroizing<Vec<u8>>, AppleError> {
     Ok(Zeroizing::new(found.to_vec()))
 }
 
+static INSTALLATION: Mutex<Installation> = Mutex::new(Installation::unknown());
+
+fn installation() -> MutexGuard<'static, Installation> {
+    INSTALLATION.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn erase(service: &str) -> Result<(), i32> {
+    let service = CFString::from_str(service);
+    let context = silent();
+    let query = unsafe {
+        items_of(&service).with(security::kSecUseAuthenticationContext, value_of(&context))
+    }
+    .dictionary();
+    match unsafe { security::SecItemDelete(query.as_opaque()) } {
+        status::SUCCESS | status::ITEM_NOT_FOUND => Ok(()),
+        other => Err(other),
+    }
+}
+
+fn settled() -> Result<(), AppleError> {
+    installation().settle(|| SERVICES.into_iter().try_for_each(erase))
+}
+
+pub fn start_in(data_dir: &Path) -> Result<(), AppleError> {
+    installation().belongs_to(data_dir);
+    settled()
+}
+
 pub fn read(service: &str, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>, AppleError> {
+    settled()?;
     let service = CFString::from_str(service);
     let account = CFString::from_str(account);
     with_approval(|approved| {
@@ -130,6 +165,7 @@ pub fn write(
     secret: &[u8],
     protection: Protection,
 ) -> Result<(), AppleError> {
+    settled()?;
     let service = CFString::from_str(service);
     let account = CFString::from_str(account);
     let data = CFData::from_bytes(secret);
@@ -169,6 +205,7 @@ pub fn write(
 }
 
 pub fn remove(service: &str, account: &str) -> Result<(), AppleError> {
+    settled()?;
     let service = CFString::from_str(service);
     let account = CFString::from_str(account);
     with_approval(|approved| {

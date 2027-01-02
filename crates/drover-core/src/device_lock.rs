@@ -337,16 +337,14 @@ impl<I: Items> Safe for ItemSafe<I> {
 }
 
 #[cfg(target_os = "ios")]
-pub use apple::{approve, forget_approval, AppleItems};
+pub use apple::{approve, forget_approval, start_in, AppleItems};
 
 #[cfg(target_os = "ios")]
 mod apple {
     use super::Items;
     use crate::error::CoreError;
     use crate::keys::Secret;
-    use drover_apple::{AppleError, Protection};
-
-    const SERVICE: &str = "drover";
+    use drover_apple::{AppleError, Protection, DEVICE_SERVICE};
 
     pub struct AppleItems;
 
@@ -365,6 +363,10 @@ mod apple {
         drover_apple::forget();
     }
 
+    pub fn start_in(data_dir: &std::path::Path) -> Result<(), CoreError> {
+        drover_apple::start_in(data_dir).map_err(failure)
+    }
+
     impl Items for AppleItems {
         fn has_lock(&self) -> Result<bool, CoreError> {
             match drover_apple::available() {
@@ -375,15 +377,16 @@ mod apple {
         }
 
         fn read(&self, account: &str) -> Result<Option<Secret>, CoreError> {
-            drover_apple::read(SERVICE, account).map_err(failure)
+            drover_apple::read(DEVICE_SERVICE, account).map_err(failure)
         }
 
         fn write(&self, account: &str, secret: &[u8]) -> Result<(), CoreError> {
-            drover_apple::write(SERVICE, account, secret, Protection::UserPresence).map_err(failure)
+            drover_apple::write(DEVICE_SERVICE, account, secret, Protection::UserPresence)
+                .map_err(failure)
         }
 
         fn remove(&self, account: &str) -> Result<(), CoreError> {
-            drover_apple::remove(SERVICE, account).map_err(failure)
+            drover_apple::remove(DEVICE_SERVICE, account).map_err(failure)
         }
     }
 }
@@ -719,7 +722,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reinstalled_application_finds_its_key_and_then_sees_it_erased() {
+    fn a_key_without_its_record_is_found_and_then_seen_erased() {
         let before = tempfile::tempdir().unwrap();
         let items = FakeItems::default();
         let created = items.vault(before.path()).create(None, false).unwrap();

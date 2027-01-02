@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "drover"
-version = "0.35.0"
+version = "0.35.1"
 dependencies = [
  "base64 0.22.1",
  "dirs",
@@ -1315,7 +1315,7 @@ dependencies = [
 
 [[package]]
 name = "drover-apple"
-version = "0.35.0"
+version = "0.35.1"
 dependencies = [
  "block2",
  "objc2",
@@ -1323,13 +1323,14 @@ dependencies = [
  "objc2-foundation",
  "objc2-local-authentication",
  "objc2-security",
+ "tempfile",
  "thiserror 2.0.24",
  "zeroize",
 ]
 
 [[package]]
 name = "drover-core"
-version = "0.35.0"
+version = "0.35.1"
 dependencies = [
  "android-native-keyring-store",
  "drover-apple",
@@ -1348,7 +1349,7 @@ dependencies = [
 
 [[package]]
 name = "drover-engine"
-version = "0.35.0"
+version = "0.35.1"
 dependencies = [
  "drover-core",
  "drover-winsys",
@@ -1360,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "drover-voice"
-version = "0.35.0"
+version = "0.35.1"
 dependencies = [
  "android-native-keyring-store",
  "cpal",
@@ -1383,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "drover-winsys"
-version = "0.35.0"
+version = "0.35.1"
 dependencies = [
  "windows",
  "windows-core",
