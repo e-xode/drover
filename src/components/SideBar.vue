@@ -209,6 +209,7 @@ async function attempt(machineId, job) {
   } catch (err) {
     console.error(err)
     failure.value = { machineId, key: errorKey(err) }
+    unfold(machineId)
     return false
   }
 }
@@ -465,7 +466,7 @@ function offlineLabel(machine) {
           </template>
         </template>
 
-        <div v-if="failure?.machineId === machine.id" class="machine__notice" role="alert">
+        <div v-if="failure?.machineId === machine.id && !isCollapsed(machine.id)" class="machine__notice" role="alert">
           <p class="error-text">{{ t(failure.key) }}</p>
           <button class="button" type="button" @click="failure = null">{{ t('common.close') }}</button>
         </div>

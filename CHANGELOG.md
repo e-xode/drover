@@ -8,7 +8,8 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
-- A folded machine shows only its line: its error messages appear when it is opened.
+- A folded machine shows only its line, with no message and no update offer: they appear when it is
+  opened, and an action that fails on it opens it.
 
 ## [0.33.0] - 2027-01-02
 
