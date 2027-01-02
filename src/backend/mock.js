@@ -49,7 +49,7 @@ function running(kind, item) {
 }
 
 export function machine(id, label, host, user) {
-  return { id, label, host, port: 22, user, hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT, local: false }
+  return { id, label, host, port: 22, user, hostKey: HOST_KEY, hostKeyFingerprint: FINGERPRINT, local: false, signIn: 'key' }
 }
 
 function everyState(machines, sessions) {
@@ -391,6 +391,10 @@ export function createMockBackend(search, world = {}) {
     m2: [],
     m3: null
   }
+  const keepsPasswords = params.get('passwords') !== 'memory' && phone !== 'nolock' && key.storage !== 'passphrase'
+  const keptPasswords = new Set()
+  const refusedPasswords = new Set()
+  let refusesLater = params.get('password') === 'refused'
   let nextMachine = 10
   const latency = Number(params.get('latency') || 0)
   const tested = new Map()
@@ -467,6 +471,14 @@ export function createMockBackend(search, world = {}) {
       return 'machine_busy'
     }
     return host.startsWith('lost') && !isBack(host) ? 'timeout' : null
+  }
+
+  if (params.has('password')) {
+    machines.push({ ...machine('m13', 'Atelier', 'atelier.example.test', 'camille'), signIn: 'password' })
+    sessions.m13 = linkSessions()
+    if (keepsPasswords) {
+      keptPasswords.add('m13')
+    }
   }
 
   if (params.has('windows')) {
@@ -780,7 +792,7 @@ export function createMockBackend(search, world = {}) {
 
   const storedKeys = ownKey ? [{ name: ownKey, publicKey: IMPORTED_KEY, installCommand: installLine(IMPORTED_KEY) }] : []
   machines.forEach((listed) => {
-    listed.key = ownKey
+    listed.key = listed.signIn === 'password' ? '' : ownKey
   })
 
   function installLine(publicKey) {
@@ -807,6 +819,39 @@ export function createMockBackend(search, world = {}) {
     return host !== '' && !ownKey && KEY_REFUSALS[key.state]
   }
 
+  const PASSWORD_HOSTS = { refused: 'password_refused', code: 'password_second_step', keyonly: 'password_unavailable', expired: 'password_expired' }
+
+  function passwordHostRefusal(host) {
+    return Object.entries(PASSWORD_HOSTS).find(([start]) => host.startsWith(start))?.[1] ?? null
+  }
+
+  function reachedAsBefore(machineId, { host, port, user }) {
+    const saved = machines.find((item) => item.id === machineId)
+    return keptPasswords.has(machineId) && saved.host === host && saved.port === port && saved.user === user
+  }
+
+  function passwordRefusalOf(machine) {
+    if (refusedPasswords.has(machine.id)) {
+      return 'password_refused'
+    }
+    return keptPasswords.has(machine.id) ? passwordHostRefusal(machine.host) : 'password_needed'
+  }
+
+  function keepPassword(machineId, password) {
+    if (password) {
+      keptPasswords.add(machineId)
+      refusedPasswords.delete(machineId)
+    }
+  }
+
+  function signInRefusal(machine) {
+    if (machine?.signIn === 'password') {
+      return passwordRefusalOf(machine)
+    }
+    const host = machine?.host || ''
+    return lacksDeviceKey(host, machine?.key) || (refusesKey(host) ? 'auth_failed' : null)
+  }
+
   function status() {
     const publicKey = key.state === 'ready' ? key.publicKey : null
     return {
@@ -818,7 +863,8 @@ export function createMockBackend(search, world = {}) {
       storage: key.storage,
       deviceLock: phone === 'lock' && !key.needsPassphrase,
       movesToDeviceLock: phone === 'lock' && key.needsPassphrase && !moveFailed,
-      moveFailed
+      moveFailed,
+      keepsPasswords
     }
   }
 
@@ -907,20 +953,27 @@ export function createMockBackend(search, world = {}) {
         storedKeys.splice(index, 1)
       }
     },
-    async machineTest({ host, file, key: ownKey }) {
+    async machineTest({ host, port, user, file, key: ownKey, signIn, password, machineId }) {
       await wait()
       const refusal = file && readKeyFile(file.path, file.filePassphrase)
       if (refusal) {
         return fail(refusal)
       }
-      if (lacksDeviceKey(host, file || ownKey)) {
+      const byPassword = signIn === 'password'
+      if (byPassword && !password && !reachedAsBefore(machineId, { host, port, user })) {
+        return fail('password_needed')
+      }
+      if (!byPassword && lacksDeviceKey(host, file || ownKey)) {
         return fail(lacksDeviceKey(host, file || ownKey))
       }
       tested.set(host, (tested.get(host) || 0) + 1)
       if (host.startsWith('down')) {
         return fail('unreachable')
       }
-      if (isWindows(host) && tested.get(host) < 2) {
+      if (byPassword && passwordHostRefusal(host)) {
+        return fail(passwordHostRefusal(host))
+      }
+      if (!byPassword && isWindows(host) && tested.get(host) < 2) {
         return fail('auth_failed')
       }
       if (isWindows(host) && !carriesEngineFor(host)) {
@@ -932,14 +985,22 @@ export function createMockBackend(search, world = {}) {
       if (engineState(host) === 'engine_required') {
         return fail('engine_required')
       }
-      return refusesKey(host) ? fail('auth_failed') : undefined
+      return !byPassword && refusesKey(host) ? fail('auth_failed') : undefined
     },
-    async machineUpdate(machineId, { hostKey, ...change }) {
+    async machineUpdate(machineId, { hostKey, password, ...change }) {
       const machine = machines.find((item) => item.id === machineId)
       const moved = change.host !== machine.host || change.port !== machine.port
       if (moved && !hostKey) {
         return fail('host_key_unknown')
       }
+      if (change.signIn === 'password' && !password && !reachedAsBefore(machineId, change)) {
+        return fail('password_needed')
+      }
+      if (change.signIn !== 'password') {
+        keptPasswords.delete(machineId)
+        refusedPasswords.delete(machineId)
+      }
+      keepPassword(machineId, password)
       Object.assign(machine, change, hostKey ? { hostKey, hostKeyFingerprint: FINGERPRINT } : {})
       return { ...machine }
     },
@@ -992,9 +1053,10 @@ export function createMockBackend(search, world = {}) {
       sessions[added.id] = []
       return { ...added }
     },
-    async machineAdd(form) {
+    async machineAdd({ password, ...form }) {
       const added = { ...form, id: `m${nextMachine}`, hostKeyFingerprint: FINGERPRINT, local: false }
       nextMachine += 1
+      keepPassword(added.id, password)
       machines.push(added)
       sessions[added.id] = []
       return { ...added }
@@ -1004,6 +1066,8 @@ export function createMockBackend(search, world = {}) {
       if (index >= 0) {
         machines.splice(index, 1)
       }
+      keptPasswords.delete(machineId)
+      refusedPasswords.delete(machineId)
     },
     async machineTrustHostKey(machineId) {
       sessions[machineId] = sessions[machineId] || []
@@ -1220,11 +1284,8 @@ export function createMockBackend(search, world = {}) {
     async sessionsList(machineId) {
       const listed = machines.find((item) => item.id === machineId)
       const host = listed?.host || ''
-      if (lacksDeviceKey(host, listed?.key)) {
-        return fail(lacksDeviceKey(host, listed?.key))
-      }
-      if (refusesKey(host)) {
-        return fail('auth_failed')
+      if (signInRefusal(listed)) {
+        return fail(signInRefusal(listed))
       }
       if (lacksTmux(host)) {
         return fail('tmux_missing')
@@ -1365,7 +1426,11 @@ export function createMockBackend(search, world = {}) {
         openingHangs = false
         return new Promise(() => {})
       }
-      const host = machines.find((item) => item.id === machineId)?.host || ''
+      const opening = machines.find((item) => item.id === machineId)
+      const host = opening?.host || ''
+      if (opening?.signIn === 'password' && passwordRefusalOf(opening)) {
+        return fail(passwordRefusalOf(opening))
+      }
       const drops = host.startsWith('lost') && !isBack(host)
       if (drops && dropped.has(tmuxName)) {
         await wait()
@@ -1380,6 +1445,14 @@ export function createMockBackend(search, world = {}) {
       if (drops) {
         dropped.add(tmuxName)
         setTimeout(() => handlers.onExit({ lost: true }), LOST_AFTER_MS)
+      }
+      if (refusesLater && opening?.signIn === 'password') {
+        refusesLater = false
+        setTimeout(() => {
+          keptPasswords.delete(machineId)
+          refusedPasswords.add(machineId)
+          handlers.onExit({ lost: true })
+        }, LOST_AFTER_MS)
       }
       const link = { machineId, handlers, silent: false }
       attached.add(link)

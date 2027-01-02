@@ -6,7 +6,7 @@ import { movedTo } from '../shared/dragGeometry'
 import { errorKey } from '../shared/errors'
 import { moveStep } from '../shared/keyboard'
 import { isHidden } from '../shared/hidden'
-import { machineKeyNeed } from '../shared/keys'
+import { asksForPassword, machineKeyNeed } from '../shared/keys'
 import { isOffline, isReturning } from '../shared/link'
 import { woven } from '../shared/order'
 import { isQuiet } from '../shared/quiet'
@@ -441,10 +441,13 @@ function offlineLabel(machine) {
                 <button v-if="keyNeedOf(machine) === 'locked'" class="button" type="button" @click="emit('set-up-key')">
                   {{ t('key.unlock') }}
                 </button>
+                <button v-if="asksForPassword(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
+                  {{ t('key.typePassword') }}
+                </button>
                 <button v-if="!machine.local && ['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                   {{ t('machines.fix') }}
                 </button>
-                <button v-if="errorOf(machine.id).code !== 'windows_machine'" class="button" type="button" :disabled="isConnecting(machine.id) || engineOf(machine.id)?.installing" @click="actions.reconnect(machine.id)">
+                <button v-if="errorOf(machine.id).code !== 'windows_machine' && !asksForPassword(errorOf(machine.id).code)" class="button" type="button" :disabled="isConnecting(machine.id) || engineOf(machine.id)?.installing" @click="actions.reconnect(machine.id)">
                   {{ isConnecting(machine.id) ? t('machines.connecting') : t('common.retry') }}
                 </button>
               </template>

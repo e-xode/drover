@@ -202,6 +202,7 @@ onBeforeUnmount(() => {
         :fullscreen="fullscreen"
         @open-menu="menuOpen = true"
         @set-up-replies="(machine) => openDialog('machine', machine, { hooks: true })"
+        @edit-machine="(machine) => openDialog('machine', machine)"
       />
       <p v-if="!current" class="app__empty muted">{{ t('sessions.empty') }}</p>
     </main>
