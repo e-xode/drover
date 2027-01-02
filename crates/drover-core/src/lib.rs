@@ -1,3 +1,6 @@
+#[cfg(all(feature = "keyring-store", target_os = "ios"))]
+compile_error!("keyring-store keeps nothing on iOS: use drover-apple there");
+
 pub mod ask;
 pub mod config;
 pub mod data_folders;

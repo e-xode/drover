@@ -95,9 +95,14 @@ fn pass_on(live: &Channel, told: Told) {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn key_cell(identifier: &str) -> Box<dyn KeyCell> {
     Box::new(drover_voice::key::KeychainCell::new(identifier))
+}
+
+#[cfg(target_os = "ios")]
+fn key_cell(_identifier: &str) -> Box<dyn KeyCell> {
+    Box::new(drover_voice::key::AppleCell::VOICE)
 }
 
 #[cfg(target_os = "android")]
