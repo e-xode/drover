@@ -346,10 +346,18 @@ impl SecretStore for SelectedStore {
         let storage = self.storage()?;
         match storage {
             Storage::Keyring => {
-                self.record(storage)?;
-                self.keychain()?.save(secret)
+                self.keychain()?.save(secret)?;
+                self.record(storage)
             }
             Storage::Passphrase | Storage::Moving => {
+                if decode_stored(secret).is_ok_and(|key| !key.is_encrypted()) {
+                    return Err(CoreError::KeyStore(
+                        "a key without a passphrase is never written to a file".to_string(),
+                    ));
+                }
+                if self.recorded()? == Some(Storage::Moving) {
+                    self.keychain()?.delete()?;
+                }
                 self.record(Storage::Passphrase)?;
                 self.moved_in_this_run.store(false, Ordering::SeqCst);
                 self.file.save(secret)
@@ -392,6 +400,14 @@ impl SecretStore for SelectedStore {
             ));
         }
         let keyring = self.keychain()?;
+        let holds_another_key = keyring
+            .load()?
+            .is_some_and(|held| decode_stored(&held).is_ok() && !self.file_holds(&held));
+        if holds_another_key {
+            return Err(CoreError::KeyStore(
+                "the storage under the lock of this device holds another key".to_string(),
+            ));
+        }
         keyring.save(secret)?;
         let kept = keyring
             .load()
@@ -652,7 +668,7 @@ impl DeviceKeyVault {
         let secret = self.encode(key, passphrase)?;
         let previous = self.store.load()?;
         let saved = self.store.save(&secret);
-        if saved.is_ok() && self.holds(key) {
+        if saved.is_ok() && self.holds_or_is_locked(key) {
             return Ok(());
         }
         let rolled_back = self.roll_back(previous);
@@ -663,13 +679,15 @@ impl DeviceKeyVault {
         ))
     }
 
-    fn holds(&self, key: &PrivateKey) -> bool {
-        self.store
-            .load()
-            .ok()
-            .flatten()
-            .and_then(|stored| decode_stored(&stored).ok())
-            .is_some_and(|stored| same_key(&stored, key))
+    fn holds_or_is_locked(&self, key: &PrivateKey) -> bool {
+        match self.store.load() {
+            Err(CoreError::KeyLocked) => true,
+            loaded => loaded
+                .ok()
+                .flatten()
+                .and_then(|stored| decode_stored(&stored).ok())
+                .is_some_and(|stored| same_key(&stored, key)),
+        }
     }
 
     fn roll_back(&self, previous: Option<Secret>) -> Result<(), CoreError> {
@@ -1032,6 +1050,118 @@ mod tests {
             vault.unlock("correct horse").unwrap().public_key,
             public_key
         );
+    }
+
+    #[test]
+    fn a_key_without_a_passphrase_never_reaches_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SelectedStore::new(dir.path(), None);
+        let secret = encode_unprotected(&generated()).unwrap();
+
+        assert!(matches!(store.save(&secret), Err(CoreError::KeyStore(_))));
+        assert!(!dir.path().join("device_key").exists());
+    }
+
+    #[test]
+    fn a_lock_removed_after_a_cancelled_creation_leaves_a_first_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        lock.close();
+        let running = vault_under(dir.path(), &lock);
+        assert!(matches!(
+            running.create(None, false),
+            Err(CoreError::KeyLocked)
+        ));
+        lock.erase();
+        lock.set_without_lock(true);
+
+        let bare = running.status().unwrap();
+        assert_eq!(bare.state, KeyState::Missing);
+        assert!(bare.needs_passphrase && !bare.device_lock);
+        lock.restart();
+        let restarted = vault_under(dir.path(), &lock);
+        let bare = restarted.status().unwrap();
+        assert_eq!(bare.state, KeyState::Missing);
+        assert!(bare.needs_passphrase && !bare.device_lock);
+        let created = restarted.create(Some("correct horse"), false).unwrap();
+        assert_eq!(created.storage, "passphrase");
+    }
+
+    #[test]
+    fn a_move_over_the_same_key_or_an_unreadable_entry_is_done() {
+        for unreadable in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let lock = crate::fake_lock::FakeLock::default();
+            let public_key = moved_under(dir.path(), &lock);
+            std::fs::write(dir.path().join("device_key.storage"), "passphrase").unwrap();
+            if unreadable {
+                lock.store(dir.path()).save(b"damaged").unwrap();
+                lock.restart();
+            }
+
+            let vault = vault_under(dir.path(), &lock);
+            vault.unlock("correct horse").unwrap();
+            assert_eq!(vault.move_to_device_lock().unwrap().public_key, public_key);
+            lock.restart();
+            let opened = vault_under(dir.path(), &lock).unlock("").unwrap();
+            assert_eq!(opened.storage, "keyring");
+            assert_eq!(opened.public_key, public_key);
+        }
+    }
+
+    #[test]
+    fn a_store_that_locks_after_a_write_does_not_undo_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        let vault = vault_under(dir.path(), &lock);
+
+        lock.close_after_the_next_write();
+        let created = vault.create(None, false).unwrap();
+        assert_eq!(created.state, KeyState::Ready);
+
+        lock.open();
+        let imported = generated();
+        lock.close_after_the_next_write();
+        let replaced = vault.import(imported.clone(), None, true).unwrap();
+        assert_eq!(replaced.state, KeyState::Ready);
+        assert_eq!(
+            replaced.public_key.unwrap(),
+            public_line(&imported).unwrap()
+        );
+        assert_ne!(vault.status().unwrap().public_key, created.public_key);
+
+        lock.restart();
+        let restarted = vault_under(dir.path(), &lock);
+        assert_eq!(restarted.status().unwrap().state, KeyState::Locked);
+        lock.open();
+        assert_eq!(
+            restarted.unlock("").unwrap().public_key.unwrap(),
+            public_line(&imported).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_key_replaced_before_its_move_ended_moves_in_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None)))
+            .create(Some("correct horse"), false)
+            .unwrap();
+        let lock = crate::fake_lock::FakeLock::default();
+        let running = vault_under(dir.path(), &lock);
+        running.unlock("correct horse").unwrap();
+        running.move_to_device_lock().unwrap();
+        let replaced = running
+            .import(generated(), Some("another horse"), true)
+            .unwrap();
+
+        lock.restart();
+        let vault = vault_under(dir.path(), &lock);
+        vault.unlock("another horse").unwrap();
+        vault.move_to_device_lock().unwrap();
+        lock.restart();
+        let opened = vault_under(dir.path(), &lock).unlock("").unwrap();
+        assert_eq!(opened.storage, "keyring");
+        assert_eq!(opened.public_key, replaced.public_key);
     }
 
     #[test]

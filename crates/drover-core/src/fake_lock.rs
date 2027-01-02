@@ -18,6 +18,7 @@ struct State {
     closed: bool,
     without_lock: bool,
     damaging: bool,
+    closing_after_a_write: bool,
     stores: HashMap<String, Kept>,
 }
 
@@ -95,6 +96,10 @@ impl FakeLock {
 
     pub fn damage_writes(&self) {
         self.state().damaging = true;
+    }
+
+    pub fn close_after_the_next_write(&self) {
+        self.state().closing_after_a_write = true;
     }
 
     pub fn set_without_lock(&self, without: bool) {
@@ -177,6 +182,9 @@ impl Safe for FakeLock {
             secret
         };
         kept.entries.insert(account.to_string(), written.to_vec());
+        if std::mem::take(&mut state.closing_after_a_write) {
+            state.closed = true;
+        }
         Ok(())
     }
 
