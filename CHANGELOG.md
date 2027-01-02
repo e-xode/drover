@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.35.2] - 2027-01-02
+
 ### Changed
 
 - iPhone test version: the key of the device and the passwords of your machines are now kept in
