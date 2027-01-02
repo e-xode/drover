@@ -6,6 +6,10 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Linux package pages give drover.e-xode.net as Drover's website.
+
 ## [0.34.0] - 2027-01-02
 
 ### Added

@@ -28,6 +28,7 @@
     "targets": ["deb", "rpm", "nsis"],
     "resources": { "../THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt" },
     "publisher": "E-XODE",
+    "homepage": "https://drover.e-xode.net",
     "copyright": "Copyright (c) 2026 E-XODE",
     "category": "DeveloperTool",
     "shortDescription": "Agents on your machines, from one window",
