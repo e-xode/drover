@@ -73,6 +73,8 @@ const CALLS = {
   speechCancel: [],
   speechSpeak: ['The tests pass.', 'en'],
   speechHush: [],
+  speechPlayable: [],
+  speechPlay: [new ArrayBuffer(844)],
   speechDevice: [],
   tabReply: ['m1', SHOP, 'arm'],
   windowFullscreen: [true],

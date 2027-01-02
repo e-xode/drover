@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.LocaleList
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Base64
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
@@ -63,6 +64,11 @@ class SpeechAsked {
   var language: String? = null
 }
 
+@InvokeArg
+class SoundAsked {
+  var sound: String = ""
+}
+
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = MICROPHONE)])
 class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private var recording: Recording? = null
@@ -75,7 +81,10 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private var freeWanted = false
   private var freeOn = false
   private var freeStreamWanted = false
-  private val speaking by lazy { Speaking(activity.applicationContext) }
+  private var watched: MicrophoneStream? = null
+  private var voiceAwaited: Channel? = null
+  private val callAudio by lazy { CommunicationAudio(activity.applicationContext) }
+  private val speaking by lazy { Speaking(activity.applicationContext, callAudio, ::voiceBegan, ::voiceOver) }
 
   override fun load(webView: WebView) {
     super.load(webView)
@@ -223,7 +232,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
       microphoneWanted -> stream(invoke)
       else -> {
         invoke.resolve()
-        tellEnd(invoke.parseArgs(MicrophoneAsked::class.java).live, "stopped")
+        tellEvent(invoke.parseArgs(MicrophoneAsked::class.java).live, "stopped")
       }
     }
   }
@@ -259,7 +268,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
       freeWanted -> listenFreely(invoke)
       else -> {
         invoke.resolve()
-        tellEnd(invoke.parseArgs(DictationAsked::class.java).live, "stopped")
+        tellEvent(invoke.parseArgs(DictationAsked::class.java).live, "stopped")
       }
     }
   }
@@ -284,6 +293,23 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
         Spoken.ENDED -> invoke.resolve()
         Spoken.UNAVAILABLE -> invoke.reject("no voice for this language", "unavailable")
         Spoken.FAILED -> invoke.reject("the voice did not speak", "failed")
+      }
+    }
+  }
+
+  @Command
+  fun playSound(invoke: Invoke) {
+    val sound = try {
+      Base64.decode(invoke.parseArgs(SoundAsked::class.java).sound, Base64.DEFAULT)
+    } catch (e: IllegalArgumentException) {
+      return invoke.reject("the sound could not be read", "failed")
+    }
+    speaking.play(sound) { outcome ->
+      when (outcome) {
+        Played.ENDED -> played(invoke, "ended")
+        Played.STOPPED -> played(invoke, "stopped")
+        Played.UNAVAILABLE -> played(invoke, "unavailable")
+        Played.FAILED -> invoke.reject("the sound did not play", "failed")
       }
     }
   }
@@ -315,6 +341,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     recording?.leave()
     microphone?.stop("left")
     speaking.hush()
+    callAudio.leave()
     holdScreen()
   }
 
@@ -324,6 +351,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     recording?.cancel()
     stopStream("left")
     speaking.release()
+    callAudio.leave()
   }
 
   private fun refuseMicrophone(invoke: Invoke) {
@@ -335,6 +363,26 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
   private fun stopStream(reason: String) {
     microphoneWanted = false
     microphone?.stop(reason)
+    if (watched != null) watchOver()
+  }
+
+  private fun watchOver() {
+    watched = null
+    voiceAwaited = null
+    if (!speaking.sounding) callAudio.leave()
+  }
+
+  private fun voiceBegan() {
+    voiceAwaited?.let { tellEvent(it, "voiced") }
+    voiceAwaited = null
+  }
+
+  private fun voiceOver(readingOver: Boolean) {
+    if (readingOver || watched == null) callAudio.leave()
+  }
+
+  private fun played(invoke: Invoke, outcome: String) {
+    invoke.resolve(JSObject().apply { put("outcome", outcome) })
   }
 
   private fun stopDriver() {
@@ -371,7 +419,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     next.start()
   }
 
-  private fun tellEnd(live: Channel?, event: String) {
+  private fun tellEvent(live: Channel?, event: String) {
     live?.send(JSObject().apply { put("event", event) })
   }
 
@@ -381,6 +429,8 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
     val asked = invoke.parseArgs(MicrophoneAsked::class.java)
     val live = asked.live
     if (freeStreamWanted) freeOn = true
+    val onSpeakers = asked.watch && asked.cancelled
+    if (onSpeakers && speaking.onOwnSpeaker()) callAudio.enter() else callAudio.leave()
     val next = MicrophoneStream({
       answered = true
       invoke.resolve()
@@ -388,6 +438,7 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
       live?.send(JSObject().apply { put("pcm", pcm) })
     }, { ending ->
       if (microphone === own) microphone = null
+      if (own != null && watched === own) watchOver()
       val unopened = !answered && ending == "microphone_unavailable"
       if (unopened && asked.free && !asked.watch) freeOn = false
       holdScreen()
@@ -395,11 +446,13 @@ class DictationPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.reject("the microphone did not open", ending)
       } else {
         if (!answered) invoke.resolve()
-        tellEnd(live, ending)
+        tellEvent(live, ending)
       }
     }, asked.free, asked.cancelled)
     own = next
     microphone = next
+    watched = if (asked.watch) next else null
+    voiceAwaited = if (onSpeakers) live else null
     holdScreen()
     next.start()
   }

@@ -5,6 +5,8 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaDataSource
+import android.media.MediaPlayer
 import android.media.audiofx.AcousticEchoCanceler
 import android.os.Build
 import android.os.Handler
@@ -12,12 +14,14 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import java.io.IOException
 import java.util.Locale
 
 private const val ENGINE_WAIT_MS = 10_000L
 private const val START_WAIT_MS = 10_000L
 private const val END_WAIT_MS = 30_000L
 private const val SLOWEST_CHARACTER_MS = 200L
+private const val LATE_MS = 2_000L
 private val HEADSETS = setOf(
   AudioDeviceInfo.TYPE_WIRED_HEADSET,
   AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
@@ -27,6 +31,8 @@ private val HEADSETS = setOf(
 
 enum class Spoken { ENDED, UNAVAILABLE, FAILED }
 
+enum class Played { ENDED, STOPPED, UNAVAILABLE, FAILED }
+
 class Output(val kind: String, val cancels: Boolean, val name: String)
 
 private class Turn(val pieces: List<String>, val done: (Spoken) -> Unit) {
@@ -34,13 +40,39 @@ private class Turn(val pieces: List<String>, val done: (Spoken) -> Unit) {
   var id = ""
 }
 
-class Speaking(private val context: Context) {
+private class Playing(val player: MediaPlayer, val done: (Played) -> Unit) {
+  var begun = false
+  var late: Runnable? = null
+}
+
+private class HeldSound(private val bytes: ByteArray) : MediaDataSource() {
+  override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+    if (position >= bytes.size) return -1
+    val count = minOf(size, bytes.size - position.toInt())
+    System.arraycopy(bytes, position.toInt(), buffer, offset, count)
+    return count
+  }
+
+  override fun getSize(): Long = bytes.size.toLong()
+
+  override fun close() {}
+}
+
+private fun spoken(usage: Int): AudioAttributes = AudioAttributes.Builder()
+  .setUsage(usage)
+  .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+  .build()
+
+class Speaking(
+  private val context: Context,
+  private val call: CommunicationAudio,
+  private val began: () -> Unit,
+  private val over: (Boolean) -> Unit
+) {
   private val clock = Handler(Looper.getMainLooper())
   private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-  private val attributes = AudioAttributes.Builder()
-    .setUsage(AudioAttributes.USAGE_MEDIA)
-    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-    .build()
+  private val media = spoken(AudioAttributes.USAGE_MEDIA)
+  private val conversation = spoken(AudioAttributes.USAGE_VOICE_COMMUNICATION)
   private val focusChanged = AudioManager.OnAudioFocusChangeListener { change ->
     if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) hush()
   }
@@ -49,7 +81,12 @@ class Speaking(private val context: Context) {
   private var ready = false
   private val waiting = mutableListOf<() -> Unit>()
   private var turn: Turn? = null
+  private var playing: Playing? = null
   private var count = 0
+
+  val sounding: Boolean
+    get() = turn != null || playing != null
+
   private val stalled = Runnable {
     val current = turn
     if (current != null) {
@@ -83,18 +120,50 @@ class Speaking(private val context: Context) {
   }
 
   fun speak(text: String, language: String?, done: (Spoken) -> Unit) {
-    hush()
+    silence()
     val pieces = pieces(text)
-    if (pieces.isEmpty()) return done(Spoken.ENDED)
+    if (pieces.isEmpty()) {
+      over(true)
+      return done(Spoken.ENDED)
+    }
     val next = Turn(pieces, done)
     turn = next
     withEngine { if (turn === next) begin(next, localeFor(language)) }
   }
 
+  fun play(sound: ByteArray, done: (Played) -> Unit) {
+    silence()
+    val player = MediaPlayer()
+    val next = Playing(player, done)
+    playing = next
+    try {
+      player.setAudioAttributes(attributes())
+      player.setDataSource(HeldSound(sound))
+      player.setOnPreparedListener { start(next) }
+      player.setOnCompletionListener { finishSound(next, Played.ENDED) }
+      player.setOnErrorListener { _, _, _ ->
+        finishSound(next, if (next.begun) Played.FAILED else Played.UNAVAILABLE)
+        true
+      }
+      endSoundAfter(next, START_WAIT_MS)
+      player.prepareAsync()
+    } catch (e: IOException) {
+      finishSound(next, Played.UNAVAILABLE)
+    } catch (e: IllegalArgumentException) {
+      finishSound(next, Played.UNAVAILABLE)
+    } catch (e: IllegalStateException) {
+      finishSound(next, Played.UNAVAILABLE)
+    }
+  }
+
   fun hush() {
-    val current = turn ?: return
-    if (ready) engine?.stop()
-    finish(current, Spoken.ENDED)
+    silence()
+    over(true)
+  }
+
+  fun onOwnSpeaker(): Boolean {
+    val types = routed().map { it.type }
+    return AudioDeviceInfo.TYPE_BUILTIN_SPEAKER in types && types.all { it in PARTS_OF_THE_PHONE }
   }
 
   fun available(answer: (Boolean) -> Unit) {
@@ -118,7 +187,7 @@ class Speaking(private val context: Context) {
   private fun routed(): List<AudioDeviceInfo> {
     val connected = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return connected
-    val types = audio.getAudioDevicesForAttributes(attributes).map { it.type }
+    val types = audio.getAudioDevicesForAttributes(media).map { it.type }
     return connected.filter { it.type in types }
   }
 
@@ -142,7 +211,7 @@ class Speaking(private val context: Context) {
     if (of == null || of !== engine || ready) return
     if (usable) {
       of.setOnUtteranceProgressListener(progress)
-      of.setAudioAttributes(attributes)
+      of.setAudioAttributes(media)
       ready = true
     } else {
       discard()
@@ -193,6 +262,7 @@ class Speaking(private val context: Context) {
     val speaker = engine ?: return finish(current, Spoken.FAILED)
     current.id = "said-${++count}"
     failUnlessWithin(START_WAIT_MS)
+    speaker.setAudioAttributes(attributes())
     if (speaker.speak(current.pieces[current.at], TextToSpeech.QUEUE_FLUSH, null, current.id) != TextToSpeech.SUCCESS) {
       discard()
       finish(current, Spoken.FAILED)
@@ -204,6 +274,7 @@ class Speaking(private val context: Context) {
   private fun started(id: String?) {
     val current = turnOf(id) ?: return
     failUnlessWithin(END_WAIT_MS + current.pieces[current.at].length * SLOWEST_CHARACTER_MS)
+    if (current.at == 0) began()
   }
 
   private fun failUnlessWithin(delay: Long) {
@@ -228,24 +299,72 @@ class Speaking(private val context: Context) {
   }
 
   private fun finish(current: Turn, outcome: Spoken) {
-    if (turn !== current) return
+    if (settle(current, outcome)) over(true)
+  }
+
+  private fun settle(current: Turn, outcome: Spoken): Boolean {
+    if (turn !== current) return false
     turn = null
     clock.removeCallbacks(stalled)
     giveFocusBack()
     current.done(outcome)
+    return true
+  }
+
+  private fun silence() {
+    playing?.let { settleSound(it, Played.STOPPED) }
+    val current = turn ?: return
+    if (ready) engine?.stop()
+    settle(current, Spoken.ENDED)
+  }
+
+  private fun attributes(): AudioAttributes = if (call.held) conversation else media
+
+  private fun start(current: Playing) {
+    if (playing !== current) return
+    try {
+      current.player.start()
+    } catch (e: IllegalStateException) {
+      return finishSound(current, Played.UNAVAILABLE)
+    }
+    current.begun = true
+    val length = current.player.duration
+    endSoundAfter(current, if (length > 0) length + LATE_MS else END_WAIT_MS)
+    began()
+  }
+
+  private fun endSoundAfter(current: Playing, delay: Long) {
+    current.late?.let { clock.removeCallbacks(it) }
+    val late = Runnable { finishSound(current, if (current.begun) Played.ENDED else Played.UNAVAILABLE) }
+    current.late = late
+    clock.postDelayed(late, delay)
+  }
+
+  private fun finishSound(current: Playing, outcome: Played) {
+    if (settleSound(current, outcome)) over(false)
+  }
+
+  private fun settleSound(current: Playing, outcome: Played): Boolean {
+    if (playing !== current) return false
+    playing = null
+    current.late?.let { clock.removeCallbacks(it) }
+    current.player.release()
+    current.done(outcome)
+    return true
   }
 
   @Suppress("DEPRECATION")
   private fun takeFocus(): Boolean {
     val answer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(attributes)
+        .setAudioAttributes(attributes())
         .setOnAudioFocusChangeListener(focusChanged)
         .build()
       focus = request
       audio.requestAudioFocus(request)
     } else {
-      audio.requestAudioFocus(focusChanged, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+      val stream = if (call.held) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+      audio.requestAudioFocus(focusChanged, stream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
     }
     return answer == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
   }

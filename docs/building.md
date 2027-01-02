@@ -366,8 +366,8 @@ fails if it targets another.
 
 It also copies the Kotlin files of dictation, of free listening and of the microphone read for the
 user's own transcription service, and adds what dictation needs to the manifest: the
-`RECORD_AUDIO` permission, the microphone declared optional, and the right to see the phone's speech
-service. The build fails if the finished package asks for any permission other than the expected
+`RECORD_AUDIO` permission, the microphone declared optional, the right to see the phone's speech
+service, and `MODIFY_AUDIO_SETTINGS`, for the call audio of a watched reading on the speaker. The build fails if the finished package asks for any permission other than the expected
 ones, listed in `scripts/build-android.sh`.
 
 ## Windows

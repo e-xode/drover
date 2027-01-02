@@ -1,7 +1,12 @@
+import { bytesToBase64 } from '../shared/bytes'
 import { createSynthVoice } from './synthVoice'
 
 function onWindows() {
   return /\bWindows\b/.test(globalThis.navigator?.userAgent || '')
+}
+
+function onAndroid() {
+  return /\bAndroid\b/.test(globalThis.navigator?.userAgent || '')
 }
 
 export function createSpeech(invoke, synthVoice = createSynthVoice(() => globalThis.speechSynthesis)) {
@@ -15,6 +20,8 @@ export function createSpeech(invoke, synthVoice = createSynthVoice(() => globalT
     speechCancel: () => invoke('speech_cancel'),
     speechSpeak: (text, language) => (onWindows() ? synthVoice.speak(text, language) : invoke('speech_speak', { text, language })),
     speechHush: async () => (onWindows() ? synthVoice.hush() : invoke('speech_hush')),
+    speechPlayable: () => onAndroid(),
+    speechPlay: (sound) => invoke('speech_play', { sound: bytesToBase64(new Uint8Array(sound)) }),
     speechDevice: () => (onWindows() ? synthVoice.available() : invoke('speech_device')),
     tabReply: (machineId, tmuxName, action) => invoke('tab_reply', { machineId, tab: tmuxName, action })
   }

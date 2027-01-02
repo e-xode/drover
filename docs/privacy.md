@@ -233,7 +233,11 @@ Internet access, to reach your machines, and the use of the fingerprint reader
 storage permission: only the file you choose in the phone's file picker is read. The microphone
 (`RECORD_AUDIO`), for dictation and free listening only, asked the first time you tap the mic. You can
 refuse: with « This phone », dictation then uses the phone's own speech window; with « Online »
-there is no dictation; free listening does not start.
+there is no dictation; free listening does not start. Audio settings (`MODIFY_AUDIO_SETTINGS`,
+granted at installation without a question), so that, with « Stop when I speak » on, a reply read on
+the phone's speaker and the check of that speaker play as call audio, which the phone can remove
+from what its microphone hears; Drover puts the settings back when the reading ends or when you
+leave the application.
 
 ## Retention and deletion
 
@@ -540,7 +544,11 @@ téléphone. Aucune autorisation de stockage : seul le fichier que vous choisiss
 du téléphone est lu. L'accès au micro (`RECORD_AUDIO`), pour la dictée et l'écoute libre
 seulement, demandé la première fois que vous touchez le micro. Vous pouvez refuser : avec « Ce
 téléphone », la dictée passe alors par la fenêtre vocale du téléphone ; avec « En ligne », il n'y a
-pas de dictée ; l'écoute libre ne démarre pas.
+pas de dictée ; l'écoute libre ne démarre pas. Les réglages audio (`MODIFY_AUDIO_SETTINGS`, accordés
+à l'installation sans question), pour que, avec « S'arrêter quand je parle » activé, une réponse lue sur
+le haut-parleur du téléphone et la vérification de ce haut-parleur passent par le son d'un appel, que
+le téléphone sait retirer de ce qu'entend son micro ; Drover remet les réglages en place à la fin de
+la lecture ou quand vous quittez l'application.
 
 ## Conservation et suppression
 
@@ -549,7 +557,7 @@ après 24 heures comme dit plus haut. Retirer une machine dans Drover efface son
 son mot de passe, sur l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de
 l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur
 iPhone (version d'essai), désinstaller Drover laisse les clés de vos services vocaux dans le trousseau du système : Drover
-les efface à son premier lancement après une réinstallation. Sans réinstallation, ils y restent. Sur un
+les efface à son premier lancement après une réinstallation. Sans réinstallation, elles y restent. Sur un
 ordinateur, les machines et les réglages sont dans le fichier `~/.drover/config.json`, ce qui a été
 lu des noms et des places partagés dans `~/.drover/shared.json`, les clés et les mots de passe des
 machines dans le trousseau du système (entrées de `dev.exode.drover`, le nom que Drover y garde depuis ses

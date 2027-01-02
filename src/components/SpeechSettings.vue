@@ -226,7 +226,7 @@ async function runCheck(mine) {
   checked = checkSpeakers({
     listen: (events, options) => backend.listenFreely(language, events, options),
     halt: (over) => backend.listenFreelyStop(over),
-    sample: next,
+    sample: { play: () => next.play(undefined, true), stop: next.stop },
     unchanged: async () => checkKey(voice, await actions.readOutput()) === key
   })
   const release = aloud.hold()

@@ -1311,6 +1311,7 @@ pub fn run() {
             speaking::speech_fetch,
             speaking::speech_cancel,
             speaking::speech_speak,
+            speaking::speech_play,
             speaking::speech_hush,
             speaking::speech_device,
             window_fullscreen,

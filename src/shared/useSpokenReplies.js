@@ -117,14 +117,18 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     utterance.stop().catch((err) => console.error(err))
   }
 
-  async function watchOver(spokenBy, text, still) {
+  async function watchOver(spokenBy, text, still, onSpeakers) {
     try {
-      const way = readingWay(interrupting(), spokenBy, await output())
+      const heardOn = await output()
+      const way = readingWay(interrupting(), spokenBy, heardOn)
       if (!way || !still()) {
         return
       }
       if (way === 'watch') {
-        await free.overhear(hush, text)
+        onSpeakers(heardOn.kind === 'speakers')
+        if (!(await free.overhear(hush, text))) {
+          onSpeakers(false)
+        }
       } else {
         noted({ why: 'unchecked' })
       }
@@ -138,16 +142,18 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     const mine = (voiceTurn += 1)
     const release = hold()
     let reading = true
+    let onSpeakers = false
     playing = true
     utterance = next
     speaking.value = true
     try {
       await free.closed()
       if (mine === voiceTurn && interrupting().on) {
-        await within(watchOver(spokenBy, text, () => reading && mine === voiceTurn), WATCH_WAIT_MS)
+        const still = () => reading && mine === voiceTurn
+        await within(watchOver(spokenBy, text, still, (watched) => (onSpeakers = watched)), WATCH_WAIT_MS)
       }
       if (mine === voiceTurn) {
-        await next.play()
+        await next.play(undefined, onSpeakers)
       }
     } catch (err) {
       console.error(err)

@@ -100,11 +100,13 @@ describe('the rest of the page of the spoken replies', () => {
     fleet.output = { kind: 'unknown', cancels: false, name: '' }
   })
 
-  it('says that a check failed', async () => {
+  it('says that a check failed, and lets it be run again', async () => {
     fleet.interrupting = { on: true, checks: { [checkKey('server', fleet.output)]: 'failed' } }
     const html = await rendered()
     expect(html).toContain('speech__checked--failed')
     expect(html).toContain(en.replies.checkFailed)
+    const button = html.match(new RegExp(`<button[^>]*aria-label="${en.replies.check}"[^>]*>`))[0]
+    expect(button).not.toContain('disabled')
   })
 
   it('says how the last reading ended', async () => {
