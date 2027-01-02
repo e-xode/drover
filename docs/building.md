@@ -14,6 +14,7 @@ packages on the development server, for testing; they are the same everywhere, C
 | Android app bundle (`.aab`, arm64) for Google Play, signed with the release key | GitHub Actions | workflow `installers` (tag `v*`) | workflow artifact `drover-play-<version>`, 90 days |
 | Android (`.apk` and `.aab`, arm64), for testing | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
 | iOS application in the simulator: in development | GitHub Actions, macOS | workflow `ios-simulator` (by hand) | workflow artifact `drover-ios-simulator-<version>` (screen captures and logs), 7 days |
+| iOS application for a device, not signed, nothing sent: in development | GitHub Actions, macOS | workflow `app-store` (by hand) | workflow artifact `drover-ios-archive-<version>-<build number>`, 7 days |
 | Captures of the screens on a simulated Android phone, from a debug x86_64 package that is never released | GitHub Actions | workflow `ios-simulator` (by hand, `phone: android`) | workflow artifact `drover-android-emulator-<version>` (screen captures and logs), 7 days |
 
 ## Releases
@@ -64,7 +65,7 @@ change is the first run of the job that publishes.
 When a release run fails:
 
 - A fault that is not in the sources (a runner, the network, the signing service): re-run the
-  failed jobs of the same run. The engine files and the application to sign are kept one day, the
+  failed jobs of the same run. The application to sign is kept one day, the engine files, the
   installers and the release notes seven days; past that, re-run all the jobs. `publish` takes up
   the draft it left, and refuses a draft that someone else wrote or that holds another file: delete
   that draft, then re-run.
@@ -242,6 +243,23 @@ without it, an update cannot be installed over the application already on a phon
 and its password never enter the repository. `./scripts/release-keys.sh` (below) gives them to
 GitHub as two secrets, for the job that signs the package and the app bundle of a release.
 
+## iOS build for the App Store
+
+The workflow `app-store` is run by hand, with the number of a successful `installers` run: that run
+supplies the session engines and the console files, and fixes the commit that is built. A run of a
+branch is accepted, even one whose Windows engine is not signed. It needs the Windows installer ticked (that
+is what builds the Linux engine file) and its files still kept, seven days. The commit of the run
+must hold this manifest, so a run older than the workflow is refused.
+
+Its only stage today is `build`: on macOS, it archives the application for a device with
+`tauri ios build --archive-only --no-sign`, adds the privacy manifest
+`src-tauri/ios/PrivacyInfo.xcprivacy`, and fails unless the archive holds one application,
+`net.e-xode.drover` at the version of the tree, with the run number of the workflow as build
+number, for iPhoneOS on arm64, carrying both engines. Nothing is signed, no secret is read and
+nothing is sent to Apple. Xcode runs cargo without the environment of the workflow, so the job
+writes `DROVER_ENGINE_DIR` into an untracked `.cargo/config.toml`. Not tried yet: a workflow run by
+hand can only be started once it is on `main`.
+
 ## Release keys
 
 `./scripts/release-keys.sh` is run once, by the owner of the repository, signed in to `gh` as an
@@ -326,9 +344,10 @@ can be switched off. Linux is built there in the same Debian container as on the
 `linux-repository` and `aur` run after a release or by hand, on `main` only. `ios-simulator`
 runs by hand. Its iPhone job runs on macOS: it builds the application for the iOS simulator, starts
 the demonstration there and keeps screen captures. Its Android job runs on Linux: it builds the
-debug package, starts it in an emulator and keeps screen captures. No schedule, no matrix, no other
-macOS job. `ios-simulator` stores no Rust cache. At no pinned version, `tauri ios init` installs the
-tools it needs with Homebrew, and the Android job takes the emulator, the system image and
+debug package, starts it in an emulator and keeps screen captures. `app-store` is the other macOS
+job, run by hand too, with no cache: [iOS build for the App Store](#ios-build-for-the-app-store).
+No schedule, no matrix, no other macOS job. `ios-simulator` stores no Rust cache. At no pinned
+version, `tauri ios init` installs the tools it needs with Homebrew, and the Android job takes the emulator, the system image and
 platform-tools from Google's `sdkmanager`.
 
 Its input `phone` picks the device. Both keep captures in English and in French, of the list of

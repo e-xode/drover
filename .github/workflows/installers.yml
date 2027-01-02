@@ -120,7 +120,7 @@ jobs:
           name: drover-engine-${{ needs.version.outputs.number }}
           path: target/engine/*
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: true
 
   engine-windows:
@@ -161,7 +161,7 @@ jobs:
           name: drover-engine-windows-${{ needs.version.outputs.number }}-unsigned
           path: engine/*
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: true
       - name: Fetch the pinned console package of Microsoft for the Linux and Android packages, checked by its digests and signatures
         shell: pwsh
