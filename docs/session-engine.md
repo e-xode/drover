@@ -153,7 +153,8 @@ machine before removing the file. If the file is already gone while an engine st
 it again from Drover, then remove it as above.
 
 On a Windows PC the engine and its two console files are in `%LOCALAPPDATA%\drover-engine`
-([A Windows PC](machines.md#a-windows-pc)).
+([A Windows PC](machines.md#a-windows-pc)), with the name and place the PC keeps for your devices
+(`machine.name` and `machine.rank`).
 
 ## Sessions kept by tmux
 
@@ -266,6 +267,7 @@ none has a reply; `tmux` tabs have no `DROVER_TAB`.
 | `windows_cli::NEEDED` | a Windows engine |
 | `engine_cli::CONVERSING` | this computer, on Linux |
 | `engine_cli::RECOMMENDED` | the update offered with the hooks, spoken replies included (`engine_update`) |
+| `windows_cli::SHARING` | every install or update on a Windows machine over SSH, the update offered in the column to share its name and place included |
 
 `engine_cli::REPLYING` is the floor for spoken replies: an engine between it and
 `engine_cli::RECOMMENDED` gives replies, and the update is offered, not required.
@@ -297,7 +299,8 @@ logon of the elevated process, so this is not the separation Windows makes betwe
 While an engine started elevated by an earlier version still runs, elevated clients keep using it,
 so that its sessions do not vanish; it ends with its last tab or with the PC. Hooks are the
 exception: a direct `hooks` command is lowered all the same, and `hooks` asked in an elevated
-`ask` conversation is refused (`not_lowered`). Once that engine has ended, an elevated
+`ask` conversation, like a `machine` word, which writes the name or the place of the machine, is
+refused (`not_lowered`). Once that engine has ended, an elevated
 conversation that was using it answers `not_lowered` rather than an empty list and ends after a
 listing; the desktop application then starts another one, which steps down, and sends again only
 what reads (`version`, `list`, `hooks status`): the two engines have their own tabs, and a change
@@ -311,6 +314,36 @@ into its own (`kept::absorb`): entries go through the same validators, one alrea
 skipped, one whose name is taken gets the next free number, the medium list is written before the
 elevated one is removed, and a list that cannot be read or would not fit is left as it is. A
 listing that starts no daemon reads both.
+
+### The name and place of a Windows machine
+
+A Windows machine reached over SSH keeps the name and the rank that devices share in two files
+beside the engine, `machine.name` and `machine.rank`, one line each (`machine.rs`; a test runtime
+with a namespace has its own). The engine reads and writes them itself, without the daemon. Their
+content comes back from `drover-engine list` and from `list` in an `ask` conversation; they are
+written only by a line of an `ask` conversation, and there is no command for it:
+
+- `list` answers with `__drover_machine_account` (the computer's name and the engine's folder),
+  `__drover_machine_name` and `__drover_machine_rank` before the tabs, even empty, and without them
+  where a file cannot be read: the tabs are listed all the same. 512 bytes at most are read of a
+  file, and of a file only;
+- `machine name|rank <value> [<replaceable>…]`, tab-separated, writes one of the two files and no
+  other, and answers the same three lines. A name is at most 64 characters, with no control,
+  invisible or direction-override character and no space around it; a rank is a number from 1 to
+  2^50; at most 9 replaceable values follow, of the same kind. The value is written only where the
+  file holds nothing, that value or a replaceable one, so that a name the device has not read is
+  not written over.
+
+The application sends `machine` only to an engine of 0.34.0 or later (`windows_cli::SHARING`), and
+reads the three lines of no older one. An older engine is offered the update in the column, and
+works as before until the click. The contract stays 1: a word and lines were only added, and an older application skips the lines. This
+computer on Windows holds the same two files, which the application reads and writes itself
+(`local.rs`).
+
+The engine refuses to write (`not_lowered`) only where `Identity::steps_down` holds
+([above](#an-elevated-engine-on-windows)): on such an account, it writes them at no higher level than
+medium. Where Windows does not separate the two levels (the built-in Administrator, User Account
+Control off), an elevated engine writes them.
 
 ### The list of tabs
 

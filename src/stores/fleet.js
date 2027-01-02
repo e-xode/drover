@@ -85,6 +85,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   const listingNext = {}
   const reconnecting = {}
   const installing = {}
+  const updatingForHooks = new Set()
   const stamps = {}
   const reporting = new Set()
   const reportTimers = {}
@@ -228,7 +229,11 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function asksAlone(machineId, now) {
     const status = state.status[machineId]
-    return status?.state === 'ok' || (retriesAlone(status) && now >= (retries[machineId]?.from || 0))
+    return !replacesEngine(machineId) && (status?.state === 'ok' || (retriesAlone(status) && now >= (retries[machineId]?.from || 0)))
+  }
+
+  function replacesEngine(machineId) {
+    return Boolean(installing[machineId]) || updatingForHooks.has(machineId)
   }
 
   function linkLost(machineId) {
@@ -267,7 +272,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
-  function showListing(machineId, { sessions, engine, outdated, unsaved, windowsBuild, sharingFailure }) {
+  function showListing(machineId, { sessions, engine, outdated, lacksNames, unsaved, windowsBuild, sharingFailure }) {
     if (sharingFailure) {
       console.error(sharingFailure)
     }
@@ -276,10 +281,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     state.sessions[machineId] = placed(machineId, shown)
     noteReporting(machineId, sessions)
     endGrace(machineId)
-    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated), unsaved: Boolean(unsaved) }
+    state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated), unsaved: Boolean(unsaved), ...(lacksNames && { lacksNames: true }) }
     if (!refusal) {
       state.windows[machineId] = Number.isInteger(windowsBuild)
-      if (!outdated) {
+      if (!outdated && !lacksNames) {
         forgetInstallError(machineId)
       }
       forgetSeen(machineId, sessions)
@@ -881,7 +886,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   function looksAgainAt(machine) {
     const status = state.status[machine.id]
-    if (machine.local || !status || ['idle', 'loading'].includes(status.state)) {
+    if (machine.local || replacesEngine(machine.id) || !status || ['idle', 'loading'].includes(status.state)) {
       return false
     }
     return status.state !== 'error' || retriesAlone(status)
@@ -1031,7 +1036,12 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function updateEngineForHooks(machineId) {
-    await api.engineUpdate(machineId)
+    updatingForHooks.add(machineId)
+    try {
+      await api.engineUpdate(machineId)
+    } finally {
+      updatingForHooks.delete(machineId)
+    }
     await refreshSessions(machineId)
     return api.hooksList(machineId)
   }

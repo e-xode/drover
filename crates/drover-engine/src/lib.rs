@@ -11,6 +11,7 @@ pub mod hooks;
 pub mod json;
 pub mod keeper;
 pub mod kept;
+pub mod machine;
 pub mod mirror;
 pub mod names;
 pub mod outbox;

@@ -1,5 +1,6 @@
 use crate::failure::Failure;
 use crate::hooks::{Action, Agent};
+use crate::machine::Keep;
 use crate::names::{tab_kind, valid_title, valid_token};
 use crate::reply::{self, Text};
 use crate::status::Reported;
@@ -73,6 +74,7 @@ pub enum Request {
         name: String,
         action: reply::Action,
     },
+    Machine(Keep),
 }
 
 pub fn token(value: &str) -> Result<String, Failure> {
@@ -241,6 +243,11 @@ impl Request {
             Request::Reply { name, action } => {
                 vec!["reply".into(), name.clone(), action.as_str().into()]
             }
+            Request::Machine(keep) => {
+                let mut fields = vec!["machine".to_string()];
+                fields.extend(keep.fields());
+                fields
+            }
         };
         format!("{}\n", fields.join(&SEPARATOR.to_string()))
     }
@@ -283,6 +290,9 @@ impl Request {
                 text: Text::read(text).ok_or(Failure::InvalidInput)?,
             }),
             ["reply", name, action] => reply(name, action),
+            ["machine", part, ref values @ ..] => Keep::read(part, values)
+                .map(Request::Machine)
+                .ok_or(Failure::InvalidInput),
             _ => Err(Failure::Protocol),
         }
     }
@@ -493,6 +503,12 @@ mod tests {
             "hooks\tinstall\t/etc/passwd\n",
             "hooks\trun\tcopilot\n",
             "hooks\tinstall\tcopilot\t/tmp/x\n",
+            "machine\n",
+            "machine\tname\n",
+            "machine\tname\t\n",
+            "machine\tfile\tDesk\n",
+            "machine\trank\t$(id)\n",
+            "machine\tname\tDesk\ta\u{1b}b\n",
             "list",
             "\n",
         ];

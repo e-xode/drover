@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$Test,
   [string]$OlderEngine = '',
+  [string]$PreviousEngine = '',
   [string]$RootFileSystem = '',
   [string]$Engine = '',
   [int]$Rounds = 1
@@ -230,6 +231,7 @@ function Invoke-Test($Port, $User, $PcTab = '') {
     DROVER_TEST_WINDOWS_ENGINE_FOLDER = "C:\Users\$User\AppData\Local\drover-engine"
   }
   if ($OlderEngine -ne '') { $Variables['DROVER_TEST_WINDOWS_OLDER_ENGINE'] = $script:OlderPlaced }
+  if ($PreviousEngine -ne '') { $Variables['DROVER_TEST_WINDOWS_PREVIOUS_ENGINE'] = $script:PreviousPlaced }
   if ($PcTab -ne '') { $Variables['DROVER_TEST_WINDOWS_PC_TAB'] = $PcTab }
   if ($script:SignedIn -notcontains $User) {
     $Variables['DROVER_TEST_WINDOWS_FIRST_LOGON'] = '1'
@@ -451,6 +453,12 @@ function Test-ElevatedEngine {
   Expect 'no second engine is started beside it' ((Get-EnginePipes 'medium').Count -eq 0) "$(Get-EnginePipes 'medium')"
   $Said = Send-ToEngine $Conversation "hooks`tstatus`t"
   Expect 'no hook is read or written by an elevated conversation' ($Said -like 'no not_lowered*') $Said
+  $Said = Send-ToEngine $Conversation "machine`tname`tElevated"
+  Expect 'no name is written by an elevated conversation' ($Said -like 'no not_lowered*') $Said
+  $NameFile = "C:\Users\$Admin\AppData\Local\drover-engine\machine.name"
+  Expect 'and no file holds it' (-not (Test-Path -LiteralPath $NameFile)) 'the file is there'
+  $Said = Send-ToEngine $Conversation 'list'
+  Expect 'an elevated conversation still reads the name and place' ($Said -like '*__drover_machine_name|*') $Said
   $Stopped = Invoke-Phone "$script:Run stop"
   Expect 'the elevated engine is stopped' ($Stopped -match '^0') $Stopped
   Wait-NoEngine 'high'
@@ -487,6 +495,10 @@ try {
   if ($OlderEngine -ne '') {
     $OlderPlaced = Join-Path $Root 'older-engine.exe'
     Copy-Item -LiteralPath $OlderEngine -Destination $OlderPlaced
+  }
+  if ($PreviousEngine -ne '') {
+    $PreviousPlaced = Join-Path $Root 'previous-engine.exe'
+    Copy-Item -LiteralPath $PreviousEngine -Destination $PreviousPlaced
   }
 
   if ($FromLinux) {

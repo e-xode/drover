@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 const PASSPHRASE: &str = "windows passphrase";
 const ENGINE_FILE: &str = "drover-engine.exe";
 const OLDER_VERSION: &str = "0.10.3";
+const PREVIOUS_VERSION: &str = "0.33.0";
+const NAME_FILE: &str = "machine.name";
+const RANK_FILE: &str = "machine.rank";
 const LEVEL_ASKED: &str = "\"level-\" + [int](\"$(whoami /groups)\" -match 'S-1-16-8192') + [int](\"$(whoami /groups)\" -match 'S-1-16-12288')\r";
 const MEDIUM_AND_NOT_HIGH: &str = "level-10";
 const WIDER: (u32, u32) = (132, 40);
@@ -25,6 +28,7 @@ struct Target {
     authorized_keys: PathBuf,
     engine_folder: PathBuf,
     older_engine: Option<PathBuf>,
+    previous_engine: Option<PathBuf>,
 }
 
 fn target() -> Option<Target> {
@@ -36,6 +40,7 @@ fn target() -> Option<Target> {
         authorized_keys: named("AUTHORIZED_KEYS")?.into(),
         engine_folder: named("ENGINE_FOLDER")?.into(),
         older_engine: named("OLDER_ENGINE").map(PathBuf::from),
+        previous_engine: named("PREVIOUS_ENGINE").map(PathBuf::from),
     })
 }
 
@@ -176,6 +181,90 @@ async fn a_wrong_host_key_is_refused(drover: &Drover, target: &Target) {
     drover.machine_remove(&machine.id).await.unwrap();
 }
 
+fn as_released(engine: &BundledEngine, file: &Path, version: &'static str) -> BundledEngine {
+    let binary = kept(std::fs::read(file).unwrap().as_slice());
+    BundledEngine {
+        system: engine.system,
+        version,
+        binary,
+        sha256: kept(sha256_of(binary).as_str()),
+        console: engine.console,
+    }
+}
+
+fn label_of(drover: &Drover, machine: &str) -> String {
+    let machines = drover.machines_list().unwrap();
+    let found = machines.into_iter().find(|listed| listed.id == machine);
+    found.unwrap().label
+}
+
+async fn an_update_keeps_the_open_tab_and_shares_the_name(
+    drover: &Drover,
+    machine: &str,
+    target: &Target,
+    engine: &BundledEngine,
+) {
+    let Some(file) = &target.previous_engine else {
+        assert!(!required(), "no previous Windows engine was given");
+        eprintln!("skipped: no previous engine to update");
+        drover.engine_install(machine).await.unwrap();
+        return;
+    };
+    let previous = as_released(engine, file, PREVIOUS_VERSION);
+    drover
+        .engine_install_from(machine, &previous)
+        .await
+        .unwrap();
+    assert_eq!(digest_on_disk(target, ENGINE_FILE), previous.sha256);
+    reached("the previous engine is installed");
+    let created = drover.session_create(machine, 80, 24).await.unwrap();
+    let tab = created.tabs[0].tmux_name.clone();
+    let (sink, bytes) = collector();
+    let terminal = drover
+        .terminal_open(machine, &tab, 80, 24, sink)
+        .await
+        .unwrap();
+    type_in(drover, terminal, "\"before-\" + (40 + 2)\r").await;
+    assert!(wait_for(&bytes, "before-42").await, "{:?}", shown(&bytes));
+    let listed = drover.sessions_list(machine).await.unwrap();
+    assert!(!listed.outdated && listed.lacks_names);
+    drover.machine_rename(machine, "kept here").unwrap();
+    drover.shared_publish(machine).await.unwrap();
+    assert!(!target.engine_folder.join(NAME_FILE).exists());
+
+    reached("the previous engine is being updated with a tab open");
+    drover.engine_install(machine).await.unwrap();
+    assert_eq!(digest_on_disk(target, ENGINE_FILE), engine.sha256);
+    type_in(drover, terminal, "\"after-\" + (50 + 5)\r").await;
+    assert!(wait_for(&bytes, "after-55").await, "{:?}", shown(&bytes));
+    let listed = drover.sessions_list(machine).await.unwrap();
+    assert!(!listed.lacks_names);
+    assert_eq!(listed.sessions.len(), 1, "{:?}", listed.sessions);
+    assert_eq!(listed.sessions[0].tabs[0].tmux_name, tab);
+    reached("the tab outlived the update");
+
+    let name = "Tower d'été; $(1) %PATH%";
+    drover.machine_rename(machine, name).unwrap();
+    drover.shared_publish(machine).await.unwrap();
+    let written = std::fs::read_to_string(target.engine_folder.join(NAME_FILE)).unwrap();
+    assert_eq!(written, format!("{name}\n"));
+    assert!(drover.shared_due().unwrap().is_empty());
+    std::fs::write(target.engine_folder.join(NAME_FILE), "Named elsewhere\n").unwrap();
+    drover.sessions_list(machine).await.unwrap();
+    assert_eq!(label_of(drover, machine), "Named elsewhere");
+    reached("the name was written and read back");
+
+    drover.terminal_close(terminal).await.unwrap();
+    drover.tab_kill(machine, &tab).await.unwrap();
+    for _ in 0..50 {
+        if sessions_of(drover, machine).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(sessions_of(drover, machine).await.is_empty());
+}
+
 async fn an_older_engine_is_replaced_and_an_older_offer_changes_nothing(
     drover: &Drover,
     machine: &str,
@@ -188,14 +277,7 @@ async fn an_older_engine_is_replaced_and_an_older_offer_changes_nothing(
         drover.engine_install(machine).await.unwrap();
         return;
     };
-    let binary = kept(std::fs::read(file).unwrap().as_slice());
-    let older = BundledEngine {
-        system: engine.system,
-        version: OLDER_VERSION,
-        binary,
-        sha256: kept(sha256_of(binary).as_str()),
-        console: engine.console,
-    };
+    let older = as_released(engine, file, OLDER_VERSION);
     assert_ne!(older.sha256, engine.sha256);
     reached("an older engine is being installed");
     drover.engine_install_from(machine, &older).await.unwrap();
@@ -205,7 +287,7 @@ async fn an_older_engine_is_replaced_and_an_older_offer_changes_nothing(
     assert!(listed.outdated && listed.engine.is_none() && listed.sessions.is_empty());
 
     reached("the older engine is listed as to update");
-    drover.engine_install(machine).await.unwrap();
+    an_update_keeps_the_open_tab_and_shares_the_name(drover, machine, target, engine).await;
     assert_eq!(digest_on_disk(target, ENGINE_FILE), engine.sha256);
     reached("the older engine is replaced");
     let listed = drover.sessions_list(machine).await.unwrap();
@@ -232,6 +314,7 @@ fn the_three_files_are_the_carried_ones(target: &Target, engine: &BundledEngine)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|name| !name.starts_with(".aside."))
+        .filter(|name| name != NAME_FILE && name != RANK_FILE && !name.ends_with(".tabs"))
         .collect();
     present.sort_by_key(|name| name.to_lowercase());
     assert_eq!(present, ["conpty.dll", ENGINE_FILE, "OpenConsole.exe"]);

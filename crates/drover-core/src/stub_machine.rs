@@ -1,6 +1,7 @@
 use russh::keys::{Algorithm, PrivateKey};
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, ChannelOpenFailure, Pty, SshId};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,6 +26,7 @@ struct Mood {
     refusing_channels: AtomicBool,
     answers_left: AtomicI64,
     answer: Mutex<Vec<u8>>,
+    next_answers: Mutex<VecDeque<Vec<u8>>>,
     commands: AtomicU64,
     connections: AtomicU64,
     closed_channels: AtomicU64,
@@ -102,7 +104,8 @@ impl server::Handler for Visitor {
         if self.mood.answers_left.fetch_sub(1, Ordering::SeqCst) <= 0 {
             return Ok(());
         }
-        let answer = self.mood.answer.lock().unwrap().clone();
+        let next = self.mood.next_answers.lock().unwrap().pop_front();
+        let answer = next.unwrap_or_else(|| self.mood.answer.lock().unwrap().clone());
         session.data(channel, answer)?;
         session.exit_status_request(channel, 0)?;
         session.eof(channel)?;
@@ -159,6 +162,7 @@ impl StubMachine {
             refusing_channels: AtomicBool::new(false),
             answers_left: AtomicI64::new(i64::MAX),
             answer: Mutex::new(b"done\n".to_vec()),
+            next_answers: Mutex::new(VecDeque::new()),
             commands: AtomicU64::new(0),
             connections: AtomicU64::new(0),
             closed_channels: AtomicU64::new(0),
@@ -209,6 +213,11 @@ impl StubMachine {
 
     pub fn answer_with(&self, text: &str) {
         *self.mood.answer.lock().unwrap() = text.as_bytes().to_vec();
+    }
+
+    pub fn answer_in_turn(&self, texts: &[&str]) {
+        let mut next = self.mood.next_answers.lock().unwrap();
+        next.extend(texts.iter().map(|text| text.as_bytes().to_vec()));
     }
 
     pub fn commands(&self) -> u64 {

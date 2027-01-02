@@ -688,7 +688,16 @@ fn a_conversation_answers_each_line_and_refuses_shell_text() {
     let replies: Vec<&str> = text.split("//end\n").collect();
     assert_eq!(replies.len(), 9, "{text}");
     assert!(replies[0].starts_with("ok\ndrover-engine "), "{text}");
-    assert!(replies[1].starts_with("ok\n__drover_now|"), "{text}");
+    let computer = env::var("COMPUTERNAME").unwrap();
+    let data = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("drover-engine");
+    let unnamed = format!(
+        "ok\n__drover_machine_account|{computer}|{}\n__drover_machine_name|\n__drover_machine_rank|\n__drover_now|",
+        data.display()
+    );
+    let now = replies[1]
+        .strip_prefix(&unnamed)
+        .and_then(|rest| rest.strip_suffix('\n'));
+    assert!(now.is_some_and(|now| now.parse::<u64>().is_ok()), "{text}");
     assert_eq!(replies[2], "no unknown_tab\n", "{text}");
     assert_eq!(replies[3], "no protocol\n", "{text}");
     assert_eq!(replies[4], "no invalid_input\n", "{text}");

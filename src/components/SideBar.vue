@@ -303,7 +303,15 @@ function newSessionLabel(machineId) {
 }
 
 function canUpdate(machineId) {
-  return fleet.status[machineId]?.state === 'ok' && fleet.status[machineId].outdated && !needsOf(machineId) && !isCollapsed(machineId)
+  const status = fleet.status[machineId]
+  return status?.state === 'ok' && (status.outdated || status.lacksNames) && !needsOf(machineId) && !isCollapsed(machineId)
+}
+
+function updateLabel(machineId) {
+  if (engineOf(machineId)?.installing) {
+    return t('machines.engineUpdating')
+  }
+  return t(fleet.status[machineId].outdated ? 'machines.engineUpdate' : 'machines.engineUpdatePlain')
 }
 
 function isConnecting(machineId) {
@@ -458,9 +466,9 @@ function offlineLabel(machine) {
 
           <template v-if="canUpdate(machine.id)">
             <button class="machine__update" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
-              {{ engineOf(machine.id)?.installing ? t('machines.engineUpdating') : t('machines.engineUpdate') }}
+              {{ updateLabel(machine.id) }}
             </button>
-            <p v-if="fleet.windows[machine.id]" class="machine__hint muted">{{ t('machines.engineUpdateWindows') }}</p>
+            <p v-if="fleet.windows[machine.id] && fleet.status[machine.id].outdated" class="machine__hint muted">{{ t('machines.engineUpdateWindows') }}</p>
             <p v-if="engineOf(machine.id)?.error" class="machine__hint error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
           </template>
         </template>

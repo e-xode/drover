@@ -1403,7 +1403,8 @@ fn answer_as_an_earlier_daemon(
         | Request::Report { .. }
         | Request::Hooks { .. }
         | Request::Said { .. }
-        | Request::Reply { .. } => Err(Failure::Protocol),
+        | Request::Reply { .. }
+        | Request::Machine(_) => Err(Failure::Protocol),
     }
 }
 

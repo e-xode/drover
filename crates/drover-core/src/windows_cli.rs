@@ -6,6 +6,7 @@ use crate::ssh::ExecOutput;
 
 pub const SYSTEM: &str = "Windows x86_64";
 pub const NEEDED: Version = (0, 29, 0);
+pub const SHARING: Version = (0, 34, 0);
 pub const COMMAND_MAX: usize = 8000;
 const PROBE_MARKER: &str = "__drover_system";
 const HOME_SYSTEMS: [&str; 3] = ["MINGW", "MSYS", "CYGWIN"];

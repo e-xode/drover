@@ -86,7 +86,7 @@ jobs:
   ssh-engine:
     name: engine for the SSH test
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 40
     outputs:
       sha256: ${{ steps.build.outputs.sha256 }}
     steps:
@@ -98,7 +98,7 @@ jobs:
         with:
           shared-key: engine-windows-ssh
 
-      - name: Build the session engine for Windows, then the same engine under an earlier version number
+      - name: Build the session engine for Windows, the same engine under an earlier version number, and the previous release
         id: build
         shell: bash
         run: |
@@ -116,9 +116,16 @@ jobs:
           cp target/release/drover-engine.exe "ssh-test/older/drover-engine-$OLDER.exe"
           target/release/drover-engine.exe version | grep -F "drover-engine $OLDER "
           git checkout -- Cargo.toml Cargo.lock
+          git fetch --depth 1 origin "refs/tags/v$PREVIOUS"
+          git worktree add --detach previous FETCH_HEAD
+          cargo build --locked --release -p drover-engine --manifest-path previous/Cargo.toml --target-dir target
+          mkdir -p ssh-test/previous
+          cp target/release/drover-engine.exe "ssh-test/previous/drover-engine-$PREVIOUS.exe"
+          target/release/drover-engine.exe version | grep -F "drover-engine $PREVIOUS "
         env:
           RUSTFLAGS: -C target-feature=+crt-static
           OLDER: 0.10.3
+          PREVIOUS: 0.33.0
 
       - name: Fetch the pinned console package and check its digests and signatures
         shell: powershell
@@ -201,6 +208,7 @@ jobs:
         run: |
           ./tests/windows/ssh-test.ps1 -Test (Join-Path $env:RUNNER_TEMP 'linux-client\windows-ssh-test') `
             -OlderEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\older\drover-engine-0.10.3.exe') `
+            -PreviousEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\previous\drover-engine-0.33.0.exe') `
             -RootFileSystem (Join-Path $env:RUNNER_TEMP 'linux-client\rootfs.tar') `
             -Engine (Join-Path $env:RUNNER_TEMP 'ssh-test\engine\drover-engine-windows-x86_64.exe') `
             -Rounds 3
@@ -236,5 +244,6 @@ jobs:
           if ($Built.Count -ne 1) { throw 'expected one test program' }
           ./tests/windows/ssh-test.ps1 -Test $Built[0].executable `
             -OlderEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\older\drover-engine-0.10.3.exe') `
+            -PreviousEngine (Join-Path $env:RUNNER_TEMP 'ssh-test\previous\drover-engine-0.33.0.exe') `
             -Engine (Join-Path $env:RUNNER_TEMP 'ssh-test\engine\drover-engine-windows-x86_64.exe') `
             -Rounds 3

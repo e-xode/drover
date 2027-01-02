@@ -63,7 +63,8 @@ if you keep trying with a key it refuses.
 
 The names you give your machines, and their order, are the same on all your devices, with nothing
 to press and nothing shown about it. Nothing goes through a server of Drover's: each machine keeps
-its own name and place in a small file of your account, and every device that reaches it reads them.
+its own name and place in two small files of your account, and every device that reaches it reads
+them.
 
 - A machine that holds no name or no place is given them by the first device that reads it. The
   first device you update therefore gives its names and order to the machines it reaches, and the
@@ -84,12 +85,19 @@ its own name and place in a small file of your account, and every device that re
   it is « This computer » for a machine reached over SSH, or if it holds more than 64 characters or
   invisible ones. A name you type with such characters (some emoji are built with them) stays on
   this device. The name « This computer » itself is not written until you give the computer a name.
-- Windows machines reached over SSH are not shared yet. « This computer » is, on Linux and Windows.
+- A Windows machine reached over SSH is shared by its session engine, from version 0.34.0. With an
+  older engine, **Update the engine** appears under the machine: until you click it, everything
+  works as before and each device keeps its own name and place for it. On an administrator account
+  where Windows separates the two levels of rights, while an engine that an earlier version started
+  with administrator rights still runs, the name and the place are read over SSH but not written
+  until that engine ends. Where Windows does not separate them (the built-in Administrator, User
+  Account Control turned off), they are written with administrator rights.
+- « This computer » is shared on Linux and on Windows.
 - Every device needs a version of Drover that shares.
 
 The files are `~/.local/share/drover/machine/` on Linux and macOS, and `machine.name` and
-`machine.rank` in `%LOCALAPPDATA%\drover-engine` for « This computer » on Windows. If you remove
-them, a device that still has the machine writes them again.
+`machine.rank` in `%LOCALAPPDATA%\drover-engine` on Windows. If you remove them, a device that
+still has the machine writes them again.
 
 ## This computer
 

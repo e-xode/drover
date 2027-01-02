@@ -859,7 +859,9 @@ impl SharedStore {
     }
 
     pub fn unsupported(&self, config: &ConfigStore, id: &str) -> Result<(), CoreError> {
-        self.change(&mut self.kept(), config, |board, _| {
+        let mut kept = self.kept();
+        kept.heard.remove(id);
+        self.change(&mut kept, config, |board, _| {
             board.unsupported(id);
             Ok(())
         })

@@ -193,3 +193,76 @@ describe('a lifted machine', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('the update of a Windows engine that cannot share', () => {
+  async function listed() {
+    const built = setup(createMockBackend('windows&unshared'))
+    await built.actions.start()
+    return built
+  }
+
+  it('is offered for that machine only and leaves its sessions as they are', async () => {
+    const { state } = await listed()
+    expect(state.status.m5).toMatchObject({ state: 'ok', outdated: false, lacksNames: true, needs: null })
+    expect(state.status.m1.lacksNames).toBeUndefined()
+  })
+
+  it('is no longer offered once the click has installed it', async () => {
+    const { state, api, actions } = await listed()
+    const installed = vi.spyOn(api, 'engineInstall')
+    await actions.installEngine('m5')
+    expect(installed).toHaveBeenCalledWith('m5')
+    expect(state.status.m5.lacksNames).toBeUndefined()
+    expect(state.engine.m5).toBeUndefined()
+  })
+
+  it('keeps the error of a failed update through a listing', async () => {
+    const { state, api, actions } = await listed()
+    api.engineInstall = () => Promise.reject({ code: 'engine_install_failed', message: 'refused' })
+    await actions.installEngine('m5')
+    await actions.refreshSessions('m5')
+    expect(state.engine.m5).toMatchObject({ installing: false, error: { code: 'engine_install_failed' } })
+    expect(state.status.m5.lacksNames).toBe(true)
+  })
+
+  it('does not list the machine on its own while the engine is being replaced', async () => {
+    const { api, actions } = await listed()
+    let replaced
+    api.engineInstall = () => new Promise((resolve) => (replaced = resolve))
+    const listings = vi.spyOn(api, 'sessionsList')
+    const asked = () => listings.mock.calls.map(([machineId]) => machineId)
+    const updating = actions.installEngine('m5')
+    await actions.pollOnce()
+    await actions.resumed()
+    expect(asked()).toContain('m1')
+    expect(asked()).not.toContain('m5')
+    replaced()
+    await updating
+    expect(asked()).toContain('m5')
+  })
+
+  it('does not list it either while the hooks replace the engine', async () => {
+    const { api, actions } = await listed()
+    let replaced
+    api.engineUpdate = () => new Promise((resolve) => (replaced = resolve))
+    const listings = vi.spyOn(api, 'sessionsList')
+    const asked = () => listings.mock.calls.map(([machineId]) => machineId)
+    const updating = actions.updateEngineForHooks('m5')
+    await actions.pollOnce()
+    await actions.resumed()
+    expect(asked()).toContain('m1')
+    expect(asked()).not.toContain('m5')
+    replaced()
+    await updating
+    expect(asked()).toContain('m5')
+  })
+
+  it('lists it again after a replacement by the hooks that failed', async () => {
+    const { api, actions } = await listed()
+    api.engineUpdate = () => Promise.reject({ code: 'engine_install_failed', message: 'refused' })
+    const listings = vi.spyOn(api, 'sessionsList')
+    await expect(actions.updateEngineForHooks('m5')).rejects.toMatchObject({ code: 'engine_install_failed' })
+    await actions.pollOnce()
+    expect(listings.mock.calls.map(([machineId]) => machineId)).toContain('m5')
+  })
+})

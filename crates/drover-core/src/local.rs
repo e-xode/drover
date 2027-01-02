@@ -41,6 +41,7 @@ const NAMES_FOLDER: &str = ".local/share/drover/machine";
 const MACHINE_ID_FILE: &str = "/etc/machine-id";
 const MACHINE_ID_LENGTH: usize = 32;
 const UNNAMED_MACHINE: &str = "default";
+const COMPUTER_VARIABLE: &str = "COMPUTERNAME";
 const VERSION_PATIENCE: Duration = Duration::from_secs(10);
 const BUSY_ATTEMPTS: u32 = 50;
 const BUSY_PAUSE: Duration = Duration::from_millis(10);
@@ -253,6 +254,15 @@ impl NameFiles {
         }
     }
 
+    fn of_a_windows_computer(folder: &Path, computer: &str) -> Self {
+        let account = if computer.is_empty() {
+            String::new()
+        } else {
+            format!("{computer}|{}", folder.display())
+        };
+        Self::in_folder(folder, "machine", account)
+    }
+
     fn of_an_account(home: &Path, written_id: &str) -> Self {
         let written = written_id.trim();
         let valid = written.len() == MACHINE_ID_LENGTH
@@ -458,10 +468,11 @@ impl LocalEngine {
             )
         } else {
             let folder = local_data.join("drover-engine");
+            let computer = std::env::var(COMPUTER_VARIABLE).unwrap_or_default();
             (
                 folder.join("drover-engine.exe"),
                 folder.join("images"),
-                NameFiles::in_folder(&folder, "machine", String::new()),
+                NameFiles::of_a_windows_computer(&folder, &computer),
             )
         };
         let mut engine = Self::at(system, file, images);
@@ -824,6 +835,16 @@ mod tests {
         } else {
             assert!(engine.file.ends_with("drover-engine/drover-engine.exe"));
         }
+    }
+
+    #[test]
+    fn a_windows_computer_says_its_account_as_the_engine_does() {
+        let named = NameFiles::of_a_windows_computer(Path::new("drover-engine"), "DESK");
+        assert_eq!(named.account, "DESK|drover-engine");
+        assert_eq!(named.name, Path::new("drover-engine").join("machine.name"));
+        assert_eq!(named.rank, Path::new("drover-engine").join("machine.rank"));
+        let unnamed = NameFiles::of_a_windows_computer(Path::new("drover-engine"), "");
+        assert_eq!(unnamed.account, "");
     }
 
     #[test]

@@ -3,6 +3,7 @@ use crate::error::CoreError;
 use crate::hooks::HookChange;
 use crate::names::{valid_title, validate_tmux_name};
 use crate::reply::ReplyAction;
+use crate::shared::{shareable_name, Due, Write, RANK_MAX};
 use crate::tmux::{self, Listing};
 
 pub const WORD: &str = "ask";
@@ -96,6 +97,52 @@ pub fn rename(pairs: &[(String, String)]) -> Result<String, CoreError> {
 pub fn reply(tab: &str, action: ReplyAction) -> Result<String, CoreError> {
     validate_tmux_name(tab)?;
     Ok(line(&["reply", tab, action.as_str()]))
+}
+
+fn keep<T: ToString>(
+    part: &str,
+    write: &Write<T>,
+    accepted: impl Fn(&str) -> bool,
+) -> Result<String, CoreError> {
+    let value = write.value.to_string();
+    if !accepted(&value) {
+        return Err(CoreError::InvalidInput(part.to_string()));
+    }
+    let replaceable = write.replaceable();
+    let mut fields = vec!["machine", part, &value];
+    fields.extend(
+        replaceable
+            .iter()
+            .map(String::as_str)
+            .filter(|old| accepted(old)),
+    );
+    Ok(line(&fields))
+}
+
+fn accepted_rank(value: &str) -> bool {
+    value
+        .parse()
+        .is_ok_and(|rank: u64| (1..=RANK_MAX).contains(&rank))
+}
+
+pub fn names(due: &Due) -> Result<Vec<String>, CoreError> {
+    let name = due
+        .name
+        .as_ref()
+        .map(|write| keep("name", write, shareable_name));
+    let rank = due
+        .rank
+        .as_ref()
+        .map(|write| keep("rank", write, accepted_rank));
+    name.into_iter().chain(rank).collect()
+}
+
+pub fn older_than(version: &Reply, floor: Version) -> bool {
+    version
+        .as_ref()
+        .ok()
+        .and_then(|line| engine_cli::read_version(line.trim()).ok())
+        .is_some_and(|installed| installed < floor)
 }
 
 pub fn hooks(change: HookChange) -> Vec<String> {
@@ -379,6 +426,78 @@ mod tests {
             assert!(!only_reads(std::slice::from_ref(&change)), "{change:?}");
             assert!(!only_reads(&[version(), change, list()]));
         }
+    }
+
+    #[test]
+    fn the_name_and_rank_are_asked_one_line_each_with_what_they_may_replace() {
+        let due = Due {
+            name: Some(Write {
+                value: "It's $(id) & %PATH%".to_string(),
+                over: Some("Old".to_string()),
+                unanswered: vec!["a\tb".to_string(), "Sent".to_string()],
+            }),
+            rank: Some(Write {
+                value: 9,
+                over: Some(0),
+                unanswered: vec![3],
+            }),
+        };
+        assert_eq!(
+            names(&due).unwrap(),
+            [
+                "machine\tname\tIt's $(id) & %PATH%\tOld\tSent\n",
+                "machine\trank\t9\t3\n"
+            ]
+        );
+        for value in ["", "a\nb", "a\tb", " a", "a\u{202e}b"] {
+            let due = Due {
+                name: Some(Write {
+                    value: value.to_string(),
+                    over: None,
+                    unanswered: Vec::new(),
+                }),
+                rank: None,
+            };
+            assert!(names(&due).is_err(), "{value:?}");
+        }
+        for value in [0, u64::MAX] {
+            let due = Due {
+                name: None,
+                rank: Some(Write {
+                    value,
+                    over: None,
+                    unanswered: Vec::new(),
+                }),
+            };
+            assert!(names(&due).is_err());
+        }
+        assert!(!only_reads(&names(&due).unwrap()));
+    }
+
+    #[test]
+    fn a_listing_carries_the_name_and_rank_an_engine_says_before_its_tabs() {
+        let held = "__drover_machine_account|DESK|C:\\x\n__drover_machine_name|Tower\n__drover_machine_rank|\n";
+        let rows = format!("{held}//|drv_a_bash_1|0|5|1|||||C:\\work\n__drover_now|9\n");
+        let listed = listing(
+            Ok("drover-engine 0.34.0 contract 1 build 26100\n".to_string()),
+            Ok(rows),
+            windows_cli::NEEDED,
+        )
+        .unwrap();
+        assert_eq!(listed.sessions.len(), 1);
+        let heard = listed.held.unwrap();
+        assert_eq!(
+            (
+                heard.account.as_str(),
+                heard.name.as_str(),
+                heard.rank.as_str()
+            ),
+            ("DESK|C:\\x", "Tower", "")
+        );
+        let version = |text: &str| Ok(format!("drover-engine {text} contract 1 build 26100\n"));
+        assert!(older_than(&version("0.33.0"), windows_cli::SHARING));
+        assert!(!older_than(&version("0.34.0"), windows_cli::SHARING));
+        assert!(!older_than(&Err("io".to_string()), windows_cli::SHARING));
     }
 
     #[test]

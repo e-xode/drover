@@ -43,17 +43,18 @@ by `quote_directory`. The
 interface sends names and choices, never shell text.
 
 **Machine names and order are shared through the machines** (`crates/drover-core/src/shared.rs`) —
-for a Linux or macOS machine, and for this computer, Drover writes two small files of the account,
-its name and its place, with or without an engine: in `.local/share/drover/machine/` of its home
-folder, or, for a Windows computer, in `%LOCALAPPDATA%\drover-engine`. It is a basic function, by
-itself, with no click, setting or element on screen (owner, 2027-01-02): a machine read holding
-neither, or only one of the two, is given what the device has for the other (never the default name
-of this computer, nor a name with refused characters); a rename or a move is
-written; what the device had read there is put back. A write never replaces a value the device has
-neither seen nor sent itself, except when two devices write in the same instant. A value read from a
-machine is not trusted: bounded in size, refused with control or invisible characters, never the
-name of another machine or of this computer; a name received replaces the local one without a
-notice. A Windows machine over SSH is not shared yet.
+Drover writes two small files of the account, its name and its place: for a Linux or macOS machine,
+and for this computer, with or without an engine, in `.local/share/drover/machine/` of its home
+folder, or, for a Windows computer, in `%LOCALAPPDATA%\drover-engine`; for a Windows machine over
+SSH, in that last folder, and only through its engine, 0.34.0 or later. It is a basic function, by
+itself, with no click, setting or element on screen (owner, 2027-01-02); the one exception he chose
+is the engine update button of a Windows machine over SSH whose engine is older. A machine read
+holding neither, or only one of the two, is given what the device has for the other (never the
+default name of this computer, nor a name with refused characters); a rename or a move is written;
+what the device had read there is put back. A write never replaces a value the device has neither
+seen nor sent itself, except when two devices write in the same instant. A value read from a machine
+is not trusted: bounded in size, refused with control or invisible characters, never the name of
+another machine or of this computer; a name received replaces the local one without a notice.
 
 **Read `docs/session-engine.md`, § How it works inside, before changing the session engine** —
 `crates/drover-engine`, `crates/drover-winsys`, `engine_bundle.rs`, `engine_cli.rs`,
@@ -85,7 +86,8 @@ notice. A Windows machine over SSH is not shared yet.
   read from the `.cmd` is put on a command line. The text never replaces an alias, a function or a
   program the user put first, sets or bypasses no execution policy and writes no file.
 - The engine writes one file of its own, the list of its tabs: name, order, title, folder, agent
-  word, conversation identifier. It never writes terminal content, a command line or an environment
+  word, conversation identifier; on Windows it also writes the two files of the machine's name and
+  place, when Drover asks. It never writes terminal content, a command line or an environment
   to disk or logs; of a status report (OSC 7501) it keeps the state, its kind and its identifier,
   never its text. The last reply of Claude Code is kept in memory only, at most 16 KiB, only for a
   tab the interface armed, until it is taken, disarmed or left by its last window; it is never
@@ -114,7 +116,9 @@ notice. A Windows machine over SSH is not shared yet.
   holds and a redraw.
 - On a Windows account where Windows separates administrator rights, an engine started elevated
   restarts itself at the medium level with the same input and output before it asks, attaches,
-  serves or writes a hook; on any failure it answers an error and never goes on elevated. It never
+  serves or writes a hook; on any failure it answers an error and never goes on elevated. It writes
+  the machine's name or place only at that level, never elevated; where Windows does not separate
+  them (built-in Administrator, UAC off), an elevated engine writes them. It never
   starts an elevated daemon; an elevated engine already running is still used until it ends. A
   medium daemon takes over the elevated list, through the same validators, only when no elevated
   engine runs.
@@ -126,8 +130,9 @@ Two exceptions, and no other:
   echo it as a new query, and once per foreground program until something is typed. On Windows,
   only in the console host of the package below, and never when the tab's own shell is the only
   program in the tab. Nothing else is answered;
-- the user's click for a machine replaces its engine when that engine is older than the core needs
-  or, for the update offered with the hooks, than it recommends, and of the same contract: the new
+- the user's click for a machine replaces its engine when that engine is older than the core needs,
+  than it recommends (for the update offered with the hooks) or, for a Windows machine over SSH,
+  than the first that shares its name and place, and of the same contract: the new
   file is checked on the machine before it takes the place of the old one, and nothing replaces an
   engine by an older one or by one of another contract.
 
