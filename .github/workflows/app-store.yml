@@ -32,11 +32,15 @@ jobs:
       run_id: ${{ steps.run.outputs.run_id }}
       commit: ${{ steps.run.outputs.commit }}
       version: ${{ steps.run.outputs.version }}
+      event: ${{ steps.run.outputs.event }}
+      ref: ${{ steps.run.outputs.ref }}
+      windows_signed: ${{ steps.run.outputs.windows_signed }}
       linux_engine: ${{ steps.run.outputs.linux_engine }}
       windows_engine: ${{ steps.run.outputs.windows_engine }}
       console: ${{ steps.run.outputs.console }}
+      digests: ${{ steps.run.outputs.digests }}
     steps:
-      - name: The run is a successful run of installers in this repository, and holds the engines
+      - name: The run is a successful run of installers in this repository, of a commit on main, and holds the engines
         id: run
         shell: bash
         run: |
@@ -53,34 +57,48 @@ jobs:
           version="$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$commit" -H 'Accept: application/vnd.github.raw+json' | jq -r .version)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "the version of the commit is not of the form X.Y.Z"
           case "$event" in
-            push)
-              [ "$ref" = "v$version" ] || refuse "the run is not of the tag of version $version"
-              position="$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main" -q .status)"
-              case "$position" in ahead|identical) ;; *) refuse "the commit of the run is not on main" ;; esac
-              ;;
+            push) [ "$ref" = "v$version" ] || refuse "the run is not of the tag of version $version" ;;
             workflow_dispatch) ;;
             *) refuse "the run was started by $event" ;;
           esac
+          position="$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main" -q .status)"
+          case "$position" in ahead|identical) ;; *) refuse "the commit of the run is not on main" ;; esac
           names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" -q '.artifacts[] | select(.expired == false) | .name')"
           holds() { grep -qxF -- "$1" <<< "$names"; }
           linux_engine="drover-engine-$version"
           windows_engine="drover-engine-windows-$version"
           console="drover-console-$version"
+          digests="drover-engine-digests-$version"
+          holds "$digests" || refuse "the run holds no $digests (expired, or a run older than this record)"
           holds "$linux_engine" || refuse "the run holds no $linux_engine (expired, or the Windows installer was unticked)"
           holds "$console" || refuse "the run holds no $console (expired)"
+          windows_signed=true
           if ! holds "$windows_engine"; then
             [ "$event" = "workflow_dispatch" ] && holds "$windows_engine-unsigned" || refuse "the run holds no $windows_engine (expired)"
             windows_engine="$windows_engine-unsigned"
+            windows_signed=false
           fi
           {
             echo "run_id=$RUN_ID"
             echo "commit=$commit"
             echo "version=$version"
+            echo "event=$event"
+            echo "ref=$ref"
+            echo "windows_signed=$windows_signed"
             echo "linux_engine=$linux_engine"
             echo "windows_engine=$windows_engine"
             echo "console=$console"
+            echo "digests=$digests"
           } >> "$GITHUB_OUTPUT"
-          echo "Drover $version, commit $commit, engines of installers run $RUN_ID: $linux_engine, $windows_engine, $console" >> "$GITHUB_STEP_SUMMARY"
+          signature=signed
+          [ "$windows_signed" = "true" ] || signature=unsigned
+          {
+            echo "Drover $version, to be built"
+            echo
+            echo "- commit: $commit"
+            echo "- ref: $ref ($event, installers run $RUN_ID)"
+            echo "- Windows session engine: $signature"
+          } >> "$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}
@@ -99,7 +117,7 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       VERSION: ${{ needs.source.outputs.version }}
-      BUILD_NUMBER: ${{ github.run_number }}
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
     defaults:
       run:
         shell: bash
@@ -124,37 +142,67 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.source.outputs.linux_engine }}
-          path: ${{ runner.temp }}/engine
+          path: ${{ runner.temp }}/artifacts/linux
           run-id: ${{ needs.source.outputs.run_id }}
           github-token: ${{ github.token }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.source.outputs.windows_engine }}
-          path: ${{ runner.temp }}/engine
+          path: ${{ runner.temp }}/artifacts/windows
           run-id: ${{ needs.source.outputs.run_id }}
           github-token: ${{ github.token }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.source.outputs.console }}
-          path: ${{ runner.temp }}/engine
+          path: ${{ runner.temp }}/artifacts/console
           run-id: ${{ needs.source.outputs.run_id }}
           github-token: ${{ github.token }}
 
-      - name: The engines match their checksums, the console files their pinned digests
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.source.outputs.digests }}
+          path: ${{ runner.temp }}/artifacts/digests
+          run-id: ${{ needs.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: The engines are the ones the run announced, the console files have their pinned digests
+        id: engines
         run: |
           refuse() { echo "$1"; exit 1; }
+          artifacts="$RUNNER_TEMP/artifacts"
           digest() { shasum -a 256 -- "$1" | cut -d' ' -f1; }
-          for engine in drover-engine-linux-x86_64 drover-engine-windows-x86_64.exe; do
-            expected="$(cut -d' ' -f1 "$RUNNER_TEMP/engine/$engine.sha256")"
-            [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || refuse "$engine has no checksum"
-            [ "$(digest "$RUNNER_TEMP/engine/$engine")" = "$expected" ] || refuse "$engine does not match its checksum"
+          holds_only() { [ "$(ls -A -- "$artifacts/$1" | LC_ALL=C sort)" = "$(printf '%s\n' "${@:2}" | LC_ALL=C sort)" ]; }
+          holds_only linux drover-engine-linux-x86_64 drover-engine-linux-x86_64.sha256 || refuse "the Linux engine artifact does not hold its two files alone"
+          holds_only windows drover-engine-windows-x86_64.exe drover-engine-windows-x86_64.exe.sha256 || refuse "the Windows engine artifact does not hold its two files alone"
+          holds_only console conpty.dll OpenConsole.exe || refuse "the console artifact does not hold its two files alone"
+          holds_only digests engine-digests.txt || refuse "the record of the run does not hold engine-digests.txt alone"
+          for file in "$artifacts"/*/*; do
+            [ -f "$file" ] && [ ! -L "$file" ] || refuse "$file is not a file"
           done
+          announced() { awk -v name="$1" '$1 == name { print $2 }' "$artifacts/digests/engine-digests.txt"; }
+          check() {
+            [[ "$2" =~ ^[0-9a-f]{64}$ ]] || refuse "the run announced no digest for $1"
+            [ "$(digest "$1")" = "$2" ] || refuse "$1 is not the engine the run announced"
+            [ "$(cut -d' ' -f1 "$1.sha256")" = "$2" ] || refuse "$1.sha256 does not hold the announced digest"
+          }
+          kind=signed
+          [ "$WINDOWS_SIGNED" = "true" ] || kind=unsigned
+          linux="$(announced linux-x86_64)"
+          windows="$(announced "windows-x86_64-$kind")"
+          check "$artifacts/linux/drover-engine-linux-x86_64" "$linux"
+          check "$artifacts/windows/drover-engine-windows-x86_64.exe" "$windows"
           for file in conpty.dll OpenConsole.exe; do
             pinned="$(grep -A1 -F "\"$file\"," crates/drover-core/src/engine_bundle.rs | sed -n 's/^ *"\([0-9a-f]\{64\}\)",$/\1/p')"
-            [ -n "$pinned" ] && [ "$(digest "$RUNNER_TEMP/engine/$file")" = "$pinned" ] || refuse "$file does not have its pinned digest"
+            [ -n "$pinned" ] && [ "$(digest "$artifacts/console/$file")" = "$pinned" ] || refuse "$file does not have its pinned digest"
           done
+          mkdir "$RUNNER_TEMP/engine"
+          cp "$artifacts"/linux/* "$artifacts"/windows/* "$artifacts"/console/* "$RUNNER_TEMP/engine/"
+          echo "linux=$linux" >> "$GITHUB_OUTPUT"
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
+        env:
+          WINDOWS_SIGNED: ${{ needs.source.outputs.windows_signed }}
 
       - name: Give the folder of the engines to cargo, which Xcode calls without the environment of this step
         run: |
@@ -194,19 +242,34 @@ jobs:
           expect CFBundleSupportedPlatforms:0 iPhoneOS
           binary="$apps/$(value CFBundleExecutable)"
           [ "$(lipo -archs "$binary")" = "arm64" ] || refuse "the application is not arm64 alone: $(lipo -archs "$binary")"
-          for engine in drover-engine-linux-x86_64 drover-engine-windows-x86_64.exe; do
-            digest="$(cut -d' ' -f1 "$RUNNER_TEMP/engine/$engine.sha256")"
-            LC_ALL=C grep -qaF -- "$digest" "$binary" || refuse "the application does not carry $engine $digest"
+          for digest in "$LINUX_SHA256" "$WINDOWS_SHA256"; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || refuse "no digest to look for"
+            LC_ALL=C grep -qaF -- "$digest" "$binary" || refuse "the application does not carry the engine $digest"
           done
           echo "path=$archives" >> "$GITHUB_OUTPUT"
           echo "binary=$binary" >> "$GITHUB_OUTPUT"
+        env:
+          LINUX_SHA256: ${{ steps.engines.outputs.linux }}
+          WINDOWS_SHA256: ${{ steps.engines.outputs.windows }}
 
       - name: Print the uses of Apple's required reason APIs, for the privacy manifest
         run: |
+          symbols="$(nm -u "$BINARY")"
+          named="$(strings -a "$BINARY")"
+          [ -n "$symbols" ] && [ -n "$named" ] || { echo "nm or strings read nothing of the application"; exit 1; }
+          matches() {
+            local found status=0
+            found="$(grep "$@")" || status=$?
+            case "$status" in
+              0) sort -u <<< "$found" ;;
+              1) echo "none" ;;
+              *) echo "grep failed with $status"; exit "$status" ;;
+            esac
+          }
           echo "Imported symbols:"
-          nm -u "$BINARY" | grep -E '^_(stat|fstat|fstatat|lstat|getattrlist|getattrlistbulk|fgetattrlist|getattrlistat|statfs|statvfs|fstatfs|fstatvfs|mach_absolute_time)$|NSUserDefaults|UITextInputMode|NSURL(Creation|ContentModification)DateKey|NSURLVolume|NSFile(Creation|Modification)Date|NSFileSystem(Free)?Size' || echo "none"
+          matches -E '^_(stat|fstat|fstatat|lstat|getattrlist|getattrlistbulk|fgetattrlist|getattrlistat|statfs|statvfs|fstatfs|fstatvfs|mach_absolute_time)$|NSUserDefaults|UITextInputMode|NSURL(Creation|ContentModification)DateKey|NSURLVolume|NSFile(Creation|Modification)Date|NSFileSystem(Free)?Size' <<< "$symbols"
           echo "Selectors and keys named in the binary:"
-          strings -a "$BINARY" | grep -xE 'systemUptime|activeInputModes|standardUserDefaults|creationDate|modificationDate|fileModificationDate|systemFreeSize|systemSize' | sort -u || echo "none"
+          matches -xE 'systemUptime|activeInputModes|standardUserDefaults|creationDate|modificationDate|fileModificationDate|systemFreeSize|systemSize' <<< "$named"
         env:
           BINARY: ${{ steps.archive.outputs.binary }}
 
@@ -237,7 +300,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: drover-ios-archive-${{ needs.source.outputs.version }}-${{ github.run_number }}
+          name: drover-ios-archive-${{ needs.source.outputs.version }}-${{ github.run_number }}.${{ github.run_attempt }}
           path: ${{ runner.temp }}/package/*.tar.gz
           if-no-files-found: error
           retention-days: 7

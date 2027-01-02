@@ -246,17 +246,24 @@ GitHub as two secrets, for the job that signs the package and the app bundle of 
 ## iOS build for the App Store
 
 The workflow `app-store` is run by hand, with the number of a successful `installers` run: that run
-supplies the session engines and the console files, and fixes the commit that is built. A run of a
-branch is accepted, even one whose Windows engine is not signed. It needs the Windows installer ticked (that
-is what builds the Linux engine file) and its files still kept, seven days. The commit of the run
-must hold this manifest, so a run older than the workflow is refused.
+supplies the session engines and the console files, and fixes the commit that is built. That commit
+must be on `main`, for the run of a tag and for a run by hand alike: a branch is not built. A run by
+hand whose Windows engine is not signed is accepted, and the summary says which it is. The run needs
+the Windows installer ticked (that is what builds the Linux engine file) and its files still kept,
+seven days. Its commit must hold the privacy manifest `src-tauri/ios/PrivacyInfo.xcprivacy`, and a
+run older than the workflow is refused.
+
+The engines are not trusted for the checksum file that comes with them. The last job of
+`installers`, `engine digests`, runs no code of the repository and records the SHA-256 that the jobs
+which built the engines announced (artifact `drover-engine-digests-<version>`, seven days);
+`app-store` compares each engine it downloads with that record.
 
 Its only stage today is `build`: on macOS, it archives the application for a device with
 `tauri ios build --archive-only --no-sign`, adds the privacy manifest
 `src-tauri/ios/PrivacyInfo.xcprivacy`, and fails unless the archive holds one application,
-`net.e-xode.drover` at the version of the tree, with the run number of the workflow as build
-number, for iPhoneOS on arm64, carrying both engines. Nothing is signed, no secret is read and
-nothing is sent to Apple. Xcode runs cargo without the environment of the workflow, so the job
+`net.e-xode.drover` at the version of the tree, with the run number of the workflow and its attempt
+(`<run number>.<attempt>`) as build number, for iPhoneOS on arm64, carrying both engines. Nothing is
+signed, no secret is read and nothing is sent to Apple. Xcode runs cargo without the environment of the workflow, so the job
 writes `DROVER_ENGINE_DIR` into an untracked `.cargo/config.toml`. Not tried yet: a workflow run by
 hand can only be started once it is on `main`.
 
