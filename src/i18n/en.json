@@ -170,7 +170,11 @@
     "offline": "offline",
     "offlineRetry": "{label} is offline: retry the connection",
     "slow": "slow to answer",
-    "quietHint": "The state marks stay in the sidebar. No notice for the sessions of this machine."
+    "quietHint": "The state marks stay in the sidebar. No notice for the sessions of this machine.",
+    "shareText": "Your other devices can show the same machine names, in the same order.",
+    "share": "Share this device's names and order",
+    "renamedFrom": "Renamed from another device, was: {label}",
+    "unshared": "The name and place of a Windows machine reached over SSH are not shared yet: each device keeps its own."
   },
   "hooks": {
     "open": "Agent hooks",

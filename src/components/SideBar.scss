@@ -311,6 +311,28 @@ $name-start: calc($space-4 + $icon-size + $space-2);
     }
   }
 
+  &__renamed {
+    display: flex;
+    align-items: flex-start;
+    gap: $space-1;
+    padding: 0 $space-1 $space-1 $space-5;
+    font-size: $font-size-small;
+  }
+
+  &__renamed-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding-top: $space-1;
+    overflow-wrap: anywhere;
+  }
+
+  &__origin {
+    color: $color-text-muted;
+  }
+
   &__actions {
     display: flex;
     flex-wrap: wrap;

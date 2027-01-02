@@ -59,6 +59,27 @@ if you keep trying with a key it refuses.
   terminal is attached again it is, even before its screen is redrawn. If it still fails after about
   20 seconds, or at once if the machine refuses, a red message offers **Retry**.
 
+## Names and order on your other devices
+
+The names you give your machines, and their order, can be the same on all your devices. Nothing goes
+through a server of Drover's: each machine keeps its own name and place in a small file of your
+account, and every device that reaches it reads them.
+
+- **Once**, on the device whose names and order you want: « Share this device's names and order », at
+  the bottom of the column. Renaming or moving a machine shares that change too, without the button.
+- The last change wins. A machine that is off receives it when Drover reaches it again, unless
+  another device has written it meanwhile.
+- A name that changed from another device is said under the machine, with the user and address it
+  is reached at, until you close the line. The address, the port, the user and the host key of a
+  machine are never taken from it.
+- A name is not taken if another of your machines already has it, or if it holds more than 64
+  characters or invisible ones.
+- Windows machines reached over SSH are not shared yet. « This computer » is, on Linux and Windows.
+- Every device needs a version of Drover that shares.
+
+The files are `~/.local/share/drover/machine/` on Linux and macOS, and `machine.name` and
+`machine.rank` in `%LOCALAPPDATA%\drover-engine` for « This computer » on Windows.
+
 ## This computer
 
 On an x86_64 Linux desktop, the dialog that adds a machine starts with a choice: **Remote machine**

@@ -1,0 +1,1359 @@
+use crate::config::ConfigStore;
+use crate::error::CoreError;
+use crate::keys::write_private;
+use crate::machines::{Machine, LABEL_MAX};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+pub const RANK_STEP: u64 = 1 << 20;
+pub const RANK_MAX: u64 = 1 << 50;
+pub const UNSET_LOCAL_LABELS: [&str; 2] = ["This computer", "Cet ordinateur"];
+const UNNAMED_MACHINE: &str = "default|";
+const ACCOUNT_MAX: usize = 512;
+const RETRY_AFTER: Duration = Duration::from_secs(300);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held {
+    pub account: String,
+    pub name: String,
+    pub rank: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sharing {
+    pub machines_changed: bool,
+    pub renamed_from: Option<String>,
+    pub unshared: bool,
+    pub share_offered: bool,
+    pub sharing_failure: Option<CoreError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found<T> {
+    Absent,
+    Held(T),
+    Refused,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Due {
+    pub name: Option<String>,
+    pub rank: Option<u64>,
+}
+
+fn unseen_character(character: char) -> bool {
+    character.is_control()
+        || (character.is_whitespace() && character != ' ')
+        || matches!(
+            character,
+            '\u{ad}'
+                | '\u{34f}'
+                | '\u{61c}'
+                | '\u{115f}'
+                | '\u{1160}'
+                | '\u{17b4}'
+                | '\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0e}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff0}'..='\u{fffd}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e0fff}'
+        )
+}
+
+pub fn shareable_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= LABEL_MAX
+        && name.trim() == name
+        && !name.chars().any(unseen_character)
+}
+
+pub fn read_name(raw: &str) -> Found<String> {
+    match raw {
+        "" => Found::Absent,
+        name if shareable_name(name) => Found::Held(name.to_string()),
+        _ => Found::Refused,
+    }
+}
+
+pub fn read_rank(raw: &str) -> Found<u64> {
+    if raw.is_empty() {
+        return Found::Absent;
+    }
+    match raw.parse() {
+        Ok(rank @ 1..=RANK_MAX) if raw.bytes().all(|byte| byte.is_ascii_digit()) => {
+            Found::Held(rank)
+        }
+        _ => Found::Refused,
+    }
+}
+
+fn account_of(raw: &str) -> String {
+    if raw.len() > ACCOUNT_MAX {
+        return String::new();
+    }
+    raw.trim_end_matches('/').to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct Value<T> {
+    seen: Option<T>,
+    pending: Option<T>,
+}
+
+impl<T> Default for Value<T> {
+    fn default() -> Self {
+        Self {
+            seen: None,
+            pending: None,
+        }
+    }
+}
+
+impl<T: Clone + PartialEq> Value<T> {
+    fn wanted(&self) -> Option<&T> {
+        self.pending.as_ref().or(self.seen.as_ref())
+    }
+
+    fn never(&self) -> bool {
+        self.wanted().is_none()
+    }
+
+    fn received(&mut self, value: &T) -> bool {
+        if self.pending.as_ref() == Some(value) {
+            self.pending = None;
+            self.seen = Some(value.clone());
+            return false;
+        }
+        if self.seen.as_ref() == Some(value) {
+            return false;
+        }
+        self.seen = Some(value.clone());
+        self.pending = None;
+        true
+    }
+
+    fn lost(&mut self) {
+        if self.pending.is_none() {
+            self.pending.clone_from(&self.seen);
+        }
+    }
+
+    fn change(&mut self, value: T) {
+        self.pending = Some(value);
+    }
+
+    fn written(&mut self, value: &T) {
+        if self.pending.as_ref() == Some(value) {
+            self.pending = None;
+        }
+        self.seen = Some(value.clone());
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+struct Record {
+    name: Value<String>,
+    rank: Value<u64>,
+    incoming: Option<String>,
+    was: Option<String>,
+    account: String,
+    read: bool,
+    unsupported: bool,
+}
+
+impl Record {
+    fn holds_values(&self) -> bool {
+        !self.name.never() || !self.rank.never()
+    }
+
+    fn stand_aside(&mut self) {
+        self.name = Value::default();
+        self.rank = Value::default();
+        self.incoming = None;
+        self.was = None;
+    }
+}
+
+fn publishes_its_label(machine: &Machine) -> bool {
+    let unset = machine.local && UNSET_LOCAL_LABELS.contains(&machine.label.as_str());
+    !unset && shareable_name(&machine.label)
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Board {
+    model: bool,
+    met: bool,
+    machines: BTreeMap<String, Record>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Taken {
+    pub labels: Vec<(String, String)>,
+    pub order: Option<Vec<String>>,
+}
+
+impl Board {
+    fn of(&self, id: &str) -> Option<&Record> {
+        self.machines.get(id)
+    }
+
+    fn record(&mut self, id: &str) -> &mut Record {
+        self.machines.entry(id.to_string()).or_default()
+    }
+
+    fn is_unsupported(&self, id: &str) -> bool {
+        self.of(id).is_some_and(|record| record.unsupported)
+    }
+
+    fn holds_values(&self, id: &str) -> bool {
+        self.of(id).is_some_and(Record::holds_values)
+    }
+
+    fn account(&self, id: &str) -> &str {
+        self.of(id).map_or("", |record| record.account.as_str())
+    }
+
+    fn twins(&self, one: &Machine, other: &Machine) -> bool {
+        if one.local || other.local {
+            let account = self.account(&one.id);
+            return !account.is_empty()
+                && !account.starts_with(UNNAMED_MACHINE)
+                && account == self.account(&other.id);
+        }
+        !one.host_key.is_empty() && one.host_key == other.host_key && one.user == other.user
+    }
+
+    fn follows(&self, column: &[Machine], id: &str) -> bool {
+        let Some(position) = column.iter().position(|machine| machine.id == id) else {
+            return false;
+        };
+        if self.is_unsupported(id) {
+            return false;
+        }
+        let own = (!self.holds_values(id), position);
+        !column.iter().enumerate().any(|(place, other)| {
+            other.id != id
+                && !self.is_unsupported(&other.id)
+                && self.twins(&column[position], other)
+                && (!self.holds_values(&other.id), place) < own
+        })
+    }
+
+    fn followers<'a>(&self, column: &'a [Machine]) -> Vec<&'a Machine> {
+        column
+            .iter()
+            .filter(|machine| self.follows(column, &machine.id))
+            .collect()
+    }
+
+    fn rank_of(&self, id: &str) -> Option<u64> {
+        self.of(id).and_then(|record| record.rank.wanted().copied())
+    }
+
+    fn completed_rank(&self, column: &[Machine], id: &str) -> u64 {
+        let position = column
+            .iter()
+            .position(|machine| machine.id == id)
+            .unwrap_or(column.len());
+        let followed = |machine: &Machine| {
+            self.rank_of(&machine.id)
+                .filter(|_| self.follows(column, &machine.id))
+        };
+        let before = column[..position].iter().rev().find_map(followed);
+        let after = column.iter().skip(position + 1).find_map(followed);
+        match (before, after) {
+            (Some(low), Some(high)) if high > low + 1 => low + (high - low) / 2,
+            (Some(low), Some(_)) => low,
+            (Some(low), None) => (low + RANK_STEP).min(RANK_MAX),
+            (None, Some(high)) => (high / 2).max(1),
+            (None, None) => (position as u64 + 1) * RANK_STEP,
+        }
+    }
+
+    pub fn arranged(&self, column: &[Machine]) -> Vec<String> {
+        let ranked: Vec<(usize, u64, &str)> = column
+            .iter()
+            .enumerate()
+            .filter(|(_, machine)| self.follows(column, &machine.id))
+            .filter_map(|(position, machine)| {
+                let rank = self.rank_of(&machine.id)?;
+                Some((position, rank, machine.label.as_str()))
+            })
+            .collect();
+        let mut sorted = ranked.clone();
+        sorted.sort_by_key(|(position, rank, label)| (*rank, *label, *position));
+        let mut ids: Vec<String> = column.iter().map(|machine| machine.id.clone()).collect();
+        for ((slot, ..), (from, ..)) in ranked.iter().zip(sorted) {
+            ids[*slot].clone_from(&column[from].id);
+        }
+        ids
+    }
+
+    fn settled_names(&mut self, column: &[Machine]) -> Vec<(String, String)> {
+        let mut names: Vec<String> = column.iter().map(|machine| machine.label.clone()).collect();
+        let mut wished: Vec<usize> = Vec::new();
+        for (position, machine) in column.iter().enumerate() {
+            let follows = self.follows(column, &machine.id);
+            let incoming = self
+                .of(&machine.id)
+                .and_then(|record| record.incoming.clone());
+            match incoming {
+                Some(name) if name == machine.label => self.record(&machine.id).incoming = None,
+                Some(name) if follows => {
+                    names[position] = name;
+                    wished.push(position);
+                }
+                _ => {}
+            }
+        }
+        while let Some(blocked) = wished.iter().position(|position| {
+            names
+                .iter()
+                .enumerate()
+                .any(|(other, name)| other != *position && *name == names[*position])
+        }) {
+            let position = wished.remove(blocked);
+            names[position].clone_from(&column[position].label);
+        }
+        wished
+            .into_iter()
+            .map(|position| {
+                let machine = &column[position];
+                let name = names[position].clone();
+                let record = self.record(&machine.id);
+                record.incoming = None;
+                let was = record.was.take().unwrap_or_else(|| machine.label.clone());
+                record.was = Some(was).filter(|was| *was != name);
+                (machine.id.clone(), name)
+            })
+            .collect()
+    }
+
+    pub fn receive(&mut self, column: &[Machine], id: &str, held: &Held) -> Taken {
+        let Some(machine) = column.iter().find(|machine| machine.id == id) else {
+            return Taken::default();
+        };
+        let record = self.record(id);
+        record.account = account_of(&held.account);
+        record.read = true;
+        record.unsupported = false;
+        if !self.follows(column, id) {
+            self.record(id).stand_aside();
+            return Taken::default();
+        }
+        let model = self.model;
+        match read_name(&held.name) {
+            Found::Held(name) => {
+                let record = self.record(id);
+                if record.name.received(&name) {
+                    record.incoming = Some(name);
+                    self.met = true;
+                }
+            }
+            Found::Absent => {
+                let record = self.record(id);
+                record.name.lost();
+                if model && record.name.never() && publishes_its_label(machine) {
+                    record.name.change(machine.label.clone());
+                }
+            }
+            Found::Refused => {}
+        }
+        let mut moved = false;
+        match read_rank(&held.rank) {
+            Found::Held(rank) => {
+                moved = self.record(id).rank.received(&rank);
+                self.met |= moved;
+            }
+            Found::Absent => {
+                self.record(id).rank.lost();
+                if model && self.record(id).rank.never() {
+                    let rank = self.completed_rank(column, id);
+                    self.record(id).rank.change(rank);
+                }
+            }
+            Found::Refused => {}
+        }
+        let labels = self.settled_names(column);
+        let order = moved.then(|| self.arranged(column)).filter(|order| {
+            let shown = column.iter().map(|machine| &machine.id);
+            !shown.eq(order.iter())
+        });
+        Taken { labels, order }
+    }
+
+    pub fn renamed(&mut self, column: &[Machine], id: &str) {
+        let Some(machine) = column.iter().find(|machine| machine.id == id) else {
+            return;
+        };
+        let record = self.record(id);
+        record.incoming = None;
+        record.was = None;
+        if record.unsupported {
+            return;
+        }
+        if shareable_name(&machine.label) {
+            record.name.change(machine.label.clone());
+        } else {
+            record.name = Value::default();
+        }
+    }
+
+    pub fn moved(&mut self, column: &[Machine]) {
+        let ids: Vec<&str> = self
+            .followers(column)
+            .into_iter()
+            .map(|machine| machine.id.as_str())
+            .collect();
+        let ranks: Vec<Option<u64>> = ids.iter().map(|id| self.rank_of(id)).collect();
+        for ((id, before), after) in ids.iter().zip(&ranks).zip(respaced(&ranks)) {
+            if *before != Some(after) {
+                self.record(id).rank.change(after);
+            }
+        }
+    }
+
+    pub fn share(&mut self, column: &[Machine]) {
+        self.model = true;
+        let followers = self.followers(column);
+        for (place, machine) in (1u64..).zip(followers) {
+            let record = self.record(&machine.id);
+            record.incoming = None;
+            if publishes_its_label(machine) {
+                record.name.change(machine.label.clone());
+            }
+            record.rank.change(place * RANK_STEP);
+        }
+    }
+
+    pub fn due(&self, column: &[Machine], id: &str) -> Option<Due> {
+        let record = self.of(id).filter(|_| self.follows(column, id))?;
+        let due = Due {
+            name: record
+                .name
+                .pending
+                .clone()
+                .filter(|name| shareable_name(name)),
+            rank: record.rank.pending,
+        };
+        (due.name.is_some() || due.rank.is_some()).then_some(due)
+    }
+
+    pub fn written(&mut self, id: &str, due: &Due) {
+        let Some(record) = self.machines.get_mut(id) else {
+            return;
+        };
+        if let Some(name) = &due.name {
+            record.name.written(name);
+        }
+        if let Some(rank) = &due.rank {
+            record.rank.written(rank);
+        }
+    }
+
+    pub fn unsupported(&mut self, id: &str) {
+        *self.record(id) = Record {
+            unsupported: true,
+            ..Record::default()
+        };
+    }
+
+    pub fn forget(&mut self, id: &str) {
+        self.machines.remove(id);
+    }
+
+    pub fn close_note(&mut self, id: &str) {
+        if let Some(record) = self.machines.get_mut(id) {
+            record.was = None;
+        }
+    }
+
+    pub fn was(&self, id: &str) -> Option<String> {
+        self.of(id).and_then(|record| record.was.clone())
+    }
+
+    pub fn offered(&self) -> bool {
+        !self.model
+            && !self.met
+            && self
+                .machines
+                .values()
+                .any(|record| record.read && !record.unsupported)
+    }
+
+    fn has_pending(&self, id: &str) -> bool {
+        self.of(id)
+            .is_some_and(|record| record.name.pending.is_some() || record.rank.pending.is_some())
+    }
+
+    fn settled(&self, id: &str) -> bool {
+        !self.has_pending(id) && self.of(id).is_some_and(|record| record.incoming.is_none())
+    }
+}
+
+fn longest_rising(ranks: &[Option<u64>]) -> Vec<bool> {
+    let mut lengths = vec![0usize; ranks.len()];
+    let mut previous = vec![None; ranks.len()];
+    for (index, rank) in ranks.iter().enumerate() {
+        let Some(rank) = rank else {
+            continue;
+        };
+        lengths[index] = 1;
+        for (earlier, other) in ranks[..index].iter().enumerate() {
+            let rises = other.is_some_and(|other| other < *rank);
+            if rises && lengths[earlier] + 1 > lengths[index] {
+                lengths[index] = lengths[earlier] + 1;
+                previous[index] = Some(earlier);
+            }
+        }
+    }
+    let mut kept = vec![false; ranks.len()];
+    let mut next = (0..ranks.len())
+        .filter(|index| lengths[*index] > 0)
+        .max_by_key(|index| lengths[*index]);
+    while let Some(index) = next {
+        kept[index] = true;
+        next = previous[index];
+    }
+    kept
+}
+
+fn evenly(count: usize) -> Vec<u64> {
+    (1u64..)
+        .take(count)
+        .map(|place| place * RANK_STEP)
+        .collect()
+}
+
+pub fn respaced(ranks: &[Option<u64>]) -> Vec<u64> {
+    let kept = longest_rising(ranks);
+    let mut result = Vec::with_capacity(ranks.len());
+    let mut low = 0;
+    while result.len() < ranks.len() {
+        let start = result.len();
+        let end = (start..ranks.len())
+            .find(|index| kept[*index])
+            .unwrap_or(ranks.len());
+        let between = (end - start) as u64;
+        match ranks.get(end).copied().flatten() {
+            Some(high) => {
+                let gap = high - low;
+                if gap <= between {
+                    return evenly(ranks.len());
+                }
+                result.extend((1..=between).map(|place| low + gap * place / (between + 1)));
+                result.push(high);
+                low = high;
+            }
+            None => {
+                if low + between * RANK_STEP > RANK_MAX {
+                    return evenly(ranks.len());
+                }
+                result.extend((1..=between).map(|place| low + place * RANK_STEP));
+            }
+        }
+    }
+    result
+}
+
+#[derive(Default)]
+struct Kept {
+    board: Option<Board>,
+    stamps: HashMap<String, u64>,
+    heard: HashMap<String, Held>,
+    failed: HashMap<String, Instant>,
+    failure: Option<CoreError>,
+}
+
+impl Kept {
+    fn touch(&mut self, id: &str) {
+        *self.stamps.entry(id.to_string()).or_default() += 1;
+        self.heard.remove(id);
+    }
+}
+
+pub struct SharedStore {
+    path: PathBuf,
+    kept: Mutex<Kept>,
+}
+
+impl SharedStore {
+    pub fn at(path: PathBuf) -> Self {
+        Self {
+            path,
+            kept: Mutex::new(Kept::default()),
+        }
+    }
+
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn load<'a>(&self, kept: &'a mut Kept) -> Result<&'a Board, CoreError> {
+        if kept.board.is_none() {
+            kept.board = Some(self.read(kept)?);
+        }
+        Ok(kept.board.get_or_insert_with(Board::default))
+    }
+
+    fn read(&self, kept: &mut Kept) -> Result<Board, CoreError> {
+        let board = match std::fs::read(&self.path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(board) => board,
+                Err(err) => {
+                    let mut aside = self.path.clone().into_os_string();
+                    aside.push(".bak");
+                    std::fs::rename(&self.path, aside)?;
+                    kept.failure = Some(CoreError::ConfigInvalid(format!(
+                        "{}: {err}",
+                        self.path.display()
+                    )));
+                    Board::default()
+                }
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Board::default(),
+            Err(err) => return Err(err.into()),
+        };
+        Ok(board)
+    }
+
+    fn change<T>(
+        &self,
+        kept: &mut Kept,
+        change: impl FnOnce(&mut Board) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let before = self.load(kept)?;
+        let mut board = before.clone();
+        let outcome = change(&mut board)?;
+        if board != *before {
+            let bytes =
+                serde_json::to_vec_pretty(&board).map_err(|err| CoreError::Io(err.to_string()))?;
+            write_private(&self.path, &bytes)?;
+            kept.board = Some(board);
+        }
+        Ok(outcome)
+    }
+
+    pub fn stamp(&self, id: &str) -> u64 {
+        self.kept().stamps.get(id).copied().unwrap_or(0)
+    }
+
+    pub fn receive(
+        &self,
+        config: &ConfigStore,
+        id: &str,
+        stamp: u64,
+        held: &Held,
+    ) -> Result<bool, CoreError> {
+        let mut kept = self.kept();
+        if kept.stamps.get(id).copied().unwrap_or(0) != stamp {
+            return Ok(false);
+        }
+        let settled = self.load(&mut kept)?.settled(id);
+        if settled && kept.heard.get(id) == Some(held) {
+            return Ok(false);
+        }
+        let changed = self.change(&mut kept, |board| {
+            let column = config.list()?;
+            let taken = board.receive(&column, id, held);
+            for (renamed, label) in &taken.labels {
+                config.rename_machine(renamed, label)?;
+            }
+            if let Some(order) = &taken.order {
+                config.order_machines(order)?;
+            }
+            Ok(!taken.labels.is_empty() || taken.order.is_some())
+        })?;
+        kept.heard.insert(id.to_string(), held.clone());
+        Ok(changed)
+    }
+
+    pub fn rename(
+        &self,
+        config: &ConfigStore,
+        id: &str,
+        label: &str,
+    ) -> Result<Machine, CoreError> {
+        let mut kept = self.kept();
+        let unchanged = config.get(id)?.label == label;
+        let machine = config.rename_machine(id, label)?;
+        if !unchanged {
+            self.note_rename(&mut kept, config, id)?;
+        }
+        Ok(machine)
+    }
+
+    fn note_rename(
+        &self,
+        kept: &mut Kept,
+        config: &ConfigStore,
+        id: &str,
+    ) -> Result<(), CoreError> {
+        kept.touch(id);
+        kept.failed.remove(id);
+        self.change(kept, |board| {
+            board.renamed(&config.list()?, id);
+            Ok(())
+        })
+    }
+
+    pub fn renamed(&self, config: &ConfigStore, id: &str) -> Result<(), CoreError> {
+        self.note_rename(&mut self.kept(), config, id)
+    }
+
+    pub fn order(&self, config: &ConfigStore, ids: &[String]) -> Result<Vec<Machine>, CoreError> {
+        let mut kept = self.kept();
+        let before = config.list()?;
+        let column = config.order_machines(ids)?;
+        if before != column {
+            for machine in &column {
+                kept.touch(&machine.id);
+                kept.failed.remove(&machine.id);
+            }
+            self.change(&mut kept, |board| {
+                board.moved(&column);
+                Ok(())
+            })?;
+        }
+        Ok(column)
+    }
+
+    pub fn share(&self, config: &ConfigStore) -> Result<(), CoreError> {
+        let mut kept = self.kept();
+        let column = config.list()?;
+        for machine in &column {
+            kept.touch(&machine.id);
+            kept.failed.remove(&machine.id);
+        }
+        self.change(&mut kept, |board| {
+            board.share(&column);
+            Ok(())
+        })
+    }
+
+    pub fn forget(&self, id: &str) -> Result<(), CoreError> {
+        let mut kept = self.kept();
+        kept.touch(id);
+        kept.failed.remove(id);
+        self.change(&mut kept, |board| {
+            board.forget(id);
+            Ok(())
+        })
+    }
+
+    pub fn unsupported(&self, id: &str) -> Result<(), CoreError> {
+        self.change(&mut self.kept(), |board| {
+            board.unsupported(id);
+            Ok(())
+        })
+    }
+
+    pub fn close_note(&self, id: &str) -> Result<(), CoreError> {
+        self.change(&mut self.kept(), |board| {
+            board.close_note(id);
+            Ok(())
+        })
+    }
+
+    pub fn due(&self, config: &ConfigStore, id: &str) -> Result<Option<Due>, CoreError> {
+        let mut kept = self.kept();
+        let board = self.load(&mut kept)?;
+        Ok(board.due(&config.list()?, id))
+    }
+
+    pub fn all_due(&self, config: &ConfigStore) -> Result<Vec<String>, CoreError> {
+        let mut kept = self.kept();
+        let board = self.load(&mut kept)?;
+        let column = config.list()?;
+        Ok(column
+            .iter()
+            .filter(|machine| board.due(&column, &machine.id).is_some())
+            .map(|machine| machine.id.clone())
+            .collect())
+    }
+
+    pub fn written(&self, id: &str, due: &Due) -> Result<(), CoreError> {
+        let mut kept = self.kept();
+        kept.touch(id);
+        kept.failed.remove(id);
+        self.change(&mut kept, |board| {
+            board.written(id, due);
+            Ok(())
+        })
+    }
+
+    pub fn has_pending(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.load(&mut self.kept())?.has_pending(id))
+    }
+
+    pub fn write_failed(&self, id: &str) {
+        self.kept().failed.insert(id.to_string(), Instant::now());
+    }
+
+    pub fn reachable_again(&self, id: &str) {
+        self.kept().failed.remove(id);
+    }
+
+    pub fn may_write_again(&self, id: &str) -> bool {
+        self.kept()
+            .failed
+            .get(id)
+            .is_none_or(|failed| failed.elapsed() >= RETRY_AFTER)
+    }
+
+    pub fn fill(&self, id: &str, sharing: &mut Sharing) -> Result<(), CoreError> {
+        let mut kept = self.kept();
+        let board = self.load(&mut kept)?;
+        sharing.renamed_from = board.was(id);
+        sharing.share_offered = board.offered();
+        if let Some(failure) = kept.failure.take() {
+            sharing.sharing_failure = Some(failure);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn remote(id: &str, label: &str) -> Machine {
+        Machine {
+            id: id.to_string(),
+            label: label.to_string(),
+            host: format!("{id}.example.test"),
+            port: 22,
+            user: "dev".to_string(),
+            host_key: format!("ssh-ed25519 {id}"),
+            host_key_fingerprint: String::new(),
+            key: String::new(),
+            local: false,
+        }
+    }
+
+    fn here(id: &str, label: &str) -> Machine {
+        Machine {
+            id: id.to_string(),
+            ..Machine::on_this_computer(label.to_string())
+        }
+    }
+
+    fn held(name: &str, rank: &str) -> Held {
+        Held {
+            account: String::new(),
+            name: name.to_string(),
+            rank: rank.to_string(),
+        }
+    }
+
+    fn apply(column: &mut [Machine], taken: &Taken) {
+        for (id, label) in &taken.labels {
+            let machine = column.iter_mut().find(|machine| machine.id == *id).unwrap();
+            machine.label.clone_from(label);
+        }
+        if let Some(order) = &taken.order {
+            column.sort_by_key(|machine| order.iter().position(|id| *id == machine.id));
+        }
+    }
+
+    fn hears(board: &mut Board, column: &mut [Machine], id: &str, name: &str, rank: &str) {
+        let taken = board.receive(column, id, &held(name, rank));
+        apply(column, &taken);
+    }
+
+    fn labels(column: &[Machine]) -> Vec<&str> {
+        column
+            .iter()
+            .map(|machine| machine.label.as_str())
+            .collect()
+    }
+
+    fn ids(column: &[Machine]) -> Vec<&str> {
+        column.iter().map(|machine| machine.id.as_str()).collect()
+    }
+
+    fn write_all(board: &mut Board, column: &[Machine], id: &str) -> Option<Due> {
+        let due = board.due(column, id)?;
+        board.written(id, &due);
+        Some(due)
+    }
+
+    #[test]
+    fn a_name_from_a_machine_is_checked_before_it_is_shown() {
+        for good in [
+            "Dev",
+            "Serveur de dev",
+            "l'été ❤\u{fe0f}",
+            "$(id); `id` | x",
+        ] {
+            assert_eq!(read_name(good), Found::Held(good.to_string()), "{good}");
+        }
+        let long = "a".repeat(65);
+        for refused in [
+            " Dev",
+            "Dev ",
+            "  ",
+            "a\tb",
+            "a\nb",
+            "a\u{1b}[31mb",
+            "a\u{202e}b",
+            "a\u{2066}b",
+            "a\u{200b}b",
+            "a\u{200f}b",
+            "a\u{ad}b",
+            "a\u{a0}b",
+            "a\u{2028}b",
+            "a\u{3164}b",
+            "a\u{e0041}b",
+            "\u{feff}Dev",
+            "a\u{fffd}b",
+            long.as_str(),
+        ] {
+            assert_eq!(read_name(refused), Found::Refused, "{refused:?}");
+        }
+        assert_eq!(read_name(""), Found::Absent);
+        assert_eq!(read_rank(""), Found::Absent);
+        assert_eq!(read_rank("1048576"), Found::Held(1_048_576));
+        for refused in ["0", "-1", "+1", "1.5", "a", " 1", "99999999999999999999"] {
+            assert_eq!(read_rank(refused), Found::Refused, "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_value_the_machine_changed_is_adopted_with_what_it_was() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Dev")];
+        hears(&mut board, &mut column, "a", "", "");
+        assert_eq!(labels(&column), ["Dev"]);
+        assert_eq!(board.due(&column, "a"), None);
+        assert!(board.offered());
+        hears(&mut board, &mut column, "a", "Build", "");
+        assert_eq!(labels(&column), ["Build"]);
+        assert_eq!(board.was("a").as_deref(), Some("Dev"));
+        assert!(!board.offered());
+        hears(&mut board, &mut column, "a", "Forge", "");
+        assert_eq!(board.was("a").as_deref(), Some("Dev"));
+        board.close_note("a");
+        hears(&mut board, &mut column, "a", "Forge", "");
+        assert_eq!(board.was("a"), None);
+        assert_eq!(board.due(&column, "a"), None);
+    }
+
+    #[test]
+    fn a_refused_value_leaves_the_local_name_and_is_not_written_over() {
+        let mut board = Board::default();
+        board.share(&[remote("a", "Dev")]);
+        let mut column = vec![remote("a", "Dev")];
+        write_all(&mut board, &column, "a");
+        hears(&mut board, &mut column, "a", "bad\u{202e}name", "nonsense");
+        assert_eq!(labels(&column), ["Dev"]);
+        assert_eq!(board.due(&column, "a"), None);
+        assert_eq!(board.was("a"), None);
+    }
+
+    #[test]
+    fn a_change_made_here_waits_for_the_machine_and_is_dropped_when_another_wrote_first() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Dev")];
+        hears(&mut board, &mut column, "a", "Dev", "5");
+        column[0].label = "Mine".to_string();
+        board.renamed(&column, "a");
+        hears(&mut board, &mut column, "a", "Dev", "5");
+        assert_eq!(
+            board.due(&column, "a").unwrap().name.as_deref(),
+            Some("Mine")
+        );
+        hears(&mut board, &mut column, "a", "Theirs", "5");
+        assert_eq!(labels(&column), ["Theirs"]);
+        assert_eq!(board.due(&column, "a"), None);
+        assert_eq!(board.was("a").as_deref(), Some("Mine"));
+    }
+
+    #[test]
+    fn a_change_that_reached_the_machine_is_not_news_when_it_is_read_back() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Dev")];
+        column[0].label = "Mine".to_string();
+        board.renamed(&column, "a");
+        hears(&mut board, &mut column, "a", "Mine", "");
+        assert_eq!(board.due(&column, "a"), None);
+        assert_eq!(board.was("a"), None);
+    }
+
+    #[test]
+    fn a_rename_back_to_what_was_seen_is_still_sent() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Dev")];
+        hears(&mut board, &mut column, "a", "Dev", "");
+        column[0].label = "Other".to_string();
+        board.renamed(&column, "a");
+        let sent = board.due(&column, "a").unwrap();
+        column[0].label = "Dev".to_string();
+        board.renamed(&column, "a");
+        board.written("a", &sent);
+        assert_eq!(
+            board.due(&column, "a").unwrap().name.as_deref(),
+            Some("Dev")
+        );
+    }
+
+    #[test]
+    fn a_value_gone_from_a_machine_is_written_again_and_one_never_seen_is_not() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Dev")];
+        hears(&mut board, &mut column, "a", "Dev", "7");
+        hears(&mut board, &mut column, "a", "", "");
+        assert_eq!(
+            board.due(&column, "a"),
+            Some(Due {
+                name: Some("Dev".to_string()),
+                rank: Some(7)
+            })
+        );
+        let mut silent = Board::default();
+        hears(&mut silent, &mut column, "a", "", "");
+        assert_eq!(silent.due(&column, "a"), None);
+    }
+
+    #[test]
+    fn the_device_that_shares_is_the_model_and_completes_machines_that_were_off() {
+        let mut board = Board::default();
+        let mut column = vec![
+            remote("a", "Dev"),
+            here("h", "This computer"),
+            remote("b", "Staging"),
+        ];
+        board.share(&column);
+        assert!(!board.offered());
+        assert_eq!(
+            write_all(&mut board, &column, "a"),
+            Some(Due {
+                name: Some("Dev".to_string()),
+                rank: Some(RANK_STEP)
+            })
+        );
+        assert_eq!(
+            write_all(&mut board, &column, "h"),
+            Some(Due {
+                name: None,
+                rank: Some(2 * RANK_STEP)
+            })
+        );
+        hears(&mut board, &mut column, "b", "", "");
+        assert_eq!(
+            write_all(&mut board, &column, "b"),
+            Some(Due {
+                name: Some("Staging".to_string()),
+                rank: Some(3 * RANK_STEP)
+            })
+        );
+        column.insert(1, remote("c", "New"));
+        hears(&mut board, &mut column, "c", "", "");
+        assert_eq!(
+            write_all(&mut board, &column, "c"),
+            Some(Due {
+                name: Some("New".to_string()),
+                rank: Some(RANK_STEP + RANK_STEP / 2)
+            })
+        );
+    }
+
+    #[test]
+    fn a_machine_that_was_off_and_already_shared_keeps_what_it_holds() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Dev"), remote("b", "Staging")];
+        board.share(&column);
+        hears(&mut board, &mut column, "b", "Theirs", "9");
+        assert_eq!(labels(&column), ["Theirs", "Dev"]);
+        assert_eq!(board.due(&column, "b"), None);
+    }
+
+    #[test]
+    fn this_computer_is_never_named_by_the_share_but_an_explicit_rename_is() {
+        for unset in UNSET_LOCAL_LABELS {
+            let mut board = Board::default();
+            let mut column = vec![here("h", unset)];
+            board.share(&column);
+            assert_eq!(board.due(&column, "h").unwrap().name, None);
+            hears(&mut board, &mut column, "h", "", "");
+            assert_eq!(board.due(&column, "h").unwrap().name, None);
+            column[0].label = "Desk".to_string();
+            board.renamed(&column, "h");
+            assert_eq!(
+                board.due(&column, "h").unwrap().name.as_deref(),
+                Some("Desk")
+            );
+        }
+    }
+
+    #[test]
+    fn two_names_swapped_on_another_device_are_swapped_here() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "One"), remote("b", "Two")];
+        hears(&mut board, &mut column, "a", "One", "");
+        hears(&mut board, &mut column, "b", "Two", "");
+        hears(&mut board, &mut column, "a", "Two", "");
+        assert_eq!(labels(&column), ["One", "Two"]);
+        hears(&mut board, &mut column, "b", "One", "");
+        assert_eq!(labels(&column), ["Two", "One"]);
+        assert_eq!(board.was("a").as_deref(), Some("One"));
+        assert_eq!(board.was("b").as_deref(), Some("Two"));
+    }
+
+    #[test]
+    fn a_name_another_machine_already_has_is_not_adopted() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "One"), remote("b", "Two")];
+        hears(&mut board, &mut column, "a", "Two", "");
+        assert_eq!(labels(&column), ["One", "Two"]);
+        assert_eq!(board.was("a"), None);
+        assert_eq!(board.due(&column, "a"), None);
+        column[1].label = "Three".to_string();
+        board.renamed(&column, "b");
+        hears(&mut board, &mut column, "a", "Two", "");
+        assert_eq!(labels(&column), ["Two", "Three"]);
+    }
+
+    #[test]
+    fn two_machines_that_ask_for_one_name_do_not_both_take_it() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "One"), remote("b", "Two"), remote("c", "Three")];
+        hears(&mut board, &mut column, "a", "Three", "");
+        hears(&mut board, &mut column, "b", "Three", "");
+        assert_eq!(labels(&column), ["One", "Two", "Three"]);
+        hears(&mut board, &mut column, "c", "Four", "");
+        let shown = labels(&column);
+        assert_eq!(shown[2], "Four");
+        assert_eq!(shown.iter().filter(|name| **name == "Three").count(), 1);
+    }
+
+    #[test]
+    fn a_received_order_moves_only_the_ranked_machines_among_their_own_places() {
+        let mut board = Board::default();
+        let mut column = vec![
+            remote("a", "A"),
+            remote("w", "Windows"),
+            remote("b", "B"),
+            remote("c", "C"),
+        ];
+        board.unsupported("w");
+        hears(&mut board, &mut column, "a", "", "3000");
+        hears(&mut board, &mut column, "b", "", "2000");
+        assert_eq!(ids(&column), ["b", "w", "a", "c"]);
+        hears(&mut board, &mut column, "c", "", "1000");
+        assert_eq!(ids(&column), ["c", "w", "b", "a"]);
+        assert_eq!(board.due(&column, "w"), None);
+    }
+
+    #[test]
+    fn equal_ranks_are_ordered_by_name_then_by_their_place() {
+        let mut board = Board::default();
+        let mut column = vec![remote("z", "Zulu"), remote("a", "Alpha")];
+        hears(&mut board, &mut column, "z", "", "5");
+        hears(&mut board, &mut column, "a", "", "5");
+        assert_eq!(ids(&column), ["a", "z"]);
+        let mut same = vec![remote("z", "Same"), remote("a", "Same")];
+        let mut board = Board::default();
+        hears(&mut board, &mut same, "z", "", "6");
+        hears(&mut board, &mut same, "a", "", "6");
+        assert_eq!(ids(&same), ["z", "a"]);
+    }
+
+    #[test]
+    fn a_drag_rewrites_the_one_machine_that_moved() {
+        let step = RANK_STEP;
+        assert_eq!(
+            respaced(&[Some(3 * step), Some(step), Some(2 * step)]),
+            [step / 2, step, 2 * step]
+        );
+        assert_eq!(
+            respaced(&[Some(2 * step), Some(3 * step), Some(step)]),
+            [2 * step, 3 * step, 4 * step]
+        );
+        assert_eq!(respaced(&[None, None]), [step, 2 * step]);
+        assert_eq!(
+            respaced(&[Some(step), None, Some(2 * step)]),
+            [step, step + step / 2, 2 * step]
+        );
+        assert_eq!(respaced(&[]), [0u64; 0]);
+    }
+
+    #[test]
+    fn ranks_with_no_room_left_are_all_renumbered() {
+        let step = RANK_STEP;
+        assert_eq!(
+            respaced(&[Some(5), None, Some(6)]),
+            [step, 2 * step, 3 * step]
+        );
+        assert_eq!(respaced(&[None, Some(1)]), [step, 2 * step]);
+        assert_eq!(respaced(&[Some(RANK_MAX), None]), [step, 2 * step]);
+        let mut ranks: Vec<Option<u64>> = vec![Some(step), Some(2 * step)];
+        for _ in 0..64 {
+            let moved = respaced(&[ranks[0], None, ranks[1]]);
+            assert!(moved[0] < moved[1] && moved[1] < moved[2], "{moved:?}");
+            ranks = vec![Some(moved[0]), Some(moved[1])];
+        }
+    }
+
+    #[test]
+    fn a_drag_publishes_ranks_without_the_share_button() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "A"), remote("b", "B")];
+        hears(&mut board, &mut column, "a", "", "");
+        column.reverse();
+        board.moved(&column);
+        assert_eq!(board.due(&column, "b").unwrap().rank, Some(RANK_STEP));
+        assert_eq!(board.due(&column, "a").unwrap().rank, Some(2 * RANK_STEP));
+        assert_eq!(board.due(&column, "a").unwrap().name, None);
+    }
+
+    #[test]
+    fn two_entries_with_one_host_key_and_user_share_through_the_first_only() {
+        let mut board = Board::default();
+        let mut second = remote("b", "Second");
+        second.host_key = "ssh-ed25519 a".to_string();
+        let mut column = vec![remote("a", "First"), second];
+        board.share(&column);
+        assert!(board.due(&column, "a").is_some());
+        assert_eq!(board.due(&column, "b"), None);
+        hears(&mut board, &mut column, "b", "Shared", "3");
+        assert_eq!(labels(&column), ["First", "Second"]);
+        hears(&mut board, &mut column, "a", "Shared", "3");
+        assert_eq!(labels(&column), ["Shared", "Second"]);
+        column.reverse();
+        board.moved(&column);
+        assert_eq!(board.due(&column, "b"), None);
+        hears(&mut board, &mut column, "b", "Shared", "3");
+        assert_eq!(labels(&column), ["Second", "Shared"]);
+        column.retain(|machine| machine.id != "a");
+        board.forget("a");
+        hears(&mut board, &mut column, "b", "Shared", "3");
+        assert_eq!(labels(&column), ["Shared"]);
+    }
+
+    #[test]
+    fn this_computer_and_an_entry_to_its_own_account_share_once() {
+        let account = "0123456789abcdef0123456789abcdef|/home/dev";
+        let said = |name: &str, rank: &str| Held {
+            account: account.to_string(),
+            ..held(name, rank)
+        };
+        let mut board = Board::default();
+        let mut column = vec![here("h", "Desk"), remote("a", "Loop")];
+        let taken = board.receive(&column, "h", &said("Desk", "1048576"));
+        apply(&mut column, &taken);
+        let taken = board.receive(&column, "a", &said("Desk", "1048576"));
+        apply(&mut column, &taken);
+        assert_eq!(labels(&column), ["Desk", "Loop"]);
+        column.reverse();
+        board.moved(&column);
+        assert_eq!(board.due(&column, "a"), None);
+        let mut unnamed = Board::default();
+        let mac = Held {
+            account: "default|/Users/dev".to_string(),
+            ..held("Mac", "")
+        };
+        let mut column = vec![here("h", "Desk"), remote("a", "Other")];
+        let taken = unnamed.receive(
+            &column,
+            "h",
+            &Held {
+                name: String::new(),
+                ..mac.clone()
+            },
+        );
+        apply(&mut column, &taken);
+        let taken = unnamed.receive(&column, "a", &mac);
+        apply(&mut column, &taken);
+        assert_eq!(labels(&column), ["Desk", "Mac"]);
+    }
+
+    #[test]
+    fn a_windows_machine_keeps_its_name_and_place() {
+        let mut board = Board::default();
+        let column = vec![remote("w", "Windows")];
+        board.share(&column);
+        board.unsupported("w");
+        assert_eq!(board.due(&column, "w"), None);
+        assert!(!Board {
+            model: false,
+            ..board.clone()
+        }
+        .offered());
+    }
+
+    #[test]
+    fn what_is_kept_is_read_back_and_a_broken_file_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(dir.path().join("config.json"));
+        config
+            .add(Machine::on_this_computer("Desk".to_string()))
+            .unwrap();
+        let id = config.list().unwrap()[0].id.clone();
+        let path = dir.path().join("shared.json");
+        let store = SharedStore::at(path.clone());
+        store.share(&config).unwrap();
+        let again = SharedStore::at(path.clone());
+        assert_eq!(again.all_due(&config).unwrap(), std::slice::from_ref(&id));
+        std::fs::write(&path, "not json").unwrap();
+        let broken = SharedStore::at(path.clone());
+        assert!(broken.all_due(&config).unwrap().is_empty());
+        assert!(dir.path().join("shared.json.bak").exists());
+        let mut sharing = Sharing::default();
+        broken.fill(&id, &mut sharing).unwrap();
+        assert!(matches!(
+            sharing.sharing_failure,
+            Some(CoreError::ConfigInvalid(_))
+        ));
+    }
+
+    #[test]
+    fn an_answer_older_than_a_change_made_here_is_not_listened_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(dir.path().join("config.json"));
+        config
+            .add(Machine::on_this_computer("Desk".to_string()))
+            .unwrap();
+        let id = config.list().unwrap()[0].id.clone();
+        let store = SharedStore::at(dir.path().join("shared.json"));
+        store.receive(&config, &id, 0, &held("Desk", "")).unwrap();
+        let stamp = store.stamp(&id);
+        store.rename(&config, &id, "Mine").unwrap();
+        let due = store.due(&config, &id).unwrap().unwrap();
+        store.written(&id, &due).unwrap();
+        let heard = store
+            .receive(&config, &id, stamp, &held("Desk", ""))
+            .unwrap();
+        assert!(!heard);
+        assert_eq!(config.get(&id).unwrap().label, "Mine");
+    }
+
+    #[test]
+    fn a_save_that_changes_nothing_publishes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(dir.path().join("config.json"));
+        config
+            .add(Machine::on_this_computer("Desk".to_string()))
+            .unwrap();
+        let id = config.list().unwrap()[0].id.clone();
+        let store = SharedStore::at(dir.path().join("shared.json"));
+        store.rename(&config, &id, "Desk").unwrap();
+        store.order(&config, std::slice::from_ref(&id)).unwrap();
+        assert!(store.all_due(&config).unwrap().is_empty());
+    }
+}

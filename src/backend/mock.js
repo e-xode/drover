@@ -445,6 +445,16 @@ export function createMockBackend(search, world = {}) {
 
   const listed = new Map()
   const dropped = new Set()
+  let shareOffered = params.has('share')
+  let renamedFrom = params.has('renamed') ? 'Old server' : null
+
+  function sharingOf(machineId, host) {
+    return {
+      ...(shareOffered && { shareOffered: true }),
+      ...(renamedFrom && machineId === 'm1' && { renamedFrom }),
+      ...(isWindows(host) && { unshared: true })
+    }
+  }
 
   function startAsking(machineId, tmuxName) {
     const found = (sessions[machineId] || []).flatMap((session) => session.tabs).find((item) => item.tmuxName === tmuxName)
@@ -1246,12 +1256,21 @@ export function createMockBackend(search, world = {}) {
         engine: code ? { code, message: code } : null,
         outdated: isOutdated(host),
         unsaved: params.has('unsaved') && host.startsWith('staging'),
-        windowsBuild: host.startsWith('windows') ? 26100 : null
+        windowsBuild: host.startsWith('windows') ? 26100 : null,
+        ...sharingOf(machineId, host)
       }
     },
     async machinesOrder(ids) {
       machines.splice(0, machines.length, ...inOrder(machines, ids, 'id'))
       return machines.map((machine) => ({ ...machine }))
+    },
+    async machinesShare() {
+      shareOffered = false
+    },
+    async machineRenameSeen(machineId) {
+      if (machineId === 'm1') {
+        renamedFrom = null
+      }
     },
     async sessionsOrder(machineId, names) {
       if (hidesSessions(machineId)) {

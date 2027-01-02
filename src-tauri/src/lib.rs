@@ -833,7 +833,9 @@ async fn machine_update(
     machine_id: String,
     change: MachineChange,
 ) -> Result<Machine, CoreError> {
-    drover.machine_update(&machine_id, change).await
+    let machine = drover.machine_update(&machine_id, change).await?;
+    publish_shared(drover.inner());
+    Ok(machine)
 }
 
 #[tauri::command]
@@ -959,18 +961,52 @@ async fn sessions_list(drover: Shared<'_>, machine_id: String) -> Result<Listing
     drover.sessions_list(&machine_id).await
 }
 
+fn publish_shared(drover: &Arc<Drover>) {
+    let due = match drover.shared_due() {
+        Ok(due) => due,
+        Err(err) => {
+            eprintln!("{err}");
+            return;
+        }
+    };
+    for machine_id in due {
+        let drover = drover.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(err) = drover.shared_publish(&machine_id).await {
+                eprintln!("{err}");
+            }
+        });
+    }
+}
+
 #[tauri::command]
 async fn machine_rename(
     drover: Shared<'_>,
     machine_id: String,
     label: String,
 ) -> Result<Machine, CoreError> {
-    drover.machine_rename(&machine_id, &label)
+    let machine = drover.machine_rename(&machine_id, &label)?;
+    publish_shared(drover.inner());
+    Ok(machine)
 }
 
 #[tauri::command]
 async fn machines_order(drover: Shared<'_>, ids: Vec<String>) -> Result<Vec<Machine>, CoreError> {
-    drover.machines_order(&ids)
+    let machines = drover.machines_order(&ids)?;
+    publish_shared(drover.inner());
+    Ok(machines)
+}
+
+#[tauri::command]
+async fn machines_share(drover: Shared<'_>) -> Result<(), CoreError> {
+    drover.machines_share()?;
+    publish_shared(drover.inner());
+    Ok(())
+}
+
+#[tauri::command]
+async fn machine_rename_seen(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
+    drover.machine_rename_seen(&machine_id)
 }
 
 #[tauri::command]
@@ -1221,6 +1257,8 @@ pub fn run() {
             sessions_list,
             machine_rename,
             machines_order,
+            machines_share,
+            machine_rename_seen,
             sessions_order,
             session_hide,
             tabs_order,

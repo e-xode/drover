@@ -115,6 +115,15 @@
     overflow-wrap: anywhere;
   }
 
+  &__unshared {
+    margin: 0 0 $space-3;
+    font-size: $font-size-small;
+  }
+
+  &__address {
+    overflow-wrap: anywhere;
+  }
+
   &__remove {
     margin-right: auto;
   }

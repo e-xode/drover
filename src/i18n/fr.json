@@ -170,7 +170,11 @@
     "offline": "hors ligne",
     "offlineRetry": "{label} est hors ligne : réessayer la connexion",
     "slow": "lente à répondre",
-    "quietHint": "Les marques d'état restent dans la colonne. Aucun avis pour les sessions de cette machine."
+    "quietHint": "Les marques d'état restent dans la colonne. Aucun avis pour les sessions de cette machine.",
+    "shareText": "Vos autres appareils peuvent afficher les mêmes noms de machines, dans le même ordre.",
+    "share": "Partager les noms et l'ordre de cet appareil",
+    "renamedFrom": "Renommée depuis un autre appareil, avant : {label}",
+    "unshared": "Le nom et la place d'une machine Windows jointe par SSH ne sont pas encore partagés : chaque appareil garde les siens."
   },
   "hooks": {
     "open": "Hooks des agents",

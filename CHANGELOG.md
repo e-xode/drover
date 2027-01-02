@@ -6,6 +6,17 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The names of your machines and their order can be the same on all your devices, for Linux and
+  macOS machines reached over SSH and for « This computer ». Each machine keeps its own name and
+  place. Nothing is sent until you press « Share this device's names and order », or rename or move a
+  machine. A name that another device changed is said under the machine, with its address.
+- Windows machines reached over SSH are not shared yet: they keep their name and place on each
+  device, and their window says so.
+- The windows that remove a machine or check its host key now show its user, address and port.
+- No engine update is needed. Not tried on a real phone, computer or Windows machine.
+
 ### Changed
 
 - A folded machine shows only its line, with no message and no update offer, a changed host key

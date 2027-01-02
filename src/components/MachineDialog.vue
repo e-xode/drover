@@ -5,6 +5,7 @@ import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
 import { IMPORT_KEY, isKeySelectionComplete, isLastUseOfKey, keyStanding, needsDeviceKey, newKeySelection } from '../shared/keys'
 import { isQuiet } from '../shared/quiet'
+import { addressOf } from '../shared/sharing'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AgentHooks from './AgentHooks.vue'
@@ -70,6 +71,15 @@ onBeforeUnmount(() => {
 const current = computed(() => (editing ? fleet.machines.find((machine) => machine.id === props.machine.id) || props.machine : null))
 const status = computed(() => (editing ? fleet.status[props.machine.id] : null))
 const values = computed(() => ({ label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim() }))
+watch(
+  () => current.value?.label,
+  (label, before) => {
+    if (label !== undefined && form.label === before) {
+      form.label = label
+    }
+  }
+)
+
 const moved = computed(() => editing && (values.value.host !== current.value.host || values.value.port !== current.value.port))
 const isLocal = computed(() => (editing ? Boolean(current.value.local) : local.value))
 const sameConnection = computed(
@@ -317,6 +327,7 @@ function remove() {
             <span class="field__label">{{ t('machines.label') }}</span>
             <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
           </label>
+          <p v-if="status?.unshared" class="muted machine-dialog__unshared">{{ t('machines.unshared') }}</p>
           <label class="field">
             <span class="field__label">{{ t('machines.host') }}</span>
             <input v-model="form.host" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" @input="forget" />
@@ -355,6 +366,7 @@ function remove() {
     </form>
     <template v-if="removing">
       <p>{{ t('machines.removeConfirm', { label: current.label }) }}</p>
+      <p v-if="!isLocal" class="muted machine-dialog__address">{{ addressOf(current) }}</p>
       <p v-if="isLastUseOfKey(fleet.machines, current)">{{ t('machines.removeKey') }}</p>
     </template>
     <template v-else-if="step === 'identity'">

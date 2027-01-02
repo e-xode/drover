@@ -17,6 +17,7 @@ pub mod manager;
 pub mod names;
 pub mod reply;
 pub mod settings;
+pub mod shared;
 pub mod shelf;
 pub mod ssh;
 #[cfg(test)]
