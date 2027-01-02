@@ -1,10 +1,11 @@
 use crate::error::CoreError;
 use crate::keys::fingerprint_of;
+use crate::passwords::Password;
 use russh::client::{self, DisconnectReason, Handle, Msg, RemoteDisconnectInfo};
 use russh::keys::{
     Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
-use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
+use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, MethodKind, MethodSet};
 use serde::Serialize;
 use std::borrow::Cow;
 use std::future::Future;
@@ -15,6 +16,7 @@ use tokio::net::TcpStream;
 use tokio::sync::watch;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+const PASSWORD_TIMEOUT: Duration = Duration::from_secs(30);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(20);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(90);
 const PING_TIMEOUT: Duration = Duration::from_secs(10);
@@ -233,6 +235,137 @@ async fn authenticate(
         .await?)
 }
 
+pub enum Credential {
+    Key(Arc<PrivateKey>),
+    Password {
+        password: Arc<Password>,
+        sent: Arc<AtomicBool>,
+    },
+}
+
+fn lost_during_authentication() -> CoreError {
+    CoreError::Unreachable("the connection closed during authentication".to_string())
+}
+
+async fn sign_in_with_key(
+    handle: &mut Handle<Verifier>,
+    user: &str,
+    key: Arc<PrivateKey>,
+    dismissed: &AtomicBool,
+) -> Result<(), CoreError> {
+    match authenticate(handle, user, key).await? {
+        client::AuthResult::Success => Ok(()),
+        client::AuthResult::Failure {
+            remaining_methods, ..
+        } if remaining_methods.is_empty() && !dismissed.load(Ordering::SeqCst) => {
+            Err(lost_during_authentication())
+        }
+        client::AuthResult::Failure { .. } => Err(CoreError::AuthFailed),
+    }
+}
+
+struct PasswordSignIn<'a> {
+    handle: &'a mut Handle<Verifier>,
+    user: &'a str,
+    password: &'a Password,
+    sent: &'a AtomicBool,
+    dismissed: &'a AtomicBool,
+}
+
+impl PasswordSignIn<'_> {
+    async fn run(mut self) -> Result<(), CoreError> {
+        self.sent.store(false, Ordering::SeqCst);
+        let mut offered = match self.handle.authenticate_none(self.user).await? {
+            client::AuthResult::Success => return Ok(()),
+            client::AuthResult::Failure {
+                remaining_methods, ..
+            } => remaining_methods,
+        };
+        if offered.is_empty() {
+            return Err(lost_during_authentication());
+        }
+        if offered.contains(&MethodKind::KeyboardInteractive) {
+            match self.answer_prompts().await? {
+                Some(still_offered) => offered = still_offered,
+                None => return Ok(()),
+            }
+        }
+        if !offered.contains(&MethodKind::Password) {
+            return Err(CoreError::PasswordUnavailable);
+        }
+        self.send_as_password().await
+    }
+
+    async fn answer_prompts(&mut self) -> Result<Option<MethodSet>, CoreError> {
+        let mut reply = self
+            .handle
+            .authenticate_keyboard_interactive_start(self.user, None)
+            .await;
+        loop {
+            let answers = match reply {
+                Ok(client::KeyboardInteractiveAuthResponse::Success) => return Ok(None),
+                Ok(client::KeyboardInteractiveAuthResponse::Failure {
+                    remaining_methods,
+                    partial_success,
+                }) => {
+                    return match (self.was_sent(), partial_success) {
+                        (false, _) => Ok(Some(remaining_methods)),
+                        (true, true) => Err(CoreError::PasswordSecondStep),
+                        (true, false) => Err(CoreError::PasswordRefused),
+                    }
+                }
+                Ok(client::KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. }) => {
+                    match prompts.as_slice() {
+                        [] => Vec::new(),
+                        [prompt] if !prompt.echo && !self.was_sent() => {
+                            self.sent.store(true, Ordering::SeqCst);
+                            vec![self.password.reveal().to_string()]
+                        }
+                        _ => return Err(CoreError::PasswordSecondStep),
+                    }
+                }
+                Err(russh::Error::RecvError) => return Err(self.unanswered()),
+                Err(err) => return Err(err.into()),
+            };
+            reply = self
+                .handle
+                .authenticate_keyboard_interactive_respond(answers)
+                .await;
+        }
+    }
+
+    async fn send_as_password(self) -> Result<(), CoreError> {
+        self.sent.store(true, Ordering::SeqCst);
+        let outcome = self
+            .handle
+            .authenticate_password(self.user, self.password.reveal())
+            .await?;
+        match outcome {
+            client::AuthResult::Success => Ok(()),
+            client::AuthResult::Failure {
+                partial_success: true,
+                ..
+            } => Err(CoreError::PasswordSecondStep),
+            client::AuthResult::Failure {
+                remaining_methods, ..
+            } if remaining_methods.is_empty() => Err(self.unanswered()),
+            client::AuthResult::Failure { .. } => Err(CoreError::PasswordRefused),
+        }
+    }
+
+    fn was_sent(&self) -> bool {
+        self.sent.load(Ordering::SeqCst)
+    }
+
+    fn unanswered(&self) -> CoreError {
+        if self.was_sent() && self.dismissed.load(Ordering::SeqCst) {
+            CoreError::PasswordRefused
+        } else {
+            lost_during_authentication()
+        }
+    }
+}
+
 pub struct ExecOutput {
     pub status: Option<u32>,
     pub stdout: String,
@@ -313,7 +446,7 @@ impl Connection {
         port: u16,
         user: &str,
         expected_host_key: &PublicKey,
-        device_key: Arc<PrivateKey>,
+        credential: Credential,
     ) -> Result<Self, CoreError> {
         let Handshake {
             result,
@@ -332,21 +465,23 @@ impl Connection {
                 })
             }
         };
-        let outcome =
-            tokio::time::timeout(CONNECT_TIMEOUT, authenticate(&mut handle, user, device_key))
-                .await
-                .map_err(|_| CoreError::Timeout)??;
-        match outcome {
-            client::AuthResult::Success => {}
-            client::AuthResult::Failure {
-                remaining_methods, ..
-            } if remaining_methods.is_empty() && !dismissed.load(Ordering::SeqCst) => {
-                return Err(CoreError::Unreachable(
-                    "the connection closed during authentication".to_string(),
-                ));
+        let signed_in = match credential {
+            Credential::Key(key) => {
+                let signing_in = sign_in_with_key(&mut handle, user, key, &dismissed);
+                tokio::time::timeout(CONNECT_TIMEOUT, signing_in).await
             }
-            client::AuthResult::Failure { .. } => return Err(CoreError::AuthFailed),
-        }
+            Credential::Password { password, sent } => {
+                let signing_in = PasswordSignIn {
+                    handle: &mut handle,
+                    user,
+                    password: &password,
+                    sent: &sent,
+                    dismissed: &dismissed,
+                };
+                tokio::time::timeout(PASSWORD_TIMEOUT, signing_in.run()).await
+            }
+        };
+        signed_in.map_err(|_| CoreError::Timeout)??;
         Ok(Self {
             handle,
             windows,
@@ -614,7 +749,7 @@ impl TerminalReader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stub_machine::StubMachine;
+    use crate::stub_machine::{SignIn, StubMachine, STUB_PASSWORD};
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 
@@ -628,7 +763,7 @@ mod tests {
             machine.port,
             "dev",
             &expected,
-            Arc::new(random_key()),
+            Credential::Key(Arc::new(random_key())),
         )
         .await
         .unwrap()
@@ -848,10 +983,125 @@ mod tests {
             let _ = session.await;
         });
 
-        let outcome =
-            Connection::open("127.0.0.1", port, "dev", &expected, Arc::new(random_key())).await;
+        let credential = Credential::Key(Arc::new(random_key()));
+        let outcome = Connection::open("127.0.0.1", port, "dev", &expected, credential).await;
 
         assert!(matches!(outcome, Err(CoreError::Unreachable(_))));
+    }
+
+    struct Attempt {
+        outcome: Result<Connection, CoreError>,
+        sent: bool,
+    }
+
+    impl Attempt {
+        fn code(&self) -> &'static str {
+            self.outcome
+                .as_ref()
+                .map_or_else(CoreError::code, |_| "signed_in")
+        }
+    }
+
+    async fn attempt(machine: &StubMachine, typed: &str, host_key: &str) -> Attempt {
+        let expected = parse_host_key(host_key).unwrap();
+        let sent = Arc::new(AtomicBool::new(false));
+        let credential = Credential::Password {
+            password: Arc::new(Password::new(typed.to_string()).unwrap()),
+            sent: sent.clone(),
+        };
+        let outcome =
+            Connection::open("127.0.0.1", machine.port, "dev", &expected, credential).await;
+        if let Err(err) = &outcome {
+            assert!(!format!("{err} {err:?}").contains(typed), "{err:?}");
+        }
+        Attempt {
+            outcome,
+            sent: sent.load(Ordering::SeqCst),
+        }
+    }
+
+    async fn typed_on(sign_in: SignIn, typed: &str) -> (&'static str, u64, bool) {
+        let machine = StubMachine::start_signing_in(sign_in).await;
+        let attempt = attempt(&machine, typed, &machine.host_key).await;
+        (attempt.code(), machine.passwords_received(), attempt.sent)
+    }
+
+    const ACCEPTING: [SignIn; 5] = [
+        SignIn::PasswordMethod,
+        SignIn::Prompted,
+        SignIn::PromptedAfterNothing,
+        SignIn::BothMethods,
+        SignIn::PromptWithheld,
+    ];
+
+    #[tokio::test]
+    async fn a_password_signs_in_and_is_sent_once() {
+        for sign_in in ACCEPTING {
+            let outcome = typed_on(sign_in, STUB_PASSWORD).await;
+            assert_eq!(outcome, ("signed_in", 1, true), "{sign_in:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_opened_with_a_password_runs_commands() {
+        let machine = StubMachine::start_signing_in(SignIn::Prompted).await;
+        let attempt = attempt(&machine, STUB_PASSWORD, &machine.host_key).await;
+        let connection = attempt.outcome.unwrap();
+        assert_eq!(
+            command_within(&connection, PATIENT).await.unwrap(),
+            "done\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_is_refused_and_not_tried_a_second_way() {
+        for sign_in in ACCEPTING {
+            let outcome = typed_on(sign_in, "another made-up one").await;
+            assert_eq!(outcome, ("password_refused", 1, true), "{sign_in:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_second_step_is_not_answered() {
+        for (sign_in, received) in [
+            (SignIn::CodeAfterPassword, 1),
+            (SignIn::KeyAfterPassword, 1),
+            (SignIn::KeyAfterPrompt, 1),
+            (SignIn::VisiblePrompt, 0),
+            (SignIn::TwoPromptsAtOnce, 0),
+        ] {
+            let outcome = typed_on(sign_in, STUB_PASSWORD).await;
+            let expected = ("password_second_step", received, received > 0);
+            assert_eq!(outcome, expected, "{sign_in:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_machine_that_takes_keys_only_receives_no_password() {
+        let outcome = typed_on(SignIn::KeyOnly, STUB_PASSWORD).await;
+        assert_eq!(outcome, ("password_unavailable", 0, false));
+    }
+
+    #[tokio::test]
+    async fn a_connection_closed_without_an_answer_is_not_a_refusal() {
+        for sign_in in [SignIn::HangsUpOnPassword, SignIn::HangsUpOnAnswer] {
+            let outcome = typed_on(sign_in, STUB_PASSWORD).await;
+            assert_eq!(outcome, ("unreachable", 1, true), "{sign_in:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_machine_with_another_host_key_receives_no_password() {
+        for sign_in in [SignIn::PasswordMethod, SignIn::Prompted] {
+            let machine = StubMachine::start_signing_in(sign_in).await;
+            let trusted = random_key().public_key().to_openssh().unwrap();
+
+            let attempt = attempt(&machine, STUB_PASSWORD, &trusted).await;
+
+            assert_eq!(attempt.code(), "host_key_changed");
+            assert!(!attempt.sent);
+            assert_eq!(machine.passwords_received(), 0);
+        }
     }
 
     fn farewell(reason_code: Disconnect, message: &str) -> RemoteDisconnectInfo {

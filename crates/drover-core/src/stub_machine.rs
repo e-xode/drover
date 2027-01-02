@@ -1,6 +1,7 @@
 use russh::keys::{Algorithm, PrivateKey};
-use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session, VerifiedPublicKey};
-use russh::{Channel, ChannelId, ChannelOpenFailure, Pty, SshId};
+use russh::server::{self, Auth, ChannelOpenHandle, Msg, Response, Session, VerifiedPublicKey};
+use russh::{Channel, ChannelId, ChannelOpenFailure, MethodKind, MethodSet, Pty, SshId};
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,6 +13,95 @@ use tokio::sync::watch;
 const PIPE_SIZE: usize = 64 * 1024;
 const LOOK_EVERY: Duration = Duration::from_millis(10);
 const LOOKS: usize = 1000;
+pub const STUB_PASSWORD: &str = "made-up password";
+
+type Prompts = &'static [(Cow<'static, str>, bool)];
+
+const NOTHING_ASKED: Prompts = &[];
+const PASSWORD_ASKED: Prompts = &[(Cow::Borrowed("Password:"), false)];
+const CODE_ASKED: Prompts = &[(Cow::Borrowed("Verification code:"), false)];
+const VISIBLE_ASKED: Prompts = &[(Cow::Borrowed("Token:"), true)];
+const BOTH_ASKED: Prompts = &[
+    (Cow::Borrowed("Password:"), false),
+    (Cow::Borrowed("Verification code:"), false),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignIn {
+    KeyOnly,
+    PasswordMethod,
+    Prompted,
+    PromptedAfterNothing,
+    BothMethods,
+    PromptWithheld,
+    CodeAfterPassword,
+    KeyAfterPassword,
+    KeyAfterPrompt,
+    VisiblePrompt,
+    TwoPromptsAtOnce,
+    HangsUpOnPassword,
+    HangsUpOnAnswer,
+}
+
+impl SignIn {
+    fn methods(self) -> MethodSet {
+        let offered: &[MethodKind] = match self {
+            SignIn::KeyOnly => &[MethodKind::PublicKey],
+            SignIn::PasswordMethod | SignIn::KeyAfterPassword | SignIn::HangsUpOnPassword => {
+                &[MethodKind::Password]
+            }
+            SignIn::BothMethods | SignIn::PromptWithheld => {
+                &[MethodKind::KeyboardInteractive, MethodKind::Password]
+            }
+            _ => &[MethodKind::KeyboardInteractive],
+        };
+        MethodSet::from(offered)
+    }
+
+    fn refusal(self) -> Auth {
+        Auth::Reject {
+            proceed_with_methods: Some(self.methods()),
+            partial_success: false,
+        }
+    }
+
+    fn wanting_the_key_too(self) -> Auth {
+        Auth::Reject {
+            proceed_with_methods: Some(MethodSet::from(&[MethodKind::PublicKey][..])),
+            partial_success: true,
+        }
+    }
+
+    fn asking(prompts: Prompts) -> Auth {
+        Auth::Partial {
+            name: Cow::Borrowed(""),
+            instructions: Cow::Borrowed(""),
+            prompts: Cow::Borrowed(prompts),
+        }
+    }
+
+    fn first_question(self) -> Auth {
+        match self {
+            SignIn::PromptWithheld => self.refusal(),
+            SignIn::PromptedAfterNothing => Self::asking(NOTHING_ASKED),
+            SignIn::VisiblePrompt => Self::asking(VISIBLE_ASKED),
+            SignIn::TwoPromptsAtOnce => Self::asking(BOTH_ASKED),
+            _ => Self::asking(PASSWORD_ASKED),
+        }
+    }
+
+    fn judge(self, answers: &[Vec<u8>]) -> Result<Auth, russh::Error> {
+        let right = answers == [STUB_PASSWORD.as_bytes()];
+        Ok(match self {
+            SignIn::HangsUpOnAnswer => return Err(russh::Error::Disconnect),
+            SignIn::PromptedAfterNothing if answers.is_empty() => Self::asking(PASSWORD_ASKED),
+            SignIn::CodeAfterPassword if right => Self::asking(CODE_ASKED),
+            SignIn::KeyAfterPrompt if right => self.wanting_the_key_too(),
+            _ if right => Auth::Accept,
+            _ => self.refusal(),
+        })
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Line {
@@ -23,6 +113,8 @@ enum Line {
 type Terminal = (ChannelId, server::Handle);
 
 struct Mood {
+    sign_in: SignIn,
+    passwords_received: AtomicU64,
     refusing_channels: AtomicBool,
     answers_left: AtomicI64,
     answer: Mutex<Vec<u8>>,
@@ -48,6 +140,34 @@ impl server::Handler for Visitor {
         _key: VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
         Ok(Auth::Accept)
+    }
+
+    async fn auth_password(&mut self, _user: &str, password: &str) -> Result<Auth, Self::Error> {
+        self.mood.passwords_received.fetch_add(1, Ordering::SeqCst);
+        let sign_in = self.mood.sign_in;
+        Ok(match sign_in {
+            SignIn::HangsUpOnPassword => return Err(russh::Error::Disconnect),
+            SignIn::KeyAfterPassword => sign_in.wanting_the_key_too(),
+            _ if password == STUB_PASSWORD => Auth::Accept,
+            _ => sign_in.refusal(),
+        })
+    }
+
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        _user: &str,
+        _submethods: &str,
+        response: Option<Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
+        let sign_in = self.mood.sign_in;
+        let Some(response) = response else {
+            return Ok(sign_in.first_question());
+        };
+        let answers: Vec<Vec<u8>> = response.map(|answer| answer.to_vec()).collect();
+        self.mood
+            .passwords_received
+            .fetch_add(answers.len() as u64, Ordering::SeqCst);
+        sign_in.judge(&answers)
     }
 
     async fn channel_open_session(
@@ -144,21 +264,31 @@ pub struct StubMachine {
 
 impl StubMachine {
     pub async fn start() -> Self {
-        Self::announcing(server::Config::default()).await
+        Self::announcing(server::Config::default(), SignIn::KeyOnly).await
+    }
+
+    pub async fn start_signing_in(sign_in: SignIn) -> Self {
+        let mut config = server::Config::default();
+        config.methods = sign_in.methods();
+        config.auth_rejection_time = Duration::ZERO;
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        Self::announcing(config, sign_in).await
     }
 
     pub async fn start_windows() -> Self {
         let mut config = server::Config::default();
         config.server_id = SshId::Standard("SSH-2.0-OpenSSH_for_Windows_9.5".into());
-        Self::announcing(config).await
+        Self::announcing(config, SignIn::KeyOnly).await
     }
 
-    async fn announcing(mut config: server::Config) -> Self {
+    async fn announcing(mut config: server::Config, sign_in: SignIn) -> Self {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let host_key = key.public_key().to_openssh().unwrap();
         config.keys = vec![key];
         let config = Arc::new(config);
         let mood = Arc::new(Mood {
+            sign_in,
+            passwords_received: AtomicU64::new(0),
             refusing_channels: AtomicBool::new(false),
             answers_left: AtomicI64::new(i64::MAX),
             answer: Mutex::new(b"done\n".to_vec()),
@@ -183,6 +313,10 @@ impl StubMachine {
             host_key,
             mood,
         }
+    }
+
+    pub fn passwords_received(&self) -> u64 {
+        self.mood.passwords_received.load(Ordering::SeqCst)
     }
 
     pub fn connections(&self) -> u64 {

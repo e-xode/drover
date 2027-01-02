@@ -25,7 +25,7 @@ use crate::settings::{Language, Settings};
 use crate::shared::{Due, Held as HeldNames, Reached, SharedStore, Sharing};
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
-    parse_host_key, probe_host_key, Connection, ExecOutput, Held, HostKeyInfo, Probe,
+    parse_host_key, probe_host_key, Connection, Credential, ExecOutput, Held, HostKeyInfo, Probe,
     TerminalOutput, TerminalReader, TerminalWriter,
 };
 use crate::theme::{Appearance, CustomTheme, ThemeName};
@@ -694,8 +694,9 @@ impl Drover {
                 self.machine_key(&test.key)?
             }
         };
+        let credential = Credential::Key(device_key);
         let connection =
-            Connection::open(&test.host, test.port, &test.user, &host_key, device_key).await?;
+            Connection::open(&test.host, test.port, &test.user, &host_key, credential).await?;
         let connection = Arc::new(connection);
         let checked = self.check(&connection).await;
         connection.close().await;
@@ -1173,7 +1174,7 @@ impl Drover {
             machine.port,
             &machine.user,
             &host_key,
-            device_key,
+            Credential::Key(device_key),
         )
         .await;
         let connection = match opened {

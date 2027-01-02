@@ -5,7 +5,7 @@ use drover_core::local::LocalEngine;
 use drover_core::machines::{KeyFileChoice, MachineChange, MachineTest, NewMachine};
 use drover_core::names::TabKind;
 use drover_core::shelf::KeyShelf;
-use drover_core::ssh::{parse_host_key, Connection};
+use drover_core::ssh::{parse_host_key, Connection, Credential};
 use drover_core::tmux::{Session, StateKind, StateName, TabState};
 use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
 use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
@@ -615,7 +615,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         target.port,
         &target.user,
         &parse_host_key(&host_key.public_key).unwrap(),
-        direct_vault.private_key().unwrap(),
+        Credential::Key(direct_vault.private_key().unwrap()),
     )
     .await
     .unwrap();
@@ -893,7 +893,7 @@ async fn bench(target: &Target, user: &str) -> Bench {
         target.port,
         user,
         &parse_host_key(&host_key).unwrap(),
-        vault.private_key().unwrap(),
+        Credential::Key(vault.private_key().unwrap()),
     )
     .await
     .unwrap();

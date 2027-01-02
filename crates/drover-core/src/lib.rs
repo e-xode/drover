@@ -15,6 +15,7 @@ pub mod local;
 pub mod machines;
 pub mod manager;
 pub mod names;
+pub mod passwords;
 pub mod reply;
 pub mod settings;
 pub mod shared;

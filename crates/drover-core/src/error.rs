@@ -53,6 +53,12 @@ pub enum CoreError {
     HostKeyChanged(String),
     #[error("the machine refused the device key")]
     AuthFailed,
+    #[error("the machine refused the password")]
+    PasswordRefused,
+    #[error("the machine does not accept passwords")]
+    PasswordUnavailable,
+    #[error("the machine asks for a second sign-in step besides the password")]
+    PasswordSecondStep,
     #[error("tmux is not installed on the machine")]
     TmuxMissing,
     #[error("this is a Windows machine: Drover cannot open sessions on it yet")]
@@ -155,6 +161,9 @@ impl CoreError {
             CoreError::MachineBusy => "machine_busy",
             CoreError::HostKeyChanged(_) => "host_key_changed",
             CoreError::AuthFailed => "auth_failed",
+            CoreError::PasswordRefused => "password_refused",
+            CoreError::PasswordUnavailable => "password_unavailable",
+            CoreError::PasswordSecondStep => "password_second_step",
             CoreError::TmuxMissing => "tmux_missing",
             CoreError::WindowsMachine => "windows_machine",
             CoreError::DirectoryMissing(_) => "directory_missing",
