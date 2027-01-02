@@ -250,7 +250,13 @@ The workflow `app-store` is run by hand, from `main` only, with the number of a 
 that is built. That commit must be on `main`, for the run of a tag and for a run by hand alike: a
 branch is not built. The run needs the Windows installer ticked (that is what builds the Linux
 engine file) and its files still kept, seven days. Its commit must hold the privacy manifest
-`src-tauri/ios/PrivacyInfo.xcprivacy`, and a run older than the workflow is refused.
+`src-tauri/ios/PrivacyInfo.xcprivacy` and the icons `src-tauri/ios/AppIcon`, and a run older than the
+workflow is refused.
+
+Apple refuses an application icon with transparency, and the icon of the other systems has
+transparent rounded corners: `src-tauri/ios/AppIcon` holds the iPhone's own icons, the same drawing
+on a full square, copied into the generated project before the build. A change of the drawing is
+made there too.
 
 The engines are not trusted for the checksum file that comes with them. The job `engine digests` of
 `installers` needs the jobs that run code of the repository, runs none itself, and records the

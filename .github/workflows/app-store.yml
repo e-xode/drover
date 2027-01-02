@@ -140,6 +140,7 @@ jobs:
       - name: Select Xcode
         run: |
           [ -f src-tauri/ios/PrivacyInfo.xcprivacy ] || { echo "this commit has no privacy manifest"; exit 1; }
+          [ -d src-tauri/ios/AppIcon ] || { echo "this commit has no iPhone icons without transparency"; exit 1; }
           sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
           df -h /
@@ -225,6 +226,9 @@ jobs:
           npm run tauri -- ios init --ci --skip-targets-install --config "$config"
           npm run tauri -- icon src-tauri/icons/icon.png
           git checkout -- src-tauri/icons
+          icons=src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset
+          [ "$(ls "$icons"/*.png | xargs -n1 basename)" = "$(ls src-tauri/ios/AppIcon)" ] || { echo "the icons of the generated project are not those of src-tauri/ios/AppIcon"; exit 1; }
+          cp src-tauri/ios/AppIcon/*.png "$icons"/
           npm run tauri -- ios build --archive-only --no-sign --ci --target aarch64 --features bundled-engine,bundled-windows-engine --config "$config"
           git diff --exit-code -- Cargo.lock
 
