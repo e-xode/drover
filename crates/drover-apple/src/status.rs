@@ -26,6 +26,12 @@ pub enum AppleError {
     Keychain(i32),
     #[error("the device authentication failed with code {0}")]
     Authentication(isize),
+    #[error("the keychain was used before the data folder was known")]
+    NotSettled,
+    #[error("the secrets of an earlier installation were not erased: status {0}")]
+    Leftover(i32),
+    #[error("the record of this installation failed: {0}")]
+    Record(std::io::ErrorKind),
 }
 
 pub(crate) fn of_status(status: i32) -> Result<(), AppleError> {

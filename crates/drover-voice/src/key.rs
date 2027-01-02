@@ -59,11 +59,9 @@ pub use apple::AppleCell;
 #[cfg(target_os = "ios")]
 mod apple {
     use super::KeyCell;
-    use drover_apple::{AppleError, Protection};
+    use drover_apple::{AppleError, Protection, VOICE_SERVICE};
     use drover_core::keys::Secret;
     use drover_core::CoreError;
-
-    const SERVICE: &str = "drover-voice";
 
     pub struct AppleCell(&'static str);
 
@@ -80,15 +78,15 @@ mod apple {
 
     impl KeyCell for AppleCell {
         fn load(&self) -> Result<Option<Secret>, CoreError> {
-            drover_apple::read(SERVICE, self.0).map_err(failure)
+            drover_apple::read(VOICE_SERVICE, self.0).map_err(failure)
         }
 
         fn save(&self, key: &[u8]) -> Result<(), CoreError> {
-            drover_apple::write(SERVICE, self.0, key, Protection::Unlocked).map_err(failure)
+            drover_apple::write(VOICE_SERVICE, self.0, key, Protection::Unlocked).map_err(failure)
         }
 
         fn clear(&self) -> Result<(), CoreError> {
-            drover_apple::remove(SERVICE, self.0).map_err(failure)
+            drover_apple::remove(VOICE_SERVICE, self.0).map_err(failure)
         }
     }
 }
