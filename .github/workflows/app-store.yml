@@ -380,7 +380,6 @@ jobs:
           [ -n "$APPLE_API_ISSUER" ] || refuse "the secret APPLE_API_ISSUER of the environment app-store is empty"
           [[ "$APPLE_API_KEY" =~ ^[A-Za-z0-9]+$ ]] || refuse "the secret APPLE_API_KEY is not a key identifier"
           [[ "$APPLE_DEVELOPMENT_TEAM" =~ ^[A-Z0-9]{10}$ ]] || refuse "the variable APPLE_DEVELOPMENT_TEAM is not a team identifier"
-          [[ "$APPLE_APP_ID" =~ ^[0-9]+$ ]] || refuse "the variable APPLE_APP_ID is not the number of an application"
 
           keys="$(mktemp -d "$RUNNER_TEMP/keys.XXXXXX")"
           trap 'rm -rf "$keys"' EXIT
@@ -490,8 +489,9 @@ jobs:
           echo "- upload started: version $VERSION, build number $BUILD_NUMBER. If nothing follows, look in App Store Connect before sending again." | tee -a "$GITHUB_STEP_SUMMARY"
           apple 'UPLOAD SUCCEEDED|No errors uploading' 1800 --upload-package "$ipas"
           echo "- sent to TestFlight" >> "$GITHUB_STEP_SUMMARY"
+          delivery="$(sed -nE 's/^Delivery UUID: ([0-9A-Fa-f-]{36})$/\1/p' "$log" | head -n 1)"
           status=0
-          altool 1200 --build-status --apple-id "$APPLE_APP_ID" --bundle-version "$BUILD_NUMBER" --bundle-short-version-string "$VERSION" --platform ios --wait || status=$?
+          altool 1200 --build-status --delivery-id "$delivery" --wait || status=$?
           if grep -qE 'FAILED|INVALID' "$log"; then
             echo "- the status read after the upload reports a failure" >> "$GITHUB_STEP_SUMMARY"
             refuse "the build was sent and the status read reports a failure: look in App Store Connect, the same build number is not sent again"
@@ -507,4 +507,3 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_DEVELOPMENT_TEAM }}
-          APPLE_APP_ID: ${{ vars.APPLE_APP_ID }}

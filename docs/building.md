@@ -317,12 +317,12 @@ workflow or a coding session must not. This is a rule of the project, not someth
 a token of the reviewer's account could approve through the API. The environment holds the three secrets of an App Store Connect API key:
 `APPLE_API_KEY_P8` (the content of the `.p8` file), `APPLE_API_KEY` (key identifier) and
 `APPLE_API_ISSUER` (issuer identifier). Automatic signing needs a key that may manage certificates;
-Tauri's documentation asks for the Admin role. The variables `APPLE_DEVELOPMENT_TEAM` and
-`APPLE_APP_ID` name the team and the application; both are public values, and they show in the logs.
-The key is written to a file of the runner that
-only that step reads, and removed when it ends.
+Tauri's documentation asks for the Admin role. The variable `APPLE_DEVELOPMENT_TEAM` names the team;
+it is a public value, and it shows in the logs. The key is written to a file of the runner that only
+that step reads, and removed when it ends.
 
-Not tried yet: `testflight` has never run. No export, signature or upload has been made.
+On 2027-01-02, build 5.1 of version 0.34.0 was signed, validated and sent to TestFlight by this workflow. The
+status read that follows an upload has not run since it asks by the delivery number.
 
 ## Release keys
 
