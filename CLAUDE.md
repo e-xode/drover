@@ -43,17 +43,18 @@ by `quote_directory`. The
 interface sends names and choices, never shell text.
 
 **Machine names and order are shared through the machines** (`crates/drover-core/src/shared.rs`) —
-for a Linux or macOS machine, and for this computer, Drover writes two small files of the account,
-its name and its place, with or without an engine: in `.local/share/drover/machine/` of its home
-folder, or, for a Windows computer, in `%LOCALAPPDATA%\drover-engine`. It is a basic function, by
-itself, with no click, setting or element on screen (owner, 2027-01-02): a machine read holding
-neither, or only one of the two, is given what the device has for the other (never the default name
-of this computer, nor a name with refused characters); a rename or a move is
-written; what the device had read there is put back. A write never replaces a value the device has
-neither seen nor sent itself, except when two devices write in the same instant. A value read from a
-machine is not trusted: bounded in size, refused with control or invisible characters, never the
-name of another machine or of this computer; a name received replaces the local one without a
-notice. A Windows machine over SSH is shared once its engine is 0.34.0 or later, which the engine update button offers.
+Drover writes two small files of the account, its name and its place: for a Linux or macOS machine,
+and for this computer, with or without an engine, in `.local/share/drover/machine/` of its home
+folder, or, for a Windows computer, in `%LOCALAPPDATA%\drover-engine`; for a Windows machine over
+SSH, in that last folder, and only through its engine, 0.34.0 or later. It is a basic function, by
+itself, with no click, setting or element on screen (owner, 2027-01-02); the one exception he chose
+is the engine update button of a Windows machine over SSH whose engine is older. A machine read
+holding neither, or only one of the two, is given what the device has for the other (never the
+default name of this computer, nor a name with refused characters); a rename or a move is written;
+what the device had read there is put back. A write never replaces a value the device has neither
+seen nor sent itself, except when two devices write in the same instant. A value read from a machine
+is not trusted: bounded in size, refused with control or invisible characters, never the name of
+another machine or of this computer; a name received replaces the local one without a notice.
 
 **Read `docs/session-engine.md`, § How it works inside, before changing the session engine** —
 `crates/drover-engine`, `crates/drover-winsys`, `engine_bundle.rs`, `engine_cli.rs`,
@@ -115,7 +116,8 @@ notice. A Windows machine over SSH is shared once its engine is 0.34.0 or later,
   holds and a redraw.
 - On a Windows account where Windows separates administrator rights, an engine started elevated
   restarts itself at the medium level with the same input and output before it asks, attaches,
-  serves or writes a hook; on any failure it answers an error and never goes on elevated. It never
+  serves or writes a hook; on any failure it answers an error and never goes on elevated. It writes
+  the machine's name or place only at that level, never elevated. It never
   starts an elevated daemon; an elevated engine already running is still used until it ends. A
   medium daemon takes over the elevated list, through the same validators, only when no elevated
   engine runs.
