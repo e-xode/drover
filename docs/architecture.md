@@ -386,7 +386,8 @@ opens, cmd, PowerShell or Git Bash, and installs with one PowerShell script that
 before it places it); a build without it refuses a Windows machine. On Windows a tab runs
 PowerShell in a pseudoconsole and the daemon is reached through a named pipe that only the same
 user, at the same integrity level, may open (`crates/drover-winsys`, which holds the unsafe
-calls to Windows, as `crates/drover-apple` holds those to Apple; the latter is not used yet). None of the Windows paths has been tried on a real machine yet.
+calls to Windows, as `crates/drover-apple` holds those to Apple, for now the iPhone keychain of
+the voice service keys). None of the Windows paths has been tried on a real machine yet.
 
 The Windows engine does not use the console of Windows when two files of Microsoft are beside
 it: `conpty.dll` and `OpenConsole.exe` of the package Microsoft.Windows.Console.ConPTY, which the
