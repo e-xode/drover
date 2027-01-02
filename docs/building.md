@@ -263,8 +263,12 @@ Its input `stage` says how far it goes:
 | `stage` | What happens |
 | --- | --- |
 | `build` (default) | the job `build` archives the application for a device, not signed; no secret is read and nothing is sent to Apple |
-| `validate` | then the job `testflight` signs that archive for the App Store and has Apple validate it |
-| `upload` | then `testflight` sends the validated build to TestFlight and waits for Apple to process it |
+| `validate` | then the job `testflight` signs that archive for the App Store and has Apple validate it; nothing goes to TestFlight |
+| `upload` | then `testflight` sends the validated build to TestFlight and reads its processing status |
+
+**Both `validate` and `upload` change the Apple account of the team.** Each signs with
+`xcodebuild -allowProvisioningUpdates`, which may create or update a certificate and a
+provisioning profile there, `validate` included.
 
 **The job `build`** runs `tauri ios build --archive-only --no-sign`, adds the privacy manifest and
 fails unless the archive holds one application, `net.e-xode.drover` at the version of the tree, with
@@ -280,20 +284,36 @@ announced and looks for both engine digests in the application. One step then ho
 exports the IPA with `xcodebuild -exportArchive` (automatic signing, no certificate or profile
 stored), and before anything is sent fails unless the application is signed with an Apple
 Distribution certificate of the team, its profile is for `<team>.net.e-xode.drover`, forbids
-debugging and lists no device, and the version and build number are those of the build. The IPA is
-not published; its SHA-256 is in the summary of the run. The build is marked for internal TestFlight
+debugging and lists no device, and the version and build number are those of the build. It also
+fails if the application holds anything that runs besides its executable (`PlugIns`, `Extensions`,
+`Watch`, a framework, a library, another bundle of code or a link), or if the signature grants an
+entitlement other than `application-identifier`, `com.apple.developer.team-identifier`,
+`get-task-allow` (false), `beta-reports-active` and `keychain-access-groups` under the team's own
+prefix; the keys granted are printed in the log. The IPA is not published; its SHA-256 is in the summary of the run. The build is marked for internal TestFlight
 testing only (`testFlightInternalTestingOnly`): it cannot be given to external testers or submitted
 to the App Store. `altool` may end without an error after a failure, so the job also requires its
-success message; if it fails on that alone, look in App Store Connect before sending again.
+success message.
+
+**Sending again.** Before the upload, the summary says `upload started` with the version and the
+build number, and `altool` writes to the log as it goes. Each call to it is bounded (15 minutes to
+validate, 30 to upload, 20 to read the processing status); a status that could not be read is said in
+the summary and does not fail the run. After a run that stopped once the upload had started, look in
+App Store Connect first: the build may be there. Re-running only the failed `testflight` job sends
+the same archive with the same build number, which Apple refuses for a build it already holds. If
+the build is not there, that re-run is fine; to send a new one, start a new run or re-run all jobs,
+which gives a new build number.
 
 **Who may send.** `testflight` runs in the GitHub environment `app-store`, restricted to `main`,
-whose reviewer, the owner of the repository, approves each run himself on GitHub, after reading the
-version, build number and commit in the summary of `build`. No script, workflow or coding session
-approves it. The environment holds the three secrets of an App Store Connect API key:
+whose reviewer is the owner of the repository. Before approving, read the commit, the version and the
+`installers` run in the summary of the job `source`, which runs no code of the repository, and only
+the build number in the summary of `build`. The owner approves each run himself: a script, a
+workflow or a coding session must not. This is a rule of the project, not something GitHub enforces:
+a token of the reviewer's account could approve through the API. The environment holds the three secrets of an App Store Connect API key:
 `APPLE_API_KEY_P8` (the content of the `.p8` file), `APPLE_API_KEY` (key identifier) and
 `APPLE_API_ISSUER` (issuer identifier). Automatic signing needs a key that may manage certificates;
 Tauri's documentation asks for the Admin role. The variables `APPLE_DEVELOPMENT_TEAM` and
-`APPLE_APP_ID` name the team and the application. The key is written to a file of the runner that
+`APPLE_APP_ID` name the team and the application; both are public values, and they show in the logs.
+The key is written to a file of the runner that
 only that step reads, and removed when it ends.
 
 Not tried yet: `testflight` has never run. No export, signature or upload has been made.
