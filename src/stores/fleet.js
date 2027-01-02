@@ -479,13 +479,13 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     sessions.forEach((session) => {
       const key = hiddenKey(machineId, session.name)
-      if (!state.hidden.includes(key) || handedOver.has(key)) {
+      if (!state.hidden.includes(key)) {
         return
       }
-      handedOver.add(key)
       if (session.hidden) {
         forgetHiddenHere(machineId, session.name)
-      } else {
+      } else if (!handedOver.has(key)) {
+        handedOver.add(key)
         hide(machineId, session.name).catch((error) => console.error(error))
       }
     })

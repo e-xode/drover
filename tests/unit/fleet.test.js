@@ -809,6 +809,27 @@ describe('hidden sessions', () => {
     expect(readHidden(storage)).toEqual([])
   })
 
+  it('are erased here once their machine lists them hidden, even when its answer was lost', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const storage = hiddenBefore('m1/api')
+    const api = createMockBackend('')
+    const write = api.sessionHide
+    api.sessionHide = async (...words) => {
+      await write(...words)
+      return Promise.reject({ code: 'timeout' })
+    }
+    const { state, actions } = setup('', storage, api)
+    await actions.start()
+    await vi.waitFor(async () => {
+      await actions.refreshSessions('m1')
+      expect(readHidden(storage)).toEqual([])
+    })
+    expect(hiddenOn(state, 'm1')).toEqual(['api'])
+    await write('m1', 'api', false)
+    await actions.refreshSessions('m1')
+    expect(hiddenOn(state, 'm1')).toEqual([])
+  })
+
   it('already hidden on the machine are only erased here', async () => {
     const api = createMockBackend('')
     await api.sessionHide('m1', 'api', true)
