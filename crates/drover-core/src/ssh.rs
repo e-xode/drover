@@ -434,6 +434,7 @@ impl Drop for Held<'_> {
 pub struct Connection {
     handle: Handle<Verifier>,
     windows: bool,
+    by_password: bool,
     heard: Arc<AtomicU64>,
     holds: AtomicU64,
     given_up: AtomicBool,
@@ -465,6 +466,7 @@ impl Connection {
                 })
             }
         };
+        let by_password = matches!(credential, Credential::Password { .. });
         let signed_in = match credential {
             Credential::Key(key) => {
                 let signing_in = sign_in_with_key(&mut handle, user, key, &dismissed);
@@ -485,6 +487,7 @@ impl Connection {
         Ok(Self {
             handle,
             windows,
+            by_password,
             heard: Arc::new(AtomicU64::new(0)),
             holds: AtomicU64::new(0),
             given_up: AtomicBool::new(false),
@@ -494,6 +497,10 @@ impl Connection {
 
     pub fn is_windows(&self) -> bool {
         self.windows
+    }
+
+    pub(crate) fn signed_in_with_password(&self) -> bool {
+        self.by_password
     }
 
     pub fn is_closed(&self) -> bool {

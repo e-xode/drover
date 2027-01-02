@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2027-01-02
+
 ### Added
 
 - Sign in to a machine with a password instead of a key. It is kept in the system keychain (under

@@ -28,6 +28,10 @@ text-to-speech service of the system, which on Android may send it to its publis
   On such a phone no key can be imported. Once the phone has a screen lock, that key moves under
   it the next time you type the passphrase, and the file is deleted at a later opening, once the
   key has been read back from the phone's storage.
+- The password of a machine, if you chose to sign in with one: kept like the keys you import, never
+  shown again, and erased when the machine refuses it, when you accept a changed host key, when you
+  switch the machine back to a key or when you remove it. Where there is no protected storage, it
+  stays in memory until Drover closes, and is asked for again at the next opening.
 - The list of your machines: name, address, port, user, verified host key and the name of the key
   a machine uses. Beside it, in `shared.json`, what was last read of each machine's shared name and
   place, a change not yet sent to it, and what tells two entries of one account apart: the
@@ -73,7 +77,8 @@ to another device.
 
 To the machines you have added, over an encrypted SSH connection:
 
-- your user name on the machine, the public key and a signature; never the private key;
+- your user name on the machine and, as you chose for it, either the public key and a signature
+  (never the private key) or your password (only after its host key is checked);
 - what you type or paste into a terminal;
 - the images you paste into a terminal (10 MB at most), copied to `~/.cache/drover/images` on the
   machine; images older than a day are deleted there at the next paste;
@@ -100,7 +105,8 @@ To the machines you have added, over an encrypted SSH connection:
 
 If you give a machine by name, your device asks its usual DNS service for the address. Before a
 machine is saved, Drover contacts the address you typed to read its host key, then logs in there
-with the user name you gave and the key of the device, to check that the machine accepts it.
+with the user name you gave and the key or the password you chose, to check that the machine
+accepts it.
 
 The « About » page of the settings has links: the source code, the contribution guide and the
 release notes of your version on `github.com`, and the page of Drover on `www.e-xode.net`. A click
@@ -232,11 +238,11 @@ there is no dictation; free listening does not start.
 ## Retention and deletion
 
 The data stays on the device for as long as you keep it, except the texts of your dictations,
-removed after 24 hours as said above. Removing a machine in Drover erases its record on the device;
-its sessions go on on the machine. On Android, clearing the application's data or uninstalling it
+removed after 24 hours as said above. Removing a machine in Drover erases its record, and its password,
+on the device; its sessions go on on the machine. On Android, clearing the application's data or uninstalling it
 deletes everything kept on the device, key included. On a computer, the machines and the settings
 are in the file `~/.drover/config.json`, what was read of the shared names and places in
-`~/.drover/shared.json`, the keys in the system keychain (entries of
+`~/.drover/shared.json`, the keys and the passwords of machines in the system keychain (entries of
 `dev.exode.drover`, the name Drover has kept there since its first versions) and, where the key is
 protected by a passphrase, in the application data folder: `~/.local/share/net.e-xode.drover` on
 Linux, `%APPDATA%\net.e-xode.drover` on Windows. What the interface remembers (folded machines,
@@ -305,6 +311,11 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   aucune clé ne peut être importée. Dès que le téléphone a un verrouillage d'écran, cette clé
   passe sous sa protection à la prochaine saisie de la phrase de passe, et le fichier est supprimé
   à une ouverture suivante, une fois la clé relue depuis le stockage du téléphone.
+- Le mot de passe d'une machine, si vous avez choisi ce mode : gardé comme les clés que vous
+  importez, jamais réaffiché, et effacé quand la machine le refuse, quand vous acceptez une clé
+  d'hôte qui a changé, quand vous revenez à une clé pour cette machine ou quand vous la retirez.
+  Sans stockage protégé, il reste en mémoire jusqu'à la fermeture de Drover, et il est redemandé
+  à l'ouverture suivante.
 - La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et le nom de la
   clé qu'une machine utilise. À côté, dans `shared.json`, ce qui a été lu en dernier du nom et de la
   place partagés de chaque machine, un changement pas encore envoyé, et ce qui distingue deux
@@ -353,7 +364,9 @@ sauvegarde du système et hors d'un transfert vers un autre appareil.
 
 Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
 
-- votre nom d'utilisateur sur la machine, la clé publique et une signature ; jamais la clé privée ;
+- votre nom d'utilisateur sur la machine et, selon votre choix pour elle, soit la clé publique et
+  une signature (jamais la clé privée), soit votre mot de passe (seulement après la vérification de
+  sa clé d'hôte) ;
 - ce que vous tapez ou collez dans un terminal ;
 - les images que vous collez dans un terminal (10 Mo au plus), copiées dans
   `~/.cache/drover/images` sur la machine ; les images de plus d'un jour y sont supprimées au
@@ -384,8 +397,8 @@ Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
 
 Si vous désignez une machine par un nom, votre appareil demande son adresse à son service DNS
 habituel. Avant l'enregistrement d'une machine, Drover contacte l'adresse que vous avez saisie pour
-lire sa clé d'hôte, puis s'y connecte avec le nom d'utilisateur donné et la clé de l'appareil, pour
-vérifier que la machine l'accepte.
+lire sa clé d'hôte, puis s'y connecte avec le nom d'utilisateur donné et la clé ou le mot de passe
+choisi, pour vérifier que la machine l'accepte.
 
 La page « À propos » des réglages comporte des liens : le code source, le guide de contribution et
 les nouveautés de votre version sur `github.com`, et la page de Drover sur `www.e-xode.net`. Un clic
@@ -530,12 +543,12 @@ pas de dictée ; l'écoute libre ne démarre pas.
 ## Conservation et suppression
 
 Les données restent sur l'appareil tant que vous les gardez, sauf les textes de vos dictées, retirés
-après 24 heures comme dit plus haut. Retirer une machine dans Drover efface son enregistrement sur
-l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de
+après 24 heures comme dit plus haut. Retirer une machine dans Drover efface son enregistrement, et
+son mot de passe, sur l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de
 l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur un
 ordinateur, les machines et les réglages sont dans le fichier `~/.drover/config.json`, ce qui a été
-lu des noms et des places partagés dans `~/.drover/shared.json`, les clés dans
-le trousseau du système (entrées de `dev.exode.drover`, le nom que Drover y garde depuis ses
+lu des noms et des places partagés dans `~/.drover/shared.json`, les clés et les mots de passe des
+machines dans le trousseau du système (entrées de `dev.exode.drover`, le nom que Drover y garde depuis ses
 premières versions) et, quand la clé est protégée par une phrase de passe, dans le dossier de
 données de l'application : `~/.local/share/net.e-xode.drover` sous Linux,
 `%APPDATA%\net.e-xode.drover` sous Windows. Ce que l'interface retient (machines repliées,

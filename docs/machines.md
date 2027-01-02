@@ -17,14 +17,38 @@ The engine itself: [session-engine.md](session-engine.md).
 ## A remote machine
 
 To add a remote machine, give its address and user. Drover shows one command to run on the machine: paste
-the line it prints and Drover compares it for you. It then tries the key, and only if the machine
-refuses it, shows the command that authorises it. Nothing is saved until the connection works. The
-pencil next to a machine edits or removes it.
+the line it prints and Drover compares it for you. It then signs in with the key or the password
+you chose; if the machine refuses the key, it shows the command that authorises it. Nothing is
+saved until the connection works. The pencil next to a machine edits or removes it.
 
 A machine that refuses the key is left alone until you act: Drover does not try it again until it
 is started anew.
 Your own attempts are not limited, so a server that bans repeated failures may block your address
 if you keep trying with a key it refuses.
+
+## Signing in with a password
+
+In the window of a machine, **Sign in with** also offers **A password**, in place of a key. Nothing
+is installed on the machine for it, and the password is sent only after the host key has been
+checked.
+
+- **Where it is kept.** In the system keychain on a computer; on Android (11 or later, with a screen
+  lock) under that lock, opened once per opening of Drover with the keys, and erased by Android if
+  the lock is removed. Where the device cannot keep it safely (a computer without a keychain, a
+  phone without a screen lock or before Android 11, an iPhone), it stays in memory and Drover asks
+  for it at each opening. It is never shown again and never written in the configuration file.
+- **A refused password** is erased and never sent again by itself. The column and the terminal
+  offer **Type the password**.
+- **It is also erased** when you accept a changed host key, when you switch the machine to a key
+  and when you remove the machine.
+- **A new address, port or user** asks for the password again.
+- **No answer.** If the machine twice in a row does not answer once the password was sent, Drover
+  stops until you click **Retry**. The password is kept.
+- **Two-step sign-in is not supported**: where the machine asks for a code, or for a key as well as
+  the password, Drover says so and stops. Use a key there.
+- **An expired password** is not changed by Drover: change it on the machine, then type the new one.
+
+Not tried on a real phone, iPhone, Windows or macOS machine.
 
 ## Keys and host keys
 
@@ -35,7 +59,7 @@ if you keep trying with a key it refuses.
   yet). A Windows domain account may carry its keychain to its other
   computers. Drover never writes the key in clear.
 - **Each device keeps its own list of machines.** Nothing is synchronised between your computers
-  and your phone: a machine is added, with its key, on each device that uses it.
+  and your phone: a machine is added, with its key or password, on each device that uses it.
 - **Create a key or use one you have.** Drover imports Ed25519, ECDSA and RSA keys; with a system
   keychain, a machine can also have a key of its own. On Android the file is chosen in the phone's
   file picker, for a phone with a screen lock; without one, or before Android 11, the phone uses a
@@ -57,7 +81,8 @@ if you keep trying with a key it refuses.
 - **A lost connection** keeps the last screen, says it is resynchronising and reconnects by itself,
   also when you come back to Drover. What you type while the link is down is not sent; once the
   terminal is attached again it is, even before its screen is redrawn. If it still fails after about
-  20 seconds, or at once if the machine refuses, a red message offers **Retry**.
+  20 seconds, or at once if the machine refuses, a red message offers **Retry** (**Type the
+  password** where a password is refused or missing).
 
 ## Names and order on your other devices
 

@@ -92,6 +92,8 @@ pub(crate) struct Entry {
     pub(crate) key: String,
     #[serde(default, skip_serializing_if = "SignInMethod::is_key")]
     pub(crate) sign_in: SignInMethod,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) password_refused: bool,
     #[serde(default, skip_serializing_if = "is_remote")]
     pub(crate) local: bool,
 }

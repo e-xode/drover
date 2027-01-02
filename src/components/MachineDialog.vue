@@ -208,9 +208,6 @@ async function run(job) {
 }
 
 function backToPassword(code) {
-  if (probe.value) {
-    trusted = { host: values.value.host, port: values.value.port, presented: probe.value }
-  }
   step.value = 'form'
   if (wantsNewPassword(code)) {
     selection.value.password = ''
@@ -265,6 +262,9 @@ function finish(id) {
 }
 
 async function save(withEngine = false) {
+  if (byPassword.value && probe.value) {
+    trusted = { host: values.value.host, port: values.value.port, presented: probe.value }
+  }
   const saved = await actions.saveMachine({
     machine: current.value,
     form: values.value,

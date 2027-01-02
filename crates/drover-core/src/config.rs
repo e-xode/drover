@@ -182,6 +182,26 @@ impl ConfigStore {
             .ok_or(CoreError::MachineNotFound)
     }
 
+    pub fn password_refused(&self, id: &str) -> Result<bool, CoreError> {
+        let _guard = self.lock()?;
+        let machines = self.read()?.machines;
+        Ok(machines.iter().any(|m| m.id == id && m.password_refused))
+    }
+
+    pub fn set_password_refused(&self, id: &str, refused: bool) -> Result<(), CoreError> {
+        let _guard = self.lock()?;
+        let mut config = self.read()?;
+        let changed = config
+            .machines
+            .iter_mut()
+            .find(|m| m.id == id && m.password_refused != refused);
+        let Some(entry) = changed else {
+            return Ok(());
+        };
+        entry.password_refused = refused;
+        self.write(&config)
+    }
+
     pub fn add(&self, machine: Machine) -> Result<(), CoreError> {
         let _guard = self.lock()?;
         let mut config = self.read()?;
@@ -197,6 +217,7 @@ impl ConfigStore {
             host_key: machine.host_key,
             key: machine.key,
             sign_in: machine.sign_in,
+            password_refused: false,
             local: machine.local,
         });
         self.write(&config)
@@ -359,6 +380,7 @@ impl From<LegacyEntry> for Entry {
             host_key: old.host_key,
             key: String::new(),
             sign_in: SignInMethod::Key,
+            password_refused: false,
             local: false,
         }
     }

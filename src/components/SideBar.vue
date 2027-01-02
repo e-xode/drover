@@ -444,7 +444,7 @@ function offlineLabel(machine) {
                 <button v-if="asksForPassword(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                   {{ t('key.typePassword') }}
                 </button>
-                <button v-if="!machine.local && ['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
+                <button v-if="!machine.local && ['auth_failed', 'key_unknown', 'windows_machine', 'password_unavailable', 'password_second_step'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
                   {{ t('machines.fix') }}
                 </button>
                 <button v-if="errorOf(machine.id).code !== 'windows_machine' && !asksForPassword(errorOf(machine.id).code)" class="button" type="button" :disabled="isConnecting(machine.id) || engineOf(machine.id)?.installing" @click="actions.reconnect(machine.id)">

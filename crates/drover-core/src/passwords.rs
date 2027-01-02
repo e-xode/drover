@@ -52,7 +52,10 @@ fn written(shelf: &dyn KeyShelf, id: &str, password: &Password) -> Result<(), Co
     let kept = shelf.save(id, typed).and_then(|()| shelf.load(id));
     match kept {
         Ok(Some(kept)) if kept.as_slice() == typed => Ok(()),
-        Err(CoreError::KeyLocked) => Err(CoreError::KeyLocked),
+        Err(CoreError::KeyLocked) => {
+            shelf.delete(id).map_err(|_| CoreError::PasswordStore)?;
+            Err(CoreError::KeyLocked)
+        }
         _ => {
             shelf.delete(id).map_err(|_| CoreError::PasswordStore)?;
             Err(CoreError::PasswordStore)
@@ -93,11 +96,15 @@ impl PasswordBook {
     pub(crate) fn load(
         &self,
         id: &str,
+        refused: bool,
         stores: impl FnOnce() -> bool,
     ) -> Result<Option<Password>, CoreError> {
         let mut held = self.held()?;
         if let Some(password) = held.get(id) {
             return Ok(Some(password.clone()));
+        }
+        if refused {
+            return Ok(None);
         }
         let Some(shelf) = self.shelf() else {
             return Ok(None);
