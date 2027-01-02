@@ -32,6 +32,8 @@ pub enum AppleError {
     Leftover(i32),
     #[error("the record of this installation failed: {0}")]
     Record(std::io::ErrorKind),
+    #[error("the data folder was not kept out of the backups: code {0}")]
+    Backup(isize),
 }
 
 pub(crate) fn of_status(status: i32) -> Result<(), AppleError> {

@@ -337,7 +337,7 @@ impl<I: Items> Safe for ItemSafe<I> {
 }
 
 #[cfg(target_os = "ios")]
-pub use apple::{approve, forget_approval, start_in, AppleItems};
+pub use apple::{approve, exclude_from_backups, forget_approval, start_in, AppleItems};
 
 #[cfg(target_os = "ios")]
 mod apple {
@@ -361,6 +361,10 @@ mod apple {
 
     pub fn forget_approval() {
         drover_apple::forget();
+    }
+
+    pub fn exclude_from_backups(data_dir: &std::path::Path) -> Result<(), CoreError> {
+        drover_apple::exclude_from_backups(data_dir).map_err(failure)
     }
 
     pub fn start_in(data_dir: &std::path::Path) -> Result<(), CoreError> {

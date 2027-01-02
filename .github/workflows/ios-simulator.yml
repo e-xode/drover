@@ -70,7 +70,8 @@ jobs:
       - name: Check the Rust code for the simulator
         run: |
           rustup target add aarch64-apple-ios-sim
-          cargo check --locked --keep-going --lib -p drover --target aarch64-apple-ios-sim
+          rustup component add clippy
+          cargo clippy --locked --keep-going --lib -p drover --target aarch64-apple-ios-sim -- -D warnings
 
       - name: Generate the Xcode project
         run: |
@@ -82,6 +83,7 @@ jobs:
         run: |
           npm run tauri -- ios build --debug --target aarch64-sim --no-sign --ci --config '{"build":{"beforeBuildCommand":"node scripts/ios-tour.mjs"}}'
           test -d "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :NSFaceIDUsageDescription' "$APP/Info.plist"
           git diff --exit-code -- Cargo.lock
 
       - name: Install the application in the simulator

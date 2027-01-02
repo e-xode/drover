@@ -552,8 +552,8 @@ impl DeviceKeyVault {
             state,
             install_command: public_key.as_deref().map(install_command),
             public_key,
-            can_import: cfg!(not(any(target_os = "android", target_os = "ios")))
-                || self.store.opens_with_device_lock(),
+            can_import: !cfg!(target_os = "ios")
+                && (!cfg!(target_os = "android") || self.store.opens_with_device_lock()),
             device_lock: self.store.opens_with_device_lock(),
             moves_to_device_lock: self.store.offers_device_lock(),
             move_failed: self.move_failed.load(Ordering::SeqCst),
