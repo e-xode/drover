@@ -127,6 +127,48 @@ async fn a_tab_is_moved_and_read_back(
     assert_eq!(tabs_of(reader, machine, session).await, before);
 }
 
+async fn placing(drover: &Drover, machine: &str, session: &str) -> (bool, Option<u32>, usize) {
+    let sessions = sessions_of(drover, machine).await;
+    let found = sessions.iter().find(|found| found.name == session).unwrap();
+    (found.hidden, found.order, found.tabs.len())
+}
+
+async fn a_session_is_hidden_for_every_client(
+    writer: &Drover,
+    reader: &Drover,
+    machine: &str,
+    session: &str,
+) {
+    let (_, order, tabs) = placing(reader, machine, session).await;
+    let arranged = tabs_of(reader, machine, session).await;
+    writer.session_hide(machine, session, true).await.unwrap();
+    assert_eq!(placing(reader, machine, session).await, (true, order, tabs));
+    assert_eq!(tabs_of(reader, machine, session).await, arranged);
+    let names: Vec<String> = sessions_of(reader, machine)
+        .await
+        .into_iter()
+        .map(|found| found.name)
+        .collect();
+    reader.sessions_order(machine, &names).await.unwrap();
+    let (hidden, order, _) = placing(writer, machine, session).await;
+    assert!(hidden);
+    let added = writer
+        .tab_create(machine, session, TabKind::Bash, None, 80, 24)
+        .await
+        .unwrap();
+    assert_eq!(
+        placing(reader, machine, session).await,
+        (true, order, tabs + 1)
+    );
+    writer.tab_kill(machine, &added.tmux_name).await.unwrap();
+    reader.session_hide(machine, session, false).await.unwrap();
+    assert_eq!(
+        placing(writer, machine, session).await,
+        (false, order, tabs)
+    );
+    assert_eq!(tabs_of(writer, machine, session).await, arranged);
+}
+
 fn collector() -> (TerminalSink, Captured, Flag) {
     let bytes = Arc::new(Mutex::new(Vec::new()));
     let exited = Arc::new(Mutex::new(false));
@@ -409,6 +451,22 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     fresh.terminal_close(again).await.unwrap();
 
     let other = fresh.session_create(&machine.id, 80, 24).await.unwrap();
+    fresh
+        .session_hide(&machine.id, &other.name, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        placing(&fresh, &machine.id, &other.name).await,
+        (true, None, 1)
+    );
+    fresh
+        .session_hide(&machine.id, &other.name, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        placing(&fresh, &machine.id, &other.name).await,
+        (false, None, 1)
+    );
     let wanted = ["demo".to_string(), other.name.clone()];
     fresh.sessions_order(&machine.id, &wanted).await.unwrap();
     let reader = tmux_only(dir.path());
@@ -1339,6 +1397,7 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
         .collect();
     assert_eq!(titles, ["l'été; $(id)", "l'été; $(id)"]);
     a_tab_is_moved_and_read_back(drover, &dev.reopened(), machine, "mixed").await;
+    a_session_is_hidden_for_every_client(drover, &dev.reopened(), machine, "mixed").await;
     let written = drover
         .session_rename(machine, "mixed", TYPED)
         .await

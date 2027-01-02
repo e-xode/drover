@@ -180,8 +180,26 @@ stored on the device: the list is read from `tmux list-sessions` on the machine,
 sees the same sessions.
 
 The order of sessions is a tmux user option, `@drover_order`, written on every tab of each session
-of the machine; sessions without it follow, by name, and a new tab takes its session's. A name
-given to a tab is the option `@drover_title` of that tab (at most 64 characters, no control
+of the machine; sessions without it follow, by name, and a new tab takes its session's. The engine
+keeps the same number for its tabs.
+
+A hidden session is said in that number too, so that every device that lists the machine hides it
+(`tmux::placement`), and the engine and its contract know nothing of it:
+
+| Number written | Meaning |
+| --- | --- |
+| none, or 4294967295 | shown, no rank |
+| 1 to 999999999 | shown, that rank |
+| 1000000000 | hidden, no rank |
+| 1000000000 + rank | hidden, that rank kept |
+
+4294967295 is what shows a session without a rank again: an order cannot be erased, and the engine
+refuses 0. A session is hidden when one of its tabs is. A reorder and a new tab of a hidden session
+keep it hidden; hiding or showing writes the tabs of that session only (`session_hide`), and a
+failure to write is reported. A version of Drover earlier than this one reads a hidden session as
+ranked last, shows it, and shows it again everywhere when it reorders.
+
+A name given to a tab is the option `@drover_title` of that tab (at most 64 characters, no control
 character, no `|`).
 
 `<session>` holds lowercase letters, digits and dashes, 32 characters at most. A renamed session
@@ -511,8 +529,8 @@ there is one, and whether a working engine is older than the core needs (`engine
 which blocks nothing and is what the update button is shown for. `__drover_tmux` separates the engine's rows from those of `tmux`, and each tab says which one
 keeps it (`Tab.engine`). In the states where engine sessions may be hidden (`engine_lost`,
 `engine_unreachable`, `engine_version`, `engine_unsafe`) the interface keeps the engine tabs it
-already shows (`src/shared/sessions.js`), and renaming or ordering sessions is refused, because the
-list may be incomplete. The machine itself enforces the rule: the creation script ends before
+already shows (`src/shared/sessions.js`), and renaming, ordering, hiding or showing sessions is
+refused, because the list may be incomplete. The machine itself enforces the rule: the creation script ends before
 starting anything when the verdict refuses.
 
 | Action | On a tab of the engine | On a tab of `tmux` |
@@ -521,7 +539,7 @@ starting anything when the verdict refuses.
 | New tab | `drover-engine new <tab> --cols --rows [--directory] [--order]` | `tmux new-session` |
 | Title, stop, attach | the engine when `drover-engine has <tab>` says the tab is its own (`attach` gets `--history` from the scrollback setting) | tmux |
 | Rename a session | every new name is checked in both; each tab is renamed where it lives | tmux |
-| Order | `drover-engine order <n> <tabs>` | the tmux option `@drover_order` |
+| Order, hide, show | `drover-engine order <n> <tabs>` | the tmux option `@drover_order` |
 
 Names never collide because they are chosen from the one list. An engine that answers another
 contract number than the core's (`engine_cli::CONTRACT`) is neither driven nor replaced.

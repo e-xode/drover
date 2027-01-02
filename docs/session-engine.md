@@ -80,9 +80,9 @@ usable.
 ## After a restart
 
 The engine keeps a list of its tabs, in `~/.local/share/drover/sessions/` on Linux and in
-`%LOCALAPPDATA%\drover-engine` on Windows, readable by your account only: the name, order, title
-and folder of each tab, the agent in front of it and the identifier of its conversation. It holds no
-terminal content and no command line.
+`%LOCALAPPDATA%\drover-engine` on Windows, readable by your account only: the name, order (which
+also says whether you hid the session), title and folder of each tab, the agent in front of it and
+the identifier of its conversation. It holds no terminal content and no command line.
 
 After a restart of the machine, a logout or a crash of the engine, the first connection from any of
 your devices opens the tabs again, each in its folder. Nothing runs until then. Claude Code and

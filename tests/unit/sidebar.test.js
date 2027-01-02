@@ -55,3 +55,31 @@ describe('the row of a session in the sidebar', () => {
     expect(red.map(({ selector }) => selector)).toEqual(['.machine__session .session__aside.session__delete:hover'])
   })
 })
+
+describe('a machine in error in the sidebar', () => {
+  const sectionOf = (html, label) => html.split('<section').find((section) => section.includes(`>${label}</span>`))
+  const render = () => renderToString(createSSRApp(SideBar).use(i18n))
+  let machine
+
+  beforeAll(async () => {
+    await openBackend()
+    await actions.start()
+    machine = fleet.machines.find(({ id }) => fleet.status[id]?.error)
+  })
+
+  it('shows its message and button while open', async () => {
+    actions.fold(machine.id, false)
+    const section = sectionOf(await render(), machine.label)
+    expect(section).toContain('machine__notice')
+    expect(section).toContain('machine__actions')
+  })
+
+  it('shows only its line once folded', async () => {
+    actions.fold(machine.id, true)
+    const section = sectionOf(await render(), machine.label)
+    expect(section).not.toContain('machine__notice')
+    expect(section).not.toContain('error-text')
+    expect(section).toContain('machine__dot')
+    actions.fold(machine.id, false)
+  })
+})

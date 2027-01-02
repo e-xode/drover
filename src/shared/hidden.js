@@ -7,7 +7,7 @@ export function hiddenKey(machineId, session) {
 }
 
 export function isHidden(fleet, machineId, session) {
-  return fleet.hidden.includes(hiddenKey(machineId, session))
+  return Boolean(fleet.sessions[machineId]?.some((item) => item.name === session && item.hidden))
 }
 
 export function readHidden(storage) {

@@ -17,7 +17,7 @@ function memory() {
   }
 }
 
-function setup(search = '', storage = undefined) {
+function setup(search = '', storage = undefined, api = createMockBackend(search)) {
   const state = reactive({
     ready: false,
     startupError: null,
@@ -39,7 +39,6 @@ function setup(search = '', storage = undefined) {
     resumes: 0,
     leftAt: 0
   })
-  const api = createMockBackend(search)
   return { state, api, actions: createFleetActions(api, state, storage) }
 }
 
@@ -465,13 +464,13 @@ describe('fleet store', () => {
     await actions.start()
     actions.select('m1', 'api')
     actions.selectTab('m1', 'api', 'drv_api_bash_2')
-    actions.hide('m1', 'api')
+    await actions.hide('m1', 'api')
     await actions.renameSession('m1', 'api', 'E-xode.Back End')
     const written = 'e-xode-back-end'
     expect(state.sessions.m1.map((session) => [session.name, session.label])).toContainEqual([written, 'E-xode.Back End'])
     expect(state.selection).toEqual({ machineId: 'm1', session: written })
     expect(state.activeTab[`m1/${written}`]).toBe(`drv_${written}_bash_2`)
-    expect(readHidden(storage)).toEqual([`m1/${written}`])
+    expect(hiddenOn(state, 'm1')).toEqual([written])
   })
 
   it('keeps everything in place when only the shown name of a session changes', async () => {
@@ -485,15 +484,15 @@ describe('fleet store', () => {
     expect(state.activeTab['m1/api']).toBe('drv_api_bash_2')
   })
 
-  it('deletes a session with its tabs, its hidden mark and the selection', async () => {
-    const storage = memory()
-    const { state, actions } = setup('', storage)
+  it('deletes a session with its tabs, its hidden list and the selection', async () => {
+    const { state, actions } = setup()
     await actions.start()
     actions.select('m1', 'api')
-    actions.hide('m1', 'api')
+    await actions.hide('m1', 'api')
+    actions.peek('m1', true)
     await actions.deleteSession('m1', 'api')
     expect(state.sessions.m1.map((session) => session.name)).toEqual(['web-front'])
-    expect(readHidden(storage)).toEqual([])
+    expect(state.peeked).toEqual([])
     expect(state.selection).toBeNull()
     expect(state.activeTab['m1/api']).toBeUndefined()
   })
@@ -511,11 +510,13 @@ describe('fleet store', () => {
 
   it('forgets a session that was deleted although the list was not saved, as any deleted one', async () => {
     const storage = memory()
+    storage.setItem('drover.hidden', '["m1/api"]')
     const { state, actions, api } = setup('', storage)
+    api.sessionHide = () => Promise.reject({ code: 'io' })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     await actions.start()
     actions.select('m1', 'api')
     actions.selectTab('m1', 'api', 'drv_api_bash_2')
-    actions.hide('m1', 'api')
     state.notices.push({ machineId: 'm1', session: 'api', tmuxName: 'drv_api_bash_2', name: 'done', since: 1 })
     const draft = draftId('m1', state.sessions.m1.find((session) => session.name === 'api').tabs[0].tmuxName)
     keepDraft(draft, 'said to the deleted one')
@@ -532,6 +533,7 @@ describe('fleet store', () => {
     expect(state.activeTab['m1/api']).toBeUndefined()
     expect(state.selection).toBeNull()
     expect(state.sessions.m1.map((session) => session.name)).toEqual(['web-front'])
+    logged.mockRestore()
   })
 
   it('keeps a session that could not be deleted, and says why', async () => {
@@ -686,50 +688,84 @@ describe('fleet store', () => {
   })
 })
 
+function hiddenOn(state, machineId) {
+  return (state.sessions[machineId] || []).filter((session) => session.hidden).map((session) => session.name)
+}
+
+function hiddenBefore(...keys) {
+  const storage = memory()
+  storage.setItem('drover.hidden', JSON.stringify(keys))
+  return storage
+}
+
+function refusing(search, storage) {
+  const api = createMockBackend(search)
+  const write = api.sessionHide
+  const asked = []
+  api.sessionHide = (...words) => {
+    asked.push(words)
+    return Promise.reject({ code: 'io' })
+  }
+  return { ...setup(search, storage, api), asked, write }
+}
+
 describe('hidden sessions', () => {
-  it('are kept on this device across a restart, and nothing is sent to the machine', async () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('are kept on the machine, and every device that lists it sees them', async () => {
     const storage = memory()
     const first = setup('', storage)
     await first.actions.start()
-    const sent = Object.keys(first.api).filter((name) => typeof first.api[name] === 'function').map((name) => counted(first.api, name))
-    first.actions.hide('m1', 'api')
-    first.actions.hide('m1', 'api')
-    first.actions.peek('m1', true)
-    expect(first.state.hidden).toEqual(['m1/api'])
-    expect(sent.flat()).toEqual([])
-    expect(first.state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
-    const second = setup('', storage)
+    const second = setup('', memory(), first.api)
     await second.actions.start()
-    expect(second.state.hidden).toEqual(['m1/api'])
-    expect(second.state.peeked).toEqual([])
-    second.actions.unhide('m1', 'api')
+    await first.actions.hide('m1', 'api')
+    await second.actions.refreshSessions('m1')
+    expect(hiddenOn(second.state, 'm1')).toEqual(['api'])
     expect(readHidden(storage)).toEqual([])
+    second.actions.peek('m1', true)
+    await first.actions.unhide('m1', 'api')
+    await second.actions.refreshSessions('m1')
+    expect(hiddenOn(second.state, 'm1')).toEqual([])
+    expect(second.state.peeked).toEqual([])
+  })
+
+  it('leave and return at once, whatever a listing read before the machine wrote it says', async () => {
+    const { state, actions, api } = setup('', memory())
+    await actions.start()
+    const write = api.sessionHide
+    let answer
+    api.sessionHide = (...words) => new Promise((resolve) => (answer = () => resolve(write(...words))))
+    const hiding = actions.hide('m1', 'api')
+    expect(hiddenOn(state, 'm1')).toEqual(['api'])
+    await actions.refreshSessions('m1')
+    expect(hiddenOn(state, 'm1')).toEqual(['api'])
+    answer()
+    await hiding
+    expect(hiddenOn(state, 'm1')).toEqual(['api'])
+    expect(state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
+  })
+
+  it('return to what they were when the machine cannot write it, and say why', async () => {
+    const { state, actions, api } = setup('', memory())
+    await actions.start()
+    await actions.hide('m1', 'web-front')
+    api.sessionHide = () => Promise.reject({ code: 'engine_unreachable' })
+    await expect(actions.hide('m1', 'api')).rejects.toMatchObject({ code: 'engine_unreachable' })
+    await expect(actions.unhide('m1', 'web-front')).rejects.toMatchObject({ code: 'engine_unreachable' })
+    expect(hiddenOn(state, 'm1')).toEqual(['web-front'])
+    await actions.refreshSessions('m1')
+    expect(hiddenOn(state, 'm1')).toEqual(['web-front'])
   })
 
   it('follow a rename, and stay where they are when the shown one is hidden', async () => {
-    const storage = memory()
-    const { state, actions } = setup('', storage)
+    const { state, actions } = setup('', memory())
     await actions.start()
     actions.select('m1', 'api')
-    actions.hide('m1', 'api')
+    await actions.hide('m1', 'api')
     expect(state.selection).toEqual({ machineId: 'm1', session: 'api' })
     await actions.renameSession('m1', 'api', 'backend')
-    expect(readHidden(storage)).toEqual(['m1/backend'])
+    expect(hiddenOn(state, 'm1')).toEqual(['backend'])
     expect(state.selection).toEqual({ machineId: 'm1', session: 'backend' })
-  })
-
-  it('are forgotten for a machine whose address or account changes, and kept when only its name does', async () => {
-    const storage = memory()
-    const { state, actions } = setup('', storage)
-    await actions.start()
-    actions.hide('m1', 'api')
-    actions.hide('m2', 'logs')
-    const [machine] = state.machines
-    await actions.saveMachine({ machine, form: { ...formOf(machine), label: 'Forge' }, selection: { choice: '' } })
-    expect(readHidden(storage)).toEqual(['m1/api', 'm2/logs'])
-    const renamed = state.machines[0]
-    await actions.saveMachine({ machine: renamed, form: { ...formOf(renamed), user: 'other' }, selection: { choice: '' } })
-    expect(readHidden(storage)).toEqual(['m2/logs'])
   })
 
   it('fold their list again when the last one returns to the column', async () => {
@@ -740,38 +776,117 @@ describe('hidden sessions', () => {
     actions.peek('m1', true)
     actions.unhide('m1', 'api')
     expect(state.peeked).toEqual(['m1'])
-    actions.unhide('m1', 'web-front')
+    await actions.unhide('m1', 'web-front')
     expect(state.peeked).toEqual([])
   })
 
-  it('are forgotten once the machine says they ended, never while it does not answer or its engine refuses', async () => {
-    const storage = memory()
+  it('kept on this device by an earlier version are handed to their machine, then erased here', async () => {
+    const storage = hiddenBefore('m1/api', 'm1/gone', 'm3/nightly')
     const { state, actions, api } = setup('', storage)
+    const written = counted(api, 'sessionHide')
     await actions.start()
-    actions.hide('m1', 'api')
-    actions.hide('m1', 'web-front')
-    const listing = api.sessionsList
-    api.sessionsList = async () => ({ sessions: [], engine: { code: 'engine_unreachable' } })
-    await actions.pollOnce()
-    expect(readHidden(storage)).toEqual(['m1/api', 'm1/web-front'])
-    api.sessionsList = () => Promise.reject({ code: 'timeout' })
-    await actions.pollOnce()
-    expect(readHidden(storage)).toEqual(['m1/api', 'm1/web-front'])
-    expect(state.sessions.m1.map((session) => session.name)).toEqual(['api', 'web-front'])
-    api.sessionsList = listing
-    await actions.refreshSessions('m1')
-    await actions.killTab('m1', 'drv_web-front_opencode_1')
-    expect(readHidden(storage)).toEqual(['m1/api'])
+    expect(hiddenOn(state, 'm1')).toEqual(['api'])
+    await vi.waitFor(() => expect(readHidden(storage)).toEqual(['m3/nightly']))
+    expect(written).toEqual([['m1', 'api', true]])
+    const other = setup('', memory(), api)
+    await other.actions.start()
+    expect(hiddenOn(other.state, 'm1')).toEqual(['api'])
   })
 
-  it('leave with their machine, and a session created here is never born hidden', async () => {
-    const storage = memory()
-    const { state, actions } = setup('', storage)
+  it('stay hidden here while their machine cannot take them, without being asked again at each listing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const storage = hiddenBefore('m1/api')
+    const { state, actions, api, asked, write } = refusing('', storage)
     await actions.start()
-    actions.hide('m1', 'api')
-    actions.hide('m2', 'auto--1')
+    await actions.pollOnce()
+    await actions.pollOnce()
+    expect(asked).toEqual([['m1', 'api', true]])
+    expect(hiddenOn(state, 'm1')).toEqual(['api'])
+    expect(readHidden(storage)).toEqual(['m1/api'])
+    api.sessionHide = write
+    await actions.unhide('m1', 'api')
+    expect(hiddenOn(state, 'm1')).toEqual([])
+    expect(readHidden(storage)).toEqual([])
+  })
+
+  it('are erased here once their machine lists them hidden, even when its answer was lost', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const storage = hiddenBefore('m1/api')
+    const api = createMockBackend('')
+    const write = api.sessionHide
+    api.sessionHide = async (...words) => {
+      await write(...words)
+      return Promise.reject({ code: 'timeout' })
+    }
+    const { state, actions } = setup('', storage, api)
+    await actions.start()
+    await vi.waitFor(async () => {
+      await actions.refreshSessions('m1')
+      expect(readHidden(storage)).toEqual([])
+    })
+    expect(hiddenOn(state, 'm1')).toEqual(['api'])
+    await write('m1', 'api', false)
+    await actions.refreshSessions('m1')
+    expect(hiddenOn(state, 'm1')).toEqual([])
+  })
+
+  it('already hidden on the machine are only erased here', async () => {
+    const api = createMockBackend('')
+    await api.sessionHide('m1', 'api', true)
+    const written = counted(api, 'sessionHide')
+    const storage = hiddenBefore('m1/api')
+    const { actions } = setup('', storage, api)
+    await actions.start()
+    expect(readHidden(storage)).toEqual([])
+    expect(written).toEqual([])
+  })
+
+  it('kept here are neither sent nor dropped while a machine does not answer or its engine refuses', async () => {
+    const storage = hiddenBefore('m1/api', 'm1/gone')
+    const { state, actions, api } = setup('', storage)
+    const written = counted(api, 'sessionHide')
+    const listing = api.sessionsList
+    api.sessionsList = async () => ({ sessions: [], engine: { code: 'engine_unreachable' } })
+    await actions.start()
+    api.sessionsList = () => Promise.reject({ code: 'timeout' })
+    await actions.pollOnce()
+    expect(readHidden(storage)).toEqual(['m1/api', 'm1/gone'])
+    expect(written).toEqual([])
+    api.sessionsList = listing
+    await actions.refreshSessions('m1')
+    await vi.waitFor(() => expect(readHidden(storage)).toEqual([]))
+    expect(hiddenOn(state, 'm1')).toEqual(['api'])
+  })
+
+  it('are handed to a machine that still asks for the engine, which keeps every unlisted name', async () => {
+    const storage = hiddenBefore('m7/api', 'm7/elsewhere')
+    const { state, actions } = setup('engine=engine_required', storage)
+    await actions.start()
+    await vi.waitFor(() => expect(readHidden(storage)).toEqual(['m7/elsewhere']))
+    expect(hiddenOn(state, 'm7')).toEqual(['api'])
+  })
+
+  it('kept here leave with their machine, and a session created here is never born hidden', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const storage = hiddenBefore('m1/api', 'm2/auto--1')
+    const { state, actions } = refusing('', storage)
+    await actions.start()
     await actions.addSession('m2')
     expect(state.hidden).toEqual(['m1/api'])
+    expect(hiddenOn(state, 'm2')).toEqual([])
+    const [machine] = state.machines
+    await actions.saveMachine({ machine, form: { ...formOf(machine), label: 'Forge' }, selection: { choice: '' } })
+    expect(readHidden(storage)).toEqual(['m1/api'])
+    const renamed = state.machines[0]
+    await actions.saveMachine({ machine: renamed, form: { ...formOf(renamed), user: 'other' }, selection: { choice: '' } })
+    expect(readHidden(storage)).toEqual([])
+  })
+
+  it('kept here leave with a removed machine', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const storage = hiddenBefore('m1/api')
+    const { actions } = refusing('', storage)
+    await actions.start()
     await actions.removeMachine('m1')
     expect(readHidden(storage)).toEqual([])
   })

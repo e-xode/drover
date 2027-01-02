@@ -168,11 +168,7 @@ function guardRepeatedClick(event) {
 
 async function setAside(event, machineId, session, aside) {
   guardRepeatedClick(event)
-  if (aside) {
-    actions.hide(machineId, session)
-  } else {
-    actions.unhide(machineId, session)
-  }
+  attempt(machineId, () => (aside ? actions.hide(machineId, session) : actions.unhide(machineId, session)))
   if (event.detail === 0) {
     await nextTick()
     list.value?.querySelector(`[data-shelf="${machineId}"]`)?.focus()
@@ -209,6 +205,7 @@ async function attempt(machineId, job) {
   } catch (err) {
     console.error(err)
     failure.value = { machineId, key: errorKey(err) }
+    unfold(machineId)
     return false
   }
 }
@@ -412,58 +409,60 @@ function offlineLabel(machine) {
           </button>
         </header>
 
-        <p v-if="isBusy(machine.id)" class="machine__hint muted">{{ t('machines.slow') }}</p>
+        <template v-if="!isCollapsed(machine.id)">
+          <p v-if="isBusy(machine.id)" class="machine__hint muted">{{ t('machines.slow') }}</p>
 
-        <div v-if="keyNeedOf(machine) === 'none' && !isLost(machine.id)" class="machine__notice">
-          <p>{{ t('key.machineNone') }}</p>
-          <div class="machine__actions">
-            <button class="button" type="button" @click="emit('edit-machine', machine)">{{ t('key.choose') }}</button>
-            <button class="button" type="button" @click="emit('set-up-key')">{{ t('key.createDroverKey') }}</button>
+          <div v-if="keyNeedOf(machine) === 'none' && !isLost(machine.id)" class="machine__notice">
+            <p>{{ t('key.machineNone') }}</p>
+            <div class="machine__actions">
+              <button class="button" type="button" @click="emit('edit-machine', machine)">{{ t('key.choose') }}</button>
+              <button class="button" type="button" @click="emit('set-up-key')">{{ t('key.createDroverKey') }}</button>
+            </div>
           </div>
-        </div>
-        <div v-else-if="errorOf(machine.id) && !isDown(machine.id)" class="machine__notice" role="alert">
-          <p class="error-text">{{ t(errorTextOf(machine)) }}</p>
-          <p v-if="engineOf(machine.id)?.error" class="error-text">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
-          <div class="machine__actions">
-            <button v-if="!machine.local && ['host_key_changed', 'host_key_unknown'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('review-host-key', machine)">
-              {{ t('machines.hostKeyReview') }}
+          <div v-else-if="errorOf(machine.id) && !isDown(machine.id)" class="machine__notice" role="alert">
+            <p class="error-text">{{ t(errorTextOf(machine)) }}</p>
+            <p v-if="engineOf(machine.id)?.error" class="error-text">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
+            <div class="machine__actions">
+              <button v-if="!machine.local && ['host_key_changed', 'host_key_unknown'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('review-host-key', machine)">
+                {{ t('machines.hostKeyReview') }}
+              </button>
+              <template v-else>
+                <button v-if="keyNeedOf(machine) === 'locked'" class="button" type="button" @click="emit('set-up-key')">
+                  {{ t('key.unlock') }}
+                </button>
+                <button v-if="!machine.local && ['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
+                  {{ t('machines.fix') }}
+                </button>
+                <button v-if="errorOf(machine.id).code !== 'windows_machine'" class="button" type="button" :disabled="isConnecting(machine.id) || engineOf(machine.id)?.installing" @click="actions.reconnect(machine.id)">
+                  {{ isConnecting(machine.id) ? t('machines.connecting') : t('common.retry') }}
+                </button>
+              </template>
+            </div>
+          </div>
+          <p v-else-if="isConnecting(machine.id) && !isDown(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
+          <div v-else-if="needsOf(machine.id)" class="machine__notice">
+            <p class="muted">{{ needsText(machine) }}</p>
+            <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
+            <div v-if="canInstall(machine.id)" class="machine__actions">
+              <button class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
+                {{ installLabel(machine) }}
+              </button>
+            </div>
+          </div>
+          <p v-else-if="!isBusy(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
+
+          <p v-if="isUnsaved(machine.id)" class="machine__hint error-text" role="alert">{{ t('errors.engine_list_unsaved') }}</p>
+
+          <template v-if="canUpdate(machine.id)">
+            <button class="machine__update" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
+              {{ engineOf(machine.id)?.installing ? t('machines.engineUpdating') : t('machines.engineUpdate') }}
             </button>
-            <template v-else>
-              <button v-if="keyNeedOf(machine) === 'locked'" class="button" type="button" @click="emit('set-up-key')">
-                {{ t('key.unlock') }}
-              </button>
-              <button v-if="!machine.local && ['auth_failed', 'key_unknown', 'windows_machine'].includes(errorOf(machine.id).code)" class="button" type="button" @click="emit('edit-machine', machine)">
-                {{ t('machines.fix') }}
-              </button>
-              <button v-if="errorOf(machine.id).code !== 'windows_machine'" class="button" type="button" :disabled="isConnecting(machine.id) || engineOf(machine.id)?.installing" @click="actions.reconnect(machine.id)">
-                {{ isConnecting(machine.id) ? t('machines.connecting') : t('common.retry') }}
-              </button>
-            </template>
-          </div>
-        </div>
-        <p v-else-if="isConnecting(machine.id) && !isDown(machine.id)" class="machine__hint muted">{{ t('machines.connecting') }}</p>
-        <div v-else-if="needsOf(machine.id) && !isCollapsed(machine.id)" class="machine__notice">
-          <p class="muted">{{ needsText(machine) }}</p>
-          <p v-if="engineOf(machine.id)?.error" class="error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
-          <div v-if="canInstall(machine.id)" class="machine__actions">
-            <button class="button" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
-              {{ installLabel(machine) }}
-            </button>
-          </div>
-        </div>
-        <p v-else-if="!isCollapsed(machine.id) && !isBusy(machine.id) && sessionsOf(machine.id).length === 0" class="machine__hint muted">{{ t('machines.noSession') }}</p>
-
-        <p v-if="isUnsaved(machine.id)" class="machine__hint error-text" role="alert">{{ t('errors.engine_list_unsaved') }}</p>
-
-        <template v-if="canUpdate(machine.id)">
-          <button class="machine__update" type="button" :disabled="engineOf(machine.id)?.installing" @click="actions.installEngine(machine.id)">
-            {{ engineOf(machine.id)?.installing ? t('machines.engineUpdating') : t('machines.engineUpdate') }}
-          </button>
-          <p v-if="fleet.windows[machine.id]" class="machine__hint muted">{{ t('machines.engineUpdateWindows') }}</p>
-          <p v-if="engineOf(machine.id)?.error" class="machine__hint error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
+            <p v-if="fleet.windows[machine.id]" class="machine__hint muted">{{ t('machines.engineUpdateWindows') }}</p>
+            <p v-if="engineOf(machine.id)?.error" class="machine__hint error-text" role="alert">{{ t(errorKey(engineOf(machine.id).error)) }}</p>
+          </template>
         </template>
 
-        <div v-if="failure?.machineId === machine.id" class="machine__notice" role="alert">
+        <div v-if="failure?.machineId === machine.id && !isCollapsed(machine.id)" class="machine__notice" role="alert">
           <p class="error-text">{{ t(failure.key) }}</p>
           <button class="button" type="button" @click="failure = null">{{ t('common.close') }}</button>
         </div>

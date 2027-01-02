@@ -121,7 +121,7 @@ function demoWorld(settings, voice) {
         session('shop', [inState('working', '', 1000, claude('shop', '/home/dev/shop')), { ...shell('logs', 'shop', 2, '/home/dev/shop'), title: 'logs' }]),
         session('api', [inState('waiting', 'permission', 1001, claude('api', '/home/dev/api')), shell('api-shell', 'api', 2, '/home/dev/api')]),
         session('docs', [inState('done', '', DOCS_FINISHED_SINCE, opencode('docs', '/home/dev/docs'))]),
-        session('notes', [shell('notes', 'notes', 1, '/home/dev/notes')])
+        { ...session('notes', [shell('notes', 'notes', 1, '/home/dev/notes')]), hidden: true }
       ],
       m2: [
         session('search', [inState('done', '', 1003, opencode('search', '/home/deploy/search'))]),

@@ -168,6 +168,7 @@ pub struct Session {
     pub label: String,
     #[serde(skip)]
     pub order: Option<u32>,
+    pub hidden: bool,
     pub tabs: Vec<Tab>,
 }
 
@@ -321,6 +322,32 @@ fn place_by_name(session: &Session) -> String {
     }
 }
 
+const HIDDEN_FROM: u32 = 1_000_000_000;
+const UNRANKED: u32 = u32::MAX;
+
+fn placement(written: Option<u32>) -> (Option<u32>, bool) {
+    match written {
+        None | Some(0 | UNRANKED) => (None, false),
+        Some(value) if value >= HIDDEN_FROM => {
+            let rank = value - HIDDEN_FROM;
+            (Some(rank).filter(|rank| *rank > 0), true)
+        }
+        rank => (rank, false),
+    }
+}
+
+fn written(rank: Option<u32>, hidden: bool) -> u32 {
+    if hidden {
+        HIDDEN_FROM.saturating_add(rank.unwrap_or(0))
+    } else {
+        rank.unwrap_or(UNRANKED)
+    }
+}
+
+pub fn rank(written: Option<u32>) -> Option<u32> {
+    placement(written).0
+}
+
 pub fn parse_list(output: &str) -> Result<Listing, CoreError> {
     read_list(output).map(|(listing, _)| listing)
 }
@@ -374,7 +401,7 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
             } else {
                 TabKind::Bash
             });
-        let order = order.parse().ok().filter(|position| *position > 0);
+        let (order, hidden) = placement(order.parse().ok());
         let tab = Tab {
             tmux_name: name.to_string(),
             kind,
@@ -391,12 +418,14 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
         match sessions.iter_mut().find(|s| s.name == tab_name.session) {
             Some(session) => {
                 session.order = session.order.into_iter().chain(order).min();
+                session.hidden |= hidden;
                 session.tabs.push(tab);
             }
             None => sessions.push(Session {
                 name: tab_name.session,
                 label: String::new(),
                 order,
+                hidden,
                 tabs: vec![tab],
             }),
         }
@@ -462,8 +491,17 @@ fn in_creation_order(tabs: &[Tab]) -> bool {
         .all(|pair| (pair[0].index, &pair[0].tmux_name) <= (pair[1].index, &pair[1].tmux_name))
 }
 
+type Writes<'a> = Vec<(u32, Vec<&'a str>)>;
+
+fn gather<'a>(writes: &mut Writes<'a>, number: u32, name: &'a str) {
+    match writes.last_mut() {
+        Some((last, names)) if *last == number => names.push(name),
+        _ => writes.push((number, vec![name])),
+    }
+}
+
 pub fn order_writes(sessions: &[Session]) -> Vec<(u32, Vec<&str>)> {
-    let mut writes: Vec<(u32, Vec<&str>)> = Vec::new();
+    let mut writes = Writes::new();
     for (position, session) in (1u32..).zip(sessions) {
         let first = position.saturating_mul(ORDER_SPAN);
         let arranged = !in_creation_order(&session.tabs);
@@ -473,19 +511,33 @@ pub fn order_writes(sessions: &[Session]) -> Vec<(u32, Vec<&str>)> {
             } else {
                 first
             };
-            match writes.last_mut() {
-                Some((last, names)) if *last == number => names.push(&tab.tmux_name),
-                _ => writes.push((number, vec![&tab.tmux_name])),
-            }
+            let number = written(Some(number), session.hidden);
+            gather(&mut writes, number, &tab.tmux_name);
         }
+    }
+    writes
+}
+
+pub fn hiding_writes(tabs: &[Tab], hidden: bool) -> Vec<(u32, Vec<&str>)> {
+    let mut writes = Writes::new();
+    for tab in tabs {
+        gather(&mut writes, written(tab.order, hidden), &tab.tmux_name);
     }
     writes
 }
 
 pub fn next_order(sessions: &[Session], session: &str) -> Option<u32> {
     let current = sessions.iter().find(|s| s.name == session)?;
-    let highest = current.tabs.iter().filter_map(|tab| tab.order).max()?;
-    if current.tabs.iter().all(|tab| tab.order == Some(highest)) {
+    let rank = next_rank(&current.tabs);
+    if current.hidden {
+        return Some(written(rank, true));
+    }
+    rank
+}
+
+fn next_rank(tabs: &[Tab]) -> Option<u32> {
+    let highest = tabs.iter().filter_map(|tab| tab.order).max()?;
+    if tabs.iter().all(|tab| tab.order == Some(highest)) {
         return Some(highest);
     }
     let last_of_span = (highest / ORDER_SPAN)
@@ -585,6 +637,21 @@ pub fn order_command(sessions: &[Session]) -> Result<String, CoreError> {
                 "{{ ! tmux has-session -t '={name}' 2>/dev/null || tmux set-option -t '={name}:' @drover_order {position}; }}"
             ));
         }
+    }
+    Ok(format!("{}; {}", guard(), writes.join(" && ")))
+}
+
+pub fn hide_command(tabs: &[Tab], hidden: bool) -> Result<String, CoreError> {
+    let mut writes = Vec::new();
+    for tab in tabs {
+        let name = &tab.tmux_name;
+        let number = written(tab.order, hidden);
+        writes.push(format!(
+            "{{ {}; case $? in 0) {};; 1) ! tmux has-session -t '={name}' 2>/dev/null || tmux set-option -t '={name}:' @drover_order {number};; *) {};; esac; }}",
+            engine_cli::owns(name)?,
+            engine_cli::place_command(number, name)?,
+            engine_cli::LOST
+        ));
     }
     Ok(format!("{}; {}", guard(), writes.join(" && ")))
 }
@@ -1166,6 +1233,160 @@ mod tests {
         );
     }
 
+    fn placed(sessions: &[Session]) -> Vec<(&str, Option<u32>, bool)> {
+        sessions
+            .iter()
+            .map(|session| (session.name.as_str(), session.order, session.hidden))
+            .collect()
+    }
+
+    #[test]
+    fn a_written_number_says_the_rank_and_whether_the_session_is_hidden() {
+        let sessions = listing(
+            &[
+                ordered("drv_a_bash_1", "3000", "/srv"),
+                ordered("drv_b_bash_1", "1000001000", "/srv"),
+                ordered("drv_c_bash_1", "", "/srv"),
+                ordered("drv_d_bash_1", "4294967295", "/srv"),
+                ordered("drv_e_bash_1", "1000000000", "/srv"),
+            ]
+            .concat(),
+        );
+        assert_eq!(
+            placed(&sessions),
+            [
+                ("b", Some(1000), true),
+                ("a", Some(3000), false),
+                ("c", None, false),
+                ("d", None, false),
+                ("e", None, true),
+            ]
+        );
+        assert_eq!(sessions[0].tabs[0].order, Some(1000));
+        assert_eq!(sessions[4].tabs[0].order, None);
+        assert_eq!(serde_json::to_value(&sessions[0]).unwrap()["hidden"], true);
+        assert_eq!(serde_json::to_value(&sessions[1]).unwrap()["hidden"], false);
+        for (rank, hidden) in [
+            (Some(1), false),
+            (Some(2002), true),
+            (None, false),
+            (None, true),
+        ] {
+            assert_eq!(placement(Some(written(rank, hidden))), (rank, hidden));
+        }
+    }
+
+    #[test]
+    fn one_hidden_tab_hides_its_whole_session() {
+        let sessions = listing(&format!(
+            "{}{}",
+            ordered("drv_web_bash_1", "", "/srv"),
+            ordered("drv_web_claude_2", "1000000000", "/srv")
+        ));
+        assert_eq!(placed(&sessions), [("web", None, true)]);
+    }
+
+    #[test]
+    fn a_reorder_leaves_a_hidden_session_hidden() {
+        let mut sessions = listing(&format!(
+            "{}{}{}",
+            ordered("drv_web_bash_1", "1000001000", "/srv"),
+            ordered("drv_web_claude_2", "1000001000", "/srv"),
+            ordered("drv_api_bash_1", "2000", "/srv")
+        ));
+        sessions.reverse();
+        assert_eq!(
+            order_writes(&sessions),
+            [
+                (1000, vec!["drv_api_bash_1"]),
+                (1_000_002_000, vec!["drv_web_bash_1", "drv_web_claude_2"]),
+            ]
+        );
+        sessions[1].tabs.reverse();
+        assert_eq!(
+            order_writes(&sessions)[1..],
+            [
+                (1_000_002_001, vec!["drv_web_claude_2"]),
+                (1_000_002_002, vec!["drv_web_bash_1"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn hiding_and_showing_keep_the_rank_of_each_tab() {
+        let ranked = listing(&format!(
+            "{}{}",
+            ordered("drv_web_bash_1", "3002", "/srv"),
+            ordered("drv_web_bash_2", "3001", "/srv")
+        ));
+        assert_eq!(
+            hiding_writes(&ranked[0].tabs, true),
+            [
+                (1_000_003_001, vec!["drv_web_bash_2"]),
+                (1_000_003_002, vec!["drv_web_bash_1"]),
+            ]
+        );
+        let shown = listing(&format!(
+            "{}{}",
+            ordered("drv_web_bash_1", "1000003002", "/srv"),
+            ordered("drv_web_bash_2", "1000003001", "/srv")
+        ));
+        assert_eq!(
+            hiding_writes(&shown[0].tabs, false),
+            [
+                (3001, vec!["drv_web_bash_2"]),
+                (3002, vec!["drv_web_bash_1"]),
+            ]
+        );
+        let unranked = listing(&ordered("drv_web_bash_1", "1000000000", "/srv"));
+        assert_eq!(
+            hiding_writes(&unranked[0].tabs, false),
+            [(u32::MAX, vec!["drv_web_bash_1"])]
+        );
+        assert_eq!(
+            hiding_writes(&unranked[0].tabs, true),
+            [(1_000_000_000, vec!["drv_web_bash_1"])]
+        );
+    }
+
+    #[test]
+    fn a_new_tab_of_a_hidden_session_is_hidden_too() {
+        let next = |numbers: &[&str]| {
+            let rows: String = (1..)
+                .zip(numbers)
+                .map(|(index, number)| ordered(&format!("drv_web_bash_{index}"), number, "/srv"))
+                .collect();
+            next_order(&listing(&rows), "web")
+        };
+        assert_eq!(next(&["1000000000"]), Some(1_000_000_000));
+        assert_eq!(next(&["1000003000", "1000003000"]), Some(1_000_003_000));
+        assert_eq!(next(&["1000003002", "1000003001"]), Some(1_000_003_003));
+        assert_eq!(next(&["1000003999", "1000003001"]), Some(1_000_003_999));
+        assert_eq!(next(&["4294967295"]), None);
+        assert_eq!(rank(next(&["1000003000"])), Some(3000));
+        assert_eq!(rank(next(&["1000000000"])), None);
+    }
+
+    #[test]
+    fn hiding_a_session_writes_its_tabs_and_refuses_shell_text() {
+        let sessions = listing(&format!(
+            "{}{}",
+            ordered("drv_web_bash_1", "3000", "/srv"),
+            ordered("drv_api_bash_1", "", "/srv")
+        ));
+        let command = hide_command(&sessions[0].tabs, true).unwrap();
+        assert!(command.starts_with(&guard()));
+        assert!(command.ends_with(
+            "{ own drv_web_bash_1; case $? in 0) \"$e\" order 1000003000 drv_web_bash_1;; 1) ! tmux has-session -t '=drv_web_bash_1' 2>/dev/null || tmux set-option -t '=drv_web_bash_1:' @drover_order 1000003000;; *) echo 'drover-engine: unreachable' >&2; exit 1;; esac; }"
+        ));
+        assert!(!command.contains("drv_api"));
+        for refused in ["main", "drv_web_bash_1; id", "drv_web_bash_1'$(id)'"] {
+            let mut hostile = sessions[0].tabs.clone();
+            hostile[0].tmux_name = refused.to_string();
+            assert!(hide_command(&hostile, true).is_err(), "{refused}");
+        }
+    }
+
     #[test]
     fn the_list_of_the_engine_is_read_like_the_list_of_tmux() {
         let output = "__drover_engine|drover-engine 0.7.0 contract 1\n//|drv_api_bash_1|1|990|100|/dev/pts/3|claude|2|l'été; $(id)|/srv/a|pi\n//|drv_api_bash_2|0|1000|998|/dev/pts/4||2||/srv/api\n//|main|0|1000|1|/dev/pts/5||||/srv\n__drover_now|1000\n//|drv_old_bash_1|0|940|1|/dev/pts/9|bash|||/home/dev\n__drover_now|1000\n";
@@ -1604,6 +1825,35 @@ mod tests {
             assert_eq!(machine.runs(&create), (true, "__drover_tmux\n".to_string()));
             assert_eq!(machine.runs(&whole), (true, "killed-in-tmux\n".to_string()));
             assert_eq!(machine.tmux_tabs(), ["drv_old_bash_1"]);
+        }
+
+        #[test]
+        fn a_session_is_hidden_where_each_tab_lives_and_a_failure_is_said() {
+            let engine = "case \"$1\" in version) echo 'drover-engine 0.29.0 contract 1';; has) [ \"$2\" = drv_api_bash_2 ] || exit 3;; order) [ ! -e \"$HOME/refuses\" ] || { echo 'drover-engine: invalid_input' >&2; exit 1; }; echo \"$2 $3\" >> \"$HOME/asked\";; esac";
+            let machine = Machine::new(Some(engine), false);
+            let home = machine.0.path();
+            program(
+                &home.join("bin/tmux"),
+                "case \"$1\" in set-option) echo \"$5 $3\" >> \"$HOME/set\";; esac",
+            );
+            let tabs = listing(&format!(
+                "{}{}",
+                ordered("drv_api_claude_1", "2000", "/srv"),
+                ordered("drv_api_bash_2", "2000", "/srv")
+            ));
+            let command = hide_command(&tabs[0].tabs, true).unwrap();
+            machine.answers(&command).unwrap();
+            assert_eq!(
+                fs::read_to_string(home.join("set")).unwrap(),
+                "1000002000 =drv_api_claude_1:\n"
+            );
+            assert_eq!(
+                fs::read_to_string(home.join("asked")).unwrap(),
+                "1000002000 drv_api_bash_2\n"
+            );
+            fs::write(home.join("refuses"), "").unwrap();
+            let (done, said) = machine.runs(&command);
+            assert!(!done && said.contains("invalid_input"), "{said}");
         }
 
         #[test]

@@ -1242,7 +1242,7 @@ export function createMockBackend(search, world = {}) {
       reads.set(machineId, (reads.get(machineId) || 0) + 1)
       const read = params.has('finish') && reads.get(machineId) > 1 ? finished : (item) => ({ ...item })
       return {
-        sessions: (sessions[machineId] || []).map((session) => withNotices(notices, reads.get(machineId), { ...session, tabs: session.tabs.map(read) })),
+        sessions: (sessions[machineId] || []).map((session) => withNotices(notices, reads.get(machineId), { ...session, hidden: Boolean(session.hidden), tabs: session.tabs.map(read) })),
         engine: code ? { code, message: code } : null,
         outdated: isOutdated(host),
         unsaved: params.has('unsaved') && host.startsWith('staging'),
@@ -1258,6 +1258,16 @@ export function createMockBackend(search, world = {}) {
         return fail(hidesSessions(machineId))
       }
       sessions[machineId] = inOrder(sessions[machineId] || [], names, 'name')
+    },
+    async sessionHide(machineId, session, hidden) {
+      if (hidesSessions(machineId)) {
+        return fail(hidesSessions(machineId))
+      }
+      const target = (sessions[machineId] || []).find((item) => item.name === session)
+      if (!target) {
+        return fail('invalid_input')
+      }
+      target.hidden = hidden
     },
     async tabsOrder(machineId, session, names) {
       if (hidesSessions(machineId)) {
@@ -1310,7 +1320,7 @@ export function createMockBackend(search, world = {}) {
       for (let suffix = 2; taken.has(label); suffix += 1) {
         label = `dev-${suffix}`
       }
-      const created = { name, label, tabs: [tab(name, 'bash', 1, 0)] }
+      const created = { name, label, hidden: false, tabs: [tab(name, 'bash', 1, 0)] }
       list.push(created)
       return { ...created, tabs: created.tabs.map((item) => ({ ...item })) }
     },

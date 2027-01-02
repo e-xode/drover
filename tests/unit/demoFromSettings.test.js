@@ -26,6 +26,7 @@ async function core() {
   const { DEFAULT_THEME } = await import('../../src/shared/themes')
   const asked = []
   let terminals = 0
+  const hidden = new Set()
   const answers = {
     settings_get: () => ({ ...DEFAULT_SETTINGS, language: 'fr' }),
     theme_get: () => shippedAppearance(DEFAULT_THEME),
@@ -33,7 +34,10 @@ async function core() {
     speech_get: () => ({ voice: 'off', choices: ['off', 'device', 'server'], address: '', model: '', name: '', hasKey: false, refused: false }),
     voice_get: () => ({ transcriber: 'device', choices: ['off', 'device', 'server'], address: '', hasKey: false, refused: false }),
     machines_list: () => MACHINES,
-    sessions_list: () => ({ sessions: [{ name: 'api', label: 'api', tabs: [{ tmuxName: 'drv_api_claude_1', kind: 'claude', index: 1, state: null }] }] }),
+    sessions_list: ({ machineId }) => ({ sessions: [{ name: 'api', label: 'api', hidden: hidden.has(machineId), tabs: [{ tmuxName: 'drv_api_claude_1', kind: 'claude', index: 1, state: null }] }] }),
+    session_hide: ({ machineId }) => {
+      hidden.add(machineId)
+    },
     terminal_open: () => (terminals += 1)
   }
   return {
@@ -96,7 +100,7 @@ describe('the demonstration opened with machines added', () => {
   it('only detaches the terminals, leaves everything as it was, and gives it back', async () => {
     const first = await page()
     first.actions.fold('m2', true)
-    first.actions.hide('m1', 'api')
+    await first.actions.hide('m1', 'api')
     first.actions.setQuiet('m1', true)
     first.actions.setNotices({ shown: false })
     first.actions.setDictationLanguage('en')

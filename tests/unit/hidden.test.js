@@ -17,8 +17,16 @@ describe('hidden sessions of this device', () => {
     expect(readHidden(memory())).toEqual([])
   })
 
-  it('tells a hidden session by its machine and its name', () => {
-    const fleet = { hidden: ['m1/api'] }
+  it('tells a hidden session by what its machine listed, and by its name', () => {
+    const fleet = {
+      sessions: {
+        m1: [
+          { name: 'api', hidden: true },
+          { name: 'api-2', hidden: false }
+        ],
+        m2: [{ name: 'api', hidden: false }]
+      }
+    }
     expect(isHidden(fleet, 'm1', 'api')).toBe(true)
     expect(isHidden(fleet, 'm2', 'api')).toBe(false)
     expect(isHidden(fleet, 'm1', 'api-2')).toBe(false)
