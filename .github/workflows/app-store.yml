@@ -9,9 +9,9 @@ on:
         type: string
         required: true
       stage:
-        description: How far to go (build = a device build, not signed, nothing sent)
+        description: How far to go (build = a device build, not signed; validate = signed and checked by Apple, nothing sent to TestFlight; upload = sent to TestFlight)
         type: choice
-        options: [build]
+        options: [build, validate, upload]
         default: build
 
 permissions:
@@ -45,7 +45,8 @@ jobs:
         shell: bash
         run: |
           refuse() { echo "$1"; exit 1; }
-          [ "$STAGE" = "build" ] || refuse "unknown stage"
+          [ "$GITHUB_REF" = "refs/heads/main" ] || refuse "this workflow runs from main only, not from $GITHUB_REF"
+          case "$STAGE" in build|validate|upload) ;; *) refuse "unknown stage" ;; esac
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || refuse "not a run number"
           run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
             -q '[.path, .conclusion, .event, .head_repository.full_name, .head_branch, .head_sha] | @tsv')"
@@ -78,6 +79,7 @@ jobs:
             windows_engine="$windows_engine-unsigned"
             windows_signed=false
           fi
+          [ "$STAGE" = "build" ] || [ "$windows_signed" = "true" ] || refuse "an application with an unsigned Windows engine is built, never signed or sent"
           {
             echo "run_id=$RUN_ID"
             echo "commit=$commit"
@@ -106,7 +108,6 @@ jobs:
 
   build:
     needs: source
-    if: inputs.stage == 'build'
     runs-on: xcode-27
     timeout-minutes: 90
     permissions:
@@ -114,6 +115,10 @@ jobs:
       actions: read
     outputs:
       sha256: ${{ steps.package.outputs.sha256 }}
+      artifact: ${{ steps.package.outputs.artifact }}
+      build_number: ${{ steps.package.outputs.build_number }}
+      linux_sha256: ${{ steps.engines.outputs.linux }}
+      windows_sha256: ${{ steps.engines.outputs.windows }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       VERSION: ${{ needs.source.outputs.version }}
@@ -285,10 +290,15 @@ jobs:
           package="$RUNNER_TEMP/package/drover-ios-$VERSION-$BUILD_NUMBER.xcarchive.tar.gz"
           COPYFILE_DISABLE=1 tar -C "$(dirname "$ARCHIVE")" -czf "$package" "$(basename "$ARCHIVE")"
           sha256="$(shasum -a 256 -- "$package" | cut -d' ' -f1)"
-          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
           {
-            echo "iOS archive, not signed, nothing sent"
+            echo "sha256=$sha256"
+            echo "artifact=drover-ios-archive-$VERSION-$BUILD_NUMBER"
+            echo "build_number=$BUILD_NUMBER"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "iOS archive, not signed"
             echo
+            echo "- stage asked: $STAGE"
             echo "- commit: $COMMIT"
             echo "- version: $VERSION"
             echo "- build number: $BUILD_NUMBER"
@@ -297,11 +307,165 @@ jobs:
         env:
           ARCHIVE: ${{ steps.archive.outputs.path }}
           COMMIT: ${{ needs.source.outputs.commit }}
+          STAGE: ${{ inputs.stage }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: drover-ios-archive-${{ needs.source.outputs.version }}-${{ github.run_number }}.${{ github.run_attempt }}
+          name: ${{ steps.package.outputs.artifact }}
           path: ${{ runner.temp }}/package/*.tar.gz
           if-no-files-found: error
           retention-days: 7
           overwrite: true
+
+  testflight:
+    needs: [source, build]
+    if: inputs.stage != 'build'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    environment: app-store
+    permissions: {}
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      BUILD_NUMBER: ${{ needs.build.outputs.build_number }}
+      COMMIT: ${{ needs.source.outputs.commit }}
+      STAGE: ${{ inputs.stage }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/package
+
+      - name: The archive is the one the build job packed, and its application carries the engines
+        id: archive
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          package="drover-ios-$VERSION-$BUILD_NUMBER.xcarchive.tar.gz"
+          [ "$(ls -A -- "$RUNNER_TEMP/package")" = "$package" ] || refuse "the artifact does not hold $package alone"
+          [ -f "$RUNNER_TEMP/package/$package" ] && [ ! -L "$RUNNER_TEMP/package/$package" ] || refuse "$package is not a file"
+          [[ "$BUILT_SHA256" =~ ^[0-9a-f]{64}$ ]] && [ "$(shasum -a 256 -- "$RUNNER_TEMP/package/$package" | cut -d' ' -f1)" = "$BUILT_SHA256" ] || refuse "not the archive the build job packed"
+          mkdir "$RUNNER_TEMP/archive"
+          tar -C "$RUNNER_TEMP/archive" -xzf "$RUNNER_TEMP/package/$package"
+          archives="$(find "$RUNNER_TEMP/archive" -type d -name '*.xcarchive' -prune)"
+          [ -n "$archives" ] && [ "$(wc -l <<< "$archives")" -eq 1 ] || refuse "expected one archive, found: ${archives:-none}"
+          apps="$(find "$archives" -type d -name '*.app' -prune)"
+          [ -n "$apps" ] && [ "$(wc -l <<< "$apps")" -eq 1 ] || refuse "expected one application, found: ${apps:-none}"
+          binary="$apps/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$apps/Info.plist")"
+          for digest in "$LINUX_SHA256" "$WINDOWS_SHA256"; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || refuse "no digest to look for"
+            LC_ALL=C grep -qaF -- "$digest" "$binary" || refuse "the application does not carry the engine $digest"
+          done
+          echo "path=$archives" >> "$GITHUB_OUTPUT"
+        env:
+          BUILT_SHA256: ${{ needs.build.outputs.sha256 }}
+          LINUX_SHA256: ${{ needs.build.outputs.linux_sha256 }}
+          WINDOWS_SHA256: ${{ needs.build.outputs.windows_sha256 }}
+
+      - name: Sign for the App Store, check the signature, have Apple validate, and send when asked
+        run: |
+          refuse() { echo "$1"; exit 1; }
+          [ -n "$APPLE_API_KEY_P8" ] || refuse "the secret APPLE_API_KEY_P8 of the environment app-store is empty"
+          [ -n "$APPLE_API_KEY" ] || refuse "the secret APPLE_API_KEY of the environment app-store is empty"
+          [ -n "$APPLE_API_ISSUER" ] || refuse "the secret APPLE_API_ISSUER of the environment app-store is empty"
+          [[ "$APPLE_API_KEY" =~ ^[A-Za-z0-9]+$ ]] || refuse "the secret APPLE_API_KEY is not a key identifier"
+          [[ "$APPLE_DEVELOPMENT_TEAM" =~ ^[A-Z0-9]{10}$ ]] || refuse "the variable APPLE_DEVELOPMENT_TEAM is not a team identifier"
+          [[ "$APPLE_APP_ID" =~ ^[0-9]+$ ]] || refuse "the variable APPLE_APP_ID is not the number of an application"
+
+          keys="$(mktemp -d "$RUNNER_TEMP/keys.XXXXXX")"
+          trap 'rm -rf "$keys"' EXIT
+          key="$keys/AuthKey_$APPLE_API_KEY.p8"
+          (umask 077; printf '%s\n' "$APPLE_API_KEY_P8" > "$key")
+          unset APPLE_API_KEY_P8
+          openssl pkey -in "$key" -passin pass: -noout > /dev/null 2>&1 || refuse "the secret APPLE_API_KEY_P8 is not a private key: it holds the whole content of the .p8 file, BEGIN and END lines included"
+          export API_PRIVATE_KEYS_DIR="$keys"
+
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$options" <<OPTIONS
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$APPLE_DEVELOPMENT_TEAM</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict>
+          </plist>
+          OPTIONS
+          plutil -lint "$options"
+          xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$options" \
+            -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$APPLE_API_KEY" -authenticationKeyIssuerID "$APPLE_API_ISSUER"
+
+          ipas="$(find "$RUNNER_TEMP/export" -maxdepth 1 -type f -name '*.ipa')"
+          [ -n "$ipas" ] && [ "$(wc -l <<< "$ipas")" -eq 1 ] || refuse "expected one IPA, found: ${ipas:-none}"
+          mkdir "$RUNNER_TEMP/ipa"
+          unzip -q "$ipas" -d "$RUNNER_TEMP/ipa"
+          apps="$(find "$RUNNER_TEMP/ipa/Payload" -maxdepth 1 -type d -name '*.app')"
+          [ -n "$apps" ] && [ "$(wc -l <<< "$apps")" -eq 1 ] || refuse "expected one application in the IPA, found: ${apps:-none}"
+
+          codesign --verify --deep --strict "$apps" || refuse "the signature of the application does not verify"
+          signature="$(codesign -dvv "$apps" 2>&1)"
+          authority="$(grep -m 1 '^Authority=' <<< "$signature")" || refuse "the application names no authority"
+          [[ "$authority" == "Authority=Apple Distribution: "* ]] || refuse "the application is not signed with an Apple Distribution certificate"
+          grep -qxF "TeamIdentifier=$APPLE_DEVELOPMENT_TEAM" <<< "$signature" || refuse "the application is not signed by the team of APPLE_DEVELOPMENT_TEAM"
+
+          profile="$RUNNER_TEMP/profile.plist"
+          security cms -D -i "$apps/embedded.mobileprovision" > "$profile" || refuse "the application holds no readable provisioning profile"
+          granted="$RUNNER_TEMP/entitlements.plist"
+          codesign -d --entitlements - --xml "$apps" > "$granted" 2> /dev/null || refuse "the entitlements of the application cannot be read"
+          field() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2> /dev/null; }
+          [ "$(field "$profile" Entitlements:application-identifier)" = "$APPLE_DEVELOPMENT_TEAM.net.e-xode.drover" ] || refuse "the profile is not for the team and net.e-xode.drover"
+          [ "$(field "$profile" Entitlements:get-task-allow)" = "false" ] || refuse "the profile does not forbid debugging"
+          [ "$(field "$granted" application-identifier)" = "$APPLE_DEVELOPMENT_TEAM.net.e-xode.drover" ] || refuse "the application is not entitled as the team and net.e-xode.drover"
+          [ "$(field "$granted" get-task-allow)" != "true" ] || refuse "the application allows debugging"
+          for devices in ProvisionedDevices ProvisionsAllDevices; do
+            ! field "$profile" "$devices" > /dev/null || refuse "the profile holds $devices: it is not a profile of the App Store"
+          done
+
+          expect() { [ "$(field "$apps/Info.plist" "$1")" = "$2" ] || refuse "$1 of the IPA is $(field "$apps/Info.plist" "$1"), expected $2"; }
+          expect CFBundleIdentifier net.e-xode.drover
+          expect CFBundleShortVersionString "$VERSION"
+          expect CFBundleVersion "$BUILD_NUMBER"
+          [ -f "$apps/PrivacyInfo.xcprivacy" ] || refuse "the IPA has lost the privacy manifest"
+
+          {
+            echo "TestFlight, stage $STAGE"
+            echo
+            echo "- commit: $COMMIT"
+            echo "- version: $VERSION"
+            echo "- build number: $BUILD_NUMBER"
+            echo "- SHA-256 of the signed IPA, which is not published: $(shasum -a 256 -- "$ipas" | cut -d' ' -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          apple() {
+            local success="$1" output status=0
+            shift
+            output="$(xcrun altool "$@" --api-key "$APPLE_API_KEY" --api-issuer "$APPLE_API_ISSUER" 2>&1)" || status=$?
+            printf '%s\n' "$output"
+            [ "$status" -eq 0 ] || refuse "altool $1 ended with $status"
+            ! grep -qE 'FAILED|INVALID|product-errors|ERROR ITMS' <<< "$output" || refuse "altool $1 reported a failure"
+            grep -qE "$success" <<< "$output" || refuse "altool $1 printed no success result: read its output above, and App Store Connect before sending again"
+          }
+          apple 'VERIFY SUCCEEDED|No errors validating' --validate-app "$ipas"
+          echo "- validated by Apple" >> "$GITHUB_STEP_SUMMARY"
+          [ "$STAGE" = "upload" ] || exit 0
+          apple 'UPLOAD SUCCEEDED|No errors uploading' --upload-package "$ipas" --wait
+          echo "- sent to TestFlight" >> "$GITHUB_STEP_SUMMARY"
+          xcrun altool --build-status --apple-id "$APPLE_APP_ID" --bundle-version "$BUILD_NUMBER" --bundle-short-version-string "$VERSION" --platform ios \
+            --api-key "$APPLE_API_KEY" --api-issuer "$APPLE_API_ISSUER" 2>&1 || echo "the build was sent, but its status could not be read: $?"
+        env:
+          ARCHIVE: ${{ steps.archive.outputs.path }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_DEVELOPMENT_TEAM }}
+          APPLE_APP_ID: ${{ vars.APPLE_APP_ID }}

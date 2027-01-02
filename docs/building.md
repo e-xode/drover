@@ -14,7 +14,7 @@ packages on the development server, for testing; they are the same everywhere, C
 | Android app bundle (`.aab`, arm64) for Google Play, signed with the release key | GitHub Actions | workflow `installers` (tag `v*`) | workflow artifact `drover-play-<version>`, 90 days |
 | Android (`.apk` and `.aab`, arm64), for testing | development server, or the workflow by hand | `./scripts/build-android.sh` | `artifacts/android/`, workflow artifact |
 | iOS application in the simulator: in development | GitHub Actions, macOS | workflow `ios-simulator` (by hand) | workflow artifact `drover-ios-simulator-<version>` (screen captures and logs), 7 days |
-| iOS application for a device, not signed, nothing sent: in development | GitHub Actions, macOS | workflow `app-store` (by hand) | workflow artifact `drover-ios-archive-<version>-<build number>`, 7 days |
+| iOS application for a device, and TestFlight: in development | GitHub Actions, macOS | workflow `app-store` (by hand, from `main`) | workflow artifact `drover-ios-archive-<version>-<build number>` (not signed), 7 days; the signed build goes to TestFlight only |
 | Captures of the screens on a simulated Android phone, from a debug x86_64 package that is never released | GitHub Actions | workflow `ios-simulator` (by hand, `phone: android`) | workflow artifact `drover-android-emulator-<version>` (screen captures and logs), 7 days |
 
 ## Releases
@@ -245,27 +245,58 @@ GitHub as two secrets, for the job that signs the package and the app bundle of 
 
 ## iOS build for the App Store
 
-The workflow `app-store` is run by hand, with the number of a successful `installers` run: that run
-supplies the session engines and the console files, and fixes the commit that is built. That commit
-must be on `main`, for the run of a tag and for a run by hand alike: a branch is not built. A run by
-hand whose Windows engine is not signed is accepted, and the summary says which it is. The run needs
-the Windows installer ticked (that is what builds the Linux engine file) and its files still kept,
-seven days. Its commit must hold the privacy manifest `src-tauri/ios/PrivacyInfo.xcprivacy`, and a
-run older than the workflow is refused.
+The workflow `app-store` is run by hand, from `main` only, with the number of a successful
+`installers` run: that run supplies the session engines and the console files, and fixes the commit
+that is built. That commit must be on `main`, for the run of a tag and for a run by hand alike: a
+branch is not built. The run needs the Windows installer ticked (that is what builds the Linux
+engine file) and its files still kept, seven days. Its commit must hold the privacy manifest
+`src-tauri/ios/PrivacyInfo.xcprivacy`, and a run older than the workflow is refused.
 
-The engines are not trusted for the checksum file that comes with them. The last job of
-`installers`, `engine digests`, runs no code of the repository and records the SHA-256 that the jobs
-which built the engines announced (artifact `drover-engine-digests-<version>`, seven days);
-`app-store` compares each engine it downloads with that record.
+The engines are not trusted for the checksum file that comes with them. The job `engine digests` of
+`installers` needs the jobs that run code of the repository, runs none itself, and records the
+SHA-256 that the jobs which built the engines announced (artifact
+`drover-engine-digests-<version>`, seven days); `app-store` compares each engine it downloads with
+that record.
 
-Its only stage today is `build`: on macOS, it archives the application for a device with
-`tauri ios build --archive-only --no-sign`, adds the privacy manifest
-`src-tauri/ios/PrivacyInfo.xcprivacy`, and fails unless the archive holds one application,
-`net.e-xode.drover` at the version of the tree, with the run number of the workflow and its attempt
-(`<run number>.<attempt>`) as build number, for iPhoneOS on arm64, carrying both engines. Nothing is
-signed, no secret is read and nothing is sent to Apple. Xcode runs cargo without the environment of the workflow, so the job
-writes `DROVER_ENGINE_DIR` into an untracked `.cargo/config.toml`. Not tried yet: a workflow run by
-hand can only be started once it is on `main`.
+Its input `stage` says how far it goes:
+
+| `stage` | What happens |
+| --- | --- |
+| `build` (default) | the job `build` archives the application for a device, not signed; no secret is read and nothing is sent to Apple |
+| `validate` | then the job `testflight` signs that archive for the App Store and has Apple validate it |
+| `upload` | then `testflight` sends the validated build to TestFlight and waits for Apple to process it |
+
+**The job `build`** runs `tauri ios build --archive-only --no-sign`, adds the privacy manifest and
+fails unless the archive holds one application, `net.e-xode.drover` at the version of the tree, with
+the run number of the workflow and its attempt (`<run number>.<attempt>`) as build number, for
+iPhoneOS on arm64, carrying both engines. Xcode runs cargo without the environment of the workflow,
+so the job writes `DROVER_ENGINE_DIR` into an untracked `.cargo/config.toml`. A run by hand of
+`installers` whose Windows engine is not signed can be built, and the summary says so; it is refused
+for `validate` and `upload`.
+
+**The job `testflight`** checks out nothing and runs nothing of the repository: only Xcode and the
+tools of the system. It takes the archive of the same run, compares its SHA-256 with the one `build`
+announced and looks for both engine digests in the application. One step then holds the key: it
+exports the IPA with `xcodebuild -exportArchive` (automatic signing, no certificate or profile
+stored), and before anything is sent fails unless the application is signed with an Apple
+Distribution certificate of the team, its profile is for `<team>.net.e-xode.drover`, forbids
+debugging and lists no device, and the version and build number are those of the build. The IPA is
+not published; its SHA-256 is in the summary of the run. The build is marked for internal TestFlight
+testing only (`testFlightInternalTestingOnly`): it cannot be given to external testers or submitted
+to the App Store. `altool` may end without an error after a failure, so the job also requires its
+success message; if it fails on that alone, look in App Store Connect before sending again.
+
+**Who may send.** `testflight` runs in the GitHub environment `app-store`, restricted to `main`,
+whose reviewer, the owner of the repository, approves each run himself on GitHub, after reading the
+version, build number and commit in the summary of `build`. No script, workflow or coding session
+approves it. The environment holds the three secrets of an App Store Connect API key:
+`APPLE_API_KEY_P8` (the content of the `.p8` file), `APPLE_API_KEY` (key identifier) and
+`APPLE_API_ISSUER` (issuer identifier). Automatic signing needs a key that may manage certificates;
+Tauri's documentation asks for the Admin role. The variables `APPLE_DEVELOPMENT_TEAM` and
+`APPLE_APP_ID` name the team and the application. The key is written to a file of the runner that
+only that step reads, and removed when it ends.
+
+Not tried yet: `testflight` has never run. No export, signature or upload has been made.
 
 ## Release keys
 
@@ -351,8 +382,8 @@ can be switched off. Linux is built there in the same Debian container as on the
 `linux-repository` and `aur` run after a release or by hand, on `main` only. `ios-simulator`
 runs by hand. Its iPhone job runs on macOS: it builds the application for the iOS simulator, starts
 the demonstration there and keeps screen captures. Its Android job runs on Linux: it builds the
-debug package, starts it in an emulator and keeps screen captures. `app-store` is the other macOS
-job, run by hand too, with no cache: [iOS build for the App Store](#ios-build-for-the-app-store).
+debug package, starts it in an emulator and keeps screen captures. The other macOS jobs are those of
+`app-store`, run by hand too, with no cache: [iOS build for the App Store](#ios-build-for-the-app-store).
 No schedule, no matrix, no other macOS job. `ios-simulator` stores no Rust cache. At no pinned
 version, `tauri ios init` installs the tools it needs with Homebrew, and the Android job takes the emulator, the system image and
 platform-tools from Google's `sdkmanager`.
