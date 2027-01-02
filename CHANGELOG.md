@@ -6,6 +6,10 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A folded machine shows only its line: its error messages appear when it is opened.
+
 ## [0.33.0] - 2027-01-02
 
 ### Changed
