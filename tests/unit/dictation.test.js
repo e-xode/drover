@@ -156,11 +156,61 @@ describe('a dictation from the mic on the prompt', () => {
   })
 
   it('is read again from the screen just before the paste', async () => {
-    const { pane, inserted, dictation } = answering(setup())
-    pane.holdsAnswerRow = () => false
+    let harness = null
+    harness = answering(
+      setup({
+        readHold: async () => {
+          harness.pane.holdsAnswerRow = () => false
+          return 'waiting'
+        }
+      })
+    )
+    const { inserted, dictation } = harness
     await dictation.listen('tab-1')
     await settle()
     expect([inserted, draftOf(ID)]).toEqual([[], SPOKEN])
+  })
+
+  it('is not given a text that was dictated for the prompt', async () => {
+    const { pane, session, inserted, dictation } = setup()
+    pane.attached = false
+    await dictation.listen('tab-1')
+    await settle()
+    answering({ pane, session })
+    pane.attached = true
+    await settle()
+    expect([inserted, draftOf(ID), dictation.keptFor('tab-1')]).toEqual([[], SPOKEN, 'waiting'])
+    pane.answerRow = false
+    session.tabs[0].state = { name: 'working' }
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+  })
+
+  it('tells the screen which paste is meant for it', async () => {
+    const asked = []
+    const { pane, dictation } = setup()
+    const insert = pane.insert
+    pane.insert = (text, how) => {
+      asked.push(how)
+      return insert(text)
+    }
+    await dictation.listen('tab-1')
+    await settle()
+    answering({ pane, session: { tabs: [{}] } })
+    await dictation.listen('tab-1')
+    await settle()
+    expect(asked).toEqual([{ answer: false }, { answer: true }])
+  })
+
+  it('does not take along a text already kept for the prompt', async () => {
+    const { pane, session, inserted, dictation } = setup()
+    session.tabs[0].kind = 'claude'
+    dictation.accept('tab-1', 'heard freely', { kind: 'claude', turn: true, park: 'unsent' })
+    await settle()
+    answering({ pane, session })
+    await dictation.listen('tab-1')
+    await settle()
+    expect([inserted, dictation.keptFor('tab-1')]).toEqual([[], 'waiting'])
   })
 
   it('never takes a sentence of free listening while the tab waits', async () => {

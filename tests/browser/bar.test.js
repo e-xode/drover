@@ -587,6 +587,32 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
       { query: 'lang=en&asks&free=again' }
     ))
 
+  it('dictates into the free-text answer of a question on a computer, without sending', () =>
+    walk(
+      async (app) => {
+        await app.until(() => app.mic.isEnabled(), Boolean, 'the mic should not be greyed on that row')
+        await app.page.waitForTimeout(GUARD_MS)
+        await app.mic.click()
+        await app.labelBecomes('Stop dictating')
+        await app.page.waitForTimeout(GUARD_MS)
+        await app.mic.click()
+        await app.shows(`\u276f 3. ${DICTATED}`, 'the words should reach the answer')
+        assert.equal(await app.sent(), false)
+      },
+      { device: { viewport: DESKTOP }, query: 'lang=en&menu=question&voice=server' }
+    ))
+
+  it('offers no mic on that row on a touch screen', () =>
+    walk(
+      async (app) => {
+        const keys = app.page.locator('.answer-keys')
+        await app.until(() => keys.count(), (found) => found === 1, 'the answer keys should show')
+        await app.page.waitForTimeout(GUARD_MS)
+        assert.equal(await app.mic.count(), 0)
+      },
+      { query: 'lang=en&menu=question' }
+    ))
+
   it('does the same with a mouse and with the shortcut on a computer', () =>
     walk(
       async (app) => {

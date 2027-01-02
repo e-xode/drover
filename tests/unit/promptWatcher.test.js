@@ -364,10 +364,12 @@ describe('the free-text answer of a question of Claude Code', () => {
   it('takes dictated text, but is not the prompt that the send arrow needs', () => {
     const { terminal } = asked(EMPTY_ANSWER, 9, 7)
     const screen = { kind: 'claude', engine: true, drawn: true }
-    expect(pasteBlock(terminal, screen)).toBe('')
+    expect(pasteBlock(terminal, screen)).toBe('prompt')
+    expect(pasteBlock(terminal, { ...screen, answer: true })).toBe('')
     expect(inputState(terminal, screen)).toBe('hidden')
     expect(claudeBox(EMPTY_ANSWER, COLS)).toBeNull()
-    expect(inputCursor(terminal, screen)).toEqual({ row: 9, column: 7 })
+    expect(inputCursor(terminal, screen)).toBeNull()
+    expect(inputCursor(terminal, { ...screen, answer: true })).toEqual({ row: 9, column: 7 })
   })
 
   it('is told by the watch only while the tab waits and is on screen', () => {
@@ -490,7 +492,7 @@ describe('where dictated text may be pasted', () => {
 
   it('is asked by the terminal pane before it pastes, and told to the dictation', () => {
     const pane = readFileSync(new URL('../../src/panes/TerminalPane.vue', import.meta.url), 'utf8')
-    expect(pane).toMatch(/function insert\(text\) \{\s*if \(disposed \|\| !isAttached\(\) \|\| !pasteGate\.lets\(\)\) \{\s*return false/)
+    expect(pane).toMatch(/function insert\(text, \{ answer = false \} = \{\}\) \{\s*if \(disposed \|\| !isAttached\(\) \|\| !pasteGate\.lets\(answer\)\) \{\s*return false/)
     expect(pane).toMatch(/screen: \(\) => \(\{ kind: props\.tab\.kind, engine: props\.tab\.engine, drawn: shown\(\) \}\)/)
     expect(pane).toMatch(/return received\.value && !output\?\.behind\(\)/)
     expect(pane).toMatch(/insert,\s*pasteBlocked,\s*releasePaste:/)

@@ -849,7 +849,9 @@ copy mode of `tmux`: the cursor is inside the words of a `❯ N.` row, or of the
 (on a numbered option it stays on the `❯`); and what is under it ends with the keys of a question,
 « enter to submit … esc to cancel », or « enter to confirm … esc to cancel » for a row with a box
 to tick. A permission menu, the plan approval and its « Tell Claude what to change » have neither.
-It is not the prompt: no send arrow is offered there, and the user submits with Enter or ↵. Seen
+It is not the prompt: no send arrow is offered there, and the user submits with Enter or ↵. Only a
+dictation started with the cursor on that row is pasted there: a text kept for the prompt waits for
+the prompt. Seen
 with Claude Code 2.1.358; another wording of that line would only leave the mic greyed. The row is
 read from the cursor, after a drawing, only while the tab waits and is on screen with voice to text
 on, and once more before the paste. Only a dictation asked for with the mic goes there: free

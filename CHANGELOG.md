@@ -24,7 +24,8 @@ All notable changes to Drover are documented here. The format follows
 
 - On a computer, when Claude Code asks a question and you are on « Type something else », you can
   now dictate your answer: the mic was greyed there. The words are put in the answer and not sent;
-  you send them with Enter. Not on a touch screen yet. Free listening still sends nothing while
+  you send them with Enter. Only a dictation you start on that line goes there. Not on a touch screen
+  yet. Free listening still sends nothing while
   Claude Code waits. Checked against the dialog of Claude Code 2.1.358, not tried on a Windows
   computer.
 - On Android, cancelling the fingerprint or phone code prompt while changing a machine's password no

@@ -406,7 +406,7 @@ function watchPrompt() {
     wanted: () => sendControl.pending.value,
     found: (value) => (prompted.value = value),
     filled: sendControl.filled,
-    waits: () => props.tab.state?.name === 'waiting',
+    waits: () => !coarse && props.tab.state?.name === 'waiting',
     answered: (value) => (answerRow.value = value)
   })
 }
@@ -618,8 +618,8 @@ function input() {
   return inputState(terminal, { kind: props.tab.kind, engine: props.tab.engine, drawn: shown() })
 }
 
-function insert(text) {
-  if (disposed || !isAttached() || !pasteGate.lets()) {
+function insert(text, { answer = false } = {}) {
+  if (disposed || !isAttached() || !pasteGate.lets(answer)) {
     return false
   }
   settleInput()
@@ -629,7 +629,7 @@ function insert(text) {
 }
 
 function holdsAnswerRow() {
-  return !disposed && isAttached() && shown() && onAnswerRow(terminal, { kind: props.tab.kind, engine: props.tab.engine })
+  return !coarse && !disposed && isAttached() && shown() && onAnswerRow(terminal, { kind: props.tab.kind, engine: props.tab.engine })
 }
 
 function settleInput() {
@@ -697,7 +697,7 @@ onMounted(() => {
   links = createLinks(terminal, { open: openAddress, dragged: () => touchScroll.isDrag() })
   composition = createComposition(terminal, { coarse, intercept: takeControl })
   preview = createDictationPreview(terminal, {
-    screen: () => (state.value === 'attached' && received.value && !veil.value ? { kind: props.tab.kind, engine: props.tab.engine } : null)
+    screen: () => (state.value === 'attached' && received.value && !veil.value ? { kind: props.tab.kind, engine: props.tab.engine, answer: !coarse } : null)
   })
   pasteGate = createPasteGate(terminal, {
     screen: () => ({ kind: props.tab.kind, engine: props.tab.engine, drawn: shown() }),

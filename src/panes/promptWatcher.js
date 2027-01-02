@@ -94,7 +94,7 @@ export function onAnswerRow(terminal, { kind, engine }) {
   return keys.test(textBelow(terminal, buffer.cursorY))
 }
 
-export function pasteBlock(terminal, { kind, engine, drawn }) {
+export function pasteBlock(terminal, { kind, engine, drawn, answer = false }) {
   if (!drawn) {
     return 'terminal'
   }
@@ -102,13 +102,13 @@ export function pasteBlock(terminal, { kind, engine, drawn }) {
   const buffer = terminal.buffer.active
   if (matcher) {
     const boxed = !scrolledBack(buffer) && matcher(screenRows(terminal), terminal.cols)
-    return boxed || onAnswerRow(terminal, { kind, engine }) ? '' : 'prompt'
+    return boxed || (answer && onAnswerRow(terminal, { kind, engine })) ? '' : 'prompt'
   }
   return scrolledBack(buffer) || (engine && buffer.type === 'alternate') ? 'screen' : ''
 }
 
-export function inputCursor(terminal, { kind, engine }) {
-  if (pasteBlock(terminal, { kind, engine, drawn: true })) {
+export function inputCursor(terminal, { kind, engine, answer }) {
+  if (pasteBlock(terminal, { kind, engine, answer, drawn: true })) {
     return null
   }
   const buffer = terminal.buffer.active
@@ -189,6 +189,9 @@ export function inputState(terminal, screen) {
 
 export function createPasteGate(terminal, { screen, blocked }) {
   let watching = []
+  let answer = false
+
+  const reasonNow = () => pasteBlock(terminal, { ...screen(), answer })
 
   function open() {
     watching.forEach((listener) => listener.dispose())
@@ -200,7 +203,7 @@ export function createPasteGate(terminal, { screen, blocked }) {
     if (!watching.length) {
       return
     }
-    const reason = pasteBlock(terminal, screen())
+    const reason = reasonNow()
     if (reason) {
       blocked(reason)
     } else {
@@ -210,8 +213,9 @@ export function createPasteGate(terminal, { screen, blocked }) {
 
   return {
     look,
-    lets() {
-      const reason = pasteBlock(terminal, screen())
+    lets(forAnswer = false) {
+      answer = forAnswer
+      const reason = reasonNow()
       if (!reason) {
         open()
         return true

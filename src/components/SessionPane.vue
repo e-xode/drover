@@ -345,7 +345,7 @@ function dictateOnDemand() {
   return withStartSound(cues, fleet.sounds, (began) => listen(tmuxName, { began }), () => awake.value, backend.listenFreelyHush)
 }
 
-const answerRow = computed(() => !coarse.value && dictates.value && Boolean(activePane.value?.answerRow))
+const answerRow = computed(() => dictates.value && Boolean(activePane.value?.answerRow))
 const holds = computed(() => dictates.value && offersSend(activeKind.value) && !answerRow.value)
 
 async function backToTerminal() {
