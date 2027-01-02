@@ -25,6 +25,9 @@ keyring = { version = "3", optional = true, default-features = false, features =
 android-native-keyring-store = "2"
 keyring-core = "1"
 
+[target.'cfg(target_os = "ios")'.dependencies]
+drover-apple = { path = "../drover-apple" }
+
 [dev-dependencies]
 sha2 = "0.10"
 tempfile = "3"

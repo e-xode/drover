@@ -51,9 +51,9 @@ path and passphrases, never key material. The current key is replaced only on ex
 and restored if the new one does not read back. On Windows, the binary form keeps an RSA 4096 key
 within the 2560 bytes Windows Credential Manager accepts. RSA keys sign with SHA-2 only.
 
-On Android (`device_lock.rs`, compiled for that target only; built, not tried on a phone yet), the
-"keychain" is that Keystore-protected store, with the entry names of the desktop (`device-key`,
-`machine-key/<name>`) and one more state: closed until the phone's owner approves.
+On Android (`device_lock.rs`, its `Keystore` compiled for that target only; built, not tried on a
+phone yet), the "keychain" is that Keystore-protected store, with the entry names of the desktop
+(`device-key`, `machine-key/<name>`) and one more state: closed until the phone's owner approves.
 
 - A closed store answers `KeyLocked`: the state is `locked` with `needsPassphrase` false. The
   command that meets it asks `tauri-plugin-biometric`, from Rust, for the system sheet (fingerprint
