@@ -67,6 +67,8 @@ account, and every device that reaches it reads them.
 
 - **Once**, on the device whose names and order you want: « Share this device's names and order », at
   the bottom of the column. Renaming or moving a machine shares that change too, without the button.
+- Sharing replaces the names and the order your other devices had. Everyone who uses the same
+  account of a machine shares them: renaming it changes what all of them see.
 - The first change to reach a machine wins: Drover does not write over a name or a place that the
   device has not read, except when two devices write in the very same instant. A change made while
   a machine is off is sent when Drover reaches it again, unless another device has written it
