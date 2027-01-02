@@ -87,8 +87,11 @@ them.
   this device. The name « This computer » itself is not written until you give the computer a name.
 - A Windows machine reached over SSH is shared by its session engine, from version 0.34.0. With an
   older engine, **Update the engine** appears under the machine: until you click it, everything
-  works as before and each device keeps its own name and place for it. Where your SSH session to that PC has administrator rights and an engine an earlier
-  version started with them still runs, the name is read but not written until that engine ends.
+  works as before and each device keeps its own name and place for it. On an administrator account
+  where Windows separates the two levels of rights, while an engine that an earlier version started
+  with administrator rights still runs, the name and the place are read over SSH but not written
+  until that engine ends. Where Windows does not separate them (the built-in Administrator, User
+  Account Control turned off), they are written with administrator rights.
 - « This computer » is shared on Linux and on Windows.
 - Every device needs a version of Drover that shares.
 

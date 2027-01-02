@@ -20,6 +20,9 @@ All notable changes to Drover are documented here. The format follows
 - A Windows machine reached over SSH is shared once its session engine is 0.34.0 or later. With an
   older engine, « Update the engine » appears under it: until you click, everything works as before
   and each device keeps its own name and place for it.
+- On a Windows administrator account, the engine writes the name and the place without
+  administrator rights. Where Windows does not separate them (the built-in Administrator, User
+  Account Control turned off), it writes them with those rights.
 - Linux and macOS machines need no engine update. Not tried on a real phone, computer or Windows
   machine.
 

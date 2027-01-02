@@ -240,4 +240,29 @@ describe('the update of a Windows engine that cannot share', () => {
     await updating
     expect(asked()).toContain('m5')
   })
+
+  it('does not list it either while the hooks replace the engine', async () => {
+    const { api, actions } = await listed()
+    let replaced
+    api.engineUpdate = () => new Promise((resolve) => (replaced = resolve))
+    const listings = vi.spyOn(api, 'sessionsList')
+    const asked = () => listings.mock.calls.map(([machineId]) => machineId)
+    const updating = actions.updateEngineForHooks('m5')
+    await actions.pollOnce()
+    await actions.resumed()
+    expect(asked()).toContain('m1')
+    expect(asked()).not.toContain('m5')
+    replaced()
+    await updating
+    expect(asked()).toContain('m5')
+  })
+
+  it('lists it again after a replacement by the hooks that failed', async () => {
+    const { api, actions } = await listed()
+    api.engineUpdate = () => Promise.reject({ code: 'engine_install_failed', message: 'refused' })
+    const listings = vi.spyOn(api, 'sessionsList')
+    await expect(actions.updateEngineForHooks('m5')).rejects.toMatchObject({ code: 'engine_install_failed' })
+    await actions.pollOnce()
+    expect(listings.mock.calls.map(([machineId]) => machineId)).toContain('m5')
+  })
 })

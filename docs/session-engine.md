@@ -319,7 +319,9 @@ listing that starts no daemon reads both.
 
 A Windows machine reached over SSH keeps the name and the rank that devices share in two files
 beside the engine, `machine.name` and `machine.rank`, one line each (`machine.rs`; a test runtime
-with a namespace has its own). Only the `ask` conversation reaches them, without the daemon:
+with a namespace has its own). The engine reads and writes them itself, without the daemon. Their
+content comes back from `drover-engine list` and from `list` in an `ask` conversation; they are
+written only by a line of an `ask` conversation, and there is no command for it:
 
 - `list` answers with `__drover_machine_account` (the computer's name and the engine's folder),
   `__drover_machine_name` and `__drover_machine_rank` before the tabs, even empty, and without them
@@ -337,6 +339,11 @@ reads the three lines of no older one. An older engine is offered the update in 
 works as before until the click. The contract stays 1: a word and lines were only added, and an older application skips the lines. This
 computer on Windows holds the same two files, which the application reads and writes itself
 (`local.rs`).
+
+The engine refuses to write (`not_lowered`) only where `Identity::steps_down` holds
+([above](#an-elevated-engine-on-windows)): on such an account, it writes them at no higher level than
+medium. Where Windows does not separate the two levels (the built-in Administrator, User Account
+Control off), an elevated engine writes them.
 
 ### The list of tabs
 
