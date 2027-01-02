@@ -170,6 +170,8 @@ async fn a_wrong_host_key_is_refused(drover: &Drover, target: &Target) {
             user: target.user.clone(),
             host_key: another,
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     reached("the wrong host key is offered");
@@ -416,6 +418,8 @@ async fn a_windows_machine_keeps_sessions_over_ssh() {
             user: target.user.clone(),
             host_key: probe.host_key.public_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     let machine = machine.id.as_str();
@@ -530,6 +534,8 @@ async fn a_tab_opened_at_the_pc_is_used_over_ssh() {
             user: target.user.clone(),
             host_key: probe.host_key.public_key,
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     let machine = machine.id.as_str();

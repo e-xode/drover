@@ -2,10 +2,11 @@ use drover_core::config::ConfigStore;
 use drover_core::engine_bundle::{bundled_engine, BundledEngine};
 use drover_core::keys::{DeviceKeyVault, PassphraseFileStore, Secret};
 use drover_core::local::LocalEngine;
-use drover_core::machines::{KeyFileChoice, MachineChange, MachineTest, NewMachine};
+use drover_core::machines::{KeyFileChoice, MachineChange, MachineTest, NewMachine, SignInMethod};
 use drover_core::names::TabKind;
+use drover_core::passwords::Password;
 use drover_core::shelf::KeyShelf;
-use drover_core::ssh::{parse_host_key, Connection};
+use drover_core::ssh::{parse_host_key, Connection, Credential};
 use drover_core::tmux::{Session, StateKind, StateName, TabState};
 use drover_core::{CoreError, Drover, TerminalEvent, TerminalSink};
 use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
@@ -276,6 +277,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             user: target.user.clone(),
             host_key: host_key.public_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
 
@@ -583,6 +586,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
                 user: machine.user.clone(),
                 key: added.name.clone(),
                 host_key: None,
+                sign_in: None,
+                password: None,
             },
         )
         .await
@@ -615,7 +620,7 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
         target.port,
         &target.user,
         &parse_host_key(&host_key.public_key).unwrap(),
-        direct_vault.private_key().unwrap(),
+        Credential::Key(direct_vault.private_key().unwrap()),
     )
     .await
     .unwrap();
@@ -660,6 +665,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             user: target.user.clone(),
             host_key: host_key.public_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     assert!(matches!(
@@ -675,6 +682,8 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
             user: target.user.clone(),
             host_key: stranger_key,
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     match stranger.sessions_list(&forged.id).await {
@@ -697,6 +706,134 @@ async fn sessions_survive_a_disconnection_and_keys_are_checked() {
     a_server_that_hangs_up_at_the_first_refusal_refuses_the_key(&target.host, target.port).await;
     a_login_shell_that_is_not_sh_gets_the_same_commands(&target).await;
     the_engine_is_installed_on_request_and_keeps_sessions(&target).await;
+    Box::pin(a_password_signs_in_through_the_real_server(&target)).await;
+    Box::pin(the_engine_is_installed_over_a_password_connection(&target)).await;
+}
+
+const PASSWORD_USER: &str = "secret";
+const PROMPTED_USER: &str = "asked";
+const THROW_AWAY_PASSWORD: &str = "throw-away test password";
+
+fn password(typed: &str) -> Password {
+    Password::new(typed.to_string()).unwrap()
+}
+
+fn password_machine(user: &str, host: &str, port: u16, host_key: &str, typed: &str) -> NewMachine {
+    NewMachine {
+        label: user.to_string(),
+        host: host.to_string(),
+        port,
+        user: user.to_string(),
+        host_key: host_key.to_string(),
+        key: String::new(),
+        sign_in: SignInMethod::Password,
+        password: Some(password(typed)),
+    }
+}
+
+async fn a_password_signs_in_through_the_real_server(target: &Target) {
+    for user in [PASSWORD_USER, PROMPTED_USER] {
+        let dir = tempfile::tempdir().unwrap();
+        let (port, accepted) = counting_proxy(target.host.clone(), target.port).await;
+        let drover = tmux_only(dir.path());
+        let probe = drover.machine_probe("127.0.0.1", port).await.unwrap();
+        let host_key = probe.host_key.public_key;
+        let added = |typed: &str| {
+            drover
+                .machine_add(password_machine(user, "127.0.0.1", port, &host_key, typed))
+                .unwrap()
+        };
+
+        let mistaken = added("a mistaken password");
+        let before = accepted.load(Ordering::SeqCst);
+        for _ in 0..3 {
+            assert!(
+                matches!(
+                    drover.sessions_list(&mistaken.id).await,
+                    Err(CoreError::PasswordRefused)
+                ),
+                "{user}"
+            );
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst) - before, 1, "{user}");
+
+        let machine = added(THROW_AWAY_PASSWORD);
+        drover.sessions_list(&machine.id).await.unwrap();
+        let test = MachineTest {
+            host: machine.host.clone(),
+            port: machine.port,
+            user: machine.user.clone(),
+            host_key: machine.host_key.clone(),
+            key: String::new(),
+            file: None,
+            sign_in: SignInMethod::Password,
+            password: None,
+            machine_id: Some(machine.id.clone()),
+        };
+        drover.machine_test(dir.path(), test).await.unwrap();
+    }
+}
+
+async fn the_engine_is_installed_over_a_password_connection(target: &Target) {
+    if bundled_engine().is_err() {
+        assert!(
+            std::env::var("DROVER_TEST_REQUIRED").is_err(),
+            "DROVER_TEST_REQUIRED is set but this build carries no engine"
+        );
+        eprintln!("skipped: built without the bundled-engine feature");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let drover = drover_in(dir.path());
+    let probe = drover
+        .machine_probe(&target.host, target.port)
+        .await
+        .unwrap();
+    let host_key = probe.host_key.public_key;
+    let machine = drover
+        .machine_add(password_machine(
+            PASSWORD_USER,
+            &target.host,
+            target.port,
+            &host_key,
+            THROW_AWAY_PASSWORD,
+        ))
+        .unwrap();
+    let shell = Connection::open(
+        &target.host,
+        target.port,
+        PASSWORD_USER,
+        &parse_host_key(&host_key).unwrap(),
+        Credential::Password {
+            password: Arc::new(password(THROW_AWAY_PASSWORD)),
+            sent: Arc::default(),
+        },
+    )
+    .await
+    .unwrap();
+    let machine = machine.id.as_str();
+    let installed = format!(r#"[ -x {ENGINE_FILE} ] && echo there; echo end"#);
+
+    assert_eq!(
+        engine_state(&drover, machine).await,
+        Some("engine_required")
+    );
+    assert_eq!(shell.exec(&installed).await.unwrap().stdout, "end\n");
+    drover.engine_install(machine).await.unwrap();
+    assert_eq!(shell.exec(&installed).await.unwrap().stdout, "there\nend\n");
+
+    let session = drover.session_create(machine, 80, 24).await.unwrap();
+    assert!(session.tabs[0].engine);
+    drover
+        .tab_kill(machine, &session.tabs[0].tmux_name)
+        .await
+        .unwrap();
+    let removal = format!(
+        r#"{ENGINE_FILE} stop && rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" && echo removed"#
+    );
+    let removed = shell.exec(&removal).await.unwrap().stdout;
+    assert!(removed.ends_with("removed\n"), "{removed}");
+    shell.close().await;
 }
 
 const FISH_USER: &str = "fishy";
@@ -797,6 +934,9 @@ impl Bench {
             host_key,
             key: String::new(),
             file: None,
+            sign_in: Default::default(),
+            password: None,
+            machine_id: None,
         }
     }
 
@@ -882,6 +1022,8 @@ async fn bench(target: &Target, user: &str) -> Bench {
             user: user.to_string(),
             host_key: host_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     let vault = DeviceKeyVault::new(Box::new(PassphraseFileStore::new(
@@ -893,7 +1035,7 @@ async fn bench(target: &Target, user: &str) -> Bench {
         target.port,
         user,
         &parse_host_key(&host_key).unwrap(),
-        vault.private_key().unwrap(),
+        Credential::Key(vault.private_key().unwrap()),
     )
     .await
     .unwrap();
@@ -1537,6 +1679,9 @@ async fn a_server_that_hangs_up_at_the_first_refusal_refuses_the_key(host: &str,
         host_key: probe.host_key.public_key.clone(),
         key: String::new(),
         file: None,
+        sign_in: Default::default(),
+        password: None,
+        machine_id: None,
     };
     for _ in 0..4 {
         assert!(matches!(
@@ -1597,6 +1742,9 @@ async fn a_key_is_tried_before_anything_is_saved(
             path: path.to_string(),
             file_passphrase: None,
         }),
+        sign_in: Default::default(),
+        password: None,
+        machine_id: None,
     };
 
     assert!(matches!(
@@ -1645,6 +1793,8 @@ async fn a_key_is_tried_before_anything_is_saved(
             user: user.to_string(),
             host_key: probe.host_key.public_key.clone(),
             key: String::new(),
+            sign_in: Default::default(),
+            password: None,
         })
         .unwrap();
     let before = accepted.load(Ordering::SeqCst);
@@ -1666,6 +1816,8 @@ async fn a_key_is_tried_before_anything_is_saved(
                 user: user.to_string(),
                 host_key: probe.host_key.public_key.clone(),
                 key: String::new(),
+                sign_in: Default::default(),
+                password: None,
             })
             .unwrap();
         others.push(twin.id);

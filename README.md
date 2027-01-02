@@ -44,8 +44,9 @@ colour only where it means something, and a design made to be looked at all day.
 - **Your order, your names, your colours**: drag, rename, fold; five themes and one you draw
   yourself; English and French.
 - **A phone-sized layout**, with a bar for Ctrl, Esc, Tab and the arrows on touch screens.
-- **Keys that stay yours**: the private key is never sent and never written in clear, and the
-  host key of a machine is checked before anything is sent to it
+- **Keys that stay yours, or a password**: the private key is never sent, neither a key nor a
+  password is ever written in clear, and the host key of a machine is checked before anything is
+  sent to it
   ([keys and host keys](docs/machines.md#keys-and-host-keys)).
 - **Voice**: dictate, talk hands-free and hear Claude's replies, through your device or a server of
   yours ([what is sent](docs/privacy.md)).

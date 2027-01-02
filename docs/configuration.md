@@ -45,4 +45,13 @@ Close Drover, edit, start it again.
   check the machine first. A `hostKey` you write yourself is trusted as it is.
 - Drover maintains `keys`, the names of imported keys. A machine uses one of them with
   `"key": "<name>"`, and the default key otherwise.
-- An invalid file is reported and never overwritten. No private key or passphrase is stored in it.
+- A machine signs in with a key unless it holds `"signIn": "password"`. The password itself is never
+  in this file: Drover asks for it and keeps it as
+  [machines.md](machines.md#signing-in-with-a-password) says. A version before 0.35.0 refuses a
+  file that has `signIn`: set such a machine back to a key before going back.
+- Drover writes `"passwordRefused": true` beside a machine whose stored password must not be used
+  again: after the machine refused it, or when a first host key is saved while the keychain does not
+  answer. It removes it when it stores a new password, or when you set the machine back to a key and
+  the old password could be erased. A version before 0.35.0 refuses a file that has it.
+- An invalid file is reported and never overwritten. No private key, passphrase or password is
+  stored in it.

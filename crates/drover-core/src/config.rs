@@ -1,6 +1,6 @@
 use crate::error::CoreError;
 use crate::keys::write_private;
-use crate::machines::{Entry, Machine, MachineChange};
+use crate::machines::{Entry, Machine, MachineChange, SignInMethod};
 use crate::settings::{Language, Settings};
 use crate::shelf::is_key_name;
 use crate::theme::{CustomTheme, ThemeName};
@@ -160,6 +160,7 @@ impl ConfigStore {
         entry.port = change.port;
         entry.user.clone_from(&change.user);
         entry.key.clone_from(&change.key);
+        entry.sign_in = change.sign_in.unwrap_or(entry.sign_in);
         if let Some(host_key) = &change.host_key {
             entry.host_key.clone_from(host_key);
         }
@@ -181,6 +182,26 @@ impl ConfigStore {
             .ok_or(CoreError::MachineNotFound)
     }
 
+    pub fn password_refused(&self, id: &str) -> Result<bool, CoreError> {
+        let _guard = self.lock()?;
+        let machines = self.read()?.machines;
+        Ok(machines.iter().any(|m| m.id == id && m.password_refused))
+    }
+
+    pub fn set_password_refused(&self, id: &str, refused: bool) -> Result<(), CoreError> {
+        let _guard = self.lock()?;
+        let mut config = self.read()?;
+        let changed = config
+            .machines
+            .iter_mut()
+            .find(|m| m.id == id && m.password_refused != refused);
+        let Some(entry) = changed else {
+            return Ok(());
+        };
+        entry.password_refused = refused;
+        self.write(&config)
+    }
+
     pub fn add(&self, machine: Machine) -> Result<(), CoreError> {
         let _guard = self.lock()?;
         let mut config = self.read()?;
@@ -195,6 +216,8 @@ impl ConfigStore {
             user: machine.user,
             host_key: machine.host_key,
             key: machine.key,
+            sign_in: machine.sign_in,
+            password_refused: false,
             local: machine.local,
         });
         self.write(&config)
@@ -356,6 +379,8 @@ impl From<LegacyEntry> for Entry {
             user: old.user,
             host_key: old.host_key,
             key: String::new(),
+            sign_in: SignInMethod::Key,
+            password_refused: false,
             local: false,
         }
     }
@@ -375,6 +400,7 @@ mod tests {
             host_key: String::new(),
             host_key_fingerprint: String::new(),
             key: String::new(),
+            sign_in: SignInMethod::Key,
             local: false,
         }
     }
@@ -432,6 +458,8 @@ mod tests {
                     user: c.user,
                     key: "id_own".to_string(),
                     host_key: None,
+                    sign_in: None,
+                    password: None,
                 },
             )
             .unwrap();

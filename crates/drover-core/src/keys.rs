@@ -448,6 +448,7 @@ pub struct KeyStatus {
     pub device_lock: bool,
     pub moves_to_device_lock: bool,
     pub move_failed: bool,
+    pub keeps_passwords: bool,
 }
 
 pub fn install_command(public_key: &str) -> String {
@@ -513,6 +514,10 @@ impl DeviceKeyVault {
         }
     }
 
+    pub(crate) fn protects_at_rest(&self) -> bool {
+        self.store.protects_at_rest()
+    }
+
     fn cached(&self) -> Option<Arc<PrivateKey>> {
         self.unlocked.lock().ok().and_then(|guard| guard.clone())
     }
@@ -536,6 +541,7 @@ impl DeviceKeyVault {
             device_lock: self.store.opens_with_device_lock(),
             moves_to_device_lock: self.store.offers_device_lock(),
             move_failed: self.move_failed.load(Ordering::SeqCst),
+            keeps_passwords: false,
             needs_passphrase: !self.store.protects_at_rest(),
             storage: self.store.label(),
         })

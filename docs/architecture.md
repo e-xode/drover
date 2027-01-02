@@ -106,6 +106,48 @@ removed or given another key in the application. A name already in the keychain 
 machine is never written over. It needs a system keychain, or on Android the store above: without
 one, every machine uses the default key.
 
+## Passwords
+
+`passwords.rs`. A machine with `signIn: password` signs in with a password in place of a key. The
+type `Password` is zeroised when dropped, shows as redacted in debug output, is read from the
+interface and never serialised back, and holds 1 to 1024 bytes without line break or NUL.
+`PasswordBook` keeps it in memory and, where the device can protect it, on a shelf of its own:
+the keychain account `machine-password/<machine id>` on Linux and Windows, the same name in the
+Keystore-protected store on Android, none on iOS. `keepsPasswords` of the key status says which
+case the device is in. A keychain that holds the device key and stops answering is an error
+(`password_store`), never a silent fall back to memory.
+
+- What is kept, on the shelf as in memory, is the password with the destination it was typed for:
+  host, port, user and host key (on the shelf, its SHA-256 fingerprint). It is read back only when
+  all four are those of the machine as configured now; otherwise the entry is erased where that is
+  possible and the password is asked again (`password_needed`). No erase has to succeed for a
+  password to stay with its destination.
+- A password is stored and read back before a new machine is written to `config.json`, and deleted
+  if that write fails. For a new address, port or user, the old one is erased first, then the
+  configuration is written, then the new one is kept.
+- It is erased when the machine refuses it, is removed or is set back to a key, and when a changed
+  host key is trusted.
+- A machine without a saved host key has no password on the shelf. One typed in this run stays in
+  memory and is stored, bound to the key, when the first key is saved; one the shelf already holds
+  is not used then.
+- `passwordRefused` in `config.json` keeps a stored password from being read where an erase may
+  have failed: after a refusal, and after a first host key saved while the keychain does not
+  answer. It is removed when a new password is stored, or on a change to a key whose erase
+  succeeded.
+- A new address, port or user needs the password typed again. A test with the stored password is
+  made only when address, port, user and host key are those of the saved machine.
+- On Android the one approval of an opening reads the passwords with the keys; adding or editing
+  a machine and saving its host key ask for the system sheet if the store is closed.
+
+Sign-in (`ssh.rs`), after the host key is verified: a `none` request tells the methods;
+keyboard-interactive is tried where offered, and only a single hidden prompt is answered with the
+password; the `password` method is used where keyboard-interactive is not offered or failed before
+the password was sent. The password is sent at most once per connection, within 30 seconds. A
+further prompt, a visible one or several at once is `password_second_step`; neither method offered
+is `password_unavailable`. A machine that does not answer two attempts in a row after receiving the
+password is left alone until Retry. The sentence OpenSSH answers to a command under an expired
+password is `password_expired`.
+
 ## Configuration file
 
 `config.rs`, `settings.rs`: `~/.drover/config.json` (application data on Android) holds the
@@ -149,8 +191,8 @@ authentication methods), while a network cut sends none and any other reason, su
 connections, stays `unreachable`. The user
 may paste the output of the command: the interface compares it, and trusting stays a click.
 
-`machine_test` then connects with the trusted host key and the chosen key, or a key file not yet
-imported, checks that the machine can keep sessions, and stores nothing. It reports two things
+`machine_test` then connects with the trusted host key and the chosen key, a key file not yet
+imported or the password, checks that the machine can keep sessions, and stores nothing. It reports two things
 only: `engine_required`, a machine the engine is offered on that does not have it, and
 `tmux_missing`, a machine the engine does not exist for that has no `tmux`. The machine is saved
 when it passes. On `engine_required`, adding opens a step whose button saves the machine and
@@ -167,7 +209,8 @@ Drover does not repeat a refused attempt on its own, which a server that bans re
 
 - after a refusal, the machine is latched: tabs and listings get the same error without touching
   the network, until Retry (`machine_reconnect`), an edit of its connection or a change of the
-  device key;
+  device key; a refused password is erased besides, so that nothing is sent until it is typed
+  again;
 - what the user asks again is tried again: Drover counts no refusals and imposes no wait. The wait
   is kept per machine and in memory: each start tries each machine once, several on one host included.
 
@@ -283,7 +326,7 @@ terminals end with `terminal:exit` saying that the link was lost. The interface
 typed while it has no link, and tries again: each terminal at once when the machine answers, then after 1.5, 3, 6 and
 12 seconds, the machine after 5, 10, 20, 40 then every 60 seconds, on the listing that already
 runs every five seconds and never while an attempt is pending. A refused key or a changed host
-key is never retried by itself.
+key is never retried by itself, and neither is a refused password.
 
 For the first 20 seconds of such a failure the interface says only that it is resynchronising,
 with a small card that appears after half a second; the red message, Retry and the offline mark
@@ -1046,7 +1089,10 @@ computer is not offered), `?local=engine` and `?local=outdated` (this computer, 
 its engine installed or updated), `?output=headset`, `?output=speakers` and `?output=uncancelled`
 (the audio output; the last one is speakers whose echo is not cancelled), `?latency=<ms>`. A new machine whose host starts with `windows`,
 `notmux` (`notmux-arm` stands for a system without the engine and without tmux), `refused` or
-`down` behaves accordingly. Visual checks use it.
+`down` behaves accordingly. `?password` adds a machine that signs in with a password
+(`?password=refused` has it refused shortly after its first terminal is attached),
+`?passwords=memory` is a device that cannot keep passwords, and with a password a host starting
+with `refused`, `code`, `keyonly` or `expired` answers accordingly. Visual checks use it.
 
 ## Demonstration
 
@@ -1101,8 +1147,9 @@ from `src/shared/demoKept.js`.
 - `crates/drover-core/tests/ssh_integration.rs`, run by `scripts/test-ssh.sh` against a throw-away
   SSH server in a container: key authorisation, host key check, session creation, output, detach,
   reattach from a fresh process, refusal of an unknown device key and of a wrong host key, a key
-  tried without saving anything, missing `tmux`, a single authentication for a refused machine, and
-  a server that hangs up at the first refused key. The `tmux` scenarios run through a `Drover`
+  tried without saving anything, missing `tmux`, a single authentication for a refused machine, a
+  server that hangs up at the first refused key, sign-in with a password by both methods and the
+  engine installed over such a connection. The `tmux` scenarios run through a `Drover`
   that offers no engine, as on a system without one; one of them runs a stand-in `claude` in a
   tmux tab and reads its state, through a rename, with the number of questions counted. With the engine, on a user without `tmux`: a
   listing writes nothing and creation is refused, a wrong digest, a cut copy and another contract

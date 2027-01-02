@@ -3,7 +3,18 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
-import { IMPORT_KEY, isKeySelectionComplete, isLastUseOfKey, keyStanding, needsDeviceKey, newKeySelection } from '../shared/keys'
+import {
+  IMPORT_KEY,
+  PASSWORD,
+  PASSWORD_ERRORS,
+  isKeySelectionComplete,
+  isLastUseOfKey,
+  keyStanding,
+  needsDeviceKey,
+  newKeySelection,
+  signInChoice,
+  wantsNewPassword
+} from '../shared/keys'
 import { isQuiet } from '../shared/quiet'
 import { useFollowedName } from '../shared/useFollowedName'
 import { warnsOfWindows } from '../shared/windows'
@@ -33,7 +44,7 @@ const form = reactive({
   port: props.machine?.port || 22,
   user: props.machine?.user || ''
 })
-const selection = ref(newKeySelection(props.machine?.key))
+const selection = ref(newKeySelection(signInChoice(props.machine)))
 const quiet = ref(editing && isQuiet(fleet, props.machine.id))
 const step = ref('form')
 const probe = ref(null)
@@ -56,16 +67,20 @@ const canBeLocal = ref(false)
 const local = ref(false)
 const localId = ref('')
 let refused = false
+let trusted = null
 let closed = false
 
 onMounted(async () => {
   if (!editing) {
     canBeLocal.value = await actions.localAvailable()
+  } else if (wantsNewPassword(standing.value)) {
+    focusPassword()
   }
 })
 
 onBeforeUnmount(() => {
   closed = true
+  selection.value.password = ''
 })
 
 const current = computed(() => (editing ? fleet.machines.find((machine) => machine.id === props.machine.id) || props.machine : null))
@@ -74,12 +89,29 @@ const values = computed(() => ({ label: form.label.trim(), host: form.host.trim(
 useFollowedName(form, () => current.value?.label)
 
 const moved = computed(() => editing && (values.value.host !== current.value.host || values.value.port !== current.value.port))
+const byPassword = computed(() => selection.value.choice === PASSWORD)
+const currentChoice = computed(() => signInChoice(current.value))
+const standing = computed(() => {
+  const code = status.value?.error?.code
+  return currentChoice.value === PASSWORD && PASSWORD_ERRORS.includes(code) ? code : ''
+})
+const keptPassword = computed(
+  () => currentChoice.value === PASSWORD && !moved.value && values.value.user === current.value.user && !wantsNewPassword(standing.value)
+)
+const lacksPassword = computed(() => byPassword.value && !keptPassword.value && !selection.value.password)
+const passwordProblem = computed(() => {
+  if (busy.value) {
+    return ''
+  }
+  return PASSWORD_ERRORS.includes(refusal.value) ? refusal.value : standing.value
+})
 const isLocal = computed(() => (editing ? Boolean(current.value.local) : local.value))
 const sameConnection = computed(
   () =>
     !moved.value &&
     values.value.user === current.value.user &&
-    selection.value.choice === current.value.key &&
+    selection.value.choice === currentChoice.value &&
+    !selection.value.password &&
     (status.value?.state !== 'error' || values.value.label !== current.value.label)
 )
 const onlyName = computed(() => editing && (isLocal.value || sameConnection.value))
@@ -94,6 +126,7 @@ const remoteIncomplete = computed(
   () =>
     !isKeySelectionComplete(selection.value) ||
     (lacksDeviceKey.value && !onlyName.value) ||
+    (lacksPassword.value && !onlyName.value) ||
     !values.value.label ||
     !values.value.host ||
     !values.value.user ||
@@ -154,6 +187,11 @@ function chooseKey() {
   confirmed.value = false
 }
 
+async function focusPassword() {
+  await nextTick()
+  formElement.value?.querySelector('[data-field="password"]')?.focus()
+}
+
 async function run(job) {
   busy.value = true
   forget()
@@ -164,6 +202,16 @@ async function run(job) {
     await fail(err)
   }
   busy.value = false
+  if (wantsNewPassword(refusal.value)) {
+    focusPassword()
+  }
+}
+
+function backToPassword(code) {
+  step.value = 'form'
+  if (wantsNewPassword(code)) {
+    selection.value.password = ''
+  }
 }
 
 async function learnServerKind() {
@@ -178,7 +226,12 @@ async function learnServerKind() {
 async function fail(err) {
   const { code } = normalizeError(err)
   refusal.value = code
-  if (code === 'auth_failed') {
+  if (code === 'host_key_changed') {
+    trusted = null
+  }
+  if (byPassword.value && PASSWORD_ERRORS.includes(code)) {
+    backToPassword(code)
+  } else if (code === 'auth_failed') {
     await learnServerKind()
     refusedAt.value = step.value === 'authorize' ? new Date().toLocaleTimeString(locale.value) : ''
     refused = true
@@ -209,6 +262,9 @@ function finish(id) {
 }
 
 async function save(withEngine = false) {
+  if (byPassword.value && probe.value) {
+    trusted = { host: values.value.host, port: values.value.port, presented: probe.value }
+  }
   const saved = await actions.saveMachine({
     machine: current.value,
     form: values.value,
@@ -225,7 +281,8 @@ async function save(withEngine = false) {
 function submit() {
   const warned = windows.value === 'announced'
   return run(async () => {
-    probe.value = null
+    const confirmedBefore = trusted?.host === values.value.host && trusted.port === values.value.port ? trusted.presented : null
+    probe.value = confirmedBefore
     windowsServer.value = null
     serverKindAsked = false
     pasted.value = ''
@@ -240,7 +297,7 @@ function submit() {
       return
     }
     machineKey.value = await actions.previewKey(selection.value)
-    if (editing && !moved.value && current.value.hostKey) {
+    if (confirmedBefore || (editing && !moved.value && current.value.hostKey)) {
       await save()
       return
     }
@@ -334,7 +391,7 @@ function remove() {
               <input v-model.number="form.port" class="field__input" type="number" min="1" max="65535" @input="forget" />
             </label>
           </div>
-          <KeyChoice v-model="selection" :refusal="refusal" @change="chooseKey" />
+          <KeyChoice v-model="selection" :refusal="refusal" :problem="passwordProblem" :unchanged="keptPassword" @change="chooseKey" />
           <button v-if="lacksDeviceKey" class="button machine-dialog__set-up" type="button" @click="showingKey = true">
             {{ t(setUpLabel) }}
           </button>

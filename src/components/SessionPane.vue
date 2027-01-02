@@ -53,7 +53,7 @@ const props = defineProps({
   visible: { type: Boolean, default: true },
   fullscreen: { type: Boolean, default: false }
 })
-const emit = defineEmits(['open-menu', 'set-up-replies'])
+const emit = defineEmits(['open-menu', 'set-up-replies', 'edit-machine'])
 const { t } = useI18n()
 const panes = ref({})
 const renaming = ref('')
@@ -542,6 +542,7 @@ async function stop(tab) {
             :tab="tab"
             :active="visible && tab.tmuxName === activeTab"
             @settled="settle"
+            @type-password="emit('edit-machine', machine)"
           />
         </div>
       </div>

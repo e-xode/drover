@@ -3,6 +3,11 @@ import { normalizeError, stopsRetrying, stopsTab } from '../../src/shared/errors
 
 const STOPS = [
   'auth_failed',
+  'password_needed',
+  'password_refused',
+  'password_unavailable',
+  'password_second_step',
+  'password_expired',
   'host_key_changed',
   'host_key_unknown',
   'key_unknown',
@@ -13,7 +18,7 @@ const STOPS = [
   'engine_version'
 ]
 
-const RETRIES = ['unreachable', 'ssh', 'io', 'engine_unreachable', 'engine_lost', 'engine_required', 'engine_not_lowered', 'remote_command', 'unknown']
+const RETRIES = ['password_store', 'unreachable', 'ssh', 'io', 'engine_unreachable', 'engine_lost', 'engine_required', 'engine_not_lowered', 'remote_command', 'unknown']
 
 describe('errors', () => {
   it('stops a pane from reconnecting on what another attempt cannot change', () => {

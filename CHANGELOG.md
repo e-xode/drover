@@ -6,6 +6,18 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2027-01-02
+
+### Added
+
+- Sign in to a machine with a password instead of a key. It is kept in the system keychain (under
+  the screen lock on Android) and never shown again. A refused password is forgotten and never
+  retried by itself. It is also forgotten when you accept a changed host key. Where the device
+  cannot keep it safely, it is asked at each opening. Two-step sign-in is not supported. Not tried
+  on a real phone, iPhone, Windows or macOS machine.
+- A version before 0.35.0 cannot read the machine list once a machine signs in with a password:
+  set it back to a key before going back.
+
 ### Changed
 
 - The Linux package pages and, on Windows, the links of Drover's entry in the installed programs

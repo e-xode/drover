@@ -1,4 +1,5 @@
 import { normalizeError, stopsTab } from './errors'
+import { asksForPassword } from './keys'
 
 const RETRIED_ALONE = new Set(['timeout', 'unreachable', 'ssh', 'link_lost'])
 const MACHINE_RETRY_DELAYS_MS = [5000, 10000, 20000, 40000, 60000]
@@ -100,6 +101,9 @@ export function exitCause({ lost, failure }) {
 }
 
 function veilMessage(cause, machineCode) {
+  if (asksForPassword(machineCode)) {
+    return `errors.${machineCode}`
+  }
   if (!cause) {
     return 'terminal.ended'
   }
@@ -120,11 +124,13 @@ export function veilOf(state, cause, status, asked = false) {
   if (!VEILED.has(state)) {
     return null
   }
+  const password = asksForPassword(status?.error?.code)
   return {
     message: veilMessage(cause, status?.error?.code),
-    calm: asked || staysCalm(state, cause, status),
+    calm: asked || (!password && staysCalm(state, cause, status)),
     retrying: state === 'reconnecting',
-    immediate: asked
+    immediate: asked,
+    ...(password && { password })
   }
 }
 

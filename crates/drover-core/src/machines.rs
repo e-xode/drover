@@ -1,11 +1,41 @@
 use crate::error::CoreError;
+use crate::passwords::Password;
 use crate::shelf::is_key_name;
 use crate::ssh::{parse_host_key, HostKeyInfo};
 use rand::RngExt;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub const LABEL_MAX: usize = 64;
 const DEFAULT_PORT: u16 = 22;
+
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SignInMethod {
+    #[default]
+    Key,
+    Password,
+}
+
+impl SignInMethod {
+    fn is_key(&self) -> bool {
+        *self == SignInMethod::Key
+    }
+}
+
+impl<'de> Deserialize<'de> for SignInMethod {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let refused = || D::Error::custom("invalid input: signIn");
+        match String::deserialize(deserializer)
+            .map_err(|_| refused())?
+            .as_str()
+        {
+            "key" => Ok(SignInMethod::Key),
+            "password" => Ok(SignInMethod::Password),
+            _ => Err(refused()),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +48,7 @@ pub struct Machine {
     pub host_key: String,
     pub host_key_fingerprint: String,
     pub key: String,
+    pub sign_in: SignInMethod,
     pub local: bool,
 }
 
@@ -32,6 +63,7 @@ impl Machine {
             host_key: String::new(),
             host_key_fingerprint: String::new(),
             key: String::new(),
+            sign_in: SignInMethod::Key,
             local: true,
         }
     }
@@ -58,6 +90,10 @@ pub(crate) struct Entry {
     pub(crate) host_key: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) key: String,
+    #[serde(default, skip_serializing_if = "SignInMethod::is_key")]
+    pub(crate) sign_in: SignInMethod,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) password_refused: bool,
     #[serde(default, skip_serializing_if = "is_remote")]
     pub(crate) local: bool,
 }
@@ -77,6 +113,7 @@ impl Entry {
             && self.user.is_empty()
             && self.host_key.is_empty()
             && self.key.is_empty()
+            && self.sign_in.is_key()
     }
 
     fn to_local_machine(&self) -> Result<Machine, CoreError> {
@@ -130,6 +167,7 @@ impl Entry {
             host_key: self.host_key.clone(),
             host_key_fingerprint: fingerprint,
             key: self.key.clone(),
+            sign_in: self.sign_in,
             local: false,
         })
     }
@@ -145,6 +183,10 @@ pub struct NewMachine {
     pub host_key: String,
     #[serde(default)]
     pub key: String,
+    #[serde(default)]
+    pub sign_in: SignInMethod,
+    #[serde(default)]
+    pub password: Option<Password>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -158,6 +200,10 @@ pub struct MachineChange {
     pub key: String,
     #[serde(default)]
     pub host_key: Option<String>,
+    #[serde(default)]
+    pub sign_in: Option<SignInMethod>,
+    #[serde(default)]
+    pub password: Option<Password>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -179,6 +225,12 @@ pub struct MachineTest {
     pub key: String,
     #[serde(default)]
     pub file: Option<KeyFileChoice>,
+    #[serde(default)]
+    pub sign_in: SignInMethod,
+    #[serde(default)]
+    pub password: Option<Password>,
+    #[serde(default)]
+    pub machine_id: Option<String>,
 }
 
 pub fn validate_port(port: u16) -> Result<(), CoreError> {
@@ -231,6 +283,33 @@ mod tests {
 
     fn entry(text: &str) -> Entry {
         serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn signing_in_with_a_password_is_written_only_when_chosen() {
+        let plain = r#"{"id":"b2","label":"Dev","host":"dev.example.test","port":22,"user":"dev"}"#;
+        assert_eq!(
+            entry(plain).to_machine().unwrap().sign_in,
+            SignInMethod::Key
+        );
+        assert_eq!(serde_json::to_string(&entry(plain)).unwrap(), plain);
+        let chosen = plain.replace('}', r#","signIn":"password"}"#);
+        let machine = entry(&chosen).to_machine().unwrap();
+        assert_eq!(machine.sign_in, SignInMethod::Password);
+        assert_eq!(serde_json::to_string(&entry(&chosen)).unwrap(), chosen);
+        assert!(serde_json::to_string(&machine)
+            .unwrap()
+            .contains(r#""signIn":"password""#));
+        for written in [r#""4815162342""#, "4815162342"] {
+            let mistaken = plain.replace('}', &format!(r#","signIn":{written}}}"#));
+            let said = serde_json::from_str::<Entry>(&mistaken)
+                .unwrap_err()
+                .to_string();
+            assert!(said.contains("invalid input: signIn"), "{said}");
+            assert!(!said.contains("4815162342"), "{said}");
+        }
+        let here = r#"{"id":"a1","label":"Desk","signIn":"password","local":true}"#;
+        assert!(entry(here).to_machine().is_err());
     }
 
     #[test]

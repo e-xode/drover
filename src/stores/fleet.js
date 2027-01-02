@@ -9,7 +9,7 @@ import { readDictateShortcut, writeDictateShortcut } from '../shared/shortcuts'
 import { NO_SPEECH, NO_VOICE } from '../shared/voice'
 import { normalizeError } from '../shared/errors'
 import { hiddenKey, isHidden, readHidden, writeHidden } from '../shared/hidden'
-import { IMPORT_KEY, keySource } from '../shared/keys'
+import { IMPORT_KEY, PASSWORD, keySource, signInOf } from '../shared/keys'
 import { isSkipRemembered, readKeySkipped, writeKeySkipped } from '../shared/keySkipped'
 import { GRACE_MS, mayPass, retriesAlone, retryDelay } from '../shared/link'
 import { selectionKey } from '../shared/names'
@@ -38,7 +38,7 @@ export const fleet = reactive({
   startupError: null,
   settings: DEFAULT_SETTINGS,
   appearance: shippedAppearance(DEFAULT_THEME),
-  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false, deviceLock: false, movesToDeviceLock: false, moveFailed: false },
+  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false, deviceLock: false, movesToDeviceLock: false, moveFailed: false, keepsPasswords: false },
   keyError: null,
   keyRefusal: null,
   keySkipped: false,
@@ -922,6 +922,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     if (choice === IMPORT_KEY) {
       return api.keyAdd({ path, filePassphrase })
     }
+    if (choice === PASSWORD) {
+      return { name: '', publicKey: '', installCommand: '' }
+    }
     if (!choice) {
       return { name: '', publicKey: state.key.publicKey || '', installCommand: state.key.installCommand || '' }
     }
@@ -945,9 +948,10 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function addMachineWithKey(form, hostKey, selection) {
+    const signIn = signInOf(selection)
     const { name } = await resolveKey(selection)
     try {
-      return await addMachine({ ...form, key: name }, hostKey)
+      return await addMachine({ ...form, ...signIn, key: name }, hostKey)
     } catch (error) {
       if (name) {
         await releaseKey(name)
@@ -956,25 +960,47 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
+  function forgetListingOf(machineId) {
+    delete state.sessions[machineId]
+    delete stamps[machineId]
+    forgetHiddenOf(machineId)
+    settlePeeked(machineId)
+  }
+
+  async function adoptSavedMove(machine) {
+    let saved
+    try {
+      saved = (await api.machinesList()).find((item) => item.id === machine.id)
+    } catch (error) {
+      console.error(error)
+      return
+    }
+    if (!saved || (saved.host === machine.host && saved.port === machine.port && saved.user === machine.user)) {
+      return
+    }
+    replaceMachine(saved)
+    forgetListingOf(machine.id)
+    await reconnect(machine.id)
+  }
+
   async function updateMachine(machine, form, hostKey, selection) {
+    const signIn = signInOf(selection)
     const { name } = await resolveKey(selection)
     const moved = form.host !== machine.host || form.port !== machine.port
     let updated
     try {
-      updated = await api.machineUpdate(machine.id, { ...form, key: name, hostKey: moved ? hostKey : null })
+      updated = await api.machineUpdate(machine.id, { ...form, ...signIn, key: name, hostKey: moved ? hostKey : null })
     } catch (error) {
       if (name && name !== machine.key) {
         await releaseKey(name)
       }
+      await adoptSavedMove(machine)
       throw error
     }
     replaceMachine(updated)
     forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
-      delete state.sessions[machine.id]
-      delete stamps[machine.id]
-      forgetHiddenOf(machine.id)
-      settlePeeked(machine.id)
+      forgetListingOf(machine.id)
     }
     if (!moved && hostKey && hostKey !== machine.hostKey) {
       replaceMachine(await api.machineTrustHostKey(machine.id, hostKey))
@@ -997,7 +1023,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
 
   async function saveMachine({ machine, form, hostKey, selection, cancelled = () => false, withEngine = false }) {
     const { host, port, user } = form
-    const test = { host, port, user, hostKey: hostKey || machine.hostKey, ...keySource(selection) }
+    const signIn = signInOf(selection)
+    const stored = machine && signIn.signIn === 'password' ? { machineId: machine.id } : {}
+    const test = { host, port, user, hostKey: hostKey || machine.hostKey, ...keySource(selection), ...signIn, ...stored }
     let needsEngine = false
     if (machine || withEngine) {
       needsEngine = await lacksEngine(test)

@@ -222,6 +222,30 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
       ))
   }
 
+  it('tries a new password after a refusal without asking about the host key again', () =>
+    walk(
+      async ({ page, until }) => {
+        await page.getByRole('button', { name: 'Add a machine' }).click()
+        const form = page.getByRole('dialog', { name: 'Add a machine' })
+        const identity = page.getByRole('dialog', { name: 'Is it really your machine?' })
+        const password = form.locator('[data-field="password"]')
+        await form.getByLabel('Name', { exact: true }).fill('Bench')
+        await form.getByLabel('Host name or address', { exact: true }).fill('refused.example.test')
+        await form.getByLabel('User', { exact: true }).fill('dev')
+        await form.locator('select').selectOption('+password')
+        await password.fill('made-up password')
+        await form.getByRole('button', { name: 'Continue' }).click()
+        await identity.getByRole('button', { name: 'Trust this machine' }).click()
+        await form.waitFor()
+        await until(() => password.inputValue(), (found) => found === '', 'the refused password should be cleared')
+        await password.fill('another made-up password')
+        await form.getByRole('button', { name: 'Continue' }).click()
+        await until(() => password.inputValue(), (found) => found === '', 'the second password should be tried at once')
+        assert.equal(await identity.count(), 0)
+      },
+      { device: { viewport: DESKTOP }, query: 'lang=en' }
+    ))
+
   it('dictates and sends without ever asking for the phone keyboard', () =>
     walk(async (app) => {
       assert.equal(await app.keyboard(), 'closed')

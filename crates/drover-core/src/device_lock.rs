@@ -1,6 +1,6 @@
 use crate::error::CoreError;
 use crate::keys::{write_private, Secret, SecretStore};
-use crate::shelf::KeyShelf;
+use crate::shelf::{KeyShelf, KEY_ACCOUNT, PASSWORD_ACCOUNT};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -124,6 +124,18 @@ impl DeviceLock {
         write_private(&self.turn, next.to_string().as_bytes())
     }
 
+    fn takes_secrets(&self) -> bool {
+        match self.opened() {
+            Ok(_) => true,
+            Err(CoreError::KeysErased) => self
+                .turn()
+                .ok()
+                .and_then(|turn| turn.max(1).checked_add(1))
+                .is_some_and(|next| self.safe.open(&store_of(next)).is_ok()),
+            Err(_) => false,
+        }
+    }
+
     fn read(&self, account: &str) -> Result<Option<Secret>, CoreError> {
         self.safe.read(&self.opened()?, account)
     }
@@ -183,37 +195,54 @@ impl SecretStore for LockStore {
     }
 }
 
-pub struct LockShelf(Arc<DeviceLock>);
+pub struct LockShelf {
+    lock: Arc<DeviceLock>,
+    kind: &'static str,
+}
 
 impl LockShelf {
     pub fn new(lock: Arc<DeviceLock>) -> Self {
-        Self(lock)
+        Self {
+            lock,
+            kind: KEY_ACCOUNT,
+        }
     }
-}
 
-fn machine_key(name: &str) -> String {
-    format!("machine-key/{name}")
+    pub fn of_passwords(lock: Arc<DeviceLock>) -> Self {
+        Self {
+            lock,
+            kind: PASSWORD_ACCOUNT,
+        }
+    }
+
+    fn account(&self, name: &str) -> String {
+        format!("{}/{name}", self.kind)
+    }
 }
 
 impl KeyShelf for LockShelf {
     fn load(&self, name: &str) -> Result<Option<Secret>, CoreError> {
-        match self.0.read(&machine_key(name)) {
+        match self.lock.read(&self.account(name)) {
             Err(CoreError::KeysErased) => Ok(None),
             read => read,
         }
     }
 
     fn save(&self, name: &str, secret: &[u8]) -> Result<(), CoreError> {
-        self.0.leave_erased_for_a_store_that_opens()?;
-        self.0.write(&machine_key(name), secret)
+        self.lock.leave_erased_for_a_store_that_opens()?;
+        self.lock.write(&self.account(name), secret)
     }
 
     fn delete(&self, name: &str) -> Result<(), CoreError> {
-        self.0.remove(&machine_key(name))
+        self.lock.remove(&self.account(name))
     }
 
     fn opens_with_device_lock(&self) -> bool {
         true
+    }
+
+    fn takes_secrets(&self) -> Option<bool> {
+        Some(self.lock.takes_secrets())
     }
 }
 

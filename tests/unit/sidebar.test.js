@@ -74,6 +74,15 @@ describe('a machine in error in the sidebar', () => {
     expect(section).toContain('machine__actions')
   })
 
+  it.each(['password_unavailable', 'password_second_step'])('offers to open the machine on %s', async (code) => {
+    const kept = fleet.status[machine.id]
+    actions.fold(machine.id, false)
+    fleet.status[machine.id] = { ...kept, state: 'error', error: { code } }
+    const section = sectionOf(await render(), machine.label)
+    fleet.status[machine.id] = kept
+    expect(section).toContain(i18n.global.t('machines.fix'))
+  })
+
   it('shows only its line once folded', async () => {
     actions.fold(machine.id, true)
     const section = sectionOf(await render(), machine.label)

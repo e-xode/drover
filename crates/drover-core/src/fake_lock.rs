@@ -126,6 +126,10 @@ impl FakeLock {
     pub fn shelf(&self, dir: &Path) -> Box<dyn KeyShelf> {
         Box::new(LockShelf::new(self.lock(dir)))
     }
+
+    pub fn password_shelf(&self, dir: &Path) -> Box<dyn KeyShelf> {
+        Box::new(LockShelf::of_passwords(self.lock(dir)))
+    }
 }
 
 impl Safe for FakeLock {
