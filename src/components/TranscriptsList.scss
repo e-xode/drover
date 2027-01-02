@@ -1,9 +1,16 @@
 @use '../styles/variables' as *;
 
 .transcripts {
-  :deep(.dialog__actions) {
-    padding-top: $space-3;
+  &__actions {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $space-2;
+    padding: $space-3 0;
     border-top: 1px solid $color-border;
+    background: $color-surface;
   }
 
   &__note,

@@ -59,6 +59,10 @@
     }
   }
 
+  &__notify.setting-row:last-child {
+    border-bottom: 1px solid $color-border;
+  }
+
   &__needs {
     margin-top: 0;
   }

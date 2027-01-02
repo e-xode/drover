@@ -1,6 +1,6 @@
 # Drover privacy policy
 
-Last updated: 2027-01-01. [Version française](#politique-de-confidentialité-de-drover) below.
+Last updated: 2027-01-02. [Version française](#politique-de-confidentialité-de-drover) below.
 
 Drover is published by **E-XODE**, which you can reach through <https://www.e-xode.net>. This policy
 covers the Drover application on Android (`net.e_xode.drover`), Windows and Linux. It describes what
@@ -54,7 +54,7 @@ text-to-speech service of the system, which on Android may send it to its publis
   including those that were not sent, in `drover.transcripts` in the local storage of the
   application, not encrypted by Drover. Beyond 500 texts or 200,000 characters, the oldest go first.
   Those older than 24 hours are removed when Drover opens, comes back to the front and at each new
-  text. « Erase all » (Settings, Voice, Transcripts) removes them all.
+  text. « Erase all » (Settings, Dictation, Transcripts) removes them all.
 
 Terminal content is kept in memory only, while it is displayed. A dictated text that cannot be
 inserted yet (the tab waits for your answer, its connection is down, or the states of its agent
@@ -257,7 +257,7 @@ public.
 
 # Politique de confidentialité de Drover
 
-Dernière mise à jour : 2027-01-01.
+Dernière mise à jour : 2027-01-02.
 
 Drover est édité par **E-XODE**, que vous pouvez joindre par <https://www.e-xode.net>. Cette
 politique porte sur l'application Drover pour Android (`net.e_xode.drover`), Windows et Linux. Elle
@@ -315,7 +315,7 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   ceux qui ne sont pas partis, dans `drover.transcripts`, dans le stockage local de l'application,
   sans chiffrement de la part de Drover. Au-delà de 500 textes ou de 200 000 caractères, les plus
   anciens partent d'abord. Ceux de plus de 24 heures sont retirés à l'ouverture de Drover, à son
-  retour au premier plan et à chaque nouveau texte. « Tout effacer » (Réglages, Voix,
+  retour au premier plan et à chaque nouveau texte. « Tout effacer » (Réglages, Dictée,
   Transcriptions) les retire tous.
 
 Le contenu des terminaux n'est gardé qu'en mémoire, le temps de l'affichage. Un texte dicté qui ne

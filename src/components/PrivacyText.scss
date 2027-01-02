@@ -1,6 +1,10 @@
 @use '../styles/variables' as *;
 
 .privacy {
+  > :first-child {
+    margin-top: 0;
+  }
+
   &__heading {
     margin: $space-4 0 $space-1;
     font-size: $font-size-base;

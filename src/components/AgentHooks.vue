@@ -1,21 +1,21 @@
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { actions, fleet } from '../stores/fleet'
+import SettingLink from './SettingLink.vue'
 
 const props = defineProps({
   machineId: { type: String, required: true },
-  unfolded: { type: Boolean, default: false }
+  opened: { type: Boolean, default: false }
 })
+const emit = defineEmits(['open'])
 const { t } = useI18n()
 
 const listed = ref(null)
-const opened = ref(false)
 const busy = ref(false)
 const error = ref('')
 const after = ref('')
-const section = ref(null)
 
 const REPLIER = 'claude'
 const lacksReplies = (found) => found?.engine === 'ready' && found.replies === false
@@ -26,6 +26,12 @@ const offered = computed(() =>
     .filter((hook) => hook.standing !== 'unsupported' && !(olderThanReplies.value && hook.agent === REPLIER))
     .sort((one, other) => Number(other.agent === REPLIER) - Number(one.agent === REPLIER))
 )
+const outdatedNote = computed(() => {
+  if (olderThanReplies.value) {
+    return 'hooks.repliesOutdated'
+  }
+  return behind.value ? 'hooks.engineBehind' : ''
+})
 const refusal = computed(() => (listed.value?.refused ? t(`hooks.refused.${listed.value.refused}`) : ''))
 
 async function ask(job) {
@@ -40,8 +46,7 @@ async function ask(job) {
   busy.value = false
 }
 
-function open() {
-  opened.value = true
+function list() {
   return ask(() => actions.listHooks(props.machineId))
 }
 
@@ -60,20 +65,22 @@ async function update() {
 async function offerUpdate() {
   try {
     const found = await actions.listHooks(props.machineId)
-    if (!opened.value && (found.behind || lacksReplies(found))) {
+    if (!props.opened && (found.behind || lacksReplies(found))) {
       listed.value = found
-      opened.value = true
     }
   } catch (err) {
     console.error(err)
   }
 }
 
+watch(
+  () => props.opened,
+  (opened) => opened && list()
+)
+
 onMounted(async () => {
-  if (props.unfolded) {
-    await open()
-    await nextTick()
-    section.value?.scrollIntoView({ block: 'nearest' })
+  if (props.opened) {
+    await list()
   } else if (fleet.speech.voice !== 'off') {
     await offerUpdate()
   }
@@ -81,10 +88,10 @@ onMounted(async () => {
 </script>
 
 <template>
-  <button v-if="!opened" class="button button--ghost agent-hooks__open" type="button" @click="open">
-    {{ t('hooks.open') }}
-  </button>
-  <section v-else ref="section" class="agent-hooks" :aria-label="t('hooks.open')">
+  <SettingLink v-if="!opened" class="agent-hooks__open" :name="t('hooks.open')" opens="hooks" @open="emit('open')">
+    <template v-if="outdatedNote" #about>{{ t(outdatedNote) }}</template>
+  </SettingLink>
+  <section v-else class="agent-hooks" :aria-label="t('hooks.open')">
     <p class="muted agent-hooks__intro">{{ t('hooks.intro') }}</p>
     <p v-if="!listed && busy" class="muted" role="status">{{ t('hooks.asking') }}</p>
     <p v-else-if="listed?.engine === 'absent'" class="muted">{{ t('hooks.engineAbsent') }}</p>

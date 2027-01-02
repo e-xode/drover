@@ -121,9 +121,11 @@ const DICTATED = { en: 'run the tests again, then show me the diff', fr: 'relanc
 const SHEET_CLOSED_MS = 1500
 const TRANSCRIBED_AFTER_MS = 1500
 export const VOICE_ADDRESS = 'https://voice.example.test/v1'
+export const SPEECH_ADDRESS = 'https://speech.example.test/v1'
 const VISIBLE_KEY = /^[\x21-\x7e]{1,512}$/
 const MOST_ADDRESS = 500
-const SERVER_VOICES = ['server', 'refused', 'unreachable']
+const SERVER_VOICES = ['server', 'refused', 'unreachable', 'noaddress', 'nokey', 'paused']
+const KEYLESS_VOICES = ['noaddress', 'nokey']
 const SPOKEN_MS_PER_CHARACTER = 65
 const TURN_MS = 800
 const FIRST_TURN = 5000
@@ -177,9 +179,9 @@ function previewVoice(params) {
   return {
     transcriber: off ? 'off' : server ? 'server' : touch ? 'device' : 'off',
     choices: touch ? ['off', 'device', 'server'] : ['off', 'server'],
-    address: server ? VOICE_ADDRESS : '',
+    address: server && asked !== 'noaddress' ? VOICE_ADDRESS : '',
     model: '',
-    hasKey: server,
+    hasKey: server && !KEYLESS_VOICES.includes(asked),
     refused: asked === 'refused'
   }
 }
@@ -190,10 +192,10 @@ function previewSpeech(params) {
   return {
     voice: server ? 'server' : asked === 'device' ? 'device' : 'off',
     choices: ['off', 'device', 'server'],
-    address: server ? VOICE_ADDRESS : '',
+    address: server && asked !== 'noaddress' ? SPEECH_ADDRESS : '',
     model: '',
     name: '',
-    hasKey: server,
+    hasKey: server && !KEYLESS_VOICES.includes(asked),
     refused: asked === 'refused'
   }
 }
@@ -1030,7 +1032,7 @@ export function createMockBackend(search, world = {}) {
     },
     async voiceTest() {
       await wait()
-      const refusal = voiceRefusal()
+      const refusal = voiceRefusal() ?? (params.get('voice') === 'paused' ? 'voice_paused' : null)
       if (refusal) {
         return fail(refusal)
       }
@@ -1059,7 +1061,7 @@ export function createMockBackend(search, world = {}) {
     },
     async speechTest() {
       await wait()
-      const refusal = speechRefusal()
+      const refusal = speechRefusal() ?? (params.get('speech') === 'paused' ? 'voice_paused' : null)
       return refusal ? fail(refusal) : { ...speech }
     },
     async speechFetch(text) {

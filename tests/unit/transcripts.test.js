@@ -2,7 +2,7 @@ import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { keepingTranscripts } from '../../src/backend'
-import TranscriptsDialog from '../../src/components/TranscriptsDialog.vue'
+import TranscriptsList from '../../src/components/TranscriptsList.vue'
 import VoiceSettings from '../../src/components/VoiceSettings.vue'
 import { i18n } from '../../src/i18n'
 import { KEPT_MS, MOST_CHARACTERS, MOST_ENTRIES, createTranscripts, transcripts } from '../../src/shared/transcripts'
@@ -206,7 +206,7 @@ describe('what feeds the transcripts', () => {
   })
 })
 
-describe('the window of the transcripts', () => {
+describe('the list of the transcripts', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(NOON)
@@ -233,7 +233,7 @@ describe('the window of the transcripts', () => {
 
   it('lists today then yesterday, the newest first, each with its time and a copy button', async () => {
     filled()
-    const html = await render(TranscriptsDialog)
+    const html = await render(TranscriptsList)
     const order = ['Gardées 24 heures, sur cet appareil seulement.', 'Aujourd’hui', '12:00', 'à l’instant', '10:00', 'ce matin', 'Hier', '16:00', 'hier soir', 'Tout effacer']
     const places = order.map((text) => html.indexOf(text))
     expect(places).not.toContain(-1)
@@ -243,14 +243,14 @@ describe('the window of the transcripts', () => {
   })
 
   it('says there is none, without a footer', async () => {
-    const html = await render(TranscriptsDialog)
+    const html = await render(TranscriptsList)
     expect(html).toContain('Aucune transcription depuis 24 heures.')
     expect(html).not.toContain('Tout effacer')
-    expect(html).not.toContain('dialog__actions')
+    expect(html).not.toContain('transcripts__actions')
   })
 
   it('is reached from Voice to text while it is on, or while entries remain', async () => {
-    const row = /class="voice__open"/
+    const row = /<button class="setting-link"[^>]*data-opens="transcripts"/
     expect(await render(VoiceSettings)).not.toMatch(row)
     fleet.voice = { transcriber: 'device', choices: ['off', 'device', 'server'], address: '', hasKey: false, refused: false }
     expect(await render(VoiceSettings)).toMatch(row)

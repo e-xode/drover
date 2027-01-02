@@ -6,6 +6,25 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] - 2027-01-02
+
+### Changed
+
+- The settings are made of shorter pages. « Voice » is now two entries, « Dictation » and « Spoken
+  replies ». Each keeps its own server, with its own address and key, on a page of its own, and
+  nothing is shared between the two.
+- Transcripts, the last exchange, the privacy policy and the licences open in the same window; the
+  back button returns one step.
+- « Notifications » uses switches, and so does the window of a machine. The agent hooks of a machine
+  are on a page of their own.
+- Typing another server address while a key is saved changes nothing by itself: Drover says that the
+  change erases the key, and does it only once you confirm.
+- In a group of choices, the arrow keys of a keyboard choose.
+- The README and the installation notes no longer carry test remarks beside each system.
+- The window of a machine says what the machine needs only while you add it. A newer engine that
+  spoken replies need is named on the « Agent hooks » line instead of opening the list by itself.
+- Not tried on a real phone, on a real computer, on Windows or with a screen reader.
+
 ## [0.32.5] - 2027-01-02
 
 ### Changed

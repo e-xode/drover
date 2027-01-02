@@ -645,7 +645,10 @@ environment and is refused where that proxy is a SOCKS one (`service.rs`). The c
 `file`, with `language` and `model` only when they are set; the model is checked when it is saved and
 again before each call. A computer starts off, a
 phone with `device`. With `off` no mic is drawn,
-no screen is watched for a prompt and no shortcut is taken. `VoiceSettings.vue` is the page.
+no screen is watched for a prompt and no shortcut is taken. `VoiceSettings.vue` is the page
+« Dictation » of the settings, and its server is on a page of its own. Dictation and spoken replies
+have two separate servers, each with its own address, key and model, and nothing goes from one to
+the other.
 
 With `server`, `dictation_start` and `dictation_heard` keep their names and answers, and no partial
 text is shown. When the recording stops by itself, the core says so on the channel of
@@ -813,8 +816,8 @@ the oldest dropped first, each entry checked when it is read. One place feeds it
 `src/backend/index.js` puts around the chosen backend: the result of `dictate`, unless the dictation
 was cancelled, and each sentence of `listenFreely`, so that a text refused, ended by « annule » or
 never pasted is kept too; partial words are not. Old entries are removed at the first read, at each
-new text, when the window opens and in the `resumed()` of the store; no timer runs. Nothing of it is
-logged. `TranscriptsDialog.vue` lists, copies and erases them (Settings, Voice).
+new text, when the list opens and in the `resumed()` of the store; no timer runs. Nothing of it is
+logged. `TranscriptsList.vue` lists, copies and erases them (Settings, Dictation).
 
 The speech service is asked for the dictation language of the settings (`drover.dictation`,
 `src/shared/dictationLanguage.js`) or, when that one is automatic, for a language chosen in Drover.
@@ -882,7 +885,7 @@ sessions on its own, and the five-second poll starts at that moment.
 
 ## Spoken replies
 
-Only during free listening, and off until a voice is chosen (`SpeechSettings.vue`, page « Voice »):
+Only during free listening, and off until a voice is chosen (`SpeechSettings.vue`, page « Spoken replies »):
 the device's own voice or a speech server of the user's. `useSpokenReplies.js` arms the tab on
 screen (`tab_reply`), and when that tab goes from working to finished, takes Claude Code's last
 reply. An empty answer, a timeout or a lost connection is asked again three times, over about seven

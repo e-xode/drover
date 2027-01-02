@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
@@ -13,6 +13,8 @@ import CopyField from './CopyField.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
 import HostKeyCheck from './HostKeyCheck.vue'
 import KeyChoice from './KeyChoice.vue'
+import SettingRow from './SettingRow.vue'
+import SwitchButton from './SwitchButton.vue'
 
 const WINDOWS_KEYS = { path: 'C:\\ProgramData\\ssh\\administrators_authorized_keys', userPath: '%USERPROFILE%\\.ssh\\authorized_keys' }
 
@@ -47,6 +49,8 @@ const installing = ref(false)
 const confirmed = ref(false)
 const removing = ref(false)
 const showingKey = ref(false)
+const hooksOpen = ref(props.hooks)
+const formElement = ref(null)
 const canBeLocal = ref(false)
 const local = ref(false)
 const localId = ref('')
@@ -105,12 +109,30 @@ const title = computed(() => {
   return editing ? t('machines.edit', { label: current.value.label }) : t('machines.add')
 })
 
+const hooksPage = computed(() => editing && step.value === 'form' && !removing.value && status.value?.state === 'ok' && hooksOpen.value)
+const shownTitle = computed(() => (hooksPage.value ? t('hooks.open') : title.value))
+
+watch(
+  () => status.value?.state === 'ok',
+  (reached, was) => {
+    if (was && !reached) {
+      hooksOpen.value = false
+    }
+  }
+)
+
 const submitLabel = computed(() => {
   if (windows.value === 'announced') {
     return t('machines.continueAnyway')
   }
   return editing ? t('common.save') : t('common.continue')
 })
+
+async function closeHooks() {
+  hooksOpen.value = false
+  await nextTick()
+  formElement.value?.querySelector('[data-opens="hooks"]')?.focus()
+}
 
 function forget() {
   refusal.value = ''
@@ -270,65 +292,64 @@ function remove() {
 
 <template>
   <DeviceKeyDialog v-if="showingKey" @close="showingKey = false" />
-  <BaseDialog v-else :title="title" @close="emit('close')">
-    <form v-show="!removing && step === 'form'" id="machine-form" @submit.prevent="submit">
-      <fieldset v-if="canBeLocal" class="machine-dialog__kinds" role="radiogroup" :aria-label="t('machines.kind')" :disabled="busy">
-        <label class="machine-dialog__kind">
-          <input v-model="local" type="radio" name="machine-kind" :value="false" @change="forget" />
-          <span>{{ t('machines.remote') }}</span>
-        </label>
-        <label class="machine-dialog__kind">
-          <input v-model="local" type="radio" name="machine-kind" :value="true" @change="forget" />
-          <span>{{ t('machines.thisComputer') }}</span>
-        </label>
-      </fieldset>
-      <p class="muted machine-dialog__needs">{{ t(isLocal ? 'machines.localNeeds' : 'machines.needs') }}</p>
-      <fieldset v-if="isLocal" class="machine-dialog__fields" :disabled="busy">
-        <label class="field">
-          <span class="field__label">{{ t('machines.label') }}</span>
-          <input v-model="form.label" class="field__input" :placeholder="t('machines.thisComputer')" maxlength="64" />
-        </label>
-      </fieldset>
-      <fieldset v-else class="machine-dialog__fields" :disabled="busy">
-        <label class="field">
-          <span class="field__label">{{ t('machines.label') }}</span>
-          <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
-        </label>
-        <label class="field">
-          <span class="field__label">{{ t('machines.host') }}</span>
-          <input v-model="form.host" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" @input="forget" />
-        </label>
-        <div class="machine-dialog__row">
-          <label class="field machine-dialog__user">
-            <span class="field__label">{{ t('machines.user') }}</span>
-            <input v-model="form.user" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" />
+  <BaseDialog v-else :title="shownTitle" :back="hooksPage ? t('common.back') : ''" @back="closeHooks" @close="emit('close')">
+    <form v-show="!removing && step === 'form'" id="machine-form" ref="formElement" @submit.prevent="submit">
+      <div v-show="!hooksPage">
+        <fieldset v-if="canBeLocal" class="machine-dialog__kinds" role="radiogroup" :aria-label="t('machines.kind')" :disabled="busy">
+          <label class="machine-dialog__kind">
+            <input v-model="local" type="radio" name="machine-kind" :value="false" @change="forget" />
+            <span>{{ t('machines.remote') }}</span>
           </label>
-          <label class="field machine-dialog__port">
-            <span class="field__label">{{ t('machines.port') }}</span>
-            <input v-model.number="form.port" class="field__input" type="number" min="1" max="65535" @input="forget" />
+          <label class="machine-dialog__kind">
+            <input v-model="local" type="radio" name="machine-kind" :value="true" @change="forget" />
+            <span>{{ t('machines.thisComputer') }}</span>
           </label>
-        </div>
-        <KeyChoice v-model="selection" :refusal="refusal" @change="chooseKey" />
-        <button v-if="lacksDeviceKey" class="button machine-dialog__set-up" type="button" @click="showingKey = true">
-          {{ t(setUpLabel) }}
-        </button>
-        <button v-else-if="editing && !selection.choice" class="button button--ghost machine-dialog__link" type="button" @click="showingKey = true">
-          {{ t('key.show') }}
-        </button>
-        <label v-if="dropping" class="machine-dialog__confirm">
-          <input v-model="confirmed" type="checkbox" />
-          <span>{{ t('key.dropConfirm') }}</span>
-        </label>
-      </fieldset>
-      <div v-if="editing" class="field">
-        <span class="field__label">{{ t('settings.families.notifications') }}</span>
-        <div class="choices" role="group" :aria-label="t('settings.families.notifications')">
-          <button v-for="muted in [false, true]" :key="muted" class="choice" type="button" :disabled="busy" :aria-pressed="quiet === muted" @click="quiet = muted">{{ t(muted ? 'machines.quiet' : 'machines.notify') }}</button>
-        </div>
-        <span v-if="quiet" class="field__hint">{{ t('machines.quietHint') }}</span>
+        </fieldset>
+        <p v-if="!editing" class="muted machine-dialog__needs">{{ t(isLocal ? 'machines.localNeeds' : 'machines.needs') }}</p>
+        <fieldset v-if="isLocal" class="machine-dialog__fields" :disabled="busy">
+          <label class="field">
+            <span class="field__label">{{ t('machines.label') }}</span>
+            <input v-model="form.label" class="field__input" :placeholder="t('machines.thisComputer')" maxlength="64" />
+          </label>
+        </fieldset>
+        <fieldset v-else class="machine-dialog__fields" :disabled="busy">
+          <label class="field">
+            <span class="field__label">{{ t('machines.label') }}</span>
+            <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
+          </label>
+          <label class="field">
+            <span class="field__label">{{ t('machines.host') }}</span>
+            <input v-model="form.host" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" @input="forget" />
+          </label>
+          <div class="machine-dialog__row">
+            <label class="field machine-dialog__user">
+              <span class="field__label">{{ t('machines.user') }}</span>
+              <input v-model="form.user" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" />
+            </label>
+            <label class="field machine-dialog__port">
+              <span class="field__label">{{ t('machines.port') }}</span>
+              <input v-model.number="form.port" class="field__input" type="number" min="1" max="65535" @input="forget" />
+            </label>
+          </div>
+          <KeyChoice v-model="selection" :refusal="refusal" @change="chooseKey" />
+          <button v-if="lacksDeviceKey" class="button machine-dialog__set-up" type="button" @click="showingKey = true">
+            {{ t(setUpLabel) }}
+          </button>
+          <button v-else-if="editing && !selection.choice" class="button button--ghost machine-dialog__link" type="button" @click="showingKey = true">
+            {{ t('key.show') }}
+          </button>
+          <label v-if="dropping" class="machine-dialog__confirm">
+            <input v-model="confirmed" type="checkbox" />
+            <span>{{ t('key.dropConfirm') }}</span>
+          </label>
+        </fieldset>
+        <SettingRow v-if="editing" :class="{ 'machine-dialog__notify': status?.state === 'ok' }" :name="t('settings.families.notifications')" beside>
+          <template v-if="quiet" #about>{{ t('machines.quietHint') }}</template>
+          <SwitchButton :on="!quiet" :label="t('settings.families.notifications')" :disabled="busy" @toggle="quiet = !quiet" />
+        </SettingRow>
       </div>
-      <AgentHooks v-if="editing && status?.state === 'ok'" :machine-id="current.id" :unfolded="hooks" />
-      <p v-if="windows" class="machine-dialog__notice" role="alert">
+      <AgentHooks v-if="editing && status?.state === 'ok'" :machine-id="current.id" :opened="hooksOpen" @open="hooksOpen = true" />
+      <p v-if="windows" v-show="!hooksPage" class="machine-dialog__notice" role="alert">
         {{ t(windows === 'announced' ? 'machines.windowsAnnounced' : 'errors.windows_machine') }}
       </p>
     </form>
@@ -364,9 +385,9 @@ function remove() {
       <p v-if="!localId && !onWindows" class="machine-dialog__step">{{ t('machines.engineKeeps') }}</p>
     </template>
     <p v-if="busy && step === 'form' && !removing && !onlyName && !isLocal" class="muted" role="status">{{ t('machines.checking') }}</p>
-    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <p v-if="error && !hooksPage" class="error-text" role="alert">{{ error }}</p>
 
-    <template #actions>
+    <template v-if="!hooksPage" #actions>
       <template v-if="removing">
         <button class="button" type="button" :disabled="busy" @click="removing = false">{{ t('common.cancel') }}</button>
         <button class="button button--danger" type="button" :disabled="busy" @click="remove">{{ t('common.remove') }}</button>

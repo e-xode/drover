@@ -1,0 +1,9 @@
+@use '../styles/variables' as *;
+
+.server-link__line {
+  display: block;
+
+  &--failed {
+    color: $color-danger;
+  }
+}

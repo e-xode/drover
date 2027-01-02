@@ -6,10 +6,17 @@ import { resolveLocale } from '../i18n'
 import { aloud } from '../shared/aloud'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey, normalizeError } from '../shared/errors'
+import { sameServer } from '../shared/serverLines'
 import { checkKey } from '../shared/interrupting'
 import { checkFailureKey, checkSpeakers } from '../shared/speakerCheck'
 import { spokenFailureKey, voiceOut } from '../shared/voiceOut'
 import { actions, fleet } from '../stores/fleet'
+import ChoiceGroup from './ChoiceGroup.vue'
+import ServerLink from './ServerLink.vue'
+import SettingGroup from './SettingGroup.vue'
+import SettingLink from './SettingLink.vue'
+import SettingRow from './SettingRow.vue'
+import SwitchButton from './SwitchButton.vue'
 
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
 const SERVER_FAILURES = ['voice_key_refused', 'voice_paused', 'voice_unreachable']
@@ -17,6 +24,10 @@ const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
 const STEPS = ['transcription', 'enter', 'turn', 'noticed', 'fetch', 'tries', 'sound', 'wait', 'pieces']
 const COUNTS = ['tries', 'pieces']
 
+const props = defineProps({
+  page: { type: String, default: '' }
+})
+const emit = defineEmits(['open'])
 const { t, locale } = useI18n()
 const address = ref('')
 const model = ref('')
@@ -35,6 +46,7 @@ const server = computed(() => chosen.value === 'server')
 const phone = computed(() => fleet.voice.choices.includes('device'))
 const choices = computed(() => fleet.speech.choices.filter((item) => item !== 'device' || fleet.speechDevice || chosen.value === item))
 const hints = computed(() => ['replies.hint', ...(chosen.value === 'device' && phone.value ? ['replies.hintPhone'] : [])])
+const moving = ref(false)
 const unsaved = computed(() => address.value.trim() !== fleet.speech.address)
 const testState = computed(() => (fleet.speech.refused && test.value !== 'voice_paused' && test.value !== 'testing' ? 'voice_key_refused' : test.value))
 const testText = computed(() => TEST_TEXTS[testState.value] || `settings.voice.test.${testState.value}`)
@@ -60,6 +72,8 @@ function label(item) {
   }
   return t(`replies.choices.${item}`)
 }
+
+const options = computed(() => choices.value.map((value) => ({ value, label: label(value) })))
 
 function run(job) {
   queue = queue.then(async () => {
@@ -94,15 +108,7 @@ function choose(item) {
   }
 }
 
-function saveServer() {
-  const typed = { address: address.value.trim(), model: model.value.trim(), name: name.value.trim() }
-  if (!typed.address) {
-    address.value = fleet.speech.address
-    return
-  }
-  if (typed.address === fleet.speech.address && typed.model === fleet.speech.model && typed.name === fleet.speech.name) {
-    return
-  }
+function applyServer(typed) {
   silence()
   test.value = ''
   run(async () => {
@@ -112,6 +118,39 @@ function saveServer() {
     }
   })
 }
+
+function typedServer() {
+  return { address: address.value.trim(), model: model.value.trim(), name: name.value.trim() }
+}
+
+function saveServer() {
+  const typed = typedServer()
+  moving.value = Boolean(typed.address) && fleet.speech.hasKey && !sameServer(typed.address, fleet.speech.address)
+  if (!typed.address) {
+    address.value = fleet.speech.address
+    return
+  }
+  const unchanged = typed.address === fleet.speech.address && typed.model === fleet.speech.model && typed.name === fleet.speech.name
+  if (!moving.value && !unchanged) {
+    applyServer(typed)
+  }
+}
+
+function changeServer() {
+  moving.value = false
+  applyServer(typedServer())
+}
+
+function keepServer() {
+  moving.value = false
+  address.value = fleet.speech.address
+  saveServer()
+}
+
+watch(
+  () => props.page,
+  () => moving.value && keepServer()
+)
 
 function saveKey() {
   const typed = key.value
@@ -273,6 +312,17 @@ watch(
   { immediate: true }
 )
 
+watch(() => props.page, silence)
+watch(
+  () => props.page === 'times' && !times.value.length,
+  (gone) => {
+    if (gone) {
+      emit('open', '')
+    }
+  },
+  { immediate: true }
+)
+
 onMounted(() => {
   readOutput()
   run(async () => {
@@ -284,22 +334,17 @@ onBeforeUnmount(silence)
 </script>
 
 <template>
-  <h3 class="speech__title">{{ t('replies.title') }}</h3>
   <div class="voice">
-    <div class="voice__row">
-      <span class="voice__label">{{ t('replies.who') }}</span>
-      <span class="choices" role="group" :aria-label="t('replies.who')">
-        <button v-for="item in choices" :key="item" class="choice" type="button" :aria-pressed="item === chosen" @click="choose(item)">
-          {{ label(item) }}
-        </button>
-      </span>
-      <p class="voice__hint voice__hint--under">{{ hints.map((item) => t(item)).join(' ') }}</p>
-    </div>
-    <template v-if="server">
+    <template v-if="page === 'server'">
       <div class="voice__row">
         <label class="voice__label" for="speech-address">{{ t('settings.voice.address') }}</label>
         <input id="speech-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveServer" />
         <p class="voice__hint voice__hint--under voice__hint--field">{{ t('replies.hintServer') }}</p>
+      </div>
+      <div v-if="moving" class="voice__row voice__row--move" role="alert">
+        <span class="voice__message">{{ t('settings.voice.moveKey') }}</span>
+        <button class="button" type="button" @click="keepServer">{{ t('common.cancel') }}</button>
+        <button class="button" type="button" data-move @click="changeServer">{{ t('settings.voice.move') }}</button>
       </div>
       <div class="voice__row">
         <label class="voice__label" for="speech-key">{{ t('settings.voice.key') }}</label>
@@ -318,41 +363,49 @@ onBeforeUnmount(silence)
       </div>
       <div class="voice__row">
         <span class="voice__message" :class="{ 'voice__message--failed': testFailed, 'voice__message--quiet': testState === '' || testState === 'testing' }" role="status">{{ t(testText) }}</span>
-        <button class="button speech__listen" type="button" :disabled="!testable" @click="listen">{{ t('replies.listen') }}</button>
+        <button class="button" type="button" :disabled="!testable" @click="listen">{{ t('replies.listen') }}</button>
       </div>
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     </template>
-    <div v-else-if="chosen === 'device'" class="voice__row">
-      <span class="voice__message"></span>
-      <button class="button speech__listen" type="button" @click="listen">{{ t('replies.listen') }}</button>
-    </div>
-    <template v-if="interruptible">
-      <div class="voice__row">
-        <span class="voice__label voice__label--long">{{ t('replies.interrupt') }}</span>
-        <span class="choices speech__switch" role="group" :aria-label="t('replies.interrupt')">
-          <button class="choice" type="button" :aria-pressed="!fleet.interrupting.on" @click="interrupt(false)">{{ t('replies.interruptOff') }}</button>
-          <button class="choice" type="button" :aria-pressed="fleet.interrupting.on" @click="interrupt(true)">{{ t('replies.interruptOn') }}</button>
-        </span>
-        <p class="voice__hint voice__hint--under">{{ t('replies.interruptHint') }}</p>
-        <p v-if="lastReading" class="voice__hint voice__hint--under">{{ t(`replies.why.${lastReading.why}`, { ms: lastReading.ms }) }}</p>
-      </div>
-      <div v-if="checkable && !fleet.output.cancels" class="voice__row">
-        <p class="voice__message speech__no-cancel">{{ t('replies.noCancel') }}</p>
-      </div>
-      <div v-else-if="checkable" class="voice__row">
-        <span class="voice__message speech__checked" :class="{ 'voice__message--failed': checkResult === 'failed', 'voice__message--quiet': !checkResult }" role="status">{{ t(checkText) }}</span>
-        <button class="button speech__listen speech__check" type="button" :disabled="checking || !speakable" @click="check">{{ t('replies.check') }}</button>
-      </div>
-    </template>
-    <div v-if="times.length" class="voice__row">
-      <span class="voice__label voice__label--long">{{ t('replies.times.title') }}</span>
-      <dl class="speech__times">
-        <template v-for="time in times" :key="time.step">
-          <dt>{{ t(`replies.times.${time.step}`) }}</dt>
-          <dd class="speech__time">{{ time.shown }}</dd>
+    <dl v-else-if="page === 'times'" class="speech__times">
+      <template v-for="time in times" :key="time.step">
+        <dt>{{ t(`replies.times.${time.step}`) }}</dt>
+        <dd class="speech__time">{{ time.shown }}</dd>
+      </template>
+    </dl>
+    <template v-else>
+      <SettingGroup>
+        <SettingRow :name="t('replies.who')" stacked>
+          <ChoiceGroup :label="t('replies.who')" :options="options" :chosen="chosen" @choose="choose" />
+          <template #about>{{ hints.map((item) => t(item)).join(' ') }}</template>
+        </SettingRow>
+        <ServerLink v-if="server" :name="t('replies.server')" opens="replyServer" :address="fleet.speech.address" :has-key="fleet.speech.hasKey" :test-state="testState" sent="replies.hintServer" @open="emit('open', 'replyServer')" />
+        <SettingRow v-else-if="chosen === 'device'" :name="t('replies.try')" beside>
+          <button class="button" type="button" @click="listen">{{ t('replies.listen') }}</button>
+        </SettingRow>
+      </SettingGroup>
+      <p v-if="chosen !== 'off' && fleet.voice.transcriber === 'off'" class="speech__note">{{ t('replies.noDictation') }}</p>
+      <SettingGroup v-if="interruptible || times.length">
+        <template v-if="interruptible">
+          <SettingRow :name="t('replies.interrupt')" beside>
+            <template #about>
+              {{ t('replies.interruptHint') }}
+              <span v-if="lastReading" class="speech__why">{{ t(`replies.why.${lastReading.why}`, { ms: lastReading.ms }) }}</span>
+            </template>
+            <SwitchButton :on="fleet.interrupting.on" :label="t('replies.interrupt')" @toggle="interrupt(!fleet.interrupting.on)" />
+          </SettingRow>
+          <SettingRow v-if="checkable && !fleet.output.cancels" :name="t('replies.noCancel')" muted />
+          <SettingRow v-else-if="checkable" :name="t('replies.check')" beside>
+            <template #about>
+              <span class="speech__checked" :class="`speech__checked--${checkResult || 'unknown'}`" role="status">{{ t(checkText) }}</span>
+            </template>
+            <button class="button" type="button" :aria-label="t('replies.check')" :disabled="checking || !speakable" @click="check">{{ t('replies.checkRun') }}</button>
+          </SettingRow>
         </template>
-      </dl>
-    </div>
-    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+        <SettingLink v-if="times.length" :name="t('replies.times.title')" opens="times" @open="emit('open', 'times')" />
+      </SettingGroup>
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    </template>
   </div>
 </template>
 

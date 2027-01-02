@@ -1,0 +1,66 @@
+@use '../styles/variables' as *;
+
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-1 $space-3;
+  min-height: $touch-target + $space-2;
+  padding: $space-1 0;
+  border-bottom: 1px solid $color-border;
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  &--muted {
+    color: $color-text-muted;
+  }
+
+  &--beside {
+    flex-wrap: nowrap;
+  }
+
+  &--dimmed &__what {
+    opacity: $opacity-lost;
+  }
+
+  &__what {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: $setting-name-min;
+  }
+
+  &--beside &__what {
+    min-width: 0;
+  }
+
+  &__name {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+  }
+
+  &__about {
+    color: $color-text-muted;
+    font-size: $font-size-small;
+
+    &--under {
+      flex: 1 0 100%;
+      margin-bottom: $space-1;
+    }
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .setting-row--stacked {
+    .setting-row__what {
+      flex-basis: 100%;
+    }
+
+    :slotted(.choices) {
+      margin-left: -$space-3;
+    }
+  }
+}

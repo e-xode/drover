@@ -30,8 +30,16 @@
     padding: $space-4 $space-4 0;
   }
 
+  &__back {
+    margin-left: -$space-2;
+  }
+
+  &__back-mark {
+    transform: rotate(90deg);
+  }
+
   &__title {
-    margin: 0;
+    margin: 0 auto 0 0;
     font-size: $font-size-large;
     font-weight: 600;
   }
