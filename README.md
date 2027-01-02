@@ -1,7 +1,7 @@
 # Drover
 
 [![Checks](https://github.com/e-xode/drover/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/e-xode/drover/actions/workflows/checks.yml)
-[![Installers](https://github.com/e-xode/drover/actions/workflows/installers.yml/badge.svg)](https://github.com/e-xode/drover/actions/workflows/installers.yml)
+[![Installers](https://github.com/e-xode/drover/actions/workflows/installers.yml/badge.svg?event=push)](https://github.com/e-xode/drover/actions/workflows/installers.yml)
 [![Linux repositories](https://github.com/e-xode/drover/actions/workflows/linux-repository.yml/badge.svg)](https://github.com/e-xode/drover/actions/workflows/linux-repository.yml)
 [![Latest release](https://img.shields.io/github/v/release/e-xode/drover)](https://github.com/e-xode/drover/releases/latest)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
@@ -15,7 +15,7 @@ agent is working.
 **[Download the latest release](https://github.com/e-xode/drover/releases/latest)** for Windows,
 Linux and Android, or [install from the Linux repositories](#try-it).
 
-![Drover on a computer, in its demonstration: six machines and their sessions in one list, marks on those working, waiting or failed, and the terminal of a Claude Code session waiting for an answer](docs/images/demo.png)
+![Drover on a computer, in its demonstration: five machines and their sessions in one list, marks on those working, waiting or failed, and the terminal of a Claude Code session waiting for an answer](docs/images/demo.png)
 
 ## Why
 
