@@ -1,4 +1,4 @@
-use crate::approval::{approved, silent};
+use crate::approval::{silent, with_approval};
 use crate::status::{self, of_status, presence, AppleError};
 use crate::Protection;
 use objc2::rc::Retained;
@@ -102,24 +102,26 @@ fn taken(found: *const CFType) -> Result<Zeroizing<Vec<u8>>, AppleError> {
 pub fn read(service: &str, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>, AppleError> {
     let service = CFString::from_str(service);
     let account = CFString::from_str(account);
-    let context = approved().unwrap_or_else(silent);
-    let query = unsafe {
-        item(&service, &account)
-            .with(security::kSecReturnData, CFBoolean::new(true).as_ref())
-            .with(
-                security::kSecMatchLimit,
-                security::kSecMatchLimitOne.as_ref(),
-            )
-            .with(security::kSecUseAuthenticationContext, value_of(&context))
-    }
-    .dictionary();
-    let mut found: *const CFType = null();
-    let status = unsafe { security::SecItemCopyMatching(query.as_opaque(), &mut found) };
-    if presence(status)? {
-        taken(found).map(Some)
-    } else {
-        Ok(None)
-    }
+    with_approval(|approved| {
+        let context = approved.cloned().unwrap_or_else(silent);
+        let query = unsafe {
+            item(&service, &account)
+                .with(security::kSecReturnData, CFBoolean::new(true).as_ref())
+                .with(
+                    security::kSecMatchLimit,
+                    security::kSecMatchLimitOne.as_ref(),
+                )
+                .with(security::kSecUseAuthenticationContext, value_of(&context))
+        }
+        .dictionary();
+        let mut found: *const CFType = null();
+        let status = unsafe { security::SecItemCopyMatching(query.as_opaque(), &mut found) };
+        if presence(status)? {
+            taken(found).map(Some)
+        } else {
+            Ok(None)
+        }
+    })
 }
 
 pub fn write(
@@ -131,45 +133,52 @@ pub fn write(
     let service = CFString::from_str(service);
     let account = CFString::from_str(account);
     let data = CFData::from_bytes(secret);
-    let (context, control) = match protection {
-        Protection::UserPresence => (
-            approved().ok_or(AppleError::Locked)?,
-            Some(access_control()?),
-        ),
-        Protection::Unlocked => (silent(), None),
-    };
-    let existing = unsafe {
-        item(&service, &account).with(security::kSecUseAuthenticationContext, value_of(&context))
-    };
-    let value = (*data).as_ref();
-    let changes = unsafe { Attributes::new().with(security::kSecValueData, value) };
-    let changes = protected(changes, &control);
-    let added = unsafe {
-        item(&service, &account)
-            .with(security::kSecUseAuthenticationContext, value_of(&context))
-            .with(security::kSecValueData, value)
-    };
-    let added = protected(added, &control);
-    let mut status = unsafe { security::SecItemAdd(added.dictionary().as_opaque(), null_mut()) };
-    if status == status::DUPLICATE_ITEM {
-        status = unsafe {
-            security::SecItemUpdate(
-                existing.dictionary().as_opaque(),
-                changes.dictionary().as_opaque(),
-            )
+    with_approval(|approved| {
+        let (context, control) = match protection {
+            Protection::UserPresence => (
+                approved.cloned().ok_or(AppleError::Locked)?,
+                Some(access_control()?),
+            ),
+            Protection::Unlocked => (silent(), None),
         };
-    }
-    of_status(status)
+        let existing = unsafe {
+            item(&service, &account)
+                .with(security::kSecUseAuthenticationContext, value_of(&context))
+        };
+        let value = (*data).as_ref();
+        let changes = unsafe { Attributes::new().with(security::kSecValueData, value) };
+        let changes = protected(changes, &control);
+        let added = unsafe {
+            item(&service, &account)
+                .with(security::kSecUseAuthenticationContext, value_of(&context))
+                .with(security::kSecValueData, value)
+        };
+        let added = protected(added, &control);
+        let mut status =
+            unsafe { security::SecItemAdd(added.dictionary().as_opaque(), null_mut()) };
+        if status == status::DUPLICATE_ITEM {
+            status = unsafe {
+                security::SecItemUpdate(
+                    existing.dictionary().as_opaque(),
+                    changes.dictionary().as_opaque(),
+                )
+            };
+        }
+        of_status(status)
+    })
 }
 
 pub fn remove(service: &str, account: &str) -> Result<(), AppleError> {
     let service = CFString::from_str(service);
     let account = CFString::from_str(account);
-    let context = approved().unwrap_or_else(silent);
-    let query = unsafe {
-        item(&service, &account).with(security::kSecUseAuthenticationContext, value_of(&context))
-    }
-    .dictionary();
-    let status = unsafe { security::SecItemDelete(query.as_opaque()) };
-    presence(status).map(drop)
+    with_approval(|approved| {
+        let context = approved.cloned().unwrap_or_else(silent);
+        let query = unsafe {
+            item(&service, &account)
+                .with(security::kSecUseAuthenticationContext, value_of(&context))
+        }
+        .dictionary();
+        let status = unsafe { security::SecItemDelete(query.as_opaque()) };
+        presence(status).map(drop)
+    })
 }

@@ -7,6 +7,7 @@ use std::sync::Arc;
 const FIRST_STORE: &str = "drover";
 const TURN_FILE: &str = "device_lock.turn";
 const DEVICE_KEY: &str = "device-key";
+const WITNESS: &str = "witness";
 
 pub trait Safe: Send + Sync {
     fn open(&self, store: &str) -> Result<(), CoreError>;
@@ -246,6 +247,147 @@ impl KeyShelf for LockShelf {
     }
 }
 
+pub trait Items: Send + Sync {
+    fn has_lock(&self) -> Result<bool, CoreError>;
+    fn read(&self, account: &str) -> Result<Option<Secret>, CoreError>;
+    fn write(&self, account: &str, secret: &[u8]) -> Result<(), CoreError>;
+    fn remove(&self, account: &str) -> Result<(), CoreError>;
+}
+
+pub struct ItemSafe<I> {
+    items: I,
+    data_dir: PathBuf,
+}
+
+impl<I: Items> ItemSafe<I> {
+    pub fn new(items: I, data_dir: &Path) -> Self {
+        Self {
+            items,
+            data_dir: data_dir.to_path_buf(),
+        }
+    }
+
+    fn record(&self, store: &str) -> PathBuf {
+        self.data_dir.join(format!("device_lock.{store}"))
+    }
+
+    fn keep_record(&self, store: &str) -> Result<(), CoreError> {
+        std::fs::create_dir_all(&self.data_dir)?;
+        std::fs::write(self.record(store), [])?;
+        Ok(())
+    }
+
+    fn witnessed(&self) -> Result<bool, CoreError> {
+        match self.items.read(WITNESS) {
+            Ok(found) => Ok(found.is_some()),
+            Err(CoreError::KeyLocked) => Ok(true),
+            Err(err) => Err(err),
+        }
+    }
+}
+
+impl<I: Items> Safe for ItemSafe<I> {
+    fn open(&self, store: &str) -> Result<(), CoreError> {
+        let recorded = self.record(store).try_exists()?;
+        if !self.items.has_lock()? {
+            return Err(if recorded {
+                CoreError::KeysErased
+            } else {
+                CoreError::KeyStore("no storage under the lock of this device".to_string())
+            });
+        }
+        match (self.witnessed()?, recorded) {
+            (false, true) => Err(CoreError::KeysErased),
+            (true, false) => self.keep_record(store),
+            _ => Ok(()),
+        }
+    }
+
+    fn keeps_its_key(&self, _store: &str) -> bool {
+        true
+    }
+
+    fn accounts(&self, _store: &str) -> Result<Vec<String>, CoreError> {
+        Ok(Vec::new())
+    }
+
+    fn read(&self, _store: &str, account: &str) -> Result<Option<Secret>, CoreError> {
+        self.items.read(account)
+    }
+
+    fn write(&self, store: &str, account: &str, secret: &[u8]) -> Result<(), CoreError> {
+        if !self.witnessed()? {
+            self.items.write(WITNESS, WITNESS.as_bytes())?;
+            self.keep_record(store)?;
+        }
+        self.items.write(account, secret)
+    }
+
+    fn remove(&self, _store: &str, account: &str) -> Result<(), CoreError> {
+        self.items.remove(account)
+    }
+
+    fn discard(&self, store: &str) -> Result<(), CoreError> {
+        match std::fs::remove_file(self.record(store)) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err.into()),
+        }
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub use apple::{approve, forget_approval, AppleItems};
+
+#[cfg(target_os = "ios")]
+mod apple {
+    use super::Items;
+    use crate::error::CoreError;
+    use crate::keys::Secret;
+    use drover_apple::{AppleError, Protection};
+
+    const SERVICE: &str = "drover";
+
+    pub struct AppleItems;
+
+    fn failure(err: AppleError) -> CoreError {
+        match err {
+            AppleError::Locked => CoreError::KeyLocked,
+            other => CoreError::KeyStore(other.to_string()),
+        }
+    }
+
+    pub fn approve(reason: &str) -> Result<(), CoreError> {
+        drover_apple::approve(reason).map_err(failure)
+    }
+
+    pub fn forget_approval() {
+        drover_apple::forget();
+    }
+
+    impl Items for AppleItems {
+        fn has_lock(&self) -> Result<bool, CoreError> {
+            match drover_apple::available() {
+                Ok(()) => Ok(true),
+                Err(AppleError::NoPasscode) => Ok(false),
+                Err(err) => Err(failure(err)),
+            }
+        }
+
+        fn read(&self, account: &str) -> Result<Option<Secret>, CoreError> {
+            drover_apple::read(SERVICE, account).map_err(failure)
+        }
+
+        fn write(&self, account: &str, secret: &[u8]) -> Result<(), CoreError> {
+            drover_apple::write(SERVICE, account, secret, Protection::UserPresence).map_err(failure)
+        }
+
+        fn remove(&self, account: &str) -> Result<(), CoreError> {
+            drover_apple::remove(SERVICE, account).map_err(failure)
+        }
+    }
+}
+
 #[cfg(target_os = "android")]
 pub use android::Keystore;
 
@@ -345,5 +487,309 @@ mod android {
                 .map(drop)
                 .map_err(failure)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::{DeviceKeyVault, KeyState, SelectedStore};
+    use std::collections::HashMap;
+    use std::sync::{Mutex, MutexGuard};
+
+    const PASSPHRASE: &str = "correct horse";
+    const PASSWORD: &str = "machine-one";
+
+    #[derive(Default)]
+    struct State {
+        items: HashMap<String, Vec<u8>>,
+        closed: bool,
+        without_lock: bool,
+        refusing: bool,
+        writes: usize,
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeItems(Arc<Mutex<State>>);
+
+    impl FakeItems {
+        fn state(&self) -> MutexGuard<'_, State> {
+            self.0.lock().unwrap()
+        }
+
+        fn answering(&self) -> Result<MutexGuard<'_, State>, CoreError> {
+            let state = self.state();
+            if state.refusing {
+                return Err(CoreError::KeyStore(
+                    "the keychain failed with status -34018".to_string(),
+                ));
+            }
+            Ok(state)
+        }
+
+        fn remove_passcode(&self) {
+            let mut state = self.state();
+            state.without_lock = true;
+            state.items.clear();
+        }
+
+        fn set_passcode(&self) {
+            self.state().without_lock = false;
+        }
+
+        fn writes(&self) -> usize {
+            self.state().writes
+        }
+
+        fn holds(&self, account: &str) -> bool {
+            self.state().items.contains_key(account)
+        }
+
+        fn is_empty(&self) -> bool {
+            self.state().items.is_empty()
+        }
+
+        fn lock(&self, dir: &Path) -> Arc<DeviceLock> {
+            DeviceLock::new(Box::new(ItemSafe::new(self.clone(), dir)), dir)
+        }
+
+        fn vault(&self, dir: &Path) -> DeviceKeyVault {
+            let store = Box::new(LockStore::new(self.lock(dir)));
+            DeviceKeyVault::new(Box::new(SelectedStore::new(dir, Some(store))))
+        }
+
+        fn passwords(&self, dir: &Path) -> LockShelf {
+            LockShelf::of_passwords(self.lock(dir))
+        }
+    }
+
+    impl Items for FakeItems {
+        fn has_lock(&self) -> Result<bool, CoreError> {
+            Ok(!self.state().without_lock)
+        }
+
+        fn read(&self, account: &str) -> Result<Option<Secret>, CoreError> {
+            let state = self.answering()?;
+            match state.items.get(account) {
+                None => Ok(None),
+                Some(_) if state.closed => Err(CoreError::KeyLocked),
+                Some(secret) => Ok(Some(Secret::new(secret.clone()))),
+            }
+        }
+
+        fn write(&self, account: &str, secret: &[u8]) -> Result<(), CoreError> {
+            self.state().writes += 1;
+            let mut state = self.answering()?;
+            if state.closed {
+                return Err(CoreError::KeyLocked);
+            }
+            if state.without_lock {
+                return Err(CoreError::KeyStore("no passcode".to_string()));
+            }
+            state.items.insert(account.to_string(), secret.to_vec());
+            Ok(())
+        }
+
+        fn remove(&self, account: &str) -> Result<(), CoreError> {
+            self.answering()?.items.remove(account);
+            Ok(())
+        }
+    }
+
+    fn record(dir: &Path) -> PathBuf {
+        dir.join("device_lock.drover")
+    }
+
+    #[test]
+    fn a_removed_passcode_makes_the_key_unreadable_and_nothing_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        items.vault(dir.path()).create(None, false).unwrap();
+        items.remove_passcode();
+        let writes = items.writes();
+
+        let vault = items.vault(dir.path());
+        assert_eq!(vault.status().unwrap().state, KeyState::Unreadable);
+        assert!(matches!(
+            vault.create(None, false),
+            Err(CoreError::KeyExists)
+        ));
+        assert_eq!(items.writes(), writes);
+        assert!(items.is_empty() && record(dir.path()).exists());
+        assert!(!dir.path().join("device_key").exists());
+        assert_eq!(vault.status().unwrap().state, KeyState::Unreadable);
+    }
+
+    #[test]
+    fn a_passcode_set_again_does_not_bring_the_erased_key_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        let created = items.vault(dir.path()).create(None, false).unwrap();
+        items.remove_passcode();
+        items.set_passcode();
+
+        let vault = items.vault(dir.path());
+        assert_eq!(vault.status().unwrap().state, KeyState::Unreadable);
+        assert!(matches!(
+            vault.create(None, false),
+            Err(CoreError::KeyExists)
+        ));
+        assert!(items.is_empty());
+        let replaced = vault.create(None, true).unwrap();
+        assert_eq!(replaced.state, KeyState::Ready);
+        assert_eq!(replaced.storage, "keyring");
+        assert_ne!(replaced.public_key, created.public_key);
+        let kept = items.vault(dir.path()).status().unwrap();
+        assert_eq!(kept.state, KeyState::Ready);
+        assert_eq!(kept.public_key, replaced.public_key);
+    }
+
+    #[test]
+    fn a_keychain_that_refuses_leads_to_a_passphrase_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        items.state().refusing = true;
+
+        let vault = items.vault(dir.path());
+        let status = vault.status().unwrap();
+        assert_eq!(status.state, KeyState::Missing);
+        assert!(status.needs_passphrase && !status.device_lock);
+        let created = vault.create(Some(PASSPHRASE), false).unwrap();
+        assert_eq!(created.storage, "passphrase");
+        assert!(dir.path().join("device_key").exists());
+        assert_eq!(items.writes(), 0);
+        assert!(!record(dir.path()).exists());
+    }
+
+    #[test]
+    fn a_keychain_that_refuses_a_kept_key_is_an_error_not_an_erasure() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        items.vault(dir.path()).create(None, false).unwrap();
+        items.state().refusing = true;
+
+        let vault = items.vault(dir.path());
+        assert!(matches!(vault.status(), Err(CoreError::KeyStore(_))));
+        assert!(matches!(
+            vault.create(None, true),
+            Err(CoreError::KeyStore(_))
+        ));
+        assert!(items.holds(DEVICE_KEY) && record(dir.path()).exists());
+        assert!(!dir.path().join("device_key").exists());
+    }
+
+    #[test]
+    fn a_passcode_set_before_any_key_exists_puts_the_key_in_the_keychain() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        items.remove_passcode();
+
+        let vault = items.vault(dir.path());
+        let without = vault.status().unwrap();
+        assert_eq!(without.state, KeyState::Missing);
+        assert!(without.needs_passphrase && !without.device_lock);
+
+        items.set_passcode();
+        let with = vault.status().unwrap();
+        assert_eq!(with.state, KeyState::Missing);
+        assert!(!with.needs_passphrase && with.device_lock);
+        assert_eq!(vault.create(None, false).unwrap().storage, "keyring");
+        assert!(items.holds(DEVICE_KEY) && items.holds(WITNESS));
+    }
+
+    #[test]
+    fn a_cancelled_approval_leaves_nothing_and_a_kept_key_only_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        items.state().closed = true;
+
+        let vault = items.vault(dir.path());
+        assert!(matches!(
+            vault.create(None, false),
+            Err(CoreError::KeyLocked)
+        ));
+        assert!(items.is_empty() && !record(dir.path()).exists());
+
+        items.state().closed = false;
+        vault.create(None, false).unwrap();
+        items.state().closed = true;
+        let locked = items.vault(dir.path()).status().unwrap();
+        assert_eq!(locked.state, KeyState::Locked);
+        assert!(locked.device_lock && !locked.needs_passphrase);
+    }
+
+    #[test]
+    fn a_reinstalled_application_finds_its_key_and_then_sees_it_erased() {
+        let before = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        let created = items.vault(before.path()).create(None, false).unwrap();
+
+        let reinstalled = tempfile::tempdir().unwrap();
+        let data = reinstalled.path().join("data");
+        let found = items.vault(&data).status().unwrap();
+        assert_eq!(found.state, KeyState::Ready);
+        assert_eq!(found.public_key, created.public_key);
+        assert!(record(&data).exists());
+
+        items.remove_passcode();
+        items.set_passcode();
+        let erased = items.vault(&data).status().unwrap();
+        assert_eq!(erased.state, KeyState::Unreadable);
+    }
+
+    #[test]
+    fn a_password_is_kept_again_after_an_erasure_only_with_a_passcode() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        let passwords = items.passwords(dir.path());
+        passwords.save("machine", b"first").unwrap();
+        items.remove_passcode();
+
+        assert_eq!(passwords.takes_secrets(), Some(false));
+        assert!(matches!(
+            passwords.save("machine", b"second"),
+            Err(CoreError::KeyStore(_))
+        ));
+        assert!(items.is_empty() && record(dir.path()).exists());
+        assert!(passwords.load("machine").unwrap().is_none());
+
+        items.set_passcode();
+        assert_eq!(passwords.takes_secrets(), Some(true));
+        passwords.save("machine", PASSWORD.as_bytes()).unwrap();
+        let read = passwords.load("machine").unwrap().unwrap();
+        assert_eq!(read.as_slice(), PASSWORD.as_bytes());
+
+        let reinstalled = tempfile::tempdir().unwrap();
+        let found = items.passwords(reinstalled.path()).load("machine").unwrap();
+        assert_eq!(found.unwrap().as_slice(), PASSWORD.as_bytes());
+    }
+
+    #[test]
+    fn a_key_under_a_passphrase_moves_to_the_keychain_and_loses_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("device_key");
+        let created = DeviceKeyVault::new(Box::new(SelectedStore::new(dir.path(), None)))
+            .create(Some(PASSPHRASE), false)
+            .unwrap();
+
+        let items = FakeItems::default();
+        let vault = items.vault(dir.path());
+        vault.unlock(PASSPHRASE).unwrap();
+        vault.move_to_device_lock().unwrap();
+        assert!(items.holds(DEVICE_KEY) && file.exists());
+
+        let next_start = items.vault(dir.path());
+        let opened = next_start.unlock("").unwrap();
+        assert_eq!(opened.storage, "keyring");
+        assert_eq!(opened.public_key, created.public_key);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn the_record_of_the_keychain_storage_holds_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        items.vault(dir.path()).create(None, false).unwrap();
+        assert_eq!(std::fs::metadata(record(dir.path())).unwrap().len(), 0);
     }
 }

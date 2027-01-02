@@ -1332,6 +1332,7 @@ name = "drover-core"
 version = "0.35.0"
 dependencies = [
  "android-native-keyring-store",
+ "drover-apple",
  "keyring",
  "keyring-core",
  "rand 0.10.5",

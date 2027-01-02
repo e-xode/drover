@@ -6,6 +6,9 @@ use objc2::runtime::Bool;
 use objc2_foundation::{NSError, NSString};
 use objc2_local_authentication::{LAContext, LAError, LAPolicy};
 use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+const PATIENCE: Duration = Duration::from_secs(120);
 
 const _: () = assert!(
     LAError::AuthenticationFailed.0 == status::AUTHENTICATION_FAILED
@@ -69,10 +72,13 @@ fn evaluate(context: &LAContext, reason: &str) -> Result<(), AppleError> {
         );
     }
     drop(reply);
-    receiver.recv().unwrap_or(Err(AppleError::Locked))
+    receiver.recv_timeout(PATIENCE).unwrap_or_else(|_| {
+        unsafe { context.invalidate() };
+        Err(AppleError::Locked)
+    })
 }
 
-pub(crate) fn approved() -> Option<Retained<LAContext>> {
+pub(crate) fn with_approval<T>(job: impl FnOnce(Option<&Retained<LAContext>>) -> T) -> T {
     let mut held = held();
     let now = Moment::now();
     if held
@@ -81,7 +87,13 @@ pub(crate) fn approved() -> Option<Retained<LAContext>> {
     {
         *held = None;
     }
-    held.as_ref().map(|approval| approval.context.clone())
+    job(held.as_ref().map(|approval| &approval.context))
+}
+
+pub fn forget() {
+    if let Some(approval) = held().take() {
+        unsafe { approval.context.invalidate() };
+    }
 }
 
 pub(crate) fn silent() -> Retained<LAContext> {

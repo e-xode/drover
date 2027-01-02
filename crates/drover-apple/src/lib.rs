@@ -8,7 +8,7 @@ mod lifetime;
 mod status;
 
 #[cfg(target_os = "ios")]
-pub use approval::{approve, available};
+pub use approval::{approve, available, forget};
 #[cfg(target_os = "ios")]
 pub use keychain::{read, remove, write};
 pub use status::AppleError;
