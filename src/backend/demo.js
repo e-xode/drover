@@ -542,11 +542,11 @@ function demoVoice(mock, device, real, seeded) {
   }
 }
 
-export function createDemoBackend(settings, device, real) {
+export function createDemoBackend({ system = '', ...settings }, device, real) {
   const phone = real.choices.includes('device')
   const voice = demoVoiceState(real, phone)
   const world = demoWorld(settings, voice)
-  const mock = createMockBackend(`reply&outdated&latency=400${phone ? '&phone=lock&local=off' : ''}`, world)
+  const mock = createMockBackend(`reply&outdated&latency=400${phone ? '&phone=lock&local=off' : ''}&system=${system}`, world)
   const { terminalOpen, tabReply } = createTerminals(world)
   return {
     ...mock,

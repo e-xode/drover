@@ -11,8 +11,9 @@ All notable changes to Drover are documented here. The format follows
 - iPhone test version: the key of the device and the passwords of your machines are now kept in
   the iPhone keychain and open with Face ID, Touch ID or the passcode. Without a passcode, a
   passphrase is still asked. A key already under a passphrase moves to the keychain the next time
-  you type it. Importing a key file is not offered yet, and some screens still speak of Android or
-  of a fingerprint. Not tried on a real iPhone.
+  you type it. Importing a key file is not offered yet. The screens and the privacy text about the
+  key and the passwords speak of this device and of Face ID, Touch ID or the passcode. Not tried on
+  a real iPhone.
 - iPhone test version: Drover now keeps its data folder (machines, settings, keys) out of the
   device and iCloud backups, so that a restored iPhone starts from scratch, as on Android. Not
   tried on a real iPhone.

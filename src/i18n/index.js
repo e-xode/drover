@@ -16,5 +16,23 @@ export const i18n = createI18n({
   legacy: false,
   locale: resolveLocale('auto'),
   fallbackLocale: 'en',
-  messages
+  messages: { ...messages }
 })
+
+let wording = ''
+
+function overlaid(texts, variants) {
+  const entries = Object.entries(variants).map(([name, variant]) => [name, typeof variant === 'object' ? overlaid(texts[name], variant) : variant])
+  return { ...texts, ...Object.fromEntries(entries) }
+}
+
+export function wordFor(system) {
+  const wanted = system === 'ios' ? system : ''
+  if (wanted === wording) {
+    return
+  }
+  wording = wanted
+  for (const [locale, texts] of Object.entries(messages)) {
+    i18n.global.setLocaleMessage(locale, wanted ? overlaid(texts, texts[wanted]) : texts)
+  }
+}

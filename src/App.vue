@@ -89,7 +89,7 @@ async function tryDemo() {
     await toggleFullscreen()
   }
   stopPolling()
-  if (!(await enterDemo(backend, fleet.settings))) {
+  if (!(await enterDemo(backend, { ...fleet.settings, system: fleet.key.system }))) {
     startPolling()
   }
 }

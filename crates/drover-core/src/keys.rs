@@ -465,7 +465,16 @@ pub struct KeyStatus {
     pub moves_to_device_lock: bool,
     pub move_failed: bool,
     pub keeps_passwords: bool,
+    pub system: &'static str,
 }
+
+const SYSTEM: &str = if cfg!(target_os = "android") {
+    "android"
+} else if cfg!(target_os = "ios") {
+    "ios"
+} else {
+    "desktop"
+};
 
 pub fn install_command(public_key: &str) -> String {
     format!(
@@ -560,6 +569,7 @@ impl DeviceKeyVault {
             keeps_passwords: false,
             needs_passphrase: !self.store.protects_at_rest(),
             storage: self.store.label(),
+            system: SYSTEM,
         })
     }
 
@@ -757,6 +767,16 @@ mod tests {
         fn label(&self) -> &'static str {
             "memory"
         }
+    }
+
+    #[test]
+    fn the_status_names_the_system_it_runs_on() {
+        let vault = DeviceKeyVault::new(Box::new(MemoryStore {
+            value: Mutex::new(None),
+            protects: true,
+        }));
+        let status = serde_json::to_value(vault.status().unwrap()).unwrap();
+        assert_eq!(status["system"], "desktop");
     }
 
     #[test]
