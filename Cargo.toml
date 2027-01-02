@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/drover-core", "crates/drover-engine", "crates/drover-winsys", "crates/drover-voice", "src-tauri"]
+members = ["crates/drover-core", "crates/drover-engine", "crates/drover-winsys", "crates/drover-voice", "crates/drover-apple", "src-tauri"]
 
 [workspace.package]
 version = "0.35.0"
