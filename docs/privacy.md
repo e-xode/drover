@@ -241,7 +241,7 @@ The data stays on the device for as long as you keep it, except the texts of you
 removed after 24 hours as said above. Removing a machine in Drover erases its record, and its password,
 on the device; its sessions go on on the machine. On Android, clearing the application's data or uninstalling it
 deletes everything kept on the device, key included. On iPhone (test version), uninstalling Drover
-leaves its secrets in the system's Keychain: Drover erases them at its first launch after it is
+leaves the keys of your voice services in the system's Keychain: Drover erases them at its first launch after it is
 installed again. Without a new installation, they stay there. On a computer, the machines and the settings
 are in the file `~/.drover/config.json`, what was read of the shared names and places in
 `~/.drover/shared.json`, the keys and the passwords of machines in the system keychain (entries of
@@ -548,7 +548,7 @@ Les données restent sur l'appareil tant que vous les gardez, sauf les textes de
 après 24 heures comme dit plus haut. Retirer une machine dans Drover efface son enregistrement, et
 son mot de passe, sur l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de
 l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur
-iPhone (version d'essai), désinstaller Drover laisse ses secrets dans le trousseau du système : Drover
+iPhone (version d'essai), désinstaller Drover laisse les clés de vos services vocaux dans le trousseau du système : Drover
 les efface à son premier lancement après une réinstallation. Sans réinstallation, ils y restent. Sur un
 ordinateur, les machines et les réglages sont dans le fichier `~/.drover/config.json`, ce qui a été
 lu des noms et des places partagés dans `~/.drover/shared.json`, les clés et les mots de passe des
