@@ -10,11 +10,11 @@ use serde::Serialize;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ureq::http::header::{AUTHORIZATION, CONTENT_TYPE, EXPECT};
-use ureq::http::{HeaderValue, Uri};
+use ureq::http::{HeaderValue, Response, Uri};
 use ureq::tls::{RootCerts, TlsConfig};
-use ureq::{Agent, Proxy, ProxyProtocol};
+use ureq::{Agent, Body, Proxy, ProxyProtocol};
 use zeroize::Zeroizing;
 
 const ROUTE: &str = "/audio/transcriptions";
@@ -22,6 +22,7 @@ const CONNECT: Duration = Duration::from_secs(10);
 const REPLY_BASE: Duration = Duration::from_secs(30);
 const REPLY_PER_AUDIO_SECOND: Duration = Duration::from_secs(3);
 const LONGEST_CALL: Duration = Duration::from_secs(1830);
+const LONGEST_IDLE: Duration = Duration::from_secs(60);
 const TAIL_ROOM: usize = 128;
 const MAX_REPLY: u64 = 256 * 1024;
 const MAX_TEXT: usize = 20_000;
@@ -47,11 +48,21 @@ pub(crate) struct Memory {
     pub(crate) changes: u64,
 }
 
+#[derive(Default)]
+struct Kept {
+    keeping: bool,
+    agent: Option<Agent>,
+    used: Option<Instant>,
+    watched: bool,
+}
+
 #[derive(Clone)]
 pub(crate) struct Line {
     pub(crate) roots: RootCerts,
     pub(crate) proxy: Option<Proxy>,
     pub(crate) longest_call: Duration,
+    pub(crate) idle: Duration,
+    kept: Arc<Mutex<Kept>>,
 }
 
 struct Call {
@@ -224,8 +235,52 @@ pub(crate) fn tls_provider() -> CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 
+fn held(kept: &Mutex<Kept>) -> MutexGuard<'_, Kept> {
+    kept.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn close_when_idle(kept: &Arc<Mutex<Kept>>, idle: Duration) {
+    let kept = Arc::downgrade(kept);
+    std::thread::spawn(move || {
+        let mut wait = idle;
+        loop {
+            std::thread::sleep(wait);
+            let Some(kept) = kept.upgrade() else {
+                return;
+            };
+            let mut kept = held(&kept);
+            let quiet = kept.used.map_or(idle, |used| used.elapsed());
+            if kept.agent.is_some() && quiet < idle {
+                wait = idle - quiet;
+            } else {
+                kept.agent = None;
+                kept.watched = false;
+                return;
+            }
+        }
+    });
+}
+
 impl Line {
-    pub(crate) fn agent(&self, proxy: Option<Proxy>, whole_call: Duration) -> Agent {
+    pub(crate) fn new(longest_call: Duration) -> Self {
+        Self {
+            roots: RootCerts::WebPki,
+            proxy: Proxy::try_from_env(),
+            longest_call,
+            idle: LONGEST_IDLE,
+            kept: Arc::default(),
+        }
+    }
+
+    pub(crate) fn keep(&self, keeping: bool) {
+        let mut kept = held(&self.kept);
+        kept.keeping = keeping;
+        if !keeping {
+            kept.agent = None;
+        }
+    }
+
+    fn fresh(&self, idle_connections: usize) -> Agent {
         let tls = TlsConfig::builder()
             .root_certs(self.roots.clone())
             .unversioned_rustls_crypto_provider(Arc::new(tls_provider()))
@@ -234,13 +289,64 @@ impl Line {
             .https_only(true)
             .max_redirects(0)
             .http_status_as_error(false)
-            .max_idle_connections(0)
+            .max_idle_connections(idle_connections)
+            .max_idle_age(self.idle)
             .timeout_connect(Some(CONNECT))
-            .timeout_global(Some(whole_call.min(self.longest_call)))
-            .proxy(proxy)
+            .proxy(None)
             .tls_config(tls)
             .build()
             .new_agent()
+    }
+
+    fn agent(&self) -> (Agent, bool) {
+        let mut kept = held(&self.kept);
+        if !kept.keeping {
+            return (self.fresh(0), false);
+        }
+        kept.used = Some(Instant::now());
+        if let Some(agent) = &kept.agent {
+            return (agent.clone(), true);
+        }
+        let agent = self.fresh(1);
+        kept.agent = Some(agent.clone());
+        if !std::mem::replace(&mut kept.watched, true) {
+            close_when_idle(&self.kept, self.idle);
+        }
+        (agent, false)
+    }
+
+    pub(crate) fn send(
+        &self,
+        url: &str,
+        key: &[u8],
+        content_type: &str,
+        body: &[u8],
+        whole_call: Duration,
+    ) -> Result<Response<Body>, CoreError> {
+        let proxy = self.proxy_for(url)?;
+        let bearer = bearer(key)?;
+        let post = |agent: Agent| {
+            agent
+                .post(url)
+                .config()
+                .proxy(proxy.clone())
+                .timeout_global(Some(whole_call.min(self.longest_call)))
+                .build()
+                .header(AUTHORIZATION, bearer.clone())
+                .header(CONTENT_TYPE, content_type)
+                .header(EXPECT, "100-continue")
+                .send(body)
+        };
+        let (agent, used_before) = self.agent();
+        match post(agent) {
+            Err(ureq::Error::Io(err)) if used_before => {
+                eprintln!("{err}");
+                held(&self.kept).agent = None;
+                post(self.agent().0)
+            }
+            reply => reply,
+        }
+        .map_err(failure)
     }
 
     pub(crate) fn proxy_for(&self, url: &str) -> Result<Option<Proxy>, CoreError> {
@@ -258,17 +364,9 @@ impl Line {
 
     fn post(&self, call: &Call, wav: Vec<u8>, language: Language) -> Result<Reply, CoreError> {
         let url = format!("{}{ROUTE}", call.address.as_str());
-        let proxy = self.proxy_for(&url)?;
         let waited = patience(&wav);
         let (content_type, body) = form(wav, language, &call.model);
-        let mut response = self
-            .agent(proxy, waited)
-            .post(url)
-            .header(AUTHORIZATION, bearer(&call.key)?)
-            .header(CONTENT_TYPE, content_type)
-            .header(EXPECT, "100-continue")
-            .send(&body[..])
-            .map_err(failure)?;
+        let mut response = self.send(&url, &call.key, &content_type, &body, waited)?;
         match response.status().as_u16() {
             401 | 403 => Ok(Reply::Refused),
             413 => Err(CoreError::VoiceTooLong),
@@ -324,11 +422,7 @@ impl Service {
             key,
             memory: Arc::default(),
             calling: Mutex::default(),
-            line: Line {
-                roots: RootCerts::WebPki,
-                proxy: Proxy::try_from_env(),
-                longest_call: LONGEST_CALL,
-            },
+            line: Line::new(LONGEST_CALL),
         }
     }
 
@@ -356,10 +450,15 @@ impl Service {
         Ok(self.settings.load()?.transcriber)
     }
 
+    pub fn keep(&self, keeping: bool) {
+        self.line.keep(keeping);
+    }
+
     pub fn choose(&self, transcriber: Transcriber) -> Result<VoiceState, CoreError> {
         if !Transcriber::CHOICES.contains(&transcriber) {
             return Err(CoreError::InvalidInput("transcriber".to_string()));
         }
+        self.keep(false);
         {
             let _memory = self.memory();
             let mut settings = self.settings.load()?;
@@ -372,6 +471,7 @@ impl Service {
     pub fn set_address(&self, address: &str, model: &str) -> Result<VoiceState, CoreError> {
         let address = Address::parse(address)?;
         let model = word(model, "model")?;
+        self.keep(false);
         {
             let mut memory = self.memory();
             let mut settings = self.settings.load()?;
@@ -392,6 +492,7 @@ impl Service {
         if let Some(key) = &key {
             check_key(key)?;
         }
+        self.keep(false);
         {
             let mut memory = self.memory();
             match key {
@@ -956,6 +1057,126 @@ mod tests {
             assert!(asked.elapsed() < Duration::from_secs(5), "no refusal kept");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    fn twice(set: &Set) {
+        assert_eq!(code(call(&set.service)), "");
+        assert_eq!(code(call(&set.service)), "");
+    }
+
+    #[test]
+    fn a_connection_that_is_not_kept_serves_one_call() {
+        let set = set(Answer::text("yes"));
+        twice(&set);
+        assert_eq!(set.server.connections(), 2);
+        set.server.wait_until_open(0);
+    }
+
+    #[test]
+    fn a_kept_connection_serves_the_next_call() {
+        let set = set(Answer::text("yes"));
+        set.service.keep(true);
+        twice(&set);
+        assert_eq!(set.server.connections(), 1);
+        assert_eq!(set.server.requests().len(), 2);
+        assert_eq!(set.server.open_now(), 1);
+    }
+
+    #[test]
+    fn the_end_of_the_listening_closes_the_kept_connection() {
+        let set = set(Answer::text("yes"));
+        set.service.keep(true);
+        assert_eq!(code(call(&set.service)), "");
+        set.service.keep(false);
+        set.server.wait_until_open(0);
+        twice(&set);
+        assert_eq!(set.server.connections(), 3);
+    }
+
+    #[test]
+    fn another_address_key_or_choice_closes_the_kept_connection() {
+        let changes: [fn(&Set); 3] = [
+            |set| {
+                let address = format!("{}/v2", set.server.address);
+                set.service.set_address(&address, "").expect("an address");
+            },
+            |set| {
+                set.service
+                    .set_key(Some(secret("another-key")), &set.server.address)
+                    .expect("a key");
+            },
+            |set| {
+                set.service.choose(Transcriber::Server).expect("a choice");
+            },
+        ];
+        for change in changes {
+            let set = set(Answer::text("yes"));
+            set.service.keep(true);
+            assert_eq!(code(call(&set.service)), "");
+            change(&set);
+            set.server.wait_until_open(0);
+        }
+    }
+
+    #[test]
+    fn a_connection_left_unused_is_closed() {
+        let mut set = set(Answer::text("yes"));
+        set.service.line.idle = Duration::from_millis(200);
+        set.service.keep(true);
+        assert_eq!(code(call(&set.service)), "");
+        set.server.wait_until_open(0);
+        assert_eq!(code(call(&set.service)), "");
+        set.server.wait_until_open(0);
+        assert_eq!(set.server.connections(), 2);
+    }
+
+    #[test]
+    fn a_connection_the_server_closed_is_not_used_again() {
+        let set = set(Answer::text("yes"));
+        set.service.keep(true);
+        assert_eq!(code(call(&set.service)), "");
+        set.server.hang_up();
+        assert_eq!(code(call(&set.service)), "");
+        assert_eq!(set.server.connections(), 2);
+    }
+
+    #[test]
+    fn a_kept_connection_found_dead_is_replaced_and_the_call_sent_once_more() {
+        let set = set(Answer::text("yes"));
+        set.server.serves_once();
+        set.service.keep(true);
+        twice(&set);
+        assert_eq!(set.server.connections(), 2);
+        assert_eq!(set.server.requests().len(), 2);
+    }
+
+    #[test]
+    fn a_kept_connection_is_not_tried_again_after_a_timeout() {
+        let mut set = set(Answer::text("yes"));
+        set.service.line.longest_call = Duration::from_secs(2);
+        set.service.keep(true);
+        assert_eq!(code(call(&set.service)), "");
+        set.server.answers(Answer::Silence);
+        assert_eq!(code(call(&set.service)), "voice_unreachable");
+        assert_eq!(set.server.connections(), 1);
+        assert_eq!(set.server.requests().len(), 2);
+    }
+
+    #[test]
+    fn a_kept_connection_follows_no_redirection_and_gives_a_refused_key_no_sound() {
+        let set = set(Answer::text("yes"));
+        set.service.keep(true);
+        assert_eq!(code(call(&set.service)), "");
+        set.server.answers(Answer::redirect());
+        assert_eq!(code(call(&set.service)), "voice_failed");
+        set.server.answers(Answer::status(401));
+        let sound = wav::encode(&[7; 160]);
+        let refused = set.service.transcribe(&sound, Language::Auto);
+        assert_eq!(code(refused), "voice_key_refused");
+        let requests = set.server.requests();
+        assert_eq!(requests.len(), 3);
+        assert!(!requests[2].holds(&sound));
+        assert_eq!(set.server.connections(), 1);
     }
 
     #[test]

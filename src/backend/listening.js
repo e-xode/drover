@@ -11,7 +11,8 @@ function openSession() {
   return session
 }
 
-function hear(session, message, { transcribing = () => {}, hearing = () => {}, partial = () => {}, sentence = () => {}, failed = () => {} }) {
+function hear(session, message, events) {
+  const { transcribing = () => {}, hearing = () => {}, partial = () => {}, sentence = () => {}, failed = () => {}, watched = () => {}, interrupted = () => {} } = events
   if (session.reason !== null) {
     return
   }
@@ -19,6 +20,10 @@ function hear(session, message, { transcribing = () => {}, hearing = () => {}, p
     session.end(message.ended)
   } else if (message.failed) {
     failed(message.failed)
+  } else if (message.watched !== undefined) {
+    watched(message.watched)
+  } else if (message.interrupted) {
+    interrupted()
   } else if (message.sentence !== undefined) {
     sentence(message.sentence)
   } else if (message.transcribing !== undefined) {
@@ -58,13 +63,14 @@ export function createListening(invoke, openChannel) {
   }
 
   return {
-    async listenFreely(language, events = {}) {
+    async listenFreely(language, events = {}, { watch, silence } = {}) {
       latest?.end('stopped')
       const session = (latest = openSession())
       const live = openChannel((message) => hear(session, message, events))
       let reason
       try {
-        await holdBack(unanswered.then(() => start(session, { language, live })))
+        const request = { language, live, ...(watch && { watch }), ...(silence && { silence }) }
+        await holdBack(unanswered.then(() => start(session, request)))
         if (session.reason === null) {
           events.ready?.()
         }

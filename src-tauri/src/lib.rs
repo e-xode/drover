@@ -4,7 +4,7 @@ mod voice;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use drover_core::config::ConfigStore;
-use drover_core::engine_cli::REPLYING;
+use drover_core::engine_cli::RECOMMENDED;
 use drover_core::hooks::{HookAction, HookAgent, Hooks};
 use drover_core::key_file::{KeyCandidate, KeyPick};
 #[cfg(target_os = "android")]
@@ -21,7 +21,7 @@ use drover_core::{CoreError, Drover, StoredKey, TerminalEvent, TerminalSink};
 use drover_voice::dictation::Started;
 use drover_voice::listening::End;
 use drover_voice::settings::Transcriber;
-use drover_voice::speech::Limits;
+use drover_voice::speech::{FreeSilence, Limits};
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -359,9 +359,11 @@ struct RecordingAsked {
 
 #[cfg(target_os = "android")]
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ListeningAsked {
     language: Language,
     live: tauri::ipc::Channel,
+    silence_ms: u32,
 }
 
 #[cfg(target_os = "android")]
@@ -608,15 +610,26 @@ async fn dictation_cancel(
 async fn start_phone_listening(
     webview: tauri::Webview,
     language: Language,
+    silence: FreeSilence,
     live: tauri::ipc::Channel,
 ) -> Result<(), CoreError> {
-    ask_plugin::<()>(&webview, "startFree", ListeningAsked { language, live }).await
+    ask_plugin::<()>(
+        &webview,
+        "startFree",
+        ListeningAsked {
+            language,
+            live,
+            silence_ms: silence.millis(),
+        },
+    )
+    .await
 }
 
 #[cfg(not(target_os = "android"))]
 async fn start_phone_listening(
     _webview: tauri::Webview,
     _language: Language,
+    _silence: FreeSilence,
     _live: tauri::ipc::Channel,
 ) -> Result<(), CoreError> {
     Err(CoreError::InvalidInput("listening_start".to_string()))
@@ -636,20 +649,34 @@ async fn stop_phone_listening(_webview: tauri::Webview, _over: bool) -> Result<(
 async fn listening_start(
     webview: tauri::Webview,
     voice: voice::Shared<'_>,
+    speech: speaking::Shared<'_>,
     language: Language,
     live: tauri::ipc::Channel,
+    watch: Option<voice::WatchKind>,
+    silence: Option<u32>,
 ) -> Result<(), CoreError> {
     let ticket = voice.free.ticket();
-    match voice.transcriber()? {
-        Transcriber::Off => Err(CoreError::DictationUnavailable),
-        Transcriber::Device if !voice.free.still_wanted(ticket) => Ok(()),
-        Transcriber::Device => {
+    let silence = FreeSilence::new(silence);
+    let transcriber = voice.transcriber()?;
+    if transcriber != Transcriber::Off && !matches!(watch, Some(voice::WatchKind::Check)) {
+        voice.keep(true);
+        speech.keep(true);
+    }
+    match (transcriber, watch) {
+        (Transcriber::Off, _) => Err(CoreError::DictationUnavailable),
+        (transcriber, Some(kind)) => {
+            let goes_on = kind.goes_on(transcriber);
+            let voice = voice.inner();
+            voice::watch_reading(voice, webview, language, ticket, goes_on, silence, live).await
+        }
+        (Transcriber::Device, None) if !voice.free.still_wanted(ticket) => Ok(()),
+        (Transcriber::Device, None) => {
             voice.dictation.forget();
             voice.free.stop();
-            start_phone_listening(webview, language, live).await
+            start_phone_listening(webview, language, silence, live).await
         }
-        Transcriber::Server => {
-            voice::listen_freely(voice.inner(), webview, language, ticket, live).await
+        (Transcriber::Server, None) => {
+            voice::listen_freely(voice.inner(), webview, language, ticket, silence, live).await
         }
     }
 }
@@ -658,9 +685,14 @@ async fn listening_start(
 async fn listening_stop(
     webview: tauri::Webview,
     voice: voice::Shared<'_>,
+    speech: speaking::Shared<'_>,
     over: bool,
 ) -> Result<(), CoreError> {
     voice.free.interrupt(End::Stopped);
+    if over {
+        voice.keep(false);
+        speech.keep(false);
+    }
     stop_phone_listening(webview, over).await
 }
 
@@ -897,7 +929,9 @@ async fn engine_install(drover: Shared<'_>, machine_id: String) -> Result<(), Co
 
 #[tauri::command]
 async fn engine_update(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
-    drover.engine_install_needing(&machine_id, REPLYING).await
+    drover
+        .engine_install_needing(&machine_id, RECOMMENDED)
+        .await
 }
 
 #[tauri::command]
@@ -1203,6 +1237,7 @@ pub fn run() {
             voice::voice_address,
             voice::voice_key,
             voice::voice_test,
+            voice::voice_output,
             speaking::speech_get,
             speaking::speech_choose,
             speaking::speech_address,

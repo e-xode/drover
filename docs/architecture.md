@@ -412,7 +412,9 @@ For an agent that reports nothing, the engine can be told by the agent's own hoo
 The core sends the two words of a closed list (`hooks::HookAction`, `hooks::HookAgent`) through
 `engine_cli::hooks_command` or `ask::hooks`, and reads back only `//hook|agent|standing` lines.
 An engine that does not know the command answers `usage`: the interface then offers the update
-(`engine_cli::REPLYING`), which is the user's click like any other engine update.
+(`engine_cli::RECOMMENDED`), which is the user's click like any other engine update. The same update
+is offered for an engine older than that version (`behind` in the listing). When spoken replies are
+on, the window of a machine reads the hooks by itself and shows them if there is an update to offer.
 
 ### States of a Claude Code tab in tmux
 
@@ -739,7 +741,10 @@ longest time, 2, 5 (usual) or 10 minutes. `dictation_start` receives both in sec
 bounds them (`Limits`, `crates/drover-voice/src/speech.rs`) before either route. With « Online »,
 Drover waits at least 6 seconds for a first word, and a server that refuses a long recording (HTTP
 413) gives `voice_too_long`; the call may last 1830 seconds, the patience for ten minutes of sound.
-Free listening keeps its own two seconds and five minutes.
+Free listening keeps its own five minutes, and its own silence: 1, 1.5 (usual), 2 or 3 seconds,
+`free` in milliseconds in the same entry, bounded in the core (`FreeSilence`) and applied at the
+next opening of the microphone. Of the silence that ends a sentence of free listening, only 0.3 s is
+sent; a dictation with the button is sent whole.
 
 While the phone records, what it has understood so far is drawn in grey at the input, the one thing
 of Drover's drawn over the program there. `Recording.kt` sends the finished segments followed by the
@@ -773,13 +778,19 @@ Free listening (`src/shared/useFreeListening.js`) keeps one tab of Claude Code o
 until the user taps the mic. A hold of two seconds on the mic, or on the dictation shortcut, starts
 it, after a confirmation the first time for a destination, this phone or a server's host (`drover.listening`); one instance across the
 panes owns the mode. With « Online » the core keeps the microphone open (`listening.rs`):
-`listening_start` opens a session, a sentence is cut after two seconds of silence, each one is
+`listening_start` opens a session, a sentence is cut after the chosen silence, each one is
 transcribed in turn, at most five wait, and the channel tells `transcribing`, `sentence`, `failed`
-and `ended`. With « This phone », `FreeListening.kt` chains one `Recording` after the other with two
-seconds of silence, sends the partial text, and gives up at the second failure in a row. Both sit
+and `ended`. With « This phone », `FreeListening.kt` chains one `Recording` after the other with
+that silence, sends the partial text, and gives up at the second failure in a row. Both sit
 behind `listenFreely`, `listenFreelyStop` and `listenFreelyHush` of the backend
 (`src/backend/listening.js`); `listenFreelyHush` keeps the microphone deaf while a sound of Drover's
 plays.
+
+While free listening is on, the connection to the transcription server, and to the speech server,
+is kept between two calls: one idle connection each, for 60 seconds at most. A call that fails with
+an input or output error on a kept connection is made once more on a fresh one, never after a
+timeout. The connection closes when free listening ends and when the choice, the address or the key
+changes; the check of the speakers keeps none.
 
 The microphone is open only while the tab is on screen and does not wait for an answer; otherwise it
 is closed and the halo of the mic stops. Each sentence goes through `accept` of `useDictation.js`,
@@ -882,29 +893,70 @@ although each of its turns ends and hands a reply: as long as the tab on screen 
 is visible, each new listing of its machine also takes, one take at a time, without a timer of its
 own, and an empty answer changes nothing. A text once taken waits its turn to be read, and of two
 that wait while another is spoken only the newest is: a tap on the speaker, leaving the tab or the
-listening, changing the voice and a sentence sent by voice drop it too. Once the Enter of a
+listening, changing the voice and a sentence sent by voice drop it too. An order refused because of
+the machine (no engine, a `tmux` tab, an older daemon) stops the takes at listings until an arm
+succeeds; a reading of the hooks that finds none does not. Once the Enter of a
 sentence sent by voice has gone, without waiting for it, and on coming back from another tab or
 session, not from a dialog, the settings or the menu, the interface arms again, so that the engine
-forgets the reply that no longer counts. If that fails, nothing is taken while the tab works until
-an arm succeeds. Once a reply has been read, a later turn that ends with
-no text says so, since another device listening to the same tab may have taken it. `spokenText.js`
-cleans the text: code blocks and tables are named, not read, marks are removed, and it is cut at a
-sentence end before 700 characters. Only the tab on screen speaks. A tab known to be waiting gets
+forgets the reply that no longer counts. An arm that waited more than 2 s behind a take which has
+answered since is not sent: that take emptied the engine, and the arm could erase a newer reply. If
+the arm fails, nothing is taken while the tab works until one succeeds, and it is asked again at the
+next listing. Once a reply has been read, a later turn that ends with
+no text says that there is nothing to read: its reply had no letter or digit, or another device
+listening to the same tab took it. `spokenText.js`
+cleans the text: code blocks and tables are named, not read, marks are removed, it is cut at a
+sentence end before 700 characters, and a text left without a letter or a digit is not read. Only the tab on screen speaks. A tab known to be waiting gets
 one fixed sentence, never the question's text.
 
 The microphone is closed while the voice speaks and opens again shortly after it ends, through the
 same pause path as a dialog or another tab, so that the reply can never come back as a sentence for
-the agent. A tap on the speaker stops the voice. A sentence the user is saying, or one being
+the agent, unless the user turned on stopping the voice by speaking (below). A tap on the speaker
+stops the voice. A sentence the user is saying, or one being
 written or sent, comes first: the reply waits, and is dropped if the sentence is sent
 (`hearing` on the listening channel says when speech starts and ends).
+
+**Stopping the voice by speaking** is off until the user turns it on (`drover.interrupting`). Before
+a reading, `useSpokenReplies.js` asks the core for the audio output (`voice_output`) and, on a
+headset, or on speakers with echo cancellation and a check passed for that voice and output, opens a
+watch (`listening_start` with `watch`), waits for it one second at most, then reads. The watch
+listens on the device only (`speech.rs`, `Watch`), holds at most the last 1.5 seconds and tells the
+best stretch of voice it heard. A confirmed voice stops the reading and drops what waits to be
+read: with « Online » the held sound is sent with the sentence and free listening goes on; with the
+phone's speech service the watch ends and free listening opens again, so the first words are lost.
+The end of the reading, a failure, a tab left, waiting, covered or busy closes the watch; one that
+cannot open leaves the reading as it is. The first sentence after an interruption is compared with
+the text that was read (`echo.js`): an echo stays unsent on the tab, and readings are watched no
+more until free listening restarts. The check of the speakers (`speakerCheck.js`) reads a fixed
+sentence with a watch open, and passes only if nothing was heard until its end on the same output.
+Windows takes the microphone through its echo canceller (`drover-winsys`, `capture.rs`), Android
+through `AcousticEchoCanceler`. On desktop Linux, `drover-voice` (`linux.rs`) asks PulseAudio or
+PipeWire for the default output, takes it for a headset when its active port is headphones or a
+headset or its `device.form_factor` says so, and for speakers otherwise. Speakers plugged into a
+headphone jack may therefore be taken for a headset: they are then neither checked nor echo
+cancelled. On speakers, Drover cancels the echo itself (`cancel.rs`, the AEC3 of `sonora`): it
+records the default source and the monitor of the output, only while that microphone is open for a
+reading or the check, in memory only. Once a voice is confirmed, `Held::reading_over` closes the
+monitor and passes the microphone through.
+Where the output has no monitor, the settings say to use a headset or the button.
 
 With « Online », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
 `<address>/audio/speech` over HTTPS with the user's key, follows no redirection, keeps at most 8 MiB
 and gives up after 60 s; the bytes (mp3, wav on Linux) come to the interface and are played with
-Web Audio, so the content security policy is unchanged. Its settings are in `speech.json` and its key
-in its own entry of the keychain. With the device's voice, Android speaks through `TextToSpeech`
+Web Audio, so the content security policy is unchanged. A reply is asked for in pieces cut at
+sentence ends (`piecesOf`, `spokenText.js`), short first (a first sentence over 80 characters is
+also cut at its first comma, semicolon or colon when both sides are long enough, and one over 160
+in any case): one request at a time, at most one piece
+waiting, the next one decoded while the current one plays. The first piece is prepared while a noise
+delays the reading, the following ones once it plays; a device voice gets the whole text. Its
+settings are in `speech.json` and its key in its own entry of the keychain. With the device's voice, Android speaks through `TextToSpeech`
 (`Speaking.kt`) and Windows through the local voices of `speechSynthesis`; Linux has no usable voice
 of its own and offers the server only.
+
+The duration of each step of the last exchange is measured in the interface (`roundTrip.js`), kept
+as numbers in `fleet.js` until free listening ends, and shown with the spoken replies settings.
+When the tab's terminal reported `state=done`, Claude's turn ends there, and two more steps are
+shown: how long Drover then took to notice that end, and, when more than one, the tries it took to
+fetch the reply.
 
 ## Preview data
 
@@ -922,7 +974,8 @@ when it shows again), `?away=mute` (they say so only once the link is checked), 
 (as `cut`, and the first reattachment never returns), `?attach=<ms>`
 (how long an attached terminal takes to draw), `?busy` (adds a machine that is only slow), `?local=off` (this
 computer is not offered), `?local=engine` and `?local=outdated` (this computer, once added, needs
-its engine installed or updated), `?latency=<ms>`. A new machine whose host starts with `windows`,
+its engine installed or updated), `?output=headset`, `?output=speakers` and `?output=uncancelled`
+(the audio output; the last one is speakers whose echo is not cancelled), `?latency=<ms>`. A new machine whose host starts with `windows`,
 `notmux` (`notmux-arm` stands for a system without the engine and without tmux), `refused` or
 `down` behaves accordingly. Visual checks use it.
 

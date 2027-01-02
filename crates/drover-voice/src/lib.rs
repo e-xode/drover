@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 pub mod address;
+#[cfg(target_os = "linux")]
+mod cancel;
 pub mod dictation;
 mod gate;
 pub mod key;
@@ -8,6 +10,7 @@ pub mod key;
 mod linux;
 pub mod listening;
 pub mod microphone;
+pub mod output;
 pub mod phone;
 pub mod resample;
 pub mod service;

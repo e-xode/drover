@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { ECHO, echoes } from './echo'
 import { errorKey } from './errors'
 import { SEND_WAIT_MS } from './holdRead'
 import { draftOf } from './prompt'
@@ -17,7 +18,7 @@ let leaveOwner = () => {}
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export function useFreeListening({ listen, halt, hush, watchAway = () => () => {}, play, rest, accept, hear, submit, abandon, typed, panes, shown, idOf, kindOf, waits, busy = () => false, muted = () => false, destination = () => '', keptFor, report }) {
+export function useFreeListening({ listen, halt, hush, watchAway = () => () => {}, play, rest, accept, hear, submit, abandon, typed, panes, shown, idOf, kindOf, waits, busy = () => false, muted = () => false, destination = () => '', goesOn = () => false, noted = () => {}, keptFor, report }) {
   const target = shallowRef(null)
   const phase = ref('off')
   const mode = ref(0)
@@ -27,17 +28,22 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
   const halfSaid = ref(false)
   const talking = computed(() => voiced.value || halfSaid.value)
   const turns = ref(0)
+  const taken = ref(false)
   const sentences = []
+  let watching = null
+  let echoOf = ''
+  let deaf = false
   let mic = 0
   let failures = 0
   let greeted = false
   let serving = false
-  let unwatch = null
+  let unwatchAway = null
   let closing = Promise.resolve()
   let stale = null
 
   const awake = computed(() => target.value?.tmuxName ?? '')
-  const wanted = () => Boolean(target.value) && shown() === target.value.id && !waits(target.value.tmuxName) && !busy() && !muted()
+  const eligible = () => Boolean(target.value) && shown() === target.value.id && !waits(target.value.tmuxName) && !busy()
+  const wanted = () => eligible() && (!muted() || taken.value)
 
   function heardPartly(on) {
     clearTimeout(stale)
@@ -48,6 +54,8 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
   }
 
   function release(over) {
+    watching?.settle(false)
+    watching = null
     mic += 1
     transcribing.value = false
     voiced.value = false
@@ -58,8 +66,111 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
   }
 
   function closed() {
+    taken.value = false
+    echoOf = ''
+    if (watching) {
+      release(false)
+    }
     follow()
     return closing
+  }
+
+  function unwatch() {
+    if (!watching || watching.heard) {
+      return
+    }
+    noted(watching.ready ? { why: 'short', ms: watching.best } : { why: 'closed' })
+    release(false)
+  }
+
+  function leaveWatch() {
+    if (watching?.heard) {
+      release(false)
+    } else {
+      unwatch()
+    }
+  }
+
+  function overhear(onVoice, spoken) {
+    if (deaf || phase.value !== 'paused' || !eligible()) {
+      return Promise.resolve(false)
+    }
+    mic += 1
+    const asked = mic
+    const heard = { onVoice, spoken, goesOn: goesOn(), ready: false, heard: false, best: 0 }
+    watching = heard
+    return new Promise((settle) => {
+      heard.settle = settle
+      attend(heard, () => asked === mic)
+    })
+  }
+
+  function interrupted(heard) {
+    heard.ready = true
+    heard.heard = true
+    heard.settle(true)
+    echoOf = heard.spoken
+    greeted = true
+    if (heard.goesOn) {
+      watching = null
+      panes()[target.value.tmuxName]?.hush?.()
+      phase.value = 'listening'
+    }
+    taken.value = true
+    noted({ why: 'interrupted' })
+    heard.onVoice()
+  }
+
+  async function attend(heard, current) {
+    const events = {
+      ...eventsOf(current),
+      ready: () => {
+        if (current()) {
+          heard.ready = true
+          heard.settle(true)
+        }
+      },
+      watched: (milliseconds) => current() && (heard.best = milliseconds),
+      interrupted: () => current() && !heard.heard && interrupted(heard)
+    }
+    try {
+      const ending = await listen(events, { watch: 'reading' })
+      if (current()) {
+        watchEnded(heard, ending)
+      }
+    } catch (err) {
+      console.error(err)
+      if (current()) {
+        watchFailed(heard, err)
+      }
+    }
+  }
+
+  function watchEnded(heard, ending) {
+    if (ending === 'left') {
+      end('listening.left', { audible: true })
+    } else if (heard.heard && heard.goesOn) {
+      end('', { audible: true })
+    } else {
+      dropWatch(heard)
+    }
+  }
+
+  function watchFailed(heard, err) {
+    if (heard.heard && heard.goesOn) {
+      end(ENDINGS[err?.code] ?? errorKey(err))
+    } else {
+      dropWatch(heard)
+    }
+  }
+
+  function dropWatch(heard) {
+    if (!heard.heard) {
+      noted({ why: 'closed' })
+    }
+    heard.settle(false)
+    watching = null
+    follow()
   }
 
   function sound(name) {
@@ -85,12 +196,14 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
       return
     }
     const { tmuxName } = target.value
-    unwatch?.()
-    unwatch = null
+    unwatchAway?.()
+    unwatchAway = null
     if (sending.value) {
       abandon(tmuxName)
     }
     mode.value += 1
+    taken.value = false
+    echoOf = ''
     release(true)
     sentences.splice(0).forEach(({ text }) => accept(tmuxName, text, { kind: kindOf(tmuxName), drop: true }))
     target.value = null
@@ -113,9 +226,10 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
     target.value = { tmuxName, id: idOf(tmuxName) }
     failures = 0
     greeted = false
+    deaf = false
     phase.value = 'paused'
     report('')
-    unwatch = watchAway(() => end('listening.left'))
+    unwatchAway = watchAway(() => end('listening.left'))
     follow()
   }
 
@@ -124,7 +238,7 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
       return
     }
     if (wanted()) {
-      if (phase.value === 'paused') {
+      if (phase.value === 'paused' && !watching) {
         open()
       }
     } else if (phase.value !== 'paused') {
@@ -172,8 +286,11 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
       sentence: whileCurrent((text) => {
         failures = 0
         heardPartly(false)
-        sentences.push({ tmuxName: target.value.tmuxName, text })
+        const echo = Boolean(echoOf) && echoes(text, echoOf)
+        sentences.push({ tmuxName: target.value.tmuxName, text, echo })
+        echoOf = ''
         serve()
+        return echo ? ECHO : ''
       }),
       failed: whileCurrent((code) => {
         heardPartly(false)
@@ -230,11 +347,18 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
     return draftOf(id) ? { park: keptFor(tmuxName) || 'unsent', reason: '' } : null
   }
 
-  async function converse({ tmuxName, text }) {
+  function heardItself() {
+    deaf = true
+    noted({ why: 'echo' })
+    return { park: 'unsent', reason: 'listening.unsentEcho' }
+  }
+
+  async function converse({ tmuxName, text, echo }) {
     const asked = mode.value
     const current = () => asked === mode.value
     const waiting = waits(tmuxName)
-    const held = waiting ? null : obstacle(tmuxName)
+    const itself = echo ? heardItself() : null
+    const held = waiting ? null : (itself ?? obstacle(tmuxName))
     report('')
     const taken = accept(tmuxName, text, { kind: kindOf(tmuxName), turn: true, drop: waiting, park: held?.park })
     if (taken === 'annulled') {
@@ -314,6 +438,8 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
   }
 
   watch(wanted, follow)
+  watch(eligible, (on) => !on && watching && leaveWatch())
+  watch(muted, (on) => !on && (taken.value = false))
   watch(destination, () => end())
   watch(
     () => target.value && offersSend(kindOf(target.value.tmuxName)),
@@ -325,5 +451,5 @@ export function useFreeListening({ listen, halt, hush, watchAway = () => () => {
     end()
   })
 
-  return { awake, phase, transcribing, sending, talking, turns, closed, start, end }
+  return { awake, phase, transcribing, sending, talking, turns, closed, overhear, unwatch, start, end }
 }

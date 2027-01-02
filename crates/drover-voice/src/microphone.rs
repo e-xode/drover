@@ -3,7 +3,11 @@ use std::sync::mpsc::Sender;
 
 pub type Block = Vec<i16>;
 
-pub type Guard = Box<dyn Send>;
+pub trait Held: Send {
+    fn reading_over(&mut self) {}
+}
+
+pub type Guard = Box<dyn Held>;
 
 pub trait Microphone: Send + Sync {
     fn open(&self, blocks: Sender<Block>) -> Result<Guard, CoreError>;
@@ -24,6 +28,24 @@ impl Microphone for SystemMicrophone {
     fn open(&self, blocks: Sender<Block>) -> Result<Guard, CoreError> {
         open_system(blocks)
     }
+}
+
+pub struct EchoCancelledMicrophone;
+
+impl Microphone for EchoCancelledMicrophone {
+    fn open(&self, blocks: Sender<Block>) -> Result<Guard, CoreError> {
+        open_echo_cancelled(blocks)
+    }
+}
+
+#[cfg(target_os = "linux")]
+use crate::linux::open_cancelled as open_echo_cancelled;
+#[cfg(target_os = "windows")]
+use crate::windows::open_cancelled as open_echo_cancelled;
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn open_echo_cancelled(_blocks: Sender<Block>) -> Result<Guard, CoreError> {
+    Err(CoreError::MicrophoneUnavailable)
 }
 
 #[cfg(target_os = "linux")]

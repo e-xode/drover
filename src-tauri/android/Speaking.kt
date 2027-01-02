@@ -2,8 +2,10 @@ package net.e_xode.drover
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -16,8 +18,16 @@ private const val ENGINE_WAIT_MS = 10_000L
 private const val START_WAIT_MS = 10_000L
 private const val END_WAIT_MS = 30_000L
 private const val SLOWEST_CHARACTER_MS = 200L
+private val HEADSETS = setOf(
+  AudioDeviceInfo.TYPE_WIRED_HEADSET,
+  AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+  AudioDeviceInfo.TYPE_USB_HEADSET,
+  AudioDeviceInfo.TYPE_BLE_HEADSET
+)
 
 enum class Spoken { ENDED, UNAVAILABLE, FAILED }
+
+class Output(val kind: String, val cancels: Boolean, val name: String)
 
 private class Turn(val pieces: List<String>, val done: (Spoken) -> Unit) {
   var at = 0
@@ -89,6 +99,27 @@ class Speaking(private val context: Context) {
 
   fun available(answer: (Boolean) -> Unit) {
     withEngine { answer(ready) }
+  }
+
+  fun output(): Output {
+    val devices = routed()
+    val device = devices.firstOrNull { it.type in HEADSETS }
+      ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+      ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+      ?: devices.firstOrNull()
+    val kind = when {
+      device == null -> "unknown"
+      device.type in HEADSETS -> "headset"
+      else -> "speakers"
+    }
+    return Output(kind, AcousticEchoCanceler.isAvailable(), device?.productName?.toString().orEmpty())
+  }
+
+  private fun routed(): List<AudioDeviceInfo> {
+    val connected = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return connected
+    val types = audio.getAudioDevicesForAttributes(attributes).map { it.type }
+    return connected.filter { it.type in types }
   }
 
   fun release() {

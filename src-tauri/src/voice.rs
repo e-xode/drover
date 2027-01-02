@@ -4,11 +4,13 @@ use drover_core::settings::Language;
 use drover_core::CoreError;
 use drover_voice::dictation::{Dictation, Started};
 use drover_voice::key::KeyCell;
-use drover_voice::listening::{End, FreeListening, Told};
+use drover_voice::listening::{End, FreeListening, Reading, Told};
+use drover_voice::microphone::Microphone;
+use drover_voice::output::Output;
 use drover_voice::service::{Service, VoiceState};
 use drover_voice::settings::Transcriber;
-use drover_voice::speech::{Limits, Listening};
-use serde::Serialize;
+use drover_voice::speech::{FreeSilence, Limits, Listening, Way};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
@@ -29,15 +31,33 @@ impl Voice {
         self.service.transcriber()
     }
 
+    pub fn keep(&self, keeping: bool) {
+        self.service.keep(keeping);
+    }
+
     pub fn leave(&self) {
         self.dictation.forget();
         self.free.leave();
+        self.keep(false);
     }
 }
 
 fn tell(live: &Channel, message: String) {
     if let Err(err) = live.send(InvokeResponseBody::Json(message)) {
         eprintln!("{err}");
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WatchKind {
+    Reading,
+    Check,
+}
+
+impl WatchKind {
+    pub fn goes_on(self, transcriber: Transcriber) -> bool {
+        matches!((self, transcriber), (Self::Reading, Transcriber::Server))
     }
 }
 
@@ -48,6 +68,8 @@ enum Said {
     Transcribing(bool),
     Sentence(String),
     Failed(&'static str),
+    Watched(u32),
+    Interrupted(bool),
     Ended(&'static str),
 }
 
@@ -58,6 +80,8 @@ impl From<Told> for Said {
             Told::Transcribing(on) => Said::Transcribing(on),
             Told::Sentence(text) => Said::Sentence(text),
             Told::Failed(err) => Said::Failed(err.code()),
+            Told::Watched(milliseconds) => Said::Watched(milliseconds),
+            Told::Interrupted => Said::Interrupted(true),
             Told::Ended(End::Stopped) => Said::Ended("stopped"),
             Told::Ended(End::Left) => Said::Ended("left"),
             Told::Ended(End::Failed(err)) => Said::Ended(err.code()),
@@ -107,7 +131,90 @@ fn microphone(webview: Webview, voice: &Arc<Voice>, free: bool) -> android::Plug
         webview,
         voice: voice.clone(),
         free,
+        watch: false,
+        cancelled: false,
     }
+}
+
+#[cfg(not(target_os = "android"))]
+fn watching_microphone(_webview: Webview, _voice: &Arc<Voice>, way: Way) -> Box<dyn Microphone> {
+    if way.cancels_echo() {
+        Box::new(drover_voice::microphone::EchoCancelledMicrophone)
+    } else {
+        Box::new(drover_voice::microphone::SystemMicrophone)
+    }
+}
+
+#[cfg(target_os = "android")]
+fn watching_microphone(webview: Webview, voice: &Arc<Voice>, way: Way) -> Box<dyn Microphone> {
+    Box::new(android::PluginMicrophone {
+        webview,
+        voice: voice.clone(),
+        free: true,
+        watch: true,
+        cancelled: way.cancels_echo(),
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn current_output(_webview: &Webview) -> Result<Output, CoreError> {
+    Ok(drover_voice::output::system())
+}
+
+#[cfg(target_os = "android")]
+fn current_output(webview: &Webview) -> Result<Output, CoreError> {
+    android::output(webview)
+}
+
+fn watched(
+    voice: &Arc<Voice>,
+    webview: Webview,
+    goes_on: bool,
+) -> Result<(Box<dyn Microphone>, Reading), CoreError> {
+    let output = current_output(&webview)?;
+    let way = output.way().ok_or(CoreError::MicrophoneUnavailable)?;
+    let microphone = watching_microphone(webview.clone(), voice, way);
+    let reading = Reading {
+        way,
+        goes_on,
+        same_output: Box::new(move || {
+            current_output(&webview).is_ok_and(|now| now.same_as(&output))
+        }),
+    };
+    Ok((microphone, reading))
+}
+
+pub async fn watch_reading(
+    voice: &Arc<Voice>,
+    webview: Webview,
+    language: Language,
+    ticket: usize,
+    goes_on: bool,
+    silence: FreeSilence,
+    live: Channel,
+) -> Result<(), CoreError> {
+    let report = move |told| pass_on(&live, told);
+    let begun = voice
+        .free
+        .begin(&voice.dictation, ticket, language, silence, report);
+    let Some(session) = begun else {
+        return Ok(());
+    };
+    let voice = voice.clone();
+    blocking(move || {
+        let (microphone, reading) =
+            watched(&voice, webview, goes_on).inspect_err(|_| voice.free.abandon(&session))?;
+        voice
+            .free
+            .open_watching(&session, microphone.as_ref(), reading)
+            .map(|_| ())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn voice_output(webview: Webview) -> Result<Output, CoreError> {
+    blocking(move || current_output(&webview)).await
 }
 
 pub async fn record(
@@ -135,10 +242,13 @@ pub async fn listen_freely(
     webview: Webview,
     language: Language,
     ticket: usize,
+    silence: FreeSilence,
     live: Channel,
 ) -> Result<(), CoreError> {
     let report = move |told| pass_on(&live, told);
-    let begun = voice.free.begin(&voice.dictation, ticket, language, report);
+    let begun = voice
+        .free
+        .begin(&voice.dictation, ticket, language, silence, report);
     let Some(session) = begun else {
         return Ok(());
     };
@@ -226,6 +336,7 @@ mod android {
     use base64::Engine;
     use drover_core::CoreError;
     use drover_voice::microphone::{Block, Guard, Microphone};
+    use drover_voice::output::Output;
     use drover_voice::phone::{ending, refusal, Line};
     use serde::de::IgnoredAny;
     use serde::{Deserialize, Serialize};
@@ -239,6 +350,8 @@ mod android {
     struct Asked {
         live: Channel,
         free: bool,
+        watch: bool,
+        cancelled: bool,
     }
 
     #[derive(Deserialize)]
@@ -251,6 +364,19 @@ mod android {
         pub webview: Webview,
         pub voice: Arc<Voice>,
         pub free: bool,
+        pub watch: bool,
+        pub cancelled: bool,
+    }
+
+    pub fn output(webview: &Webview) -> Result<Output, CoreError> {
+        webview
+            .state::<crate::Dictation>()
+            .0
+            .run_mobile_plugin::<Output>("voiceOutput", ())
+            .map_err(|err| {
+                eprintln!("{err}");
+                CoreError::MicrophoneUnavailable
+            })
     }
 
     struct Listened {
@@ -301,6 +427,8 @@ mod android {
                     Asked {
                         live,
                         free: self.free,
+                        watch: self.watch,
+                        cancelled: self.cancelled,
                     },
                 )
                 .map_err(refused)?;
@@ -310,6 +438,8 @@ mod android {
             }))
         }
     }
+
+    impl drover_voice::microphone::Held for Listened {}
 
     impl Drop for Listened {
         fn drop(&mut self) {

@@ -1,14 +1,17 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
+import { NO_INTERRUPTING, NO_OUTPUT, readingWay } from './interrupting'
 import { spokenText } from './spokenText'
 import { spokenFailureKey } from './voiceOut'
+import { within } from './within'
 
 export const TAKE_AGAIN_MS = [700, 2000, 4000]
 export const SETTLE_MS = 500
+export const WATCH_WAIT_MS = 1000
+const LATE_ARM_MS = 2000
 const SPOKEN_KIND = 'claude'
 const NOTICES = { reply_engine: 'setup', reply_tmux: 'tmux', reply_restart: 'restart' }
 const RECHECKED = ['setup', 'restart']
-const UNANSWERABLE = ['setup', 'tmux', 'restart']
-const CLEARED_BY_A_READING = ['silent', 'missed']
+const CLEARED_BY_A_READING = ['silent', 'missed', 'setup']
 const PASSING = ['timeout', 'link_lost', 'unreachable', 'engine_unreachable']
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -17,7 +20,7 @@ function lacksHook(listed) {
   return listed.engine !== 'ready' || !listed.replies || !listed.hooks.some((hook) => hook.agent === SPOKEN_KIND && hook.standing === 'installed')
 }
 
-export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed, selected, speaker, reply, hooks, voice, hold, locale, phrases, report }) {
+export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed, selected, speaker, reply, hooks, voice, hold, locale, phrases, report, interrupting = () => NO_INTERRUPTING, output = async () => NO_OUTPUT, noted = () => {} }) {
   const speaking = ref(false)
   const notice = ref('')
   let pending = []
@@ -31,6 +34,8 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
   let claudeTurn = 0
   let heardTurn = -1
   let taking = 0
+  let takesAnswered = 0
+  let refused = false
   let away = false
   let uncleared = false
   let answered = false
@@ -45,10 +50,28 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
   })
   const onScreen = computed(() => Boolean(armed.value) && shown() === idOf(armed.value))
   const chosen = computed(() => Boolean(armed.value) && selected() === idOf(armed.value))
-  const held = computed(() => free.talking.value || free.transcribing.value || free.sending.value)
+  const withheld = () => free.transcribing.value || free.sending.value
+  const held = computed(() => free.talking.value || withheld())
+
+  async function send(name, action) {
+    try {
+      const answer = await reply(name, action)
+      if (action === 'take') {
+        takesAnswered += 1
+      } else if (action === 'arm') {
+        refused = false
+      }
+      return answer
+    } catch (err) {
+      if (NOTICES[err?.code] && armed.value === name) {
+        refused = true
+      }
+      throw err
+    }
+  }
 
   function order(name, action, barred = () => false) {
-    const sent = orders.then(() => (barred() ? null : reply(name, action)))
+    const sent = orders.then(() => (barred() ? null : send(name, action)))
     orders = sent.catch(() => {})
     return sent
   }
@@ -94,14 +117,35 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     utterance.stop().catch((err) => console.error(err))
   }
 
-  async function play(next, spokenBy) {
+  async function watchOver(spokenBy, text, still) {
+    try {
+      const way = readingWay(interrupting(), spokenBy, await output())
+      if (!way || !still()) {
+        return
+      }
+      if (way === 'watch') {
+        await free.overhear(hush, text)
+      } else {
+        noted({ why: 'unchecked' })
+      }
+    } catch (err) {
+      console.error(err)
+      noted({ why: 'closed' })
+    }
+  }
+
+  async function play(next, spokenBy, text) {
     const mine = (voiceTurn += 1)
     const release = hold()
+    let reading = true
     playing = true
     utterance = next
     speaking.value = true
     try {
       await free.closed()
+      if (mine === voiceTurn && interrupting().on) {
+        await within(watchOver(spokenBy, text, () => reading && mine === voiceTurn), WATCH_WAIT_MS)
+      }
       if (mine === voiceTurn) {
         await next.play()
       }
@@ -111,6 +155,8 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
         report(spokenFailureKey(err, spokenBy))
       }
     }
+    reading = false
+    free.unwatch()
     playing = false
     release()
     if (mine === voiceTurn) {
@@ -135,14 +181,16 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
 
   async function attempt() {
     const item = pending[0]
-    if (!item || preparing || playing || settling || held.value || !onScreen.value) {
+    if (!item || preparing || playing || withheld() || !onScreen.value) {
       return
     }
-    if (item.utterance) {
-      pending = pending.slice(1)
-      await play(item.utterance, item.spokenBy)
-    } else {
+    if (!item.utterance) {
       await prepare(item)
+    } else if (settling || free.talking.value) {
+      return
+    } else {
+      pending = pending.slice(1)
+      await play(item.utterance, item.spokenBy, item.text)
     }
     await attempt()
   }
@@ -164,10 +212,16 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     return order(name, 'take', barred).finally(() => (taking -= 1))
   }
 
-  function rearm(name) {
-    return order(name, 'arm').then(() => {
+  function rearm(name, barred) {
+    return order(name, 'arm', barred).then(() => {
       uncleared = false
     })
+  }
+
+  function emptiedSinceAsked() {
+    const askedAt = Date.now()
+    const answeredThen = takesAnswered
+    return () => Date.now() - askedAt > LATE_ARM_MS && takesAnswered > answeredThen
   }
 
   async function take(name) {
@@ -229,20 +283,32 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     if (onScreen.value) {
       recover(name, claudeTurn - 1)
     }
-    rearm(name).catch((err) => failed(name, err))
+    rearm(name, emptiedSinceAsked()).catch((err) => failed(name, err))
   }
 
   function supersede(name) {
     heardTurn = claudeTurn
-    return rearm(name).catch((err) => {
+    return rearm(name, emptiedSinceAsked()).catch((err) => {
       uncleared = true
       failed(name, err)
     })
   }
 
+  function armAgain(name) {
+    taking += 1
+    rearm(name)
+      .catch((err) => console.error(err))
+      .finally(() => (taking -= 1))
+  }
+
   function lookWhileWorking(name) {
-    const readable = onScreen.value && globalThis.document?.visibilityState !== 'hidden' && !UNANSWERABLE.includes(notice.value)
-    if (readable && !taking) {
+    const readable = onScreen.value && globalThis.document?.visibilityState !== 'hidden' && !refused
+    if (!readable || taking) {
+      return
+    }
+    if (uncleared) {
+      armAgain(name)
+    } else {
       recover(name, claudeTurn)
     }
   }
@@ -306,6 +372,7 @@ export function useSpokenReplies({ free, shown, idOf, tabNamed, attached, listed
     heardTurn = -1
     away = false
     uncleared = false
+    refused = false
     arm(name)
   }
 

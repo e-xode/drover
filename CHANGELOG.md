@@ -6,6 +6,77 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.5] - 2027-01-02
+
+### Changed
+
+- « Last exchange », under the reply settings, now splits « Claude's turn »: the turn itself, how
+  long Drover then took to notice it had ended, and how many tries it took to fetch the reply when
+  the first one was not enough. Not tried on a real phone, computer or speech server.
+- With « Online », a long first sentence of a reply is now cut at its first comma, semicolon or
+  colon when that leaves two parts of a suitable length, so the voice starts sooner. Not tried with
+  a real speech server.
+
+## [0.32.4] - 2027-01-01
+
+### Added
+
+- Free listening sends a sentence after 1.5 seconds of silence instead of 2; the settings offer 1,
+  1.5, 2 or 3 seconds, per device. The phone's speech service may stop sooner.
+- On Linux with speakers, « Stop when I speak » works after « Check the speakers »: Drover cancels
+  its own voice, and for that reads what the computer plays while it listens, in memory only.
+  Speakers plugged into a headphone jack may be taken for a headset: they are then neither checked
+  nor echo cancelled.
+- The settings show how long each step of the last exchange took, until free listening ends.
+
+### Changed
+
+- With « Online », a reply is read from its first sentence while the rest is prepared, and is
+  prepared while a noise delays it. The connection stays open between calls during free listening,
+  and closes after one minute unused; a call that fails on it is sent once more. In free listening,
+  only 0.3 s of the silence after your last words is still sent.
+
+  Nothing of this was tried on a real computer, a real phone or a real speech server.
+
+## [0.32.3] - 2027-01-01
+
+### Added
+
+- « Stop when I speak », off until you turn it on, in the settings of spoken replies: in free
+  listening, Drover listens while a reply is read, and your voice stops it. The detection stays on
+  the device. With « Online », what you say goes on as a sentence, with the last 1.5 seconds held;
+  with the phone's speech service, the first words are lost. On Windows and Android, and on Linux
+  with a headset only: with speakers there, the settings say to use a headset or the button.
+- On speakers, « Check the speakers » reads a sentence first, with the microphone listening on the
+  device: your voice stops the reading only after that check passed for that voice and that output.
+- If the first sentence after an interruption sounds like the reply being read, even two words of
+  it, it is not sent nor kept among your transcripts, and readings are no longer watched until free
+  listening restarts.
+- The settings say what happened to the voice detection during the last reading.
+
+  Nothing of this was tried on a real Windows computer, on a real Linux computer or on a real phone.
+
+### Changed
+
+- Not said in 0.32.2, which already does it: with spoken replies on, opening the window of a
+  machine reads the agent hooks of that machine, to offer its engine update.
+
+## [0.32.2] - 2027-01-01
+
+### Fixed
+
+- The reply of a Claude Code started by a program inside a tab, `claude -p` for example, is no
+  longer read aloud as the tab's own. This needs « Update » in the window of the machine, without
+  closing your tabs. An interactive Claude Code started inside a tab is still read.
+- A reply that is only a dash or dots is no longer read, and no longer takes the place of one that
+  waits.
+- A slow or lost connection, or one bad reading of the hooks, is less likely to lose a reply or to
+  stop the reading.
+- The notice shown when a turn gives no text to read no longer supposes that another device took
+  it.
+
+  The whole path was not tried with a real Claude Code, nor anything on Windows or on a phone.
+
 ## [0.32.1] - 2027-01-01
 
 ### Fixed

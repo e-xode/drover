@@ -25,6 +25,8 @@ use std::process::ExitCode;
 pub const NOW_MARKER: &str = "__drover_now";
 const DEFAULT_COLS: u32 = 80;
 const DEFAULT_ROWS: u32 = 24;
+const ENTRY_POINT_VARIABLE: &str = "CLAUDE_CODE_ENTRYPOINT";
+const STARTED_BY_A_PROGRAM: &str = "sdk";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -384,14 +386,19 @@ fn tell(words: &[&str]) {
     }
 }
 
-pub fn said(tab: Option<String>, input: impl Read) -> Option<Request> {
+pub fn said(tab: Option<String>, entry_point: Option<String>, input: impl Read) -> Option<Request> {
     let tab = tab.filter(|tab| valid_token(tab))?;
+    if entry_point.is_some_and(|entry| entry.starts_with(STARTED_BY_A_PROGRAM)) {
+        return None;
+    }
     let text = reply::heard(input)?;
     Some(Request::Said { tab, text })
 }
 
 fn pass_on_what_was_said() {
-    if let Some(request) = said(env::var(TOKEN_VARIABLE).ok(), io::stdin().lock()) {
+    let tab = env::var(TOKEN_VARIABLE).ok();
+    let entry_point = env::var(ENTRY_POINT_VARIABLE).ok();
+    if let Some(request) = said(tab, entry_point, io::stdin().lock()) {
         drop(Daemons::locate().and_then(|daemons| daemons.ask(&request)));
     }
 }
@@ -627,10 +634,22 @@ mod tests {
             tab: "18a5-3f-0".into(),
             text: crate::reply::Text::new("done").unwrap(),
         };
-        assert_eq!(said(tab(), stop), Some(expected));
-        assert_eq!(said(None, stop), None);
-        assert_eq!(said(Some("18a5;id".into()), stop), None);
-        assert_eq!(said(tab(), &b"not json"[..]), None);
+        assert_eq!(said(tab(), None, stop), Some(expected));
+        assert_eq!(said(None, None, stop), None);
+        assert_eq!(said(Some("18a5;id".into()), None, stop), None);
+        assert_eq!(said(tab(), None, &b"not json"[..]), None);
+    }
+
+    #[test]
+    fn nothing_is_passed_on_from_a_claude_code_started_by_another_program() {
+        let tab = || Some("18a5-3f-0".to_string());
+        let stop = &br#"{"hook_event_name":"Stop","last_assistant_message":"done"}"#[..];
+        for entry_point in ["sdk-cli", "sdk-ts", "sdk-py"] {
+            let passed = said(tab(), Some(entry_point.into()), stop);
+            assert_eq!(passed, None, "{entry_point}");
+        }
+        assert!(said(tab(), Some("cli".into()), stop).is_some());
+        assert!(said(tab(), None, stop).is_some());
     }
 
     #[test]

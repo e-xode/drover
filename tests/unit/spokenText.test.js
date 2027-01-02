@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MOST_SPOKEN, spokenText } from '../../src/shared/spokenText'
+import { MOST_SPOKEN, piecesOf, spokenText } from '../../src/shared/spokenText'
 
 const PHRASES = { code: 'Code on screen.', table: 'Table on screen.', rest: 'The rest is on screen.' }
 const said = (reply) => spokenText(reply, PHRASES)
@@ -72,5 +72,109 @@ describe('the reply as it is read aloud', () => {
     expect(said('')).toBe('')
     expect(said('   \n![image](https://example.test/a.png)\n***')).toBe('')
     expect(said(null)).toBe('')
+  })
+
+  it('says nothing for a reply that holds no letter and no digit', () => {
+    for (const reply of ['\u2014', '\u2026', '**\u2014**', '- ...']) {
+      expect([reply, said(reply)]).toEqual([reply, ''])
+    }
+    expect(said('42')).toBe('42')
+  })
+})
+
+describe('the pieces a reply is sent in', () => {
+  const sentence = (length, end = '.') => `${'word '.repeat(length).slice(0, length - 2).trimEnd()}x${end}`
+  const whole = (text) => {
+    const pieces = piecesOf(text)
+    expect(pieces.join(' ')).toBe(text)
+    expect(pieces.every((piece) => piece.trim())).toBe(true)
+    return pieces
+  }
+
+  it('leaves a short reply whole', () => {
+    expect(whole('I fixed it.')).toEqual(['I fixed it.'])
+    expect(whole('No end of sentence here')).toEqual(['No end of sentence here'])
+  })
+
+  it('keeps the first piece short, then lets the pieces grow', () => {
+    const lengths = whole(Array.from({ length: 30 }, () => sentence(38)).join(' ')).map((piece) => piece.length)
+    expect(lengths[0]).toBeLessThanOrEqual(60)
+    expect(lengths[1]).toBeGreaterThan(lengths[0])
+    expect(lengths[2]).toBeGreaterThan(lengths[1])
+    expect(lengths[3]).toBeGreaterThan(lengths[2])
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(360)
+  })
+
+  it('joins very short sentences until the first piece is about forty characters', () => {
+    const [first] = whole(`Done. Fixed. All tests pass now. ${sentence(60)} ${sentence(60)}`)
+    expect(first).toBe('Done. Fixed. All tests pass now.')
+  })
+
+  it('cuts at a sentence end only, also after a closing quote or bracket', () => {
+    const text = `It says "the export has been fixed today." (The tests for it all pass now!) Version 0.32 is ready? ${sentence(90)}`
+    for (const piece of whole(text).slice(0, -1)) {
+      expect(piece).toMatch(/[.!?…]["')]?$/)
+    }
+    expect(piecesOf(text)[0]).toBe('It says "the export has been fixed today."')
+  })
+
+  it('cuts a first sentence that is too long at a comma, else between words', () => {
+    const clause = 'word '.repeat(20).trim()
+    const commas = whole(`${clause}, ${clause}, ${clause}.`)
+    expect(commas[0]).toBe(`${clause},`)
+    const spaces = whole(`${'word '.repeat(60).trim()}.`)
+    expect(spaces[0].length).toBeLessThanOrEqual(160)
+    expect(spaces[0].endsWith('word')).toBe(true)
+    const early = whole(`So, ${'word '.repeat(60).trim()}.`)
+    expect(early[0].length).toBeGreaterThan(40)
+  })
+
+  it('starts a long first sentence at its first comma, semicolon or colon', () => {
+    for (const mark of [',', ';', ':']) {
+      const text = `${sentence(49, mark)} ${sentence(60)}`
+      expect(text).toHaveLength(110)
+      expect(whole(text)).toEqual([sentence(49, mark), sentence(60)])
+    }
+  })
+
+  it('does not cut there a piece under forty characters, nor one less than half of what follows', () => {
+    const early = `${sentence(39, ',')} ${sentence(70)}`
+    expect(whole(early)).toEqual([early])
+    const short = `${sentence(41, ',')} ${sentence(110)}`
+    expect(whole(short)).toEqual([short])
+    const tail = `${sentence(70, ',')} ${sentence(19)}`
+    expect(whole(tail)).toEqual([tail])
+  })
+
+  it('keeps whole a first sentence of eighty characters or less', () => {
+    const text = `${sentence(45, ',')} ${sentence(34)}`
+    expect(text).toHaveLength(80)
+    expect(whole(text)).toEqual([text])
+  })
+
+  it('never cuts inside a number', () => {
+    const text = `${'word '.repeat(9)}took 3,5 seconds ${'word '.repeat(8).trim()}.`
+    expect(text.length).toBeGreaterThan(80)
+    expect(whole(text)).toEqual([text])
+  })
+
+  it('cuts after a colon written with a space before it', () => {
+    const first = 'Voici la liste des changements que je viens de faire :'
+    const rest = 'le partage des fichiers, puis les textes des réglages.'
+    expect(whole(`${first} ${rest}`)).toEqual([first, rest])
+  })
+
+  it('never sends a piece that holds no letter and no digit', () => {
+    const question = 'Before the checks that follow, I ask you : « Voulez-vous continuer ? »'
+    expect(whole(question)).toEqual([question])
+    for (const mark of ['!', '...']) {
+      const text = `${sentence(90)} ${mark} ${sentence(90)}`
+      expect(whole(text)).toEqual([`${sentence(90)} ${mark}`, sentence(90)])
+    }
+    expect(whole(`... ${sentence(90)}`)).toEqual([`... ${sentence(90)}`])
+  })
+
+  it('keeps a word that cannot be cut', () => {
+    expect(whole(`${'x'.repeat(300)}.`)).toHaveLength(1)
   })
 })

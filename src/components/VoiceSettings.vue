@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LENGTHS, SILENCES } from '../shared/dictationLimits'
+import { FREE_SILENCES, LENGTHS, SILENCES, secondsShown } from '../shared/dictationLimits'
 import { errorKey, normalizeError } from '../shared/errors'
 import { transcripts } from '../shared/transcripts'
 import { dictatesWith, onServer } from '../shared/voice'
@@ -13,7 +13,7 @@ const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.te
 const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
 
 const emit = defineEmits(['transcripts'])
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const address = ref('')
 const model = ref('')
 const key = ref('')
@@ -189,6 +189,14 @@ onMounted(() => run(() => actions.readVoice()))
           </button>
         </span>
         <p v-if="silenceHints.length" class="voice__hint voice__hint--under">{{ say(silenceHints) }}</p>
+      </div>
+      <div class="voice__row">
+        <span class="voice__label voice__label--long">{{ t('settings.voice.freeSilence') }}</span>
+        <span class="choices" role="group" :aria-label="t('settings.voice.freeSilence')">
+          <button v-for="free in FREE_SILENCES" :key="free" class="choice" type="button" :aria-pressed="free === fleet.dictationLimits.free" @click="actions.setDictationLimits({ free })">
+            {{ t('settings.voice.seconds', { count: secondsShown(free, locale) }) }}
+          </button>
+        </span>
       </div>
       <div class="voice__row">
         <span class="voice__label voice__label--long">{{ t('settings.voice.longest') }}</span>

@@ -197,6 +197,25 @@ describe('free listening in the preview', () => {
     expect(await result).toBe('stopped')
   })
 
+  it.each([
+    [undefined, 1500],
+    [3000, 3000]
+  ])('waits for the chosen silence, %s, before it transcribes', async (silence, waited) => {
+    vi.useFakeTimers()
+    const api = createMockBackend('?voice=server')
+    const { told, events } = heard()
+    api.listenFreely('en', events, { silence }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersToNextTimerAsync()
+    const started = Date.now()
+    while (!named(told).includes('transcribing')) {
+      await vi.advanceTimersToNextTimerAsync()
+    }
+    const partials = 2 * 400
+    expect(Date.now() - started).toBe(partials + waited)
+    await api.listenFreelyStop(true)
+  })
+
   it('says another sentence when asked to', async () => {
     const { api, told } = preview('?voice=server&free=again')
     await vi.advanceTimersByTimeAsync(20_000)
@@ -235,5 +254,30 @@ describe('free listening in the preview', () => {
     await vi.advanceTimersByTimeAsync(20_000)
     expect(named(told)).toEqual(['ready'])
     await api.listenFreelyStop(true)
+  })
+})
+
+describe('a watch through the core', () => {
+  it('asks for it only when set, and passes on what is watched and the interruption', async () => {
+    const backend = core()
+    const told = []
+    const done = backend.listenFreely('en', { watched: (ms) => told.push(['watched', ms]), interrupted: () => told.push(['interrupted']) }, { watch: 'reading' })
+    await settled()
+    expect(backend.calls).toEqual([['listening_start', { language: 'en', live: backend.channels[0], watch: 'reading' }]])
+    const { onmessage } = backend.channels[0]
+    for (const message of [{ watched: 0 }, { watched: 200 }, { interrupted: true }, { ended: 'stopped' }]) {
+      onmessage(message)
+    }
+    expect(await done).toBe('stopped')
+    expect(told).toEqual([['watched', 0], ['watched', 200], ['interrupted']])
+  })
+
+  it('asks with the silence that sends a sentence', async () => {
+    const backend = core()
+    const done = backend.listenFreely('en', {}, { silence: 2000 })
+    await settled()
+    expect(backend.calls).toEqual([['listening_start', { language: 'en', live: backend.channels[0], silence: 2000 }]])
+    backend.channels[0].onmessage({ ended: 'stopped' })
+    expect(await done).toBe('stopped')
   })
 })

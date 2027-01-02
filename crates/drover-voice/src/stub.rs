@@ -7,7 +7,7 @@ use drover_core::CoreError;
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
@@ -94,7 +94,7 @@ pub enum Answer {
 impl Answer {
     fn of(status: u16, headers: &str, body: &str) -> Self {
         Answer::Reply(format!(
-            "HTTP/1.1 {status} Status\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "HTTP/1.1 {status} Status\r\n{headers}Content-Length: {}\r\n\r\n{body}",
             body.len()
         ))
     }
@@ -140,6 +140,14 @@ pub struct Server {
     certificate: Vec<u8>,
     answer: Arc<Mutex<Arc<Answer>>>,
     requests: Arc<Mutex<Vec<Request>>>,
+    sockets: Arc<Sockets>,
+}
+
+#[derive(Default)]
+struct Sockets {
+    accepted: Mutex<Vec<TcpStream>>,
+    closed: AtomicUsize,
+    once: AtomicBool,
 }
 
 type Secured = StreamOwned<ServerConnection, TcpStream>;
@@ -165,8 +173,37 @@ fn serve(
     mut stream: Secured,
     answer: &Mutex<Arc<Answer>>,
     requests: &Mutex<Vec<Request>>,
+    once: &AtomicBool,
 ) -> Option<()> {
-    let head = head(&mut stream)?;
+    let mut served = 0;
+    while reply(
+        &mut stream,
+        answer,
+        requests,
+        served > 0 && once.load(Ordering::SeqCst),
+    )? {
+        served += 1;
+    }
+    stream.conn.send_close_notify();
+    stream.flush().ok()?;
+    stream
+        .sock
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .ok()?;
+    std::io::copy(&mut stream, &mut std::io::sink()).ok()?;
+    Some(())
+}
+
+fn reply(
+    stream: &mut Secured,
+    answer: &Mutex<Arc<Answer>>,
+    requests: &Mutex<Vec<Request>>,
+    hang_up: bool,
+) -> Option<bool> {
+    let head = head(stream)?;
+    if hang_up {
+        return None;
+    }
     let answer = answer.lock().expect("the answer").clone();
     let length = header(&head, "content-length")?.parse().ok()?;
     let refusing = match &*answer {
@@ -187,11 +224,17 @@ fn serve(
         .expect("the requests")
         .push(Request { head, body });
     match &*answer {
-        Answer::Reply(reply) => stream.write_all(reply.as_bytes()).ok()?,
+        Answer::Reply(reply) => {
+            stream.write_all(reply.as_bytes()).ok()?;
+            stream.flush().ok()?;
+            return Some(!refusing);
+        }
         Answer::Silence => std::thread::sleep(Duration::from_secs(10)),
         Answer::Late(reply) => {
             std::thread::sleep(Duration::from_millis(500));
             stream.write_all(reply.as_bytes()).ok()?;
+            stream.flush().ok()?;
+            return Some(true);
         }
         Answer::LateRefusal => {
             std::thread::sleep(Duration::from_millis(500));
@@ -208,14 +251,7 @@ fn serve(
             }
         }
     }
-    stream.conn.send_close_notify();
-    stream.flush().ok()?;
-    stream
-        .sock
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .ok()?;
-    std::io::copy(&mut stream, &mut std::io::sink()).ok()?;
-    Some(())
+    Some(false)
 }
 
 impl Server {
@@ -236,15 +272,23 @@ impl Server {
         let port = listener.local_addr().expect("a local address").port();
         let answer = Arc::new(Mutex::new(Arc::new(answer)));
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let (answered, received) = (answer.clone(), requests.clone());
+        let sockets = Arc::new(Sockets::default());
+        let (answered, received, held) = (answer.clone(), requests.clone(), sockets.clone());
         std::thread::spawn(move || {
             for socket in listener.incoming().flatten() {
                 let Ok(connection) = ServerConnection::new(config.clone()) else {
                     return;
                 };
                 let (answer, requests) = (answered.clone(), received.clone());
+                let sockets = held.clone();
+                let kept = socket.try_clone().expect("a second handle");
+                let ended = socket.try_clone().expect("a third handle");
+                held.accepted.lock().expect("the sockets").push(kept);
                 std::thread::spawn(move || {
-                    serve(StreamOwned::new(connection, socket), &answer, &requests)
+                    let stream = StreamOwned::new(connection, socket);
+                    serve(stream, &answer, &requests, &sockets.once);
+                    let _ = ended.shutdown(Shutdown::Both);
+                    sockets.closed.fetch_add(1, Ordering::SeqCst);
                 });
             }
         });
@@ -253,7 +297,36 @@ impl Server {
             certificate,
             answer,
             requests,
+            sockets,
         }
+    }
+
+    pub fn connections(&self) -> usize {
+        self.sockets.accepted.lock().expect("the sockets").len()
+    }
+
+    pub fn open_now(&self) -> usize {
+        let closed = self.sockets.closed.load(Ordering::SeqCst);
+        self.connections() - closed
+    }
+
+    pub fn wait_until_open(&self, wanted: usize) {
+        let asked = Instant::now();
+        while self.open_now() != wanted {
+            assert!(asked.elapsed() < Duration::from_secs(5), "still open");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    pub fn serves_once(&self) {
+        self.sockets.once.store(true, Ordering::SeqCst);
+    }
+
+    pub fn hang_up(&self) {
+        for socket in self.sockets.accepted.lock().expect("the sockets").iter() {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+        self.wait_until_open(0);
     }
 
     pub fn answers(&self, answer: Answer) {
@@ -313,6 +386,8 @@ struct Listened {
     _sender: Option<Sender<Block>>,
     closed: Arc<AtomicUsize>,
 }
+
+impl crate::microphone::Held for Listened {}
 
 impl Drop for Listened {
     fn drop(&mut self) {

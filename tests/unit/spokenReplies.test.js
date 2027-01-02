@@ -1,11 +1,14 @@
 import { effectScope, nextTick, reactive, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAloud, REOPEN_MS } from '../../src/shared/aloud'
+import { createPlayer } from '../../src/shared/player'
 import { draftId } from '../../src/shared/prompt'
+import { piecesOf } from '../../src/shared/spokenText'
 import { useDictation } from '../../src/shared/useDictation'
 import { PARTIAL_STALE_MS, useFreeListening } from '../../src/shared/useFreeListening'
 import { useSend } from '../../src/shared/useSend'
 import { SETTLE_MS, TAKE_AGAIN_MS, useSpokenReplies } from '../../src/shared/useSpokenReplies'
+import { createVoiceOut } from '../../src/shared/voiceOut'
 
 const ID = draftId('m1', 'tab-1')
 const SPEAK_MS = 2000
@@ -40,7 +43,10 @@ function fakePane(events) {
   return pane
 }
 
-function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], refused = {}, kind = 'claude' } = {}) {
+const HEADSET = { kind: 'headset', cancels: false, name: 'Example headset' }
+const SPEAKERS = { kind: 'speakers', cancels: true, name: 'Example speakers' }
+
+function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], refused = {}, kind = 'claude', interrupting = { on: false, checks: {} }, output = HEADSET, goesOn = true, watching = 'ready', speaks = null } = {}) {
   const events = []
   vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} })
   const onScreen = ref(ID)
@@ -58,6 +64,10 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const listing = shallowRef({ state: 'ok' })
   const tabNamed = (name) => session.tabs.find((tab) => tab.tmuxName === name)
   const report = (key) => key && reports.push(key)
+  const readings = []
+  const noted = (outcome) => readings.push(outcome)
+  const outputs = []
+  const plugged = { output }
   const readHold = async (name) => (tabNamed(name)?.state?.name === 'waiting' ? 'waiting' : '')
 
   const out = {
@@ -115,18 +125,27 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
     })
     const { submit } = useSend({ readHold, reports: () => false, panes: () => panes.value, shown: () => onScreen.value, report })
     const free = useFreeListening({
-      listen: (said) => {
-        const line = { said }
-        const ended = new Promise((resolve) => (line.resolve = resolve))
+      goesOn: () => goesOn,
+      noted,
+      listen: (said, options) => {
+        const line = { said, watch: options?.watch }
+        const ended = new Promise((resolve, reject) => Object.assign(line, { resolve, reject }))
         opened.push(line)
+        if (line.watch && watching === 'refused') {
+          events.push(['watch', 'refused'])
+          return Promise.reject({ code: 'microphone_unavailable' })
+        }
         mic.open = true
-        events.push(['mic', 'open', voiceState.sounding])
-        said.ready()
+        events.push(line.watch ? ['watch', 'open', voiceState.sounding] : ['mic', 'open', voiceState.sounding])
+        if (!line.watch || watching === 'ready') {
+          said.ready()
+        }
         return ended
       },
       halt: async () => {
         await mic.slow
         mic.open = false
+        opened.at(-1)?.resolve('stopped')
         events.push(['mic', 'closed'])
       },
       hush: async () => {},
@@ -148,6 +167,12 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
     })
     const spoken = useSpokenReplies({
       free,
+      interrupting: () => interrupting,
+      output: async () => {
+        outputs.push(true)
+        return plugged.output
+      },
+      noted,
       shown: () => (covered.value ? '' : onScreen.value),
       selected: () => onScreen.value,
       idOf: (name) => draftId('m1', name),
@@ -164,18 +189,20 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
           return null
         }
         const failure = (action === 'take' ? engine.failures : engine.armFailures).shift()
-        if (failure) {
-          throw { code: failure }
+        const kept = !failure && action === 'take' ? engine.kept : null
+        if (!failure) {
+          engine.kept = null
         }
-        const kept = action === 'take' ? engine.kept : null
-        engine.kept = null
         if (action === 'take' && engine.slow) {
           await new Promise((resolve) => setTimeout(resolve, engine.slow))
+        }
+        if (failure) {
+          throw { code: failure }
         }
         return kept
       },
       hooks: async () => listed,
-      voice: out,
+      voice: speaks ? speaks(events, mic) : out,
       hold: aloud.hold,
       locale: () => 'en',
       phrases: () => PHRASES,
@@ -210,7 +237,7 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const of = (name) => events.filter(([event]) => event === name)
   const said = () => opened.at(-1).said
 
-  return { ...made, engine, events, of, state, list, finish, turn, said, opened, mic, onScreen, covered, chosen, panes, reports, scope, voiceState, aloud, tabNamed }
+  return { ...made, engine, events, of, state, list, finish, turn, said, opened, mic, onScreen, covered, chosen, panes, reports, readings, outputs, plugged, scope, voiceState, aloud, tabNamed }
 }
 
 const takes = (world) => world.of('reply').filter(([, action]) => action === 'take').length
@@ -738,7 +765,7 @@ describe('when the reply is asked and read', () => {
     expect(world.of('voice')).toEqual([])
   })
 
-  it('does not hold the Enter for a take that hangs, and has the engine forget only after it', async () => {
+  it('does not hold the Enter for a take that hangs, and has nothing forgotten once that take answered late', async () => {
     const world = await started()
     await world.state('working')
     world.engine.slow = 30_000
@@ -749,7 +776,86 @@ describe('when the reply is asked and read', () => {
     expect(world.of('enter')).toHaveLength(1)
     await pass(30_000)
     const since = world.events.slice(from).filter(([event, action]) => event === 'enter' || action === 'arm')
-    expect(since).toEqual([['enter'], ['reply', 'arm', 'tab-1']])
+    expect(since).toEqual([['enter']])
+  })
+
+  it('keeps a reply said during a slow take that a sentence was sent behind', async () => {
+    const world = await started()
+    await world.state('working')
+    world.engine.slow = 30_000
+    await world.list()
+    world.said().sentence('and add a test')
+    await flush()
+    world.engine.slow = 0
+    world.engine.kept = 'New.'
+    await pass(30_000)
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['New.'])
+  })
+
+  it('still has the engine forget after a slow take that failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.state('working')
+    world.engine.slow = 30_000
+    world.engine.failures = ['timeout']
+    await world.list()
+    const from = world.events.length
+    world.said().sentence('and add a test')
+    await flush()
+    await pass(30_000)
+    expect(world.events.slice(from).filter(([, action]) => action === 'arm')).toEqual([['reply', 'arm', 'tab-1']])
+  })
+
+  it('asks a failed arm again at the next listing, and reads at the one after', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await started()
+    await world.state('working')
+    world.engine.armFailures = ['timeout']
+    world.said().sentence('and add a test')
+    await pass(SETTLE_MS)
+    await world.list()
+    world.engine.kept = 'New.'
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['New.'])
+  })
+
+  it('still takes while working after a reading of the hooks found none', async () => {
+    const world = await started({ listed: { ...READY, hooks: [] } })
+    expect(world.spoken.notice.value).toBe('setup')
+    await world.state('working')
+    world.engine.kept = 'Read anyway.'
+    await world.list()
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['Read anyway.'])
+    expect(world.spoken.notice.value).toBe('')
+  })
+
+  it('takes again at listings once an arm succeeded after a refusal', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = setup()
+    world.engine.armFailures = ['reply_restart']
+    world.free.start('tab-1')
+    await flush()
+    await world.state('working')
+    const before = takes(world)
+    await world.list()
+    expect(takes(world)).toBe(before + 1)
+  })
+
+  it('does not put a reply that holds only a dash in the place of one that waits', async () => {
+    const world = await started()
+    await world.state('working')
+    world.said().hearing(true)
+    world.engine.kept = 'I fixed it.'
+    await world.list()
+    world.engine.kept = '\u2014'
+    await world.list()
+    world.said().hearing(false)
+    await pass(SETTLE_MS + 2 * (SPEAK_MS + REOPEN_MS))
+    expect(spoken(world)).toEqual(['I fixed it.'])
   })
 
   it('leaves the old reply readable when the Enter is refused', async () => {
@@ -946,5 +1052,395 @@ describe('when the reply is asked and read', () => {
     expect(world.mic.open).toBe(true)
     expect(world.spoken.speaking.value).toBe(false)
     error.mockRestore()
+  })
+})
+
+const ON = { on: true, checks: {} }
+const watches = (world) => world.opened.filter((line) => line.watch)
+const interrupt = async (world) => {
+  watches(world).at(-1).said.interrupted()
+  await flush()
+}
+
+async function reading(options = {}) {
+  const world = await started({ interrupting: ON, ...options })
+  await world.turn()
+  await flush()
+  return world
+}
+
+describe('stopping the reading by voice', () => {
+  it('opens no watch and asks for no output while off', async () => {
+    const world = await started()
+    await world.turn()
+    await pass(SPEAK_MS + REOPEN_MS)
+    expect(watches(world)).toEqual([])
+    expect(world.outputs).toEqual([])
+    expect(world.of('voice')).toEqual([['voice', 'I fixed it.', false]])
+  })
+
+  it('watches before the voice starts, and closes the watch when the reading ends', async () => {
+    const world = await reading()
+    expect(world.events.filter(([name]) => name === 'watch' || name === 'voice')).toEqual([
+      ['watch', 'open', false],
+      ['voice', 'I fixed it.', true]
+    ])
+    watches(world)[0].said.watched(0)
+    watches(world)[0].said.watched(300)
+    await pass(SPEAK_MS)
+    expect(world.mic.open).toBe(false)
+    expect(world.readings).toEqual([{ why: 'short', ms: 300 }])
+    await pass(REOPEN_MS)
+    expect(world.mic.open).toBe(true)
+    expect(world.opened.at(-1).watch).toBeUndefined()
+  })
+
+  it('closes the watch when the reading fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await reading({ refused: { play: 'voice_failed' } })
+    expect(watches(world)).toHaveLength(1)
+    expect(world.mic.open).toBe(false)
+    expect(world.readings).toEqual([{ why: 'short', ms: 0 }])
+    await pass(REOPEN_MS)
+    expect(world.mic.open).toBe(true)
+    expect(world.opened.at(-1).watch).toBeUndefined()
+  })
+
+  it('closes the watch when the voice is stopped by a tap, and when free listening ends', async () => {
+    for (const leave of [(world) => world.spoken.hush(), (world) => world.free.end(), (world) => world.scope.stop()]) {
+      const world = await reading()
+      expect(world.mic.open).toBe(true)
+      leave(world)
+      await flush()
+      expect(world.mic.open).toBe(false)
+    }
+  })
+
+  it('stops the reading once and drops the queue, and goes on listening with « Online »', async () => {
+    const world = await reading({ replies: ['First reply.', 'Second reply.'] })
+    await world.turn()
+    await interrupt(world)
+    await interrupt(world)
+    expect(world.of('hushed')).toHaveLength(1)
+    expect(world.spoken.speaking.value).toBe(false)
+    await pass(10_000)
+    expect(spoken(world)).toEqual(['First reply.'])
+    expect(world.mic.open).toBe(true)
+    expect(world.free.phase.value).toBe('listening')
+    expect(watches(world)).toHaveLength(1)
+    expect(world.opened).toHaveLength(2)
+    expect(world.readings).toEqual([{ why: 'interrupted' }])
+  })
+
+  it('sends a short answer said after the interruption', async () => {
+    const world = await reading()
+    await interrupt(world)
+    watches(world)[0].said.sentence('oui')
+    await pass(5000)
+    expect(world.of('insert')).toEqual([['insert', 'oui']])
+    expect(world.of('enter')).toHaveLength(1)
+  })
+
+  it('never submits what sounds like the reply, says so, and watches no more until free listening restarts', async () => {
+    const reply = 'I fixed the export and all the tests pass now.'
+    const world = await reading({ replies: [reply, 'Next reply.', 'Last reply.'] })
+    await interrupt(world)
+    watches(world)[0].said.sentence('fixed the export and all the tests')
+    await pass(10_000)
+    expect(world.of('enter')).toEqual([])
+    expect(world.reports).toContain('listening.unsentEcho')
+    expect(world.readings.at(-1)).toEqual({ why: 'echo' })
+    await world.turn()
+    await pass(SPEAK_MS + REOPEN_MS)
+    expect(spoken(world)).toContain('Next reply.')
+    expect(watches(world)).toHaveLength(1)
+    expect(world.readings.at(-1)).toEqual({ why: 'echo' })
+    world.free.end()
+    await flush()
+    world.free.start('tab-1')
+    await flush()
+    await world.turn()
+    await flush()
+    expect(watches(world)).toHaveLength(2)
+  })
+
+  it('takes two words of the reply for an echo, and says so to who keeps the transcripts', async () => {
+    const world = await reading({ replies: ['I fixed the export and all the tests pass now.'] })
+    await interrupt(world)
+    expect(watches(world)[0].said.sentence('tests pass')).toBe('echo')
+    await pass(10_000)
+    expect(world.of('enter')).toEqual([])
+    expect(world.reports).toContain('listening.unsentEcho')
+    expect(world.readings.at(-1)).toEqual({ why: 'echo' })
+  })
+
+  it('marks no other sentence as an echo', async () => {
+    const world = await reading()
+    await interrupt(world)
+    expect(watches(world)[0].said.sentence('oui')).not.toBe('echo')
+  })
+
+  it('looks for an echo in the first sentence only', async () => {
+    const reply = 'I fixed the export and all the tests pass now.'
+    const world = await reading({ replies: [reply] })
+    await interrupt(world)
+    watches(world)[0].said.sentence('oui')
+    await pass(5000)
+    watches(world)[0].said.sentence('fixed the export and all the tests')
+    await pass(5000)
+    expect(world.of('enter')).toHaveLength(2)
+  })
+
+  it('waits for the phone service to end the watch, then listens again', async () => {
+    const world = await reading({ goesOn: false })
+    await interrupt(world)
+    await pass(REOPEN_MS + 1000)
+    expect(world.opened).toHaveLength(2)
+    watches(world)[0].resolve('stopped')
+    await flush()
+    expect(world.opened).toHaveLength(3)
+    expect(world.opened.at(-1).watch).toBeUndefined()
+    expect(world.mic.open).toBe(true)
+    expect(world.free.awake.value).toBe('tab-1')
+    world.said().sentence('oui')
+    await pass(5000)
+    expect(world.of('enter')).toHaveLength(1)
+  })
+
+  it('guards against the echo with the phone service too', async () => {
+    const world = await reading({ goesOn: false, replies: ['I fixed the export and all the tests pass now.'] })
+    await interrupt(world)
+    watches(world)[0].resolve('stopped')
+    await flush()
+    world.said().sentence('fixed the export and all the tests')
+    await pass(5000)
+    expect(world.of('enter')).toEqual([])
+    expect(world.reports).toContain('listening.unsentEcho')
+  })
+
+  it('closes the microphone when the tab changes during the 300 ms after an interruption', async () => {
+    const world = await reading()
+    await interrupt(world)
+    await pass(REOPEN_MS - 200)
+    expect(world.mic.open).toBe(true)
+    world.onScreen.value = draftId('m1', 'tab-2')
+    await flush()
+    expect(world.mic.open).toBe(false)
+    await pass(5000)
+    expect(world.mic.open).toBe(false)
+  })
+
+  it('closes the microphone again for a second reading', async () => {
+    const world = await reading()
+    await interrupt(world)
+    await pass(REOPEN_MS)
+    const release = world.aloud.hold()
+    await flush()
+    expect(world.mic.open).toBe(false)
+    release()
+    await pass(REOPEN_MS)
+    expect(world.mic.open).toBe(true)
+  })
+
+  it('releases the microphone at once when the tab is hidden, covered or waiting during the reading', async () => {
+    for (const leave of [(world) => (world.onScreen.value = ''), (world) => (world.covered.value = true), (world) => world.state('waiting')]) {
+      const world = await reading()
+      expect(world.mic.open).toBe(true)
+      await leave(world)
+      await flush()
+      expect(world.mic.open).toBe(false)
+    }
+  })
+
+  it('still reads aloud when the watch is refused, and says so', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await reading({ watching: 'refused' })
+    await pass(SPEAK_MS + REOPEN_MS)
+    expect(spoken(world)).toEqual(['I fixed it.'])
+    expect(world.readings).toEqual([{ why: 'closed' }])
+    expect(world.free.awake.value).toBe('tab-1')
+    expect(world.mic.open).toBe(true)
+  })
+
+  it('still reads aloud after one second when the watch is slow to open', async () => {
+    const world = await reading({ watching: 'slow' })
+    await pass(999)
+    expect(spoken(world)).toEqual([])
+    await pass(1)
+    expect(spoken(world)).toEqual(['I fixed it.'])
+    await pass(SPEAK_MS + REOPEN_MS)
+    expect(world.readings).toEqual([{ why: 'closed' }])
+    expect(world.mic.open).toBe(true)
+    expect(world.opened.at(-1).watch).toBeUndefined()
+  })
+
+  it('records a watch that ended by itself, and goes on listening after the reading', async () => {
+    const world = await reading()
+    watches(world)[0].resolve('stopped')
+    await flush()
+    expect(world.free.awake.value).toBe('tab-1')
+    expect(world.readings).toEqual([{ why: 'closed' }])
+    await pass(SPEAK_MS + REOPEN_MS)
+    expect(world.mic.open).toBe(true)
+  })
+
+  it('opens no watch on speakers without a passed check, and one with it', async () => {
+    const unchecked = await reading({ output: SPEAKERS })
+    expect(watches(unchecked)).toEqual([])
+    expect(unchecked.readings).toEqual([{ why: 'unchecked' }])
+    const passed = await reading({ output: SPEAKERS, interrupting: { on: true, checks: { 'device|speakers|Example speakers': 'passed' } } })
+    expect(watches(passed)).toHaveLength(1)
+  })
+
+  it('opens no watch on an output that is not known', async () => {
+    const world = await reading({ output: { kind: 'unknown', cancels: false, name: '' } })
+    expect(watches(world)).toEqual([])
+    expect(world.readings).toEqual([])
+  })
+
+  it('never watches the sentence said while Claude waits for an answer', async () => {
+    const world = await started({ interrupting: ON })
+    await world.state('waiting')
+    await flush()
+    expect(spoken(world)).toEqual([PHRASES.waiting])
+    expect(watches(world)).toEqual([])
+  })
+})
+
+const LONG_REPLY = [
+  'I fixed the export and it writes every column now.',
+  'The tests of the importer all pass on this branch.',
+  'Nothing else of the project was touched by this work.',
+  'You can merge the pull request when you like.'
+].join(' ')
+
+function inPieces({ failing = 0 } = {}) {
+  return (events, mic) => {
+    let fetched = 0
+    const context = {
+      destination: {},
+      resume: async () => {},
+      suspend: async () => {},
+      decodeAudioData: async ({ text }) => ({ duration: SPEAK_MS / 1000, text }),
+      createBufferSource() {
+        let timer = null
+        const source = {
+          onended: null,
+          connect: () => {},
+          start: () => {
+            events.push(['voice', source.buffer.text, mic.open])
+            timer = setTimeout(() => source.onended?.(), SPEAK_MS)
+          },
+          stop: () => clearTimeout(timer)
+        }
+        return source
+      }
+    }
+    const api = {
+      async speechFetch(text) {
+        events.push(['fetch', text])
+        fetched += 1
+        const mine = fetched
+        await new Promise((resolve) => setTimeout(resolve, FETCH_MS))
+        if (mine === failing) {
+          throw { code: 'voice_failed' }
+        }
+        return { text }
+      },
+      speechCancel: async () => events.push(['cancel'])
+    }
+    return createVoiceOut(api, createPlayer(() => context))
+  }
+}
+
+describe('a reply prepared and read in pieces', () => {
+  const pieces = piecesOf(LONG_REPLY)
+  const fetches = (world) => world.of('fetch').map(([, text]) => text)
+
+  async function read(options = {}) {
+    const world = await started({ voice: 'server', replies: [LONG_REPLY], speaks: inPieces(), ...options })
+    await world.turn()
+    await pass(FETCH_MS)
+    return world
+  }
+
+  it('is prepared during a noise, and played half a second after it', async () => {
+    const world = await started({ voice: 'server', replies: [LONG_REPLY], speaks: inPieces() })
+    await world.state('working')
+    world.said().hearing(true)
+    await world.finish()
+    await pass(10_000)
+    expect(fetches(world)).toEqual([pieces[0]])
+    expect(world.of('voice')).toEqual([])
+    world.said().hearing(false)
+    await pass(SETTLE_MS - 1)
+    expect(world.of('voice')).toEqual([])
+    await pass(1)
+    expect(spoken(world)).toEqual([pieces[0]])
+  })
+
+  it('is not prepared while his words are being written out', async () => {
+    const world = await started({ voice: 'server', replies: [LONG_REPLY], speaks: inPieces() })
+    await world.state('working')
+    world.said().transcribing(true)
+    await world.finish()
+    await pass(5000)
+    expect(fetches(world)).toEqual([])
+  })
+
+  it('keeps the microphone watched from the first piece to the last, with one watch', async () => {
+    const world = await read({ interrupting: ON })
+    expect(pieces.length).toBeGreaterThan(2)
+    for (let piece = 1; piece < pieces.length; piece += 1) {
+      expect(world.mic.open).toBe(true)
+      expect(world.spoken.speaking.value).toBe(true)
+      await pass(SPEAK_MS)
+    }
+    expect(world.of('voice').every(([, , open]) => open)).toBe(true)
+    await pass(SPEAK_MS)
+    expect(spoken(world)).toEqual(pieces)
+    expect(watches(world)).toHaveLength(1)
+    expect(world.spoken.speaking.value).toBe(false)
+    expect(world.mic.open).toBe(false)
+    await pass(REOPEN_MS)
+    expect(world.mic.open).toBe(true)
+    expect(world.opened.at(-1).watch).toBeUndefined()
+  })
+
+  it('keeps the microphone closed from the first piece to the last without a watch', async () => {
+    const world = await read()
+    await pass(pieces.length * SPEAK_MS - 1)
+    expect(world.mic.open).toBe(false)
+    expect(world.of('voice').every(([, , open]) => !open)).toBe(true)
+    await pass(1 + REOPEN_MS)
+    expect(world.mic.open).toBe(true)
+  })
+
+  it('stops fetching the later pieces when he speaks over it', async () => {
+    const world = await read({ interrupting: ON })
+    await interrupt(world)
+    await pass(20_000)
+    expect(fetches(world)).toEqual(pieces.slice(0, 2))
+    expect(spoken(world)).toEqual([pieces[0]])
+    expect(world.of('cancel')).toHaveLength(1)
+  })
+
+  it('takes words of a piece not yet played for an echo', async () => {
+    const world = await read({ interrupting: ON })
+    await interrupt(world)
+    expect(watches(world)[0].said.sentence('merge the pull request when you like')).toBe('echo')
+  })
+
+  it('reports a later piece that fails once, then closes the watch and listens again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = await read({ interrupting: ON, speaks: inPieces({ failing: 2 }) })
+    await pass(SPEAK_MS)
+    expect(world.reports).toEqual(['replies.noSound'])
+    expect(world.spoken.speaking.value).toBe(false)
+    expect(world.mic.open).toBe(false)
+    await pass(REOPEN_MS)
+    expect(world.mic.open).toBe(true)
+    expect(world.opened.at(-1).watch).toBeUndefined()
+    vi.restoreAllMocks()
   })
 })

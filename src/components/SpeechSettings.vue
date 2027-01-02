@@ -1,24 +1,31 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { backend } from '../backend'
 import { resolveLocale } from '../i18n'
 import { aloud } from '../shared/aloud'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey, normalizeError } from '../shared/errors'
+import { checkKey } from '../shared/interrupting'
+import { checkFailureKey, checkSpeakers } from '../shared/speakerCheck'
 import { spokenFailureKey, voiceOut } from '../shared/voiceOut'
 import { actions, fleet } from '../stores/fleet'
 
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
 const SERVER_FAILURES = ['voice_key_refused', 'voice_paused', 'voice_unreachable']
 const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
+const STEPS = ['transcription', 'enter', 'turn', 'noticed', 'fetch', 'tries', 'sound', 'wait', 'pieces']
+const COUNTS = ['tries', 'pieces']
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const address = ref('')
 const model = ref('')
 const name = ref('')
 const key = ref('')
 const test = ref('')
 const error = ref('')
+const checking = ref(false)
+let checked = null
 let queue = Promise.resolve()
 let asked = 0
 let sample = null
@@ -33,6 +40,19 @@ const testState = computed(() => (fleet.speech.refused && test.value !== 'voice_
 const testText = computed(() => TEST_TEXTS[testState.value] || `settings.voice.test.${testState.value}`)
 const testFailed = computed(() => !(testState.value in TEST_TEXTS))
 const testable = computed(() => Boolean(fleet.speech.address) && fleet.speech.hasKey && !BLOCKED.includes(testState.value))
+const interruptible = computed(() => chosen.value !== 'off' && fleet.voice.transcriber !== 'off' && fleet.output.kind !== 'unknown')
+const checkable = computed(() => interruptible.value && fleet.interrupting.on && fleet.output.kind === 'speakers')
+const checkResult = computed(() => (checking.value ? '' : (fleet.interrupting.checks[checkKey(chosen.value, fleet.output)] ?? '')))
+const checkText = computed(() => ({ passed: 'replies.checkPassed', failed: 'replies.checkFailed' })[checkResult.value] ?? 'replies.checkHint')
+const lastReading = computed(() => (!fleet.interrupting.on || (checkable.value && !fleet.output.cancels && fleet.lastReading?.why === 'unchecked') ? null : fleet.lastReading))
+const speakable = computed(() => chosen.value !== 'server' || testable.value)
+const seconds = computed(() => new Intl.NumberFormat(locale.value, { style: 'unit', unit: 'second', minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+const times = computed(() =>
+  STEPS.filter((step) => fleet.lastTimes?.[step] !== undefined).map((step) => {
+    const measured = fleet.lastTimes[step]
+    return { step, shown: COUNTS.includes(step) ? measured : seconds.value.format(measured / 1000) }
+  })
+)
 
 function label(item) {
   if (item === 'device') {
@@ -56,6 +76,9 @@ function run(job) {
 
 function silence() {
   asked += 1
+  checking.value = false
+  checked?.cancel()
+  checked = null
   if (test.value === 'testing') {
     test.value = ''
     voiceOut.cancel().catch((err) => console.error(err))
@@ -107,6 +130,13 @@ function removeKey() {
   run(() => actions.setSpeechKey(null, fleet.speech.address))
 }
 
+function interrupt(on) {
+  if (!on) {
+    silence()
+  }
+  actions.setInterrupting(on)
+}
+
 function failed(err) {
   const { code } = normalizeError(err)
   if (server.value && SERVER_FAILURES.includes(code)) {
@@ -114,6 +144,82 @@ function failed(err) {
   } else {
     test.value = ''
     error.value = t(spokenFailureKey(err, chosen.value))
+  }
+}
+
+function checkFailed(err) {
+  const key = checkFailureKey(err)
+  if (key) {
+    test.value = ''
+    error.value = t(key)
+  } else {
+    failed(err)
+  }
+}
+
+const spokenLocale = () => resolveLocale(spokenLanguage(fleet.dictationLanguage, fleet.settings.language))
+
+function sampleOf(key) {
+  const locale = spokenLocale()
+  return voiceOut.utterance(chosen.value, t(key, {}, { locale }), locale)
+}
+
+async function readOutput() {
+  try {
+    await actions.readOutput()
+  } catch (err) {
+    console.error(err)
+  }
+}
+
+async function runCheck(mine) {
+  const voice = chosen.value
+  const output = await actions.readOutput()
+  if (mine !== asked || output.kind !== 'speakers') {
+    return
+  }
+  const next = await sampleOf('replies.checkText')
+  if (mine !== asked) {
+    return
+  }
+  const language = spokenLanguage(fleet.dictationLanguage, fleet.settings.language)
+  const key = checkKey(voice, output)
+  checked = checkSpeakers({
+    listen: (events, options) => backend.listenFreely(language, events, options),
+    halt: (over) => backend.listenFreelyStop(over),
+    sample: next,
+    unchanged: async () => checkKey(voice, await actions.readOutput()) === key
+  })
+  const release = aloud.hold()
+  try {
+    const result = await checked.run()
+    if (result) {
+      actions.keepCheck(key, result)
+    }
+  } finally {
+    release()
+  }
+}
+
+async function check() {
+  voiceOut.wake()
+  silence()
+  const mine = asked
+  checking.value = true
+  await queue
+  error.value = ''
+  try {
+    if (mine === asked) {
+      await runCheck(mine)
+    }
+  } catch (err) {
+    console.error(err)
+    if (mine === asked) {
+      checkFailed(err)
+    }
+  }
+  if (mine === asked) {
+    checking.value = false
   }
 }
 
@@ -127,7 +233,6 @@ async function listen() {
   }
   error.value = ''
   test.value = server.value ? 'testing' : ''
-  const locale = resolveLocale(spokenLanguage(fleet.dictationLanguage, fleet.settings.language))
   let release = () => {}
   let next = null
   try {
@@ -138,7 +243,7 @@ async function listen() {
       }
       test.value = 'ok'
     }
-    next = await voiceOut.utterance(chosen.value, t('replies.sample', {}, { locale }), locale)
+    next = await sampleOf('replies.sample')
     if (mine !== asked) {
       return
     }
@@ -168,12 +273,13 @@ watch(
   { immediate: true }
 )
 
-onMounted(() =>
+onMounted(() => {
+  readOutput()
   run(async () => {
     await actions.readSpeech()
     await actions.readSpeechDevice()
   })
-)
+})
 onBeforeUnmount(silence)
 </script>
 
@@ -218,6 +324,33 @@ onBeforeUnmount(silence)
     <div v-else-if="chosen === 'device'" class="voice__row">
       <span class="voice__message"></span>
       <button class="button speech__listen" type="button" @click="listen">{{ t('replies.listen') }}</button>
+    </div>
+    <template v-if="interruptible">
+      <div class="voice__row">
+        <span class="voice__label voice__label--long">{{ t('replies.interrupt') }}</span>
+        <span class="choices speech__switch" role="group" :aria-label="t('replies.interrupt')">
+          <button class="choice" type="button" :aria-pressed="!fleet.interrupting.on" @click="interrupt(false)">{{ t('replies.interruptOff') }}</button>
+          <button class="choice" type="button" :aria-pressed="fleet.interrupting.on" @click="interrupt(true)">{{ t('replies.interruptOn') }}</button>
+        </span>
+        <p class="voice__hint voice__hint--under">{{ t('replies.interruptHint') }}</p>
+        <p v-if="lastReading" class="voice__hint voice__hint--under">{{ t(`replies.why.${lastReading.why}`, { ms: lastReading.ms }) }}</p>
+      </div>
+      <div v-if="checkable && !fleet.output.cancels" class="voice__row">
+        <p class="voice__message speech__no-cancel">{{ t('replies.noCancel') }}</p>
+      </div>
+      <div v-else-if="checkable" class="voice__row">
+        <span class="voice__message speech__checked" :class="{ 'voice__message--failed': checkResult === 'failed', 'voice__message--quiet': !checkResult }" role="status">{{ t(checkText) }}</span>
+        <button class="button speech__listen speech__check" type="button" :disabled="checking || !speakable" @click="check">{{ t('replies.check') }}</button>
+      </div>
+    </template>
+    <div v-if="times.length" class="voice__row">
+      <span class="voice__label voice__label--long">{{ t('replies.times.title') }}</span>
+      <dl class="speech__times">
+        <template v-for="time in times" :key="time.step">
+          <dt>{{ t(`replies.times.${time.step}`) }}</dt>
+          <dd class="speech__time">{{ time.shown }}</dd>
+        </template>
+      </dl>
     </div>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
   </div>

@@ -7,6 +7,7 @@ export function createVoice(invoke, chosen = () => {}) {
     },
     voiceAddress: ({ address, model }) => invoke('voice_address', { address, model }),
     voiceKey: (key, address) => invoke('voice_key', { key, address }),
-    voiceTest: () => invoke('voice_test')
+    voiceTest: () => invoke('voice_test'),
+    voiceOutput: () => invoke('voice_output')
   }
 }
