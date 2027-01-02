@@ -5,7 +5,6 @@ import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
 import { IMPORT_KEY, isKeySelectionComplete, isLastUseOfKey, keyStanding, needsDeviceKey, newKeySelection } from '../shared/keys'
 import { isQuiet } from '../shared/quiet'
-import { addressOf } from '../shared/sharing'
 import { useFollowedName } from '../shared/useFollowedName'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
@@ -321,7 +320,6 @@ function remove() {
             <span class="field__label">{{ t('machines.label') }}</span>
             <input v-model="form.label" class="field__input" :placeholder="t('machines.labelPlaceholder')" maxlength="64" />
           </label>
-          <p v-if="status?.unshared" class="muted machine-dialog__unshared">{{ t('machines.unshared') }}</p>
           <label class="field">
             <span class="field__label">{{ t('machines.host') }}</span>
             <input v-model="form.host" class="field__input" autocapitalize="off" autocorrect="off" spellcheck="false" @input="forget" />
@@ -360,7 +358,6 @@ function remove() {
     </form>
     <template v-if="removing">
       <p>{{ t('machines.removeConfirm', { label: current.label }) }}</p>
-      <p v-if="!isLocal" class="muted machine-dialog__address">{{ addressOf(current) }}</p>
       <p v-if="isLastUseOfKey(fleet.machines, current)">{{ t('machines.removeKey') }}</p>
     </template>
     <template v-else-if="step === 'identity'">

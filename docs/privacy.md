@@ -77,11 +77,11 @@ To the machines you have added, over an encrypted SSH connection:
 - the commands that list, open, name, order, hide and close your sessions. Which sessions you hid
   from the column is kept on the machine, with their order (in the engine's list of your tabs, or on
   the `tmux` session), so that your other devices hide them too;
-- the name and the place you give a machine, once you share them or rename or move it: the machine
-  keeps them in two small files of your account, so that your other devices show the same. Anyone who
-  uses that account sees them and can change them. Drover reads them each time it lists the machine,
-  and only after its host key is checked. After you share, a machine read later is given whichever of
-  the two it does not hold yet;
+- the name and the place of each Linux or macOS machine, without being asked: the machine keeps them
+  in two small files of your account, so that your other devices show the same. A machine that holds
+  none is given those of the first of your devices that reads it, and a rename or a move is written to
+  it. Anyone who uses that account sees them and can change them. Drover reads them each time it lists
+  the machine, and only after its host key is checked;
 - Drover's session engine, only when you ask for it to be installed or updated. It runs on the
   machine, does not listen on the network and does not write terminal content to disk. On the
   machine, the engine keeps a list of your open tabs (name, order, title, folder, agent and the
@@ -244,8 +244,8 @@ voice servers in the system keychain, under
 
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
 folder `~/.cache/drover`, the shared name and place (`~/.local/share/drover/machine`, or
-`machine.name` and `machine.rank` in `%LOCALAPPDATA%\drover-engine`; another device that had read
-them writes them again, until you remove the machine from it), the hooks you asked for (« Remove » in the window of the machine, or
+`machine.name` and `machine.rank` in `%LOCALAPPDATA%\drover-engine`; a device that still has the
+machine writes them again, until you remove the machine from it), the hooks you asked for (« Remove » in the window of the machine, or
 delete `~/.copilot/hooks/drover.json`, `~/.grok/hooks/drover.json` and
 `~/.claude/skills/drover`) and, if it is installed, the
 engine ([session-engine.md](session-engine.md#removing-the-engine) says how). The engine's list of
@@ -354,12 +354,11 @@ Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
   sessions vous avez masquées de la colonne est gardé sur la machine, avec leur ordre (dans la liste
   de vos onglets que tient le moteur, ou sur la session `tmux`), pour que vos autres appareils les
   masquent aussi ;
-- le nom et la place que vous donnez à une machine, une fois que vous les partagez ou que vous la
-  renommez ou la déplacez : la machine les garde dans deux petits fichiers de votre compte, pour que
-  vos autres appareils affichent les mêmes. Toute personne qui utilise ce compte les voit et peut les
-  changer. Drover les lit à chaque fois qu'il liste la machine, et seulement après la vérification de
-  sa clé d'hôte. Après un partage, une machine lue plus tard reçoit celui des deux qu'elle n'a pas
-  encore ;
+- le nom et la place de chaque machine Linux ou macOS, sans que vous le demandiez : la machine les
+  garde dans deux petits fichiers de votre compte, pour que vos autres appareils affichent les mêmes.
+  Une machine qui n'en a pas reçoit ceux du premier de vos appareils qui la lit, et un renommage ou un
+  déplacement y est écrit. Toute personne qui utilise ce compte les voit et peut les changer. Drover
+  les lit à chaque fois qu'il liste la machine, et seulement après la vérification de sa clé d'hôte ;
 - le moteur de sessions de Drover, seulement quand vous demandez son installation ou sa mise à
   jour. Il fonctionne sur la machine, n'écoute pas sur le réseau et n'écrit pas le contenu des
   terminaux sur le disque. Sur la machine, le moteur garde la liste de vos onglets ouverts (nom,
@@ -538,7 +537,7 @@ côté, et les clés de vos serveurs vocaux dans le trousseau du système, sous 
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
 `~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, le nom et la place partagés
 (`~/.local/share/drover/machine`, ou `machine.name` et `machine.rank` dans
-`%LOCALAPPDATA%\drover-engine` ; un autre appareil qui les avait lus les écrit à nouveau, tant que
+`%LOCALAPPDATA%\drover-engine` ; un appareil qui a encore la machine les écrit à nouveau, tant que
 vous n'y retirez pas la machine), les hooks que vous avez demandés
 (« Retirer » dans la fenêtre de la machine, ou supprimez `~/.copilot/hooks/drover.json`,
 `~/.grok/hooks/drover.json` et `~/.claude/skills/drover`) et, s'il est installé, le moteur (la marche à suivre est dans

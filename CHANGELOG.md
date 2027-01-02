@@ -8,21 +8,17 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
-- The names of your machines and their order can be the same on all your devices, for Linux and
-  macOS machines reached over SSH and for « This computer ». Each machine keeps its own name and
-  place. Drover writes them on a machine once you press « Share this device's names and order », or
-  rename or move a machine; a device that has read them also writes them back if they are removed
-  from the machine. It does not write over a name or a place the device has not read, except when two
-  devices write in the very same instant. A name that another device changed is said under the
-  machine, with its user and address.
-- After you share, a machine read later (added since, or off at that moment) is given whichever of
-  its name and its place it does not hold yet, without a click.
-- Sharing replaces the names and the order your other devices had. Everyone who uses the same
-  account of a machine shares them: renaming it changes what all of them see.
+- The names of your machines and their order are the same on all your devices, for Linux and macOS
+  machines reached over SSH and for « This computer », with nothing to press. Each machine keeps its
+  own name and place: one that holds none is given those of the first of your devices that reads it,
+  so the first device you update gives its names and order to the machines it reaches. A rename or a
+  move is written to the machine, and reaches your other devices without a notice. Drover does not write over a name or a
+  place the device has not read, except when two devices write in the very same instant.
+- Your devices take the names and the order the machines hold, in place of the ones they had.
+  Everyone who uses the same account of a machine shares them: renaming it changes what all of them
+  see.
 - Windows machines reached over SSH are not shared yet: they keep their name and place on each
-  device, and their window says so.
-- The window that removes a machine, and the one that asks you to check a changed or missing host
-  key, now show its user, address and port.
+  device.
 - No engine update is needed. Not tried on a real phone, computer or Windows machine.
 
 ### Changed

@@ -138,8 +138,6 @@ export function createTauriBackend() {
     sessionDelete: (machineId, session) => invoke('session_delete', { machineId, session }),
     sessionHide: (machineId, session, hidden) => invoke('session_hide', { machineId, session, hidden }),
     machinesOrder: (ids) => invoke('machines_order', { ids }),
-    machinesShare: () => invoke('machines_share'),
-    machineRenameSeen: (machineId) => invoke('machine_rename_seen', { machineId }),
     sessionsOrder: (machineId, names) => invoke('sessions_order', { machineId, names }),
     tabsOrder: (machineId, session, names) => invoke('tabs_order', { machineId, session, names }),
     sessionCreate: (machineId, cols, rows) => invoke('session_create', { machineId, cols, rows }),

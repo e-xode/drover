@@ -86,8 +86,6 @@ const CALLS = {
   sessionHide: ['m1', 'api', true],
   sessionDelete: ['m2', 'search-two'],
   machinesOrder: [['m2', 'm1']],
-  machinesShare: [],
-  machineRenameSeen: ['m1'],
   sessionsOrder: ['m1', ['api', 'shop']],
   tabsOrder: ['m1', 'shop', [SHELL, SHOP]],
   sessionCreate: ['m1', 80, 24],

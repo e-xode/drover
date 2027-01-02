@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
-import { addressOf } from '../shared/sharing'
 import { actions } from '../stores/fleet'
 import BaseDialog from './BaseDialog.vue'
 import HostKeyCheck from './HostKeyCheck.vue'
@@ -47,7 +46,6 @@ async function trust() {
     :title="t(unverified ? 'machines.hostKeyNewTitle' : 'machines.hostKeyChangedTitle', { label: machine.label })"
     @close="emit('close')"
   >
-    <code class="code-block">{{ addressOf(machine) }}</code>
     <p>{{ t(unverified ? 'machines.hostKeyNewIntro' : 'machines.hostKeyChangedIntro') }}</p>
     <template v-if="!unverified">
       <p class="muted">{{ t('machines.hostKeyKnown') }}</p>

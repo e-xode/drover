@@ -20,7 +20,7 @@ import { readQuiet, writeQuiet } from '../shared/quiet'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { listsEngineTabs, withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
-import { readShareDismissed, sharedOnto, writeShareDismissed } from '../shared/sharing'
+import { sharedOnto } from '../shared/sharing'
 import { readSoundSettings, writeSoundSettings } from '../shared/sounds'
 import { customOf, shippedAppearance } from '../shared/theme'
 import { transcripts } from '../shared/transcripts'
@@ -43,8 +43,6 @@ export const fleet = reactive({
   keyRefusal: null,
   keySkipped: false,
   machines: [],
-  shareOffered: false,
-  shareDismissed: readShareDismissed(),
   sessions: {},
   status: {},
   engine: {},
@@ -192,19 +190,14 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     startGrace(machineId)
   }
 
-  function noted(machineId) {
-    const { renamedFrom, unshared } = state.status[machineId] || {}
-    return { ...(renamedFrom && { renamedFrom }), ...(unshared && { unshared }) }
-  }
-
   function carried(machineId) {
-    return { ...(state.status[machineId]?.settled && { settled: true }), ...noted(machineId) }
+    return state.status[machineId]?.settled ? { settled: true } : {}
   }
 
   function showError(machineId, failure) {
     if (!mayPass(failure.code)) {
       endGrace(machineId)
-      state.status[machineId] = { state: 'error', error: failure, ...noted(machineId) }
+      state.status[machineId] = { state: 'error', error: failure }
       return
     }
     state.status[machineId] = { state: 'error', error: failure, ...carried(machineId) }
@@ -218,7 +211,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
     endGrace(machineId)
     const { needs, outdated } = state.status[machineId] || {}
-    state.status[machineId] = { state: 'busy', error: null, needs, outdated: Boolean(outdated), ...noted(machineId) }
+    state.status[machineId] = { state: 'busy', error: null, needs, outdated: Boolean(outdated) }
   }
 
   function waitLonger(machineId) {
@@ -274,47 +267,16 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
-  function noteSharing(machineId, { renamedFrom, unshared, shareOffered, sharingFailure }) {
-    if (renamedFrom) {
-      state.status[machineId].renamedFrom = renamedFrom
-    }
-    if (unshared) {
-      state.status[machineId].unshared = true
-    }
-    state.shareOffered = Boolean(shareOffered)
+  function showListing(machineId, { sessions, engine, outdated, unsaved, windowsBuild, sharingFailure }) {
     if (sharingFailure) {
       console.error(sharingFailure)
     }
-  }
-
-  async function shareMachines() {
-    await api.machinesShare()
-    state.shareOffered = false
-  }
-
-  function dismissShare() {
-    state.shareDismissed = true
-    writeShareDismissed(storage)
-  }
-
-  async function closeRenamed(machineId) {
-    delete state.status[machineId]?.renamedFrom
-    try {
-      await api.machineRenameSeen(machineId)
-    } catch (error) {
-      console.error(error)
-    }
-  }
-
-  function showListing(machineId, listed) {
-    const { sessions, engine, outdated, unsaved, windowsBuild } = listed
     const refusal = engine && normalizeError(engine)
     const shown = listsEngineTabs(refusal) ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
     noteReporting(machineId, sessions)
     endGrace(machineId)
     state.status[machineId] = { state: 'ok', error: null, needs: refusal, outdated: Boolean(outdated), unsaved: Boolean(unsaved) }
-    noteSharing(machineId, listed)
     if (!refusal) {
       state.windows[machineId] = Number.isInteger(windowsBuild)
       if (!outdated) {
@@ -1004,8 +966,6 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     replaceMachine(updated)
     forgetInstallError(machine.id)
     if (moved || form.user !== machine.user) {
-      delete state.status[machine.id]?.renamedFrom
-      delete state.status[machine.id]?.unshared
       delete state.sessions[machine.id]
       delete stamps[machine.id]
       forgetHiddenOf(machine.id)
@@ -1095,7 +1055,6 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   async function renameMachine(machineId, label) {
     arrangement += 1
     replaceMachine(await api.machineRename(machineId, label))
-    delete state.status[machineId]?.renamedFrom
   }
 
   async function orderMachines(ids) {
@@ -1302,9 +1261,6 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     deleteSession,
     orderMachines,
     holdMachines,
-    shareMachines,
-    dismissShare,
-    closeRenamed,
     orderSessions,
     orderTabs,
     trustHostKey,

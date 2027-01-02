@@ -16,7 +16,6 @@ import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
 import InlineRename from './InlineRename.vue'
 import SessionNotice from './SessionNotice.vue'
-import ShareCard from './ShareCard.vue'
 import StateMark from './StateMark.vue'
 
 defineProps({
@@ -286,16 +285,9 @@ function needsText(machine) {
   return t(machine.local && te(`${key}_local`) ? `${key}_local` : key)
 }
 
-function renamedFrom(machineId) {
-  return fleet.status[machineId]?.renamedFrom
-}
-
-function originOf(machine) {
-  return machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`
-}
-
 function machineTitle(machine) {
-  return [...new Set([machine.label, originOf(machine)])].join(' · ')
+  const address = machine.local ? t('machines.thisComputer') : `${machine.user}@${machine.host}`
+  return [...new Set([machine.label, address])].join(' · ')
 }
 
 function isUnsaved(machineId) {
@@ -419,14 +411,6 @@ function offlineLabel(machine) {
             <AppIcon name="chevron" />
           </button>
         </header>
-
-        <div v-if="renamedFrom(machine.id) && !isCollapsed(machine.id)" class="machine__renamed" role="status">
-          <p class="machine__renamed-text">
-            <span>{{ t('machines.renamedFrom', { label: renamedFrom(machine.id) }) }}</span>
-            <span class="machine__origin">{{ originOf(machine) }}</span>
-          </p>
-          <button class="button button--ghost button--icon" type="button" :data-tip="t('common.close')" :aria-label="t('common.close')" @click="actions.closeRenamed(machine.id)"><AppIcon name="close" /></button>
-        </div>
 
         <template v-if="!isCollapsed(machine.id)">
           <p v-if="isBusy(machine.id)" class="machine__hint muted">{{ t('machines.slow') }}</p>
@@ -553,7 +537,6 @@ function offlineLabel(machine) {
 
     <span class="visually-hidden" aria-live="polite">{{ announced }}</span>
 
-    <ShareCard />
     <SessionNotice @click="guardRepeatedClick" @opened="emit('navigate')" />
 
     <footer class="sidebar__footer">

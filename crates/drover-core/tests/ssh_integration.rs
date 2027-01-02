@@ -833,15 +833,17 @@ impl Bench {
 async fn the_name_of_a_machine_reaches_another_client(writer: &Bench, reader: &Bench) {
     const NAME: &str = r#"l'été $(id) `id` \ " ; | & %s"#;
     let (one, other) = (&writer.drover, &reader.drover);
+    let kept = r#"cat "$HOME"/.local/share/drover/machine/*.name; stat -c %a "$HOME"/.local/share/drover/machine/*.name"#;
+    let given = one.machines_list().unwrap()[0].label.clone();
     one.sessions_list(&writer.machine).await.unwrap();
-    let first = other.sessions_list(&reader.machine).await.unwrap();
-    assert!(first.sharing.share_offered);
+    one.shared_publish(&writer.machine).await.unwrap();
+    assert_eq!(writer.says(kept).await, format!("{given}\n600\n"));
+    other.sessions_list(&reader.machine).await.unwrap();
     one.machine_rename(&writer.machine, NAME).unwrap();
     one.shared_publish(&writer.machine).await.unwrap();
-    let kept = r#"cat "$HOME"/.local/share/drover/machine/*.name; stat -c %a "$HOME"/.local/share/drover/machine/*.name"#;
     assert_eq!(writer.says(kept).await, format!("{NAME}\n600\n"));
     let listed = other.sessions_list(&reader.machine).await.unwrap();
-    assert!(listed.sharing.machines_changed && !listed.sharing.share_offered);
+    assert!(listed.sharing.machines_changed);
     assert_eq!(other.machines_list().unwrap()[0].label, NAME);
     other.machine_rename(&reader.machine, "back").unwrap();
     other.shared_publish(&reader.machine).await.unwrap();

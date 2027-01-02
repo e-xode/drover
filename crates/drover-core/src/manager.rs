@@ -41,7 +41,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify};
-use tokio::task::JoinSet;
 
 const NO_FLOOR: Version = (0, 0, 0);
 const LOCAL_PATIENCE: Duration = Duration::from_secs(20);
@@ -908,25 +907,6 @@ impl Drover {
         self.shared.order(&self.config, ids)
     }
 
-    pub async fn machines_share(self: &Arc<Self>) -> Result<(), CoreError> {
-        self.shared.share(&self.config)?;
-        let mut writes = JoinSet::new();
-        for machine_id in self.shared_due()? {
-            let drover = self.clone();
-            writes.spawn(async move { drover.shared_publish(&machine_id).await });
-        }
-        let mut outcome = Ok(());
-        while let Some(written) = writes.join_next().await {
-            let written = written.map_err(|err| CoreError::Io(err.to_string()));
-            outcome = outcome.and(written.and_then(|written| written));
-        }
-        outcome
-    }
-
-    pub fn machine_rename_seen(&self, id: &str) -> Result<(), CoreError> {
-        self.shared.close_note(&self.config, id)
-    }
-
     pub fn shared_due(&self) -> Result<Vec<String>, CoreError> {
         self.shared.all_waiting(&self.config)
     }
@@ -1010,12 +990,13 @@ impl Drover {
         heard: Option<HeldNames>,
     ) -> Sharing {
         let mut sharing = Sharing::default();
-        let followed = self
+        if let Err(err) = self
             .merge_shared(machine_id, stamp, heard, &mut sharing)
-            .await;
-        if let Err(err) = followed.and(self.shared.fill(&self.config, machine_id, &mut sharing)) {
+            .await
+        {
             sharing.sharing_failure = Some(err);
         }
+        self.shared.fill(&mut sharing);
         sharing
     }
 
@@ -1032,7 +1013,6 @@ impl Drover {
                 None => None,
             }
         } else if self.runs_windows(machine_id).await {
-            sharing.unshared = true;
             self.shared.unsupported(&self.config, machine_id)?;
             None
         } else {
@@ -3170,11 +3150,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_listing_adopts_the_name_of_the_machine_and_says_what_it_was() {
+    async fn a_listing_adopts_the_name_of_the_machine() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
         let stub = StubMachine::start().await;
-        stub.answer_with(&holding("Forge", ""));
+        stub.answer_with(&holding("Forge", "5"));
         let machine = drover
             .machine_add(machine_at("stub", stub.port, &stub.host_key))
             .unwrap();
@@ -3182,22 +3162,18 @@ mod tests {
         let listing = drover.sessions_list(&machine.id).await.unwrap();
 
         assert!(listing.sharing.machines_changed);
-        assert_eq!(listing.sharing.renamed_from.as_deref(), Some("stub"));
-        assert!(!listing.sharing.share_offered);
         assert_eq!(label_of(&drover, &machine.id), "Forge");
         assert_eq!(drover.config.get(&machine.id).unwrap().host, "127.0.0.1");
         assert_eq!(stub.commands(), 1);
-        drover.machine_rename_seen(&machine.id).unwrap();
+        assert!(!drover.shared_waits(&machine.id));
         let listing = drover.sessions_list(&machine.id).await.unwrap();
-        assert_eq!(listing.sharing.renamed_from, None);
         assert!(!listing.sharing.machines_changed);
     }
 
     #[tokio::test]
-    async fn a_machine_that_holds_nothing_is_written_only_after_a_share_or_a_change() {
+    async fn a_machine_that_holds_nothing_is_given_its_name_and_place_after_the_listing() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
-        let drover = Arc::new(drover);
         let stub = StubMachine::start().await;
         stub.answer_with(&holding("", ""));
         let machine = drover
@@ -3205,21 +3181,20 @@ mod tests {
             .unwrap();
 
         let listing = drover.sessions_list(&machine.id).await.unwrap();
-        assert!(listing.sharing.share_offered);
+
+        assert!(!listing.sharing.machines_changed);
         assert_eq!(stub.commands(), 1);
-        assert!(drover.shared_due().unwrap().is_empty());
-
-        stub.answer_with(&holding("stub", "1048576"));
-        drover.machines_share().await.unwrap();
-        assert_eq!(stub.commands(), 2);
-        assert!(drover.shared_due().unwrap().is_empty());
-
-        drover.machine_rename(&machine.id, "Forge").unwrap();
-        assert!(drover.shared_waits(&machine.id));
         assert_eq!(
             drover.shared_due().unwrap(),
             std::slice::from_ref(&machine.id)
         );
+        stub.answer_with(&holding("stub", "1048576"));
+        drover.shared_publish(&machine.id).await.unwrap();
+        assert_eq!(stub.commands(), 2);
+        assert!(drover.shared_due().unwrap().is_empty());
+        drover.sessions_list(&machine.id).await.unwrap();
+        assert!(!drover.shared_waits(&machine.id));
+        assert_eq!(stub.commands(), 3);
     }
 
     #[tokio::test]
@@ -3227,7 +3202,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
         let stub = StubMachine::start().await;
-        stub.answer_with(&holding("stub", ""));
+        stub.answer_with(&holding("stub", "5"));
         let machine = drover
             .machine_add(machine_at("stub", stub.port, &stub.host_key))
             .unwrap();
@@ -3238,41 +3213,39 @@ mod tests {
 
         assert_eq!(stub.commands(), 2);
         assert!(drover.shared_waits(&machine.id));
-        stub.answer_with(&holding("Forge", ""));
+        stub.answer_with(&holding("Forge", "5"));
         drover.shared_publish(&machine.id).await.unwrap();
         assert_eq!(stub.commands(), 3);
         assert!(!drover.shared_waits(&machine.id));
     }
 
     #[tokio::test]
-    async fn a_write_another_device_beat_is_told_at_the_next_listing() {
+    async fn a_write_another_device_beat_reaches_the_interface_at_the_next_listing() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
         let stub = StubMachine::start().await;
-        stub.answer_with(&holding("stub", ""));
+        stub.answer_with(&holding("stub", "5"));
         let machine = drover
             .machine_add(machine_at("stub", stub.port, &stub.host_key))
             .unwrap();
         drover.sessions_list(&machine.id).await.unwrap();
         drover.machine_rename(&machine.id, "Ours").unwrap();
 
-        stub.answer_with(&holding("Theirs", ""));
+        stub.answer_with(&holding("Theirs", "5"));
         drover.shared_publish(&machine.id).await.unwrap();
 
         assert_eq!(label_of(&drover, &machine.id), "Theirs");
         assert!(drover.shared_due().unwrap().is_empty());
         let listing = drover.sessions_list(&machine.id).await.unwrap();
         assert!(listing.sharing.machines_changed);
-        assert_eq!(listing.sharing.renamed_from.as_deref(), Some("Ours"));
         let listing = drover.sessions_list(&machine.id).await.unwrap();
         assert!(!listing.sharing.machines_changed);
     }
 
     #[tokio::test]
-    async fn the_share_says_when_a_machine_could_not_be_written() {
+    async fn a_write_the_machine_does_not_confirm_is_tried_again_later() {
         let dir = tempfile::tempdir().unwrap();
         let (drover, _) = plain_drover(dir.path());
-        let drover = Arc::new(drover);
         let stub = StubMachine::start().await;
         stub.answer_with(&holding("", ""));
         let machine = drover
@@ -3282,7 +3255,7 @@ mod tests {
 
         stub.answer_with("nothing it was asked for\n");
         assert!(matches!(
-            drover.machines_share().await,
+            drover.shared_publish(&machine.id).await,
             Err(CoreError::RemoteCommand(_))
         ));
         assert!(!drover.shared_waits(&machine.id));
@@ -3328,10 +3301,12 @@ mod tests {
             .await
             .unwrap();
 
+        assert!(drover.shared_due().unwrap().is_empty());
         stub.answer_with(&holding("", ""));
         drover.sessions_list(&machine.id).await.unwrap();
-        assert!(drover.shared_due().unwrap().is_empty());
-        drover.machine_rename(&machine.id, "Again").unwrap();
+        let due = drover.shared.due(&drover.config, &machine.id).unwrap();
+        let name = due.unwrap().name.unwrap();
+        assert_eq!((name.value.as_str(), name.over), ("Forge", None));
         drover.machine_remove(&machine.id).await.unwrap();
         assert!(drover.shared_due().unwrap().is_empty());
         let kept = std::fs::read_to_string(dir.path().join("shared.json")).unwrap();
@@ -3350,13 +3325,10 @@ mod tests {
 
         let listing = drover.sessions_list(&machine.id).await.unwrap();
 
-        assert!(listing.sharing.unshared && !listing.sharing.machines_changed);
-        assert!(!listing.sharing.share_offered);
+        assert!(!listing.sharing.machines_changed);
         assert_eq!(label_of(&drover, &machine.id), "desk");
         let sent = stub.commands();
-        let drover = Arc::new(drover);
         drover.machine_rename(&machine.id, "Desk").unwrap();
-        drover.machines_share().await.unwrap();
         assert!(drover.shared_due().unwrap().is_empty());
         drover.shared_publish(&machine.id).await.unwrap();
         assert_eq!(stub.commands(), sent);
@@ -3378,11 +3350,9 @@ mod tests {
         let folder = dir.path().join(".local/share/drover/machine");
         let kept = |kind: &str| std::fs::read_to_string(folder.join(format!("default.{kind}")));
 
-        let drover = Arc::new(drover);
-
         drover.sessions_list(&computer.id).await.unwrap();
         assert!(!folder.exists());
-        drover.machines_share().await.unwrap();
+        drover.shared_publish(&computer.id).await.unwrap();
         assert_eq!(kept("rank").unwrap(), "1048576\n");
         assert!(kept("name").is_err());
         drover.machine_rename(&computer.id, "Desk").unwrap();
@@ -3392,7 +3362,7 @@ mod tests {
         assert_eq!(mode.permissions().mode() & 0o777, 0o600);
         std::fs::write(folder.join("default.name"), "Tower\n").unwrap();
         let listing = drover.sessions_list(&computer.id).await.unwrap();
-        assert_eq!(listing.sharing.renamed_from.as_deref(), Some("Desk"));
+        assert!(listing.sharing.machines_changed);
         assert_eq!(label_of(&drover, &computer.id), "Tower");
         std::fs::remove_file(folder.join("default.name")).unwrap();
         drover.sessions_list(&computer.id).await.unwrap();

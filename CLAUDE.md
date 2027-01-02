@@ -45,13 +45,14 @@ interface sends names and choices, never shell text.
 **Machine names and order are shared through the machines** (`crates/drover-core/src/shared.rs`) —
 for a Linux or macOS machine, and for this computer, Drover writes two small files of the account,
 its name and its place, with or without an engine: in `.local/share/drover/machine/` of its home
-folder, or, for a Windows computer, in `%LOCALAPPDATA%\drover-engine`. It writes after the user
-shares, renames or moves, and to put back what it had read there; once the user has shared, also to
-any machine read later, added since or off at that moment, for whichever of the two it does not
-hold. A write never replaces a value the device has neither seen nor sent itself, except when two
-devices write in the same instant. A value read from a machine is not trusted: bounded in size,
-refused with control or invisible characters, never the name of another machine or of this computer,
-and a name received is said to the user. A Windows machine over SSH is not shared yet.
+folder, or, for a Windows computer, in `%LOCALAPPDATA%\drover-engine`. It is a basic function, by
+itself, with no click, setting or element on screen (owner, 2027-01-02): a machine read holding
+neither, or only one of the two, is given what the device has for the other; a rename or a move is
+written; what the device had read there is put back. A write never replaces a value the device has
+neither seen nor sent itself, except when two devices write in the same instant. A value read from a
+machine is not trusted: bounded in size, refused with control or invisible characters, never the
+name of another machine or of this computer; a name received replaces the local one without a
+notice. A Windows machine over SSH is not shared yet.
 
 **Read `docs/session-engine.md`, § How it works inside, before changing the session engine** —
 `crates/drover-engine`, `crates/drover-winsys`, `engine_bundle.rs`, `engine_cli.rs`,

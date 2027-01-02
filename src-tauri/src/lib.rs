@@ -1006,16 +1006,6 @@ async fn machines_order(drover: Shared<'_>, ids: Vec<String>) -> Result<Vec<Mach
 }
 
 #[tauri::command]
-async fn machines_share(drover: Shared<'_>) -> Result<(), CoreError> {
-    drover.machines_share().await
-}
-
-#[tauri::command]
-async fn machine_rename_seen(drover: Shared<'_>, machine_id: String) -> Result<(), CoreError> {
-    drover.machine_rename_seen(&machine_id)
-}
-
-#[tauri::command]
 async fn sessions_order(
     drover: Shared<'_>,
     machine_id: String,
@@ -1263,8 +1253,6 @@ pub fn run() {
             sessions_list,
             machine_rename,
             machines_order,
-            machines_share,
-            machine_rename_seen,
             sessions_order,
             session_hide,
             tabs_order,

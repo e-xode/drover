@@ -28,9 +28,6 @@ pub struct Held {
 #[serde(rename_all = "camelCase")]
 pub struct Sharing {
     pub machines_changed: bool,
-    pub renamed_from: Option<String>,
-    pub unshared: bool,
-    pub share_offered: bool,
     pub sharing_failure: Option<CoreError>,
 }
 
@@ -256,7 +253,6 @@ struct Record {
     name: Value<String>,
     rank: Value<u64>,
     incoming: Option<String>,
-    was: Option<String>,
     account: String,
     read: bool,
     unsupported: bool,
@@ -271,7 +267,6 @@ impl Record {
         self.name = Value::default();
         self.rank = Value::default();
         self.incoming = None;
-        self.was = None;
     }
 }
 
@@ -283,8 +278,6 @@ fn publishes_its_label(machine: &Machine) -> bool {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Board {
-    model: bool,
-    met: bool,
     machines: BTreeMap<String, Record>,
 }
 
@@ -443,12 +436,8 @@ impl Board {
             .into_iter()
             .map(|position| {
                 let machine = &column[position];
-                let name = names[position].clone();
-                let record = self.record(&machine.id);
-                record.incoming = None;
-                let was = record.was.take().unwrap_or_else(|| machine.label.clone());
-                record.was = Some(was).filter(|was| *was != name);
-                (machine.id.clone(), name)
+                self.record(&machine.id).incoming = None;
+                (machine.id.clone(), names[position].clone())
             })
             .collect()
     }
@@ -465,19 +454,17 @@ impl Board {
             self.record(id).stand_aside();
             return Taken::default();
         }
-        let model = self.model;
         match read_name(&held.name) {
             Found::Held(name) => {
                 let record = self.record(id);
                 if record.name.received(&name) {
                     record.incoming = Some(name);
-                    self.met = true;
                 }
             }
             Found::Absent => {
                 let record = self.record(id);
                 record.name.lost();
-                if model && record.name.never() && publishes_its_label(machine) {
+                if record.name.never() && publishes_its_label(machine) {
                     record.name.change(machine.label.clone());
                 }
             }
@@ -487,11 +474,10 @@ impl Board {
         match read_rank(&held.rank) {
             Found::Held(rank) => {
                 moved = self.record(id).rank.received(&rank);
-                self.met |= moved;
             }
             Found::Absent => {
                 self.record(id).rank.lost();
-                if model && self.record(id).rank.never() {
+                if self.record(id).rank.never() {
                     let rank = self.completed_rank(column, id);
                     self.record(id).rank.change(rank);
                 }
@@ -512,7 +498,6 @@ impl Board {
         };
         let record = self.record(id);
         record.incoming = None;
-        record.was = None;
         if record.unsupported {
             return;
         }
@@ -539,22 +524,6 @@ impl Board {
             if *before != Some(after) {
                 self.record(id).rank.change(after);
             }
-        }
-    }
-
-    pub fn share(&mut self, column: &[Machine]) {
-        self.model = true;
-        let followers = self.followers(column);
-        for (place, machine) in (1u64..).zip(followers) {
-            if !self.was_read(&machine.id) {
-                continue;
-            }
-            let record = self.record(&machine.id);
-            record.incoming = None;
-            if publishes_its_label(machine) {
-                record.name.change(machine.label.clone());
-            }
-            record.rank.change(place * RANK_STEP);
         }
     }
 
@@ -609,25 +578,6 @@ impl Board {
 
     pub fn forget(&mut self, id: &str) {
         self.machines.remove(id);
-    }
-
-    pub fn close_note(&mut self, id: &str) {
-        if let Some(record) = self.machines.get_mut(id) {
-            record.was = None;
-        }
-    }
-
-    pub fn was(&self, id: &str) -> Option<String> {
-        self.of(id).and_then(|record| record.was.clone())
-    }
-
-    pub fn offered(&self) -> bool {
-        !self.model
-            && !self.met
-            && self
-                .machines
-                .values()
-                .any(|record| record.read && !record.unsupported)
     }
 
     fn has_pending(&self, id: &str) -> bool {
@@ -896,19 +846,6 @@ impl SharedStore {
         Ok(column)
     }
 
-    pub fn share(&self, config: &ConfigStore) -> Result<(), CoreError> {
-        let mut kept = self.kept();
-        let column = config.list()?;
-        for machine in &column {
-            kept.touch(&machine.id);
-            kept.failed.remove(&machine.id);
-        }
-        self.change(&mut kept, config, |board, column| {
-            board.share(column);
-            Ok(())
-        })
-    }
-
     pub fn forget(&self, config: &ConfigStore, id: &str) {
         let mut kept = self.kept();
         kept.touch(id);
@@ -924,13 +861,6 @@ impl SharedStore {
     pub fn unsupported(&self, config: &ConfigStore, id: &str) -> Result<(), CoreError> {
         self.change(&mut self.kept(), config, |board, _| {
             board.unsupported(id);
-            Ok(())
-        })
-    }
-
-    pub fn close_note(&self, config: &ConfigStore, id: &str) -> Result<(), CoreError> {
-        self.change(&mut self.kept(), config, |board, _| {
-            board.close_note(id);
             Ok(())
         })
     }
@@ -998,21 +928,12 @@ impl SharedStore {
         self.kept().failed.remove(id);
     }
 
-    pub fn fill(
-        &self,
-        config: &ConfigStore,
-        id: &str,
-        sharing: &mut Sharing,
-    ) -> Result<(), CoreError> {
+    pub fn fill(&self, sharing: &mut Sharing) {
         let mut kept = self.kept();
-        let board = self.board(&mut kept, &config.list()?)?;
-        sharing.renamed_from = board.was(id);
-        sharing.share_offered = board.offered();
         sharing.machines_changed |= std::mem::take(&mut kept.untold);
         if let Some(failure) = kept.failure.take() {
             sharing.sharing_failure = Some(failure);
         }
-        Ok(())
     }
 }
 
@@ -1179,22 +1100,16 @@ mod tests {
     }
 
     #[test]
-    fn a_value_the_machine_changed_is_adopted_with_what_it_was() {
+    fn a_value_the_machine_changed_is_adopted() {
         let mut board = Board::default();
         let mut column = vec![remote("a", "Dev")];
         hears(&mut board, &mut column, "a", "", "");
         assert_eq!(labels(&column), ["Dev"]);
-        assert_eq!(board.due(&column, "a"), None);
-        assert!(board.offered());
-        hears(&mut board, &mut column, "a", "Build", "");
+        assert_eq!(due_of(&board, &column, "a"), Some(sends("Dev", RANK_STEP)));
+        hears(&mut board, &mut column, "a", "Build", "3");
         assert_eq!(labels(&column), ["Build"]);
-        assert_eq!(board.was("a").as_deref(), Some("Dev"));
-        assert!(!board.offered());
-        hears(&mut board, &mut column, "a", "Forge", "");
-        assert_eq!(board.was("a").as_deref(), Some("Dev"));
-        board.close_note("a");
-        hears(&mut board, &mut column, "a", "Forge", "");
-        assert_eq!(board.was("a"), None);
+        hears(&mut board, &mut column, "a", "Forge", "3");
+        assert_eq!(labels(&column), ["Forge"]);
         assert_eq!(board.due(&column, "a"), None);
     }
 
@@ -1203,12 +1118,10 @@ mod tests {
         let mut board = Board::default();
         let mut column = vec![remote("a", "Dev")];
         reads_nothing(&mut board, &mut column);
-        board.share(&column);
         write_all(&mut board, &mut column, "a").unwrap();
         hears(&mut board, &mut column, "a", "bad\u{202e}name", "nonsense");
         assert_eq!(labels(&column), ["Dev"]);
         assert_eq!(board.due(&column, "a"), None);
-        assert_eq!(board.was("a"), None);
     }
 
     #[test]
@@ -1223,7 +1136,6 @@ mod tests {
         hears(&mut board, &mut column, "a", "Theirs", "5");
         assert_eq!(labels(&column), ["Theirs"]);
         assert_eq!(board.due(&column, "a"), None);
-        assert_eq!(board.was("a").as_deref(), Some("Mine"));
     }
 
     #[test]
@@ -1232,9 +1144,8 @@ mod tests {
         let mut column = vec![remote("a", "Dev")];
         column[0].label = "Mine".to_string();
         board.renamed(&column, "a");
-        hears(&mut board, &mut column, "a", "Mine", "");
+        hears(&mut board, &mut column, "a", "Mine", "5");
         assert_eq!(board.due(&column, "a"), None);
-        assert_eq!(board.was("a"), None);
     }
 
     #[test]
@@ -1261,19 +1172,22 @@ mod tests {
     }
 
     #[test]
-    fn a_value_gone_from_a_machine_is_written_again_and_one_never_seen_is_not() {
+    fn a_value_gone_from_a_machine_is_written_again_and_one_never_seen_is_given() {
         let mut board = Board::default();
         let mut column = vec![remote("a", "Dev")];
         hears(&mut board, &mut column, "a", "Dev", "7");
         hears(&mut board, &mut column, "a", "", "");
         assert_eq!(due_of(&board, &column, "a"), Some(sends("Dev", 7)));
-        let mut silent = Board::default();
-        hears(&mut silent, &mut column, "a", "", "");
-        assert_eq!(silent.due(&column, "a"), None);
+        let mut new_device = Board::default();
+        hears(&mut new_device, &mut column, "a", "", "");
+        assert_eq!(
+            due_of(&new_device, &column, "a"),
+            Some(sends("Dev", RANK_STEP))
+        );
     }
 
     #[test]
-    fn the_device_that_shares_is_the_model_and_completes_machines_that_were_off() {
+    fn a_machine_that_holds_nothing_is_given_its_name_and_place_as_it_is_read() {
         let mut board = Board::default();
         let mut column = vec![
             remote("a", "Dev"),
@@ -1281,8 +1195,6 @@ mod tests {
             remote("b", "Staging"),
         ];
         reads_nothing(&mut board, &mut column[..2]);
-        board.share(&column);
-        assert!(!board.offered());
         assert_eq!(board.due(&column, "b"), None);
         assert_eq!(
             write_all(&mut board, &mut column, "a"),
@@ -1306,26 +1218,40 @@ mod tests {
     }
 
     #[test]
+    fn the_first_device_to_read_a_machine_gives_it_its_name_and_place() {
+        let mut first = Board::default();
+        let mut column = vec![remote("a", "Forge"), remote("b", "Anvil")];
+        reads_nothing(&mut first, &mut column);
+        let rank = |board: &Board, column: &[Machine], id: &str| {
+            rank_due(board, column, id).unwrap().to_string()
+        };
+        let (forge, anvil) = (rank(&first, &column, "a"), rank(&first, &column, "b"));
+        let mut second = Board::default();
+        let mut other = vec![remote("b", "B"), remote("a", "A")];
+        hears(&mut second, &mut other, "b", "Anvil", &anvil);
+        hears(&mut second, &mut other, "a", "Forge", &forge);
+        assert_eq!(labels(&other), ["Forge", "Anvil"]);
+        assert_eq!(second.due(&other, "a"), None);
+        assert_eq!(second.due(&other, "b"), None);
+    }
+
+    #[test]
     fn a_machine_that_was_off_and_already_shared_keeps_what_it_holds() {
         let mut board = Board::default();
         let mut column = vec![remote("a", "Dev"), remote("b", "Staging")];
         reads_nothing(&mut board, &mut column[..1]);
-        board.share(&column);
         hears(&mut board, &mut column, "b", "Theirs", "9");
         assert_eq!(labels(&column), ["Theirs", "Dev"]);
         assert_eq!(board.due(&column, "b"), None);
     }
 
     #[test]
-    fn this_computer_is_never_named_by_the_share_but_an_explicit_rename_is() {
+    fn this_computer_is_not_named_until_the_user_names_it() {
         for unset in UNSET_LOCAL_LABELS {
             let mut board = Board::default();
             let mut column = vec![here("h", unset)];
             reads_nothing(&mut board, &mut column);
-            board.share(&column);
             assert_eq!(due_of(&board, &column, "h"), Some((None, Some(RANK_STEP))));
-            hears(&mut board, &mut column, "h", "", "");
-            assert_eq!(name_due(&board, &column, "h"), None);
             column[0].label = "Desk".to_string();
             board.renamed(&column, "h");
             assert_eq!(name_due(&board, &column, "h").as_deref(), Some("Desk"));
@@ -1342,8 +1268,6 @@ mod tests {
         assert_eq!(labels(&column), ["One", "Two"]);
         hears(&mut board, &mut column, "b", "One", "");
         assert_eq!(labels(&column), ["Two", "One"]);
-        assert_eq!(board.was("a").as_deref(), Some("One"));
-        assert_eq!(board.was("b").as_deref(), Some("Two"));
     }
 
     #[test]
@@ -1352,8 +1276,7 @@ mod tests {
         let mut column = vec![remote("a", "One"), remote("b", "Two")];
         hears(&mut board, &mut column, "a", "Two", "");
         assert_eq!(labels(&column), ["One", "Two"]);
-        assert_eq!(board.was("a"), None);
-        assert_eq!(board.due(&column, "a"), None);
+        assert_eq!(name_due(&board, &column, "a"), None);
         column[1].label = "Three".to_string();
         board.renamed(&column, "b");
         hears(&mut board, &mut column, "a", "Two", "");
@@ -1442,15 +1365,13 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_publishes_ranks_without_the_share_button() {
+    fn a_drag_rewrites_the_places_it_changes() {
         let mut board = Board::default();
         let mut column = vec![remote("a", "A"), remote("b", "B")];
         reads_nothing(&mut board, &mut column);
         column.reverse();
         board.moved(&column);
-        assert_eq!(rank_due(&board, &column, "b"), Some(RANK_STEP));
-        assert_eq!(rank_due(&board, &column, "a"), Some(2 * RANK_STEP));
-        assert_eq!(name_due(&board, &column, "a"), None);
+        assert!(rank_due(&board, &column, "b") < rank_due(&board, &column, "a"));
     }
 
     #[test]
@@ -1460,7 +1381,6 @@ mod tests {
         second.host_key = "ssh-ed25519 a".to_string();
         let mut column = vec![remote("a", "First"), second];
         reads_nothing(&mut board, &mut column);
-        board.share(&column);
         assert!(board.due(&column, "a").is_some());
         assert_eq!(board.due(&column, "b"), None);
         hears(&mut board, &mut column, "b", "Shared", "3");
@@ -1519,14 +1439,12 @@ mod tests {
     fn a_windows_machine_keeps_its_name_and_place() {
         let mut board = Board::default();
         let column = vec![remote("w", "Windows")];
-        board.share(&column);
+        let mut column = column;
+        reads_nothing(&mut board, &mut column);
         board.unsupported("w");
         assert_eq!(board.due(&column, "w"), None);
-        assert!(!Board {
-            model: false,
-            ..board.clone()
-        }
-        .offered());
+        board.renamed(&column, "w");
+        assert_eq!(board.due(&column, "w"), None);
     }
 
     #[test]
@@ -1540,7 +1458,6 @@ mod tests {
         let path = dir.path().join("shared.json");
         let store = SharedStore::at(path.clone());
         store.receive(&config, &id, 0, &held("", "")).unwrap();
-        store.share(&config).unwrap();
         let again = SharedStore::at(path.clone());
         assert_eq!(
             again.all_waiting(&config).unwrap(),
@@ -1551,7 +1468,7 @@ mod tests {
         assert!(broken.all_waiting(&config).unwrap().is_empty());
         assert!(dir.path().join("shared.json.bak").exists());
         let mut sharing = Sharing::default();
-        broken.fill(&config, &id, &mut sharing).unwrap();
+        broken.fill(&mut sharing);
         assert!(matches!(
             sharing.sharing_failure,
             Some(CoreError::ConfigInvalid(_))
@@ -1611,7 +1528,6 @@ mod tests {
         assert_eq!(due.name.as_ref().unwrap().over.as_deref(), Some("Old"));
         answers(&mut board, &mut column, "a", &due, &held("Theirs", "5"));
         assert_eq!(labels(&column), ["Theirs"]);
-        assert_eq!(board.was("a").as_deref(), Some("Ours"));
         assert_eq!(board.due(&column, "a"), None);
         hears(&mut board, &mut column, "a", "Theirs", "5");
         assert_eq!(labels(&column), ["Theirs"]);
@@ -1627,7 +1543,7 @@ mod tests {
         renamed_here(&mut board, &mut column, "Ours again");
         answers(&mut board, &mut column, "a", &due, &held("Theirs", ""));
         assert_eq!(labels(&column), ["Theirs"]);
-        assert_eq!(board.due(&column, "a"), None);
+        assert_eq!(name_due(&board, &column, "a"), None);
     }
 
     #[test]
@@ -1640,7 +1556,7 @@ mod tests {
             hears(&mut board, &mut column, "a", "Theirs", "");
             answers(&mut board, &mut column, "a", &due, &held(answer, ""));
             assert_eq!(labels(&column), ["Theirs"]);
-            assert_eq!(board.due(&column, "a"), None);
+            assert_eq!(name_due(&board, &column, "a"), None);
             hears(&mut board, &mut column, "a", answer, "");
             assert_eq!(labels(&column), [answer]);
         }
@@ -1654,7 +1570,7 @@ mod tests {
         let due = renamed_here(&mut board, &mut column, "Ours");
         answers(&mut board, &mut column, "a", &due, &held("bad\u{202e}", ""));
         assert_eq!(labels(&column), ["Ours"]);
-        assert_eq!(board.due(&column, "a"), None);
+        assert_eq!(name_due(&board, &column, "a"), None);
     }
 
     fn lost_answer(board: &mut Board, column: &mut [Machine], label: &str) -> Due {
@@ -1683,7 +1599,6 @@ mod tests {
         assert!(wanted.is_some_and(|rank| rank != landed));
         hears(&mut board, &mut column, "a", "First", &landed.to_string());
         assert_eq!(labels(&column), ["B", "Second", "C"]);
-        assert_eq!(board.was("a"), None);
         assert_eq!(name_due(&board, &column, "a").as_deref(), Some("Second"));
         assert_eq!(rank_due(&board, &column, "a"), wanted);
         let due = board.due(&column, "a").unwrap();
@@ -1723,12 +1638,11 @@ mod tests {
         board.renamed(&column, "a");
         hears(&mut board, &mut column, "a", "First", "");
         assert_eq!(column[0].label, "Team \u{1f469}\u{200d}\u{1f4bb}");
-        assert_eq!(board.was("a"), None);
-        assert_eq!(board.due(&column, "a"), None);
+        assert_eq!(name_due(&board, &column, "a"), None);
     }
 
     #[test]
-    fn a_machine_never_read_is_given_no_place_by_a_drag_or_by_the_share() {
+    fn a_machine_never_read_is_given_no_place_by_a_drag() {
         let mut board = Board::default();
         let mut column = vec![remote("a", "A"), remote("b", "B"), remote("c", "C")];
         hears(&mut board, &mut column, "a", "", "");
@@ -1737,8 +1651,6 @@ mod tests {
         board.moved(&column);
         assert_eq!(board.due(&column, "c"), None);
         assert!(board.due(&column, "a").is_some());
-        board.share(&column);
-        assert_eq!(board.due(&column, "c"), None);
         column[0].label = "Typed".to_string();
         board.renamed(&column, "c");
         assert_eq!(
@@ -1765,7 +1677,6 @@ mod tests {
             assert_eq!(board.due(&column, "a"), None);
             hears(&mut board, &mut column, "a", "Dev", "5");
             assert_eq!(labels(&column), [odd]);
-            assert_eq!(board.was("a"), None);
         }
     }
 
@@ -1791,7 +1702,6 @@ mod tests {
             let mut column = vec![remote("a", "One")];
             hears(&mut board, &mut column, "a", reserved, "");
             assert_eq!(labels(&column), ["One"], "{reserved:?}");
-            assert_eq!(board.was("a"), None);
         }
         let mut board = Board::default();
         let mut column = vec![here("h", "Desk")];
@@ -1870,10 +1780,6 @@ mod tests {
             for store in [store, SharedStore::at(path.clone())] {
                 assert_eq!(store.due(&config, "a").unwrap(), None);
                 assert!(store.all_waiting(&config).unwrap().is_empty());
-                let mut sharing = Sharing::default();
-                store.fill(&config, "a", &mut sharing).unwrap();
-                assert_eq!(sharing.renamed_from, None);
-                assert!(!sharing.share_offered);
             }
             let again = SharedStore::at(path.clone());
             again.rename(&config, "a", "New").unwrap();

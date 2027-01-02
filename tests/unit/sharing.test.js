@@ -1,17 +1,13 @@
 import { readFileSync } from 'node:fs'
-import { createSSRApp, effectScope, nextTick, reactive, ref } from 'vue'
-import { renderToString } from 'vue/server-renderer'
+import { effectScope, nextTick, reactive, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
-import HostKeyDialog from '../../src/components/HostKeyDialog.vue'
-import SideBar from '../../src/components/SideBar.vue'
 import { createMockBackend } from '../../src/backend/mock'
 import en from '../../src/i18n/en.json'
 import fr from '../../src/i18n/fr.json'
-import { i18n } from '../../src/i18n'
-import { addressOf, asksToShare, sharedOnto } from '../../src/shared/sharing'
+import { sharedOnto } from '../../src/shared/sharing'
 import { useDragSlot } from '../../src/shared/useDragSlot'
 import { useFollowedName } from '../../src/shared/useFollowedName'
-import { createFleetActions, fleet } from '../../src/stores/fleet'
+import { createFleetActions } from '../../src/stores/fleet'
 
 function memory() {
   const values = new Map()
@@ -22,7 +18,7 @@ function memory() {
   }
 }
 
-function setup(search = '', storage = memory(), api = createMockBackend(search)) {
+function setup(api = createMockBackend(''), storage = memory()) {
   const state = reactive({
     key: { state: 'ready' },
     machines: [],
@@ -39,14 +35,7 @@ function setup(search = '', storage = memory(), api = createMockBackend(search))
     noticeSettings: {},
     notices: []
   })
-  return { state, api, storage, actions: createFleetActions(api, state, storage) }
-}
-
-async function listed(search) {
-  const context = setup(search)
-  context.state.machines = await context.api.machinesList()
-  await Promise.all(context.state.machines.map((machine) => context.actions.refreshSessions(machine.id)))
-  return context
+  return { state, api, actions: createFleetActions(api, state, storage) }
 }
 
 const labels = (state) => state.machines.map((machine) => machine.label)
@@ -86,18 +75,6 @@ describe('the names and order shared between devices', () => {
     ])
   })
 
-  it('says which address a machine has', () => {
-    expect(addressOf({ user: 'dev', host: 'dev.example.test', port: 2222 })).toBe('dev@dev.example.test:2222')
-    expect(addressOf({ user: 'dev', host: '2001:db8::1', port: 22 })).toBe('dev@[2001:db8::1]:22')
-  })
-
-  it('shows the address in the window that asks to check a host key', async () => {
-    const machine = { id: 'm1', label: 'Dev', host: '2001:db8::1', port: 2222, user: 'dev', hostKeyFingerprint: '' }
-    const context = {}
-    const html = await renderToString(createSSRApp(HostKeyDialog, { machine }).use(i18n), context)
-    expect(html + Object.values(context.teleports ?? {}).join('')).toContain('dev@[2001:db8::1]:2222')
-  })
-
   it('keeps an untouched name field on the name another device gave, and a typed one as typed', async () => {
     const scope = effectScope()
     const name = ref('Dev')
@@ -126,7 +103,7 @@ describe('the names and order shared between devices', () => {
       ['m1', 'Forge'],
       ['m3', 'Laptop']
     ])
-    const { state, actions } = setup('', memory(), api)
+    const { state, actions } = setup(api)
     state.machines = await api.machinesList()
     await actions.refreshSessions('m1')
     expect(labels(state)).toEqual(['Staging', 'Forge', 'Laptop'])
@@ -139,7 +116,7 @@ describe('the names and order shared between devices', () => {
       ['m1', 'Forge'],
       ['m3', 'Laptop']
     ])
-    const { state, actions } = setup('', memory(), api)
+    const { state, actions } = setup(api)
     state.machines = await api.machinesList()
     const before = labels(state)
     await actions.holdMachines('drag', true)
@@ -152,85 +129,20 @@ describe('the names and order shared between devices', () => {
     expect(labels(state)).toEqual(['Staging', 'Forge', 'Laptop'])
   })
 
-  it('asks to share once every machine has answered, until shared or closed', async () => {
-    const { state, actions, api } = setup('share')
+  it('writes a sharing failure to the console and shows nothing', async () => {
+    const api = createMockBackend('')
+    const list = api.sessionsList
+    const failure = { code: 'io', message: 'shared.json' }
+    api.sessionsList = async (machineId) => ({ ...(await list(machineId)), sharingFailure: failure })
+    const { state, actions } = setup(api)
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
     state.machines = await api.machinesList()
     await actions.refreshSessions('m1')
-    expect(asksToShare(state)).toBe(false)
-    await Promise.all(state.machines.map((machine) => actions.refreshSessions(machine.id)))
-    expect(asksToShare(state)).toBe(true)
-    await actions.shareMachines()
-    expect(asksToShare(state)).toBe(false)
-    await actions.refreshSessions('m1')
-    expect(asksToShare(state)).toBe(false)
-  })
-
-  it('does not ask to share where no machine is reached over a connection', async () => {
-    const { state } = await listed('share')
-    state.machines = [{ id: 'm1', label: 'This computer', local: true }]
-    expect(asksToShare(state)).toBe(false)
-  })
-
-  it('does not ask to share where the only other machines are Windows ones', async () => {
-    const { state } = await listed('share&windows')
-    const windows = state.machines.find((machine) => machine.id === 'm5')
-    state.machines = [{ id: 'm1', label: 'This computer', local: true }, windows]
-    expect(state.status.m5.unshared).toBe(true)
-    expect(asksToShare(state)).toBe(false)
-    state.machines = [...state.machines, { id: 'm2', label: 'Forge' }]
-    expect(asksToShare(state)).toBe(true)
-  })
-
-  it('says that sharing failed and still offers it', async () => {
-    const context = await listed('share=fail')
-    await expect(context.actions.shareMachines()).rejects.toMatchObject({ code: 'unreachable' })
-    expect(asksToShare(context.state)).toBe(true)
-  })
-
-  it('keeps the line about a rename while the machine is in error or slow', async () => {
-    for (const code of ['host_key_changed', 'unreachable', 'machine_busy']) {
-      const { state, actions, api } = await listed('renamed')
-      api.sessionsList = () => Promise.reject({ code, message: code })
-      await actions.refreshSessions('m1')
-      expect(state.status.m1.state).not.toBe('ok')
-      expect(state.status.m1.renamedFrom).toBe('Old server')
-    }
-  })
-
-  it('keeps the card closed on the device once closed', async () => {
-    const context = await listed('share')
-    expect(asksToShare(context.state)).toBe(true)
-    context.actions.dismissShare()
-    expect(asksToShare(context.state)).toBe(false)
-    expect(context.storage.getItem('drover.shareDismissed')).toBe('true')
-  })
-
-  it('keeps the line about a machine renamed elsewhere until it is closed', async () => {
-    const { state, actions, api } = await listed('renamed')
-    const seen = vi.spyOn(api, 'machineRenameSeen')
-    expect(state.status.m1.renamedFrom).toBe('Old server')
-    await actions.closeRenamed('m1')
-    expect(seen).toHaveBeenCalledWith('m1')
-    await actions.refreshSessions('m1')
-    expect(state.status.m1.renamedFrom).toBeUndefined()
-  })
-
-  it('says that a Windows machine over SSH is not shared', async () => {
-    const { state } = await listed('windows')
-    expect(state.status.m5.unshared).toBe(true)
-    expect(state.status.m1.unshared).toBeUndefined()
-  })
-
-  it('draws the line with the address the machine is reached at', async () => {
-    fleet.machines = await createMockBackend('').machinesList()
-    fleet.status.m1 = { state: 'ok', error: null, renamedFrom: 'Old server' }
-    const html = await renderToString(createSSRApp(SideBar).use(i18n))
-    expect(html.match(/machine__renamed-text/g)).toHaveLength(1)
-    expect(html).toContain('Old server')
-    expect(html).toContain('dev@dev.example.test')
-    fleet.collapsed = ['m1']
-    expect(await renderToString(createSSRApp(SideBar).use(i18n))).not.toContain('machine__renamed')
-    fleet.collapsed = []
+    expect(reported).toHaveBeenCalledWith(failure)
+    expect(state.status.m1.state).toBe('ok')
+    expect(state.status.m1.error).toBeNull()
+    expect(state.notices).toEqual([])
+    reported.mockRestore()
   })
 })
 
