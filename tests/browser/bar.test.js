@@ -471,6 +471,50 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
       { query: 'lang=en&speech=server' }
     ))
 
+  const LEFT_BY = {
+    'the back button of the phone': back,
+    'Escape': (app) => app.page.keyboard.press('Escape'),
+    'the arrow on screen': (app) => app.page.locator('button.settings__back').tap()
+  }
+
+  for (const [way, leave] of Object.entries(LEFT_BY)) {
+    it(`keeps the key when an address still being composed is left with ${way}`, () =>
+      walk(
+        async (app) => {
+          await openReplyServer(app)
+          const address = app.page.locator('#speech-address')
+          await address.selectText()
+          const keyboard = await app.page.context().newCDPSession(app.page)
+          await keyboard.send('Input.imeSetComposition', { text: 'https://vo', selectionStart: 10, selectionEnd: 10 })
+          assert.equal(await address.inputValue(), 'https://vo')
+          await leave(app)
+          await app.page.waitForTimeout(SETTLE_MS)
+          await app.page.locator('[data-opens="replyServer"]').tap()
+          assert.equal(await address.inputValue(), 'https://speech.example.test/v1')
+          assert.equal(await app.page.locator('#speech-key').getAttribute('placeholder'), 'Saved')
+        },
+        { query: 'lang=en&speech=server' }
+      ))
+  }
+
+  it('erases the key for another server only once confirmed', () =>
+    walk(
+      async (app) => {
+        await openReplyServer(app)
+        const address = app.page.locator('#speech-address')
+        const key = app.page.locator('#speech-key')
+        await address.fill('https://replies.example.test/v1')
+        await address.press('Enter')
+        await app.page.getByText('Changing the server erases the saved key.').waitFor()
+        assert.equal(await key.getAttribute('placeholder'), 'Saved')
+        await app.page.locator('[data-move]').tap()
+        await app.until(() => key.getAttribute('placeholder'), (found) => found === '', 'the key should be erased')
+        assert.equal(await address.inputValue(), 'https://replies.example.test/v1')
+        assert.equal(await app.page.locator('[data-move]').count(), 0)
+      },
+      { query: 'lang=en&speech=server' }
+    ))
+
   it('goes back one page, then to the list, then out of the settings with the back button of the phone', () =>
     walk(
       async (app) => {

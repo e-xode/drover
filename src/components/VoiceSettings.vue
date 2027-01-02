@@ -17,7 +17,7 @@ const LANGUAGES = ['auto', 'en', 'fr']
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
 const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
 
-defineProps({
+const props = defineProps({
   page: { type: String, default: '' }
 })
 const emit = defineEmits(['open'])
@@ -32,6 +32,7 @@ transcripts.purge()
 
 const dictates = computed(() => dictatesWith(fleet.voice))
 const server = computed(() => onServer(fleet.voice))
+const moving = ref(false)
 const unsaved = computed(() => address.value.trim() !== fleet.voice.address)
 const phone = computed(() => fleet.voice.choices.includes('device'))
 const testState = computed(() => (fleet.voice.refused && test.value !== 'voice_paused' && test.value !== 'testing' ? 'voice_key_refused' : test.value))
@@ -75,20 +76,45 @@ function choose(transcriber) {
   }
 }
 
+function applyServer(typed) {
+  test.value = ''
+  run(async () => {
+    await actions.setVoiceAddress(typed)
+    if (address.value.trim() === typed.address) {
+      address.value = fleet.voice.address
+    }
+  })
+}
+
+function typedServer() {
+  return { address: address.value.trim(), model: model.value.trim() }
+}
+
 function saveServer() {
-  const typed = { address: address.value.trim(), model: model.value.trim() }
+  const typed = typedServer()
+  moving.value = Boolean(typed.address) && fleet.voice.hasKey && !sameServer(typed.address, fleet.voice.address)
   if (!typed.address) {
     address.value = fleet.voice.address
-  } else if (typed.address !== fleet.voice.address || typed.model !== fleet.voice.model) {
-    test.value = ''
-    run(async () => {
-      await actions.setVoiceAddress(typed)
-      if (address.value.trim() === typed.address) {
-        address.value = fleet.voice.address
-      }
-    })
+  } else if (!moving.value && (typed.address !== fleet.voice.address || typed.model !== fleet.voice.model)) {
+    applyServer(typed)
   }
 }
+
+function changeServer() {
+  moving.value = false
+  applyServer(typedServer())
+}
+
+function keepServer() {
+  moving.value = false
+  address.value = fleet.voice.address
+  saveServer()
+}
+
+watch(
+  () => props.page,
+  () => moving.value && keepServer()
+)
 
 function saveKey() {
   const typed = key.value
@@ -100,18 +126,6 @@ function saveKey() {
   test.value = ''
   run(() => actions.setVoiceKey(typed, at))
 }
-
-function spareKey() {
-  if (!fleet.voice.hasKey) {
-    return
-  }
-  key.value = ''
-  if (!sameServer(address.value, fleet.voice.address)) {
-    address.value = fleet.voice.address
-  }
-}
-
-defineExpose({ spareKey })
 
 function removeKey() {
   test.value = ''
@@ -159,6 +173,11 @@ onMounted(() => run(() => actions.readVoice()))
         <label class="voice__label" for="voice-address">{{ t('settings.voice.address') }}</label>
         <input id="voice-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveServer" />
         <p class="voice__hint voice__hint--under voice__hint--field">{{ t('settings.voice.hint.server') }}</p>
+      </div>
+      <div v-if="moving" class="voice__row voice__row--move" role="alert">
+        <span class="voice__message">{{ t('settings.voice.moveKey') }}</span>
+        <button class="button" type="button" @click="keepServer">{{ t('common.cancel') }}</button>
+        <button class="button" type="button" data-move @click="changeServer">{{ t('settings.voice.move') }}</button>
       </div>
       <div class="voice__row">
         <label class="voice__label" for="voice-key">{{ t('settings.voice.key') }}</label>

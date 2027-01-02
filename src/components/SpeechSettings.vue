@@ -46,6 +46,7 @@ const server = computed(() => chosen.value === 'server')
 const phone = computed(() => fleet.voice.choices.includes('device'))
 const choices = computed(() => fleet.speech.choices.filter((item) => item !== 'device' || fleet.speechDevice || chosen.value === item))
 const hints = computed(() => ['replies.hint', ...(chosen.value === 'device' && phone.value ? ['replies.hintPhone'] : [])])
+const moving = ref(false)
 const unsaved = computed(() => address.value.trim() !== fleet.speech.address)
 const testState = computed(() => (fleet.speech.refused && test.value !== 'voice_paused' && test.value !== 'testing' ? 'voice_key_refused' : test.value))
 const testText = computed(() => TEST_TEXTS[testState.value] || `settings.voice.test.${testState.value}`)
@@ -107,15 +108,7 @@ function choose(item) {
   }
 }
 
-function saveServer() {
-  const typed = { address: address.value.trim(), model: model.value.trim(), name: name.value.trim() }
-  if (!typed.address) {
-    address.value = fleet.speech.address
-    return
-  }
-  if (typed.address === fleet.speech.address && typed.model === fleet.speech.model && typed.name === fleet.speech.name) {
-    return
-  }
+function applyServer(typed) {
   silence()
   test.value = ''
   run(async () => {
@@ -125,6 +118,39 @@ function saveServer() {
     }
   })
 }
+
+function typedServer() {
+  return { address: address.value.trim(), model: model.value.trim(), name: name.value.trim() }
+}
+
+function saveServer() {
+  const typed = typedServer()
+  moving.value = Boolean(typed.address) && fleet.speech.hasKey && !sameServer(typed.address, fleet.speech.address)
+  if (!typed.address) {
+    address.value = fleet.speech.address
+    return
+  }
+  const unchanged = typed.address === fleet.speech.address && typed.model === fleet.speech.model && typed.name === fleet.speech.name
+  if (!moving.value && !unchanged) {
+    applyServer(typed)
+  }
+}
+
+function changeServer() {
+  moving.value = false
+  applyServer(typedServer())
+}
+
+function keepServer() {
+  moving.value = false
+  address.value = fleet.speech.address
+  saveServer()
+}
+
+watch(
+  () => props.page,
+  () => moving.value && keepServer()
+)
 
 function saveKey() {
   const typed = key.value
@@ -136,18 +162,6 @@ function saveKey() {
   test.value = ''
   run(() => actions.setSpeechKey(typed, at))
 }
-
-function spareKey() {
-  if (!fleet.speech.hasKey) {
-    return
-  }
-  key.value = ''
-  if (!sameServer(address.value, fleet.speech.address)) {
-    address.value = fleet.speech.address
-  }
-}
-
-defineExpose({ spareKey })
 
 function removeKey() {
   silence()
@@ -326,6 +340,11 @@ onBeforeUnmount(silence)
         <label class="voice__label" for="speech-address">{{ t('settings.voice.address') }}</label>
         <input id="speech-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveServer" />
         <p class="voice__hint voice__hint--under voice__hint--field">{{ t('replies.hintServer') }}</p>
+      </div>
+      <div v-if="moving" class="voice__row voice__row--move" role="alert">
+        <span class="voice__message">{{ t('settings.voice.moveKey') }}</span>
+        <button class="button" type="button" @click="keepServer">{{ t('common.cancel') }}</button>
+        <button class="button" type="button" data-move @click="changeServer">{{ t('settings.voice.move') }}</button>
       </div>
       <div class="voice__row">
         <label class="voice__label" for="speech-key">{{ t('settings.voice.key') }}</label>

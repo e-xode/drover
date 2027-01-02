@@ -512,6 +512,8 @@
       },
       "server": "Dictation server",
       "noAddress": "No address yet: nothing is sent.",
+      "moveKey": "Changing the server erases the saved key.",
+      "move": "Change",
       "noKey": "No key yet: nothing is sent.",
       "free": "Free listening",
       "address": "Address",

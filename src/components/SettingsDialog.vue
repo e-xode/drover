@@ -60,8 +60,6 @@ const family = ref(FAMILIES[0])
 const paged = ref(false)
 const familyTabs = []
 const backButton = ref(null)
-const voicePage = ref(null)
-const speechPage = ref(null)
 const coarse = Boolean(globalThis.window?.matchMedia?.('(pointer: coarse)').matches)
 const dictateListed = computed(() => !coarse && dictatesWith(fleet.voice))
 const capturing = ref(false)
@@ -204,8 +202,6 @@ function focusFamily() {
 
 function keepTyped() {
   if (page.value?.contains(document.activeElement)) {
-    voicePage.value?.spareKey()
-    speechPage.value?.spareKey()
     document.activeElement.blur()
   }
 }
@@ -237,7 +233,7 @@ async function leavePage() {
   if (!name) {
     return
   }
-  keepTyped()
+  document.activeElement?.blur()
   subpage.value = ''
   await nextTick()
   const row = page.value?.querySelector(`[data-opens="${name}"]`)
@@ -476,8 +472,8 @@ onBeforeUnmount(() => {
             </ul>
             <p class="settings__hint">{{ t('settings.shortcutsHint') }}</p>
           </section>
-          <VoiceSettings v-else-if="family === 'dictation'" ref="voicePage" :page="subpage === 'dictationServer' ? 'server' : ''" @open="openPage" />
-          <SpeechSettings v-else-if="family === 'replies'" ref="speechPage" :page="SPEECH_PAGES[subpage] ?? ''" @open="(name) => (name ? openPage(name) : leavePage())" />
+          <VoiceSettings v-else-if="family === 'dictation'" :page="subpage === 'dictationServer' ? 'server' : ''" @open="openPage" />
+          <SpeechSettings v-else-if="family === 'replies'" :page="SPEECH_PAGES[subpage] ?? ''" @open="(name) => (name ? openPage(name) : leavePage())" />
           <section v-else-if="family === 'deviceKey'" class="settings__field">
             <div class="settings__line">
               <span>{{ t(keyState) }}</span>

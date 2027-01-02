@@ -512,6 +512,8 @@
       },
       "server": "Serveur de dictée",
       "noAddress": "Aucune adresse : rien n’est envoyé.",
+      "moveKey": "Changer de serveur efface la clé enregistrée.",
+      "move": "Changer",
       "noKey": "Aucune clé : rien n’est envoyé.",
       "free": "Écoute libre",
       "address": "Adresse",

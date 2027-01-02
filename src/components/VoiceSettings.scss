@@ -15,6 +15,14 @@
     }
   }
 
+  &__row--move {
+    justify-content: flex-end;
+
+    .voice__message {
+      flex-basis: 100%;
+    }
+  }
+
   &__label {
     flex: 0 0 $voice-label-width;
     margin-right: auto;
