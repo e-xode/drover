@@ -117,7 +117,8 @@ another machine or of this computer; a name received replaces the local one with
 - On a Windows account where Windows separates administrator rights, an engine started elevated
   restarts itself at the medium level with the same input and output before it asks, attaches,
   serves or writes a hook; on any failure it answers an error and never goes on elevated. It writes
-  the machine's name or place only at that level, never elevated. It never
+  the machine's name or place only at that level, never elevated; where Windows does not separate
+  them (built-in Administrator, UAC off), an elevated engine writes them. It never
   starts an elevated daemon; an elevated engine already running is still used until it ends. A
   medium daemon takes over the elevated list, through the same validators, only when no elevated
   engine runs.
