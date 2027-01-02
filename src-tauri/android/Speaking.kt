@@ -122,7 +122,10 @@ class Speaking(
   fun speak(text: String, language: String?, done: (Spoken) -> Unit) {
     silence()
     val pieces = pieces(text)
-    if (pieces.isEmpty()) return done(Spoken.ENDED)
+    if (pieces.isEmpty()) {
+      over(true)
+      return done(Spoken.ENDED)
+    }
     val next = Turn(pieces, done)
     turn = next
     withEngine { if (turn === next) begin(next, localeFor(language)) }
