@@ -1,5 +1,11 @@
 # Drover
 
+[![Checks](https://github.com/e-xode/drover/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/e-xode/drover/actions/workflows/checks.yml)
+[![Installers](https://github.com/e-xode/drover/actions/workflows/installers.yml/badge.svg)](https://github.com/e-xode/drover/actions/workflows/installers.yml)
+[![Linux repositories](https://github.com/e-xode/drover/actions/workflows/linux-repository.yml/badge.svg)](https://github.com/e-xode/drover/actions/workflows/linux-repository.yml)
+[![Latest release](https://img.shields.io/github/v/release/e-xode/drover)](https://github.com/e-xode/drover/releases/latest)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
 **Many machines, many agents, one quiet window.**
 
 Drover is for people who run many agents on many machines. It
@@ -9,7 +15,7 @@ agent is working.
 **[Download the latest release](https://github.com/e-xode/drover/releases/latest)** for Windows,
 Linux and Android, or [install from the Linux repositories](#try-it).
 
-![Demo with preview data: machines and their sessions on the left; a session starts waiting and a notice says so, one click opens it, and the question is answered](docs/images/demo.png)
+![Drover on a computer, in its demonstration: six machines and their sessions in one list, marks on those working, waiting or failed, and the terminal of a Claude Code session waiting for an answer](docs/images/demo.png)
 
 ## Why
 
@@ -45,17 +51,16 @@ colour only where it means something, and a design made to be looked at all day.
 - **Free listening on one tab**: hold the mic for two seconds; each sentence is sent after a
   silence, until you tap the mic.
 
-## On iPhone
-
-The iPhone version is in development.
+## On mobile
 
 <p align="center">
   <img src="docs/images/iphone-list.png" width="260" alt="Drover on an iPhone: every machine and its sessions in one list, with a mark on those waiting for you">
-  <img src="docs/images/iphone-session.png" width="260" alt="Drover on an iPhone: a Claude Code session in a tab, in its terminal">
+  <img src="docs/images/android-session.png" width="260" alt="Drover on Android: a Claude Code session in a tab, in its terminal">
 </p>
 
 Every machine and session in your pocket: the whole list, then one tap to the terminal where the
-agent is working. Shown in the built-in demonstration, with invented machines.
+agent is working. Android is released; the iPhone version is in development. Shown in the built-in
+demonstration, with invented machines.
 
 ## The Drover session engine
 
