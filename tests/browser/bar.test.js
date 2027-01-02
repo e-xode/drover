@@ -198,6 +198,30 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
     }
   }
 
+  for (const [family, row, field, key] of [
+    ['Dictation', 'dictationServer', '#voice-address', '#voice-key'],
+    ['Spoken replies', 'replyServer', '#speech-address', '#speech-key']
+  ]) {
+    it(`keeps the saved key of « ${family} » when a half-typed address is left with Escape`, () =>
+      walk(
+        async (app) => {
+          const { page } = app
+          await app.openSettings()
+          await page.getByRole('tab', { name: family }).click()
+          const line = page.locator(`[data-opens="${row}"]`)
+          await line.click()
+          const address = page.locator(field)
+          const kept = await address.inputValue()
+          await address.fill('https://vo')
+          await page.keyboard.press('Escape')
+          await line.click()
+          assert.equal(await address.inputValue(), kept)
+          assert.equal(await page.locator(key).getAttribute('placeholder'), 'Saved')
+        },
+        { device: { viewport: DESKTOP }, query: 'lang=en&voice=server&speech=server' }
+      ))
+  }
+
   it('dictates and sends without ever asking for the phone keyboard', () =>
     walk(async (app) => {
       assert.equal(await app.keyboard(), 'closed')
@@ -429,7 +453,22 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
         await family(app, 'Dictation').tap()
         assert.match(await app.page.locator('[data-opens="dictationServer"]').textContent(), /voice\.example\.test/)
       },
-      { query: 'lang=en&voice=server&speech=server' }
+      { query: 'lang=en&voice=server&speech=nokey' }
+    ))
+
+  it('drops a new server typed before the back button of the phone, so that the saved key stays', () =>
+    walk(
+      async (app) => {
+        await openReplyServer(app)
+        await app.page.locator('#speech-address').fill('https://replies.example.test/v1')
+        await back(app)
+        const row = app.page.locator('[data-opens="replyServer"]')
+        assert.match(await row.textContent(), /speech\.example\.test/)
+        await row.tap()
+        assert.equal(await app.page.locator('#speech-address').inputValue(), 'https://speech.example.test/v1')
+        assert.equal(await app.page.locator('#speech-key').getAttribute('placeholder'), 'Saved')
+      },
+      { query: 'lang=en&speech=server' }
     ))
 
   it('goes back one page, then to the list, then out of the settings with the back button of the phone', () =>

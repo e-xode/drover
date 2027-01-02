@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FREE_SILENCES, LENGTHS, SILENCES, secondsShown } from '../shared/dictationLimits'
 import { errorKey, normalizeError } from '../shared/errors'
+import { sameServer } from '../shared/serverLines'
 import { transcripts } from '../shared/transcripts'
 import { dictatesWith, onServer } from '../shared/voice'
 import { actions, fleet } from '../stores/fleet'
@@ -99,6 +100,18 @@ function saveKey() {
   test.value = ''
   run(() => actions.setVoiceKey(typed, at))
 }
+
+function spareKey() {
+  if (!fleet.voice.hasKey) {
+    return
+  }
+  key.value = ''
+  if (!sameServer(address.value, fleet.voice.address)) {
+    address.value = fleet.voice.address
+  }
+}
+
+defineExpose({ spareKey })
 
 function removeKey() {
   test.value = ''

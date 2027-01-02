@@ -6,6 +6,7 @@ import { resolveLocale } from '../i18n'
 import { aloud } from '../shared/aloud'
 import { spokenLanguage } from '../shared/dictationLanguage'
 import { errorKey, normalizeError } from '../shared/errors'
+import { sameServer } from '../shared/serverLines'
 import { checkKey } from '../shared/interrupting'
 import { checkFailureKey, checkSpeakers } from '../shared/speakerCheck'
 import { spokenFailureKey, voiceOut } from '../shared/voiceOut'
@@ -135,6 +136,18 @@ function saveKey() {
   test.value = ''
   run(() => actions.setSpeechKey(typed, at))
 }
+
+function spareKey() {
+  if (!fleet.speech.hasKey) {
+    return
+  }
+  key.value = ''
+  if (!sameServer(address.value, fleet.speech.address)) {
+    address.value = fleet.speech.address
+  }
+}
+
+defineExpose({ spareKey })
 
 function removeKey() {
   silence()

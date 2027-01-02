@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
@@ -111,6 +111,15 @@ const title = computed(() => {
 
 const hooksPage = computed(() => editing && step.value === 'form' && !removing.value && status.value?.state === 'ok' && hooksOpen.value)
 const shownTitle = computed(() => (hooksPage.value ? t('hooks.open') : title.value))
+
+watch(
+  () => status.value?.state === 'ok',
+  (reached, was) => {
+    if (was && !reached) {
+      hooksOpen.value = false
+    }
+  }
+)
 
 const submitLabel = computed(() => {
   if (windows.value === 'announced') {

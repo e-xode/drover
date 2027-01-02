@@ -17,6 +17,10 @@ All notable changes to Drover are documented here. The format follows
   back button returns one step.
 - « Notifications » uses switches, and so does the window of a machine. The agent hooks of a machine
   are on a page of their own.
+- Leaving a server page with Escape or the phone's back button never replaces or erases a saved key:
+  a half-typed address of another server, or a typed key, is dropped instead of saved.
+- The window of a machine says what the machine needs only while you add it. A newer engine that
+  spoken replies need is named on the « Agent hooks » line instead of opening the list by itself.
 - Not tried on a real phone, on a real computer, on Windows or with a screen reader.
 
 ## [0.32.5] - 2027-01-02

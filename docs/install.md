@@ -2,11 +2,11 @@
 
 ## Platforms
 
-| | Package | State |
+| | Package | Good to know |
 | --- | --- | --- |
-| Windows | installer | Tried, except what 0.10.0 adds there: this computer and a Windows PC over SSH. Released installers are code-signed. |
-| Linux | `.deb`, `.rpm`; from 0.16.0, repositories for apt, dnf and pacman | Built; little tried so far. |
-| Android | `.apk` (arm64), in the releases from 0.16.1 | Tried on one phone so far. Keys open with the phone's screen lock (Android 11 or later). |
+| Windows | installer | Released installers are code-signed. |
+| Linux | `.deb`, `.rpm`; from 0.16.0, repositories for apt, dnf and pacman | x86_64. |
+| Android | `.apk` (arm64), in the releases from 0.16.1 | Keys open with the phone's screen lock (Android 11 or later). |
 
 There is no macOS version.
 
