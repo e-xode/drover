@@ -143,6 +143,11 @@ calling an engine that is gone, which does nothing.
   rm -rf ~/.local/share/drover /tmp/drover-$(id -u)
 ```
 
+This also removes the name and place the machine keeps for your devices
+([Names and order](machines.md#names-and-order-on-your-other-devices)); on a machine without the
+engine, `rm -rf ~/.local/share/drover/machine` removes them. A device that still has the machine
+writes them again the next time it lists it, until you remove the machine from that device.
+
 Nothing is removed if the engine could not be stopped. With a shared home folder, stop it on each
 machine before removing the file. If the file is already gone while an engine still runs, install
 it again from Drover, then remove it as above.

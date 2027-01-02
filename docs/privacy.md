@@ -29,7 +29,9 @@ text-to-speech service of the system, which on Android may send it to its publis
   it the next time you type the passphrase, and the file is deleted at a later opening, once the
   key has been read back from the phone's storage.
 - The list of your machines: name, address, port, user, verified host key and the name of the key
-  a machine uses.
+  a machine uses. Beside it, in `shared.json`, what was last read of each machine's shared name and
+  place, a change not yet sent to it, and the identifier and home folder that tell two entries of one
+  account apart.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
   last theme is also kept in the local storage of the application, to show it from start-up, and so
   are the dictation language (`drover.dictation`), the silence that ends a dictation, its longest time
@@ -75,6 +77,11 @@ To the machines you have added, over an encrypted SSH connection:
 - the commands that list, open, name, order, hide and close your sessions. Which sessions you hid
   from the column is kept on the machine, with their order (in the engine's list of your tabs, or on
   the `tmux` session), so that your other devices hide them too;
+- the name and the place of each Linux or macOS machine, without being asked: the machine keeps them
+  in two small files of your account, so that your other devices show the same. A machine that holds
+  none is given those of the first of your devices that reads it, and a rename or a move is written to
+  it. Anyone who uses that account sees them and can change them. Drover reads them each time it lists
+  the machine, and only after its host key is checked;
 - Drover's session engine, only when you ask for it to be installed or updated. It runs on the
   machine, does not listen on the network and does not write terminal content to disk. On the
   machine, the engine keeps a list of your open tabs (name, order, title, folder, agent and the
@@ -224,7 +231,8 @@ The data stays on the device for as long as you keep it, except the texts of you
 removed after 24 hours as said above. Removing a machine in Drover erases its record on the device;
 its sessions go on on the machine. On Android, clearing the application's data or uninstalling it
 deletes everything kept on the device, key included. On a computer, the machines and the settings
-are in the file `~/.drover/config.json`, the keys in the system keychain (entries of
+are in the file `~/.drover/config.json`, what was read of the shared names and places in
+`~/.drover/shared.json`, the keys in the system keychain (entries of
 `dev.exode.drover`, the name Drover has kept there since its first versions) and, where the key is
 protected by a passphrase, in the application data folder: `~/.local/share/net.e-xode.drover` on
 Linux, `%APPDATA%\net.e-xode.drover` on Windows. What the interface remembers (folded machines,
@@ -235,7 +243,9 @@ voice servers in the system keychain, under
 `net.e-xode.drover`. Delete them to remove everything.
 
 On your machines, you delete what is there yourself: Drover's line in `~/.ssh/authorized_keys`, the
-folder `~/.cache/drover`, the hooks you asked for (« Remove » in the window of the machine, or
+folder `~/.cache/drover`, the shared name and place (`~/.local/share/drover/machine`, or
+`machine.name` and `machine.rank` in `%LOCALAPPDATA%\drover-engine`; a device that still has the
+machine writes them again, until you remove the machine from it), the hooks you asked for (« Remove » in the window of the machine, or
 delete `~/.copilot/hooks/drover.json`, `~/.grok/hooks/drover.json` and
 `~/.claude/skills/drover`) and, if it is installed, the
 engine ([session-engine.md](session-engine.md#removing-the-engine) says how). The engine's list of
@@ -292,7 +302,9 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   passe sous sa protection à la prochaine saisie de la phrase de passe, et le fichier est supprimé
   à une ouverture suivante, une fois la clé relue depuis le stockage du téléphone.
 - La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et le nom de la
-  clé qu'une machine utilise.
+  clé qu'une machine utilise. À côté, dans `shared.json`, ce qui a été lu en dernier du nom et de la
+  place partagés de chaque machine, un changement pas encore envoyé, et l'identifiant et le dossier
+  personnel qui distinguent deux entrées d'un même compte.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
   démarrage, de même que la langue de dictée (`drover.dictation`), le silence qui termine une dictée,
@@ -342,6 +354,11 @@ Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
   sessions vous avez masquées de la colonne est gardé sur la machine, avec leur ordre (dans la liste
   de vos onglets que tient le moteur, ou sur la session `tmux`), pour que vos autres appareils les
   masquent aussi ;
+- le nom et la place de chaque machine Linux ou macOS, sans que vous le demandiez : la machine les
+  garde dans deux petits fichiers de votre compte, pour que vos autres appareils affichent les mêmes.
+  Une machine qui n'en a pas reçoit ceux du premier de vos appareils qui la lit, et un renommage ou un
+  déplacement y est écrit. Toute personne qui utilise ce compte les voit et peut les changer. Drover
+  les lit à chaque fois qu'il liste la machine, et seulement après la vérification de sa clé d'hôte ;
 - le moteur de sessions de Drover, seulement quand vous demandez son installation ou sa mise à
   jour. Il fonctionne sur la machine, n'écoute pas sur le réseau et n'écrit pas le contenu des
   terminaux sur le disque. Sur la machine, le moteur garde la liste de vos onglets ouverts (nom,
@@ -506,7 +523,8 @@ Les données restent sur l'appareil tant que vous les gardez, sauf les textes de
 après 24 heures comme dit plus haut. Retirer une machine dans Drover efface son enregistrement sur
 l'appareil ; ses sessions continuent sur la machine. Sur Android, effacer les données de
 l'application ou la désinstaller supprime tout ce qui est gardé sur l'appareil, clé comprise. Sur un
-ordinateur, les machines et les réglages sont dans le fichier `~/.drover/config.json`, les clés dans
+ordinateur, les machines et les réglages sont dans le fichier `~/.drover/config.json`, ce qui a été
+lu des noms et des places partagés dans `~/.drover/shared.json`, les clés dans
 le trousseau du système (entrées de `dev.exode.drover`, le nom que Drover y garde depuis ses
 premières versions) et, quand la clé est protégée par une phrase de passe, dans le dossier de
 données de l'application : `~/.local/share/net.e-xode.drover` sous Linux,
@@ -517,7 +535,10 @@ textes des dernières 24 heures) est dans ce dossier sous Linux et dans
 côté, et les clés de vos serveurs vocaux dans le trousseau du système, sous `net.e-xode.drover`. Supprimez-les pour tout retirer.
 
 Sur vos machines, vous supprimez vous-même ce qui s'y trouve : la ligne de Drover dans
-`~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, les hooks que vous avez demandés
+`~/.ssh/authorized_keys`, le dossier `~/.cache/drover`, le nom et la place partagés
+(`~/.local/share/drover/machine`, ou `machine.name` et `machine.rank` dans
+`%LOCALAPPDATA%\drover-engine` ; un appareil qui a encore la machine les écrit à nouveau, tant que
+vous n'y retirez pas la machine), les hooks que vous avez demandés
 (« Retirer » dans la fenêtre de la machine, ou supprimez `~/.copilot/hooks/drover.json`,
 `~/.grok/hooks/drover.json` et `~/.claude/skills/drover`) et, s'il est installé, le moteur (la marche à suivre est dans
 [session-engine.md](session-engine.md#removing-the-engine)). La liste de vos onglets tenue par le

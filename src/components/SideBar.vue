@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { demo } from '../shared/demo'
 import { movedTo } from '../shared/dragGeometry'
@@ -33,7 +33,10 @@ const REPEAT_GUARD_MS = 500
 const list = ref(null)
 const announced = ref('')
 let guardedUntil = 0
-const drag = useDragSlot({ scroller: list, axis: 'y', ids: listedRows, onDrop: drop })
+const drag = useDragSlot({ scroller: list, axis: 'y', ids: listedRows, onDrop: drop, onHold: (held) => actions.holdMachines('drag', held) })
+
+watch(renaming, (edited) => actions.holdMachines('rename', Boolean(edited)))
+onBeforeUnmount(() => actions.holdMachines('rename', false))
 
 function listedRows() {
   return JSON.stringify(fleet.machines.map((machine) => [machine.id, isCollapsed(machine.id), rowsOf(machine.id).map((row) => row.key)]))

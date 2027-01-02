@@ -54,6 +54,10 @@ impl ConfigStore {
         self
     }
 
+    pub fn sibling(&self, name: &str) -> PathBuf {
+        self.path.with_file_name(name)
+    }
+
     pub fn settings(&self) -> Result<Settings, CoreError> {
         let _guard = self.lock()?;
         Ok(self.read()?.settings.unwrap_or_default())

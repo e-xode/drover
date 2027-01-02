@@ -15,7 +15,7 @@ const AXES = {
   y: { point: 'clientY', start: 'top', end: 'bottom', size: 'height', scroll: 'scrollTop', extent: 'scrollHeight', view: 'clientHeight', translate: 'translateY' }
 }
 
-export function useDragSlot({ scroller, axis = 'x', ids, onDrop, onSettle }) {
+export function useDragSlot({ scroller, axis = 'x', ids, onDrop, onSettle, onHold }) {
   const along = AXES[axis]
   let press = null
   let frame = 0
@@ -121,6 +121,7 @@ export function useDragSlot({ scroller, axis = 'x', ids, onDrop, onSettle }) {
     slot.dataset.dragShown = ''
     slot.style[along.size] = `${boxes[from].size}px`
     placeSlot(from)
+    onHold?.(true)
   }
 
   function placeSlot(to) {
@@ -278,10 +279,14 @@ export function useDragSlot({ scroller, axis = 'x', ids, onDrop, onSettle }) {
     clearTimeout(press.guard)
     cancelAnimationFrame(frame)
     frame = 0
-    if (press.items) {
+    const lifted = Boolean(press.items)
+    if (lifted) {
       clearMarks()
     }
     press = null
+    if (lifted) {
+      onHold?.(false)
+    }
   }
 
   function cancel() {

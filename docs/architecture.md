@@ -225,6 +225,45 @@ written name. The order of machines is the order of the `machines` array of `con
 
 One SSH connection per machine carries all its channels; it is reopened when needed.
 
+### Names and order shared between devices
+
+`shared.rs`, with the merge in `manager.rs`. Each machine holds its own name and rank, one line
+each, in `~/.local/share/drover/machine/<id>.name` and `.rank`, where `<id>` is `/etc/machine-id`,
+or `default` where there is none, so that machines that share a home folder keep their own. This
+computer on Windows holds `machine.name` and `machine.rank` in `drover-engine`, under the local
+application data. A file is written to a temporary one, readable by the account only, then renamed.
+
+The listing script reads the first line of each file, 512 bytes at most (`head`, started only for a
+file that exists), a final carriage return left out, before the sessions, and prints three lines (`__drover_machine_account`,
+`__drover_machine_name`, `__drover_machine_rank`); the core keeps the first of each. Writing is
+`tmux::share_command`, with the values validated and quoted. It replaces a value only where the
+machine holds nothing, the value the device last saw, one it sent and got no answer about, or the
+new one, then prints what the machine holds; where that is another value, the core takes it and
+drops its own. A value is noted as sent once the machine is connected, eight at most, so that
+reading it back is not taken for another device's change. Two devices that write in the same
+instant are not locked against each other. This computer is read and written the same way
+by the core itself (`local.rs`). No engine and no contract change.
+
+`shared.json`, beside `config.json`, keeps for each machine the last value seen and a change not yet
+sent, with the host, port and user they were recorded for: what no longer matches an entry is not
+used. A value that changed on the machine is taken; a change made here is written when the machine
+answers, unless another device wrote first; a value that disappeared is written again; a machine
+that holds nothing the device has seen is given the name and rank the device has for it, as soon as
+it is read, so that the first device to read it gives them. The default name of this computer is not written. A machine the device has never read is given no rank. Ranks are spaced so that a
+move usually rewrites one. Machines without a rank keep their place and the others fill the
+remaining places. A listing answers before anything is written: the application publishes after it,
+and a failed write waits 5 minutes, a new change or a listing that failed. A `shared.json` that
+cannot be used stops the sharing only: listings and changes to the machines go on, and a failure met
+during them is only logged to the console.
+
+What comes from a machine is untrusted: a name of at most 64 characters, with no control, invisible
+or direction-override character, not looking like the name of another machine of the device
+(capitals, spacing and emoji variant aside) or like « This computer », and a rank in bounds; anything else leaves the local value. Nothing but the name and the place is taken, and
+nothing is read before the host key is checked. Two entries of a device that reach one account keep
+one place: only one follows.
+
+Windows machines over SSH are not read or written yet.
+
 ### A lost or slow connection
 
 A command that gets no answer in 20 seconds is followed by one SSH ping of 10 seconds

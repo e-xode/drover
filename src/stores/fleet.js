@@ -20,6 +20,7 @@ import { readQuiet, writeQuiet } from '../shared/quiet'
 import { readSeen, seenKey, writeSeen } from '../shared/seen'
 import { listsEngineTabs, withKnownEngineTabs } from '../shared/sessions'
 import { DEFAULT_SETTINGS } from '../shared/settings'
+import { sharedOnto } from '../shared/sharing'
 import { readSoundSettings, writeSoundSettings } from '../shared/sounds'
 import { customOf, shippedAppearance } from '../shared/theme'
 import { transcripts } from '../shared/transcripts'
@@ -89,6 +90,9 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   const reportTimers = {}
   const reportReads = {}
   const graces = {}
+  const holds = new Set()
+  let arrangement = 0
+  let behind = false
 
   function placed(machineId, sessions) {
     const names = pendingOrder[machineId]
@@ -149,8 +153,12 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
       state.status[machineId] = { state: 'loading', error: null }
     }
     try {
-      showListing(machineId, await api.sessionsList(machineId))
+      const listed = await api.sessionsList(machineId)
+      showListing(machineId, listed)
       delete retries[machineId]
+      if (listed.machinesChanged) {
+        await followShared()
+      }
     } catch (error) {
       showFailure(machineId, normalizeError(error))
       waitLonger(machineId)
@@ -229,7 +237,40 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     }
   }
 
-  function showListing(machineId, { sessions, engine, outdated, unsaved, windowsBuild }) {
+  async function followShared() {
+    behind = true
+    if (holds.size) {
+      return
+    }
+    behind = false
+    const seen = arrangement
+    try {
+      const listed = await api.machinesList()
+      if (seen !== arrangement || holds.size) {
+        await followShared()
+        return
+      }
+      state.machines = sharedOnto(state.machines, listed)
+    } catch (error) {
+      behind = true
+      console.error(error)
+    }
+  }
+
+  async function holdMachines(reason, held) {
+    if (held) {
+      holds.add(reason)
+      return
+    }
+    if (holds.delete(reason) && !holds.size && behind) {
+      await followShared()
+    }
+  }
+
+  function showListing(machineId, { sessions, engine, outdated, unsaved, windowsBuild, sharingFailure }) {
+    if (sharingFailure) {
+      console.error(sharingFailure)
+    }
     const refusal = engine && normalizeError(engine)
     const shown = listsEngineTabs(refusal) ? sessions : withKnownEngineTabs(sessions, state.sessions[machineId] || [])
     state.sessions[machineId] = placed(machineId, shown)
@@ -809,6 +850,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   function replaceMachine(updated) {
+    arrangement += 1
     state.machines = state.machines.map((machine) => (machine.id === updated.id ? updated : machine))
   }
 
@@ -1011,12 +1053,14 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   async function renameMachine(machineId, label) {
+    arrangement += 1
     replaceMachine(await api.machineRename(machineId, label))
   }
 
   async function orderMachines(ids) {
     const previous = state.machines.map((machine) => machine.id)
     state.machines = inOrder(state.machines, ids, 'id')
+    arrangement += 1
     try {
       state.machines = await api.machinesOrder(ids)
     } catch (error) {
@@ -1216,6 +1260,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
     renameSession,
     deleteSession,
     orderMachines,
+    holdMachines,
     orderSessions,
     orderTabs,
     trustHostKey,

@@ -758,6 +758,14 @@ async fn a_login_shell_that_is_not_sh_gets_the_same_commands(target: &Target) {
     let reader = fishy.reopened().offering_engine_for(None);
     keeps_the_name_as_typed(drover, &reader, machine, "pond").await;
     fishy.close_every_tab().await;
+    let mut reader = bench(target, FISH_USER).await;
+    reader.drover = reader.reopened().offering_engine_for(None);
+    Box::pin(the_name_of_a_machine_reaches_another_client(
+        &fishy, &reader,
+    ))
+    .await;
+    let removal = r#"rm -rf "$HOME/.local/share/drover/machine" && echo removed"#;
+    assert_eq!(fishy.says(removal).await, "removed\n");
 }
 
 const NO_TMUX_USER: &str = "bare";
@@ -820,6 +828,33 @@ impl Bench {
         );
         assert!(self.says(&removal).await.ends_with("removed\n"));
     }
+}
+
+async fn the_name_of_a_machine_reaches_another_client(writer: &Bench, reader: &Bench) {
+    const NAME: &str = r#"l'été $(id) `id` \ " ; | & %s"#;
+    let (one, other) = (&writer.drover, &reader.drover);
+    let kept = r#"cat "$HOME"/.local/share/drover/machine/*.name; stat -c %a "$HOME"/.local/share/drover/machine/*.name"#;
+    let given = one.machines_list().unwrap()[0].label.clone();
+    one.sessions_list(&writer.machine).await.unwrap();
+    one.shared_publish(&writer.machine).await.unwrap();
+    assert_eq!(writer.says(kept).await, format!("{given}\n600\n"));
+    other.sessions_list(&reader.machine).await.unwrap();
+    one.machine_rename(&writer.machine, NAME).unwrap();
+    one.shared_publish(&writer.machine).await.unwrap();
+    assert_eq!(writer.says(kept).await, format!("{NAME}\n600\n"));
+    let listed = other.sessions_list(&reader.machine).await.unwrap();
+    assert!(listed.sharing.machines_changed);
+    assert_eq!(other.machines_list().unwrap()[0].label, NAME);
+    other.machine_rename(&reader.machine, "back").unwrap();
+    other.shared_publish(&reader.machine).await.unwrap();
+    one.sessions_list(&writer.machine).await.unwrap();
+    assert_eq!(one.machines_list().unwrap()[0].label, "back");
+    other.machine_rename(&reader.machine, "first").unwrap();
+    other.shared_publish(&reader.machine).await.unwrap();
+    one.machine_rename(&writer.machine, "late").unwrap();
+    one.shared_publish(&writer.machine).await.unwrap();
+    assert_eq!(writer.says(kept).await, "first\n600\n");
+    assert_eq!(one.machines_list().unwrap()[0].label, "first");
 }
 
 async fn bench(target: &Target, user: &str) -> Bench {
@@ -1426,6 +1461,8 @@ async fn a_machine_with_tmux_keeps_its_sessions_beside_the_engine(target: &Targe
     drover.session_delete(machine, "mixed").await.unwrap();
     dev.close_every_tab().await;
     assert_eq!(dev.says(&in_tmux("drv_mixed_bash_1")).await, "");
+    let reader = bench(target, &target.user).await;
+    Box::pin(the_name_of_a_machine_reaches_another_client(&dev, &reader)).await;
     let removal = r#"rm -rf "$HOME/.local/share/drover" "/tmp/drover-$(id -u)" && echo removed"#;
     assert_eq!(dev.says(removal).await, "removed\n");
     assert_eq!(dev.says(engine_folder).await, "end\n");

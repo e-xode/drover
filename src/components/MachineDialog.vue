@@ -5,6 +5,7 @@ import { errorKey, normalizeError } from '../shared/errors'
 import { compareFingerprint } from '../shared/fingerprint'
 import { IMPORT_KEY, isKeySelectionComplete, isLastUseOfKey, keyStanding, needsDeviceKey, newKeySelection } from '../shared/keys'
 import { isQuiet } from '../shared/quiet'
+import { useFollowedName } from '../shared/useFollowedName'
 import { warnsOfWindows } from '../shared/windows'
 import { actions, fleet } from '../stores/fleet'
 import AgentHooks from './AgentHooks.vue'
@@ -70,6 +71,8 @@ onBeforeUnmount(() => {
 const current = computed(() => (editing ? fleet.machines.find((machine) => machine.id === props.machine.id) || props.machine : null))
 const status = computed(() => (editing ? fleet.status[props.machine.id] : null))
 const values = computed(() => ({ label: form.label.trim(), host: form.host.trim(), port: Number(form.port), user: form.user.trim() }))
+useFollowedName(form, () => current.value?.label)
+
 const moved = computed(() => editing && (values.value.host !== current.value.host || values.value.port !== current.value.port))
 const isLocal = computed(() => (editing ? Boolean(current.value.local) : local.value))
 const sameConnection = computed(

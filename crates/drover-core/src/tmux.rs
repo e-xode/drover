@@ -4,6 +4,7 @@ use crate::names::{
     automatic_name, automatic_number, parse_tmux_name, quote_directory, sh_quote, tmux_name,
     typed_name, valid_title, validate_tmux_name, TabKind, AGENT_COMMANDS,
 };
+use crate::shared::{shareable_name, Due, Held, Sharing, HELD_MAX, RANK_MAX};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
@@ -16,6 +17,10 @@ const STATE_MARKER: &str = "//state";
 const TMUX_ROWS_MARKER: &str = "__drover_tmux";
 const FOREGROUND_MARKER: &str = "__drover_foreground";
 const STARTING_SECONDS: u64 = 10;
+const ACCOUNT_MARKER: &str = "__drover_machine_account";
+const NAME_MARKER: &str = "__drover_machine_name";
+const RANK_MARKER: &str = "__drover_machine_rank";
+const MACHINE_FILES: &str = r#"_m=; IFS= read -r _m 2>/dev/null </etc/machine-id; case "$_m" in *[!0-9a-fA-F]*) _m=;; esac; [ ${#_m} -eq 32 ] || _m=default; _d="$HOME/.local/share/drover/machine/$_m""#;
 const FOREGROUND_LEADER: &str = r#"$1 == $2 && $2 == $3 { p = $5; sub(/.*\//, "", p); if (p ~ /^(node|bun|sh|bash|python|python3|python3[.][0-9]+)$/) { p = ""; for (i = 6; i <= 8; i++) if ($i != "" && substr($i, 1, 1) != "-") { p = $i; break } sub(/.*\//, "", p) } k = "";"#;
 const FOREGROUND_FOUND: &str = r#" if (k != "") print "__drover_foreground|" $4 "|" k "|" $1 }"#;
 const AGENT_MARKER: &str = "__drover_agent";
@@ -180,6 +185,10 @@ pub struct Listing {
     pub unsaved: bool,
     #[serde(rename = "windowsBuild")]
     pub windows_build: Option<u32>,
+    #[serde(skip)]
+    pub held: Option<Held>,
+    #[serde(flatten)]
+    pub sharing: Sharing,
 }
 
 impl Listing {
@@ -190,6 +199,8 @@ impl Listing {
             outdated: false,
             unsaved: false,
             windows_build: None,
+            held: None,
+            sharing: Sharing::default(),
         }
     }
 }
@@ -216,10 +227,72 @@ fn foreground_filter() -> String {
     format!("{FOREGROUND_LEADER}{known}{FOREGROUND_FOUND}")
 }
 
+fn line_reader() -> String {
+    format!(
+        r#"_line() {{ _l=; [ ! -f "$1" ] || _l="$(head -c {HELD_MAX} "$1" 2>/dev/null | {{ IFS= read -r _r; _c="$(printf '\r')"; printf %s "${{_r%"$_c"}}"; }})"; }}"#
+    )
+}
+
+fn held_lines() -> String {
+    format!(
+        r#"_line "$_d.name"; _n="$_l"; _line "$_d.rank"; printf '{ACCOUNT_MARKER}|%s|%s\n{NAME_MARKER}|%s\n{RANK_MARKER}|%s\n' "$_m" "$HOME" "$_n" "$_l""#
+    )
+}
+
+fn held_report() -> String {
+    format!("{MACHINE_FILES}; {}; {}", line_reader(), held_lines())
+}
+
+pub fn share_command(due: &Due) -> Result<String, CoreError> {
+    let reader = line_reader();
+    let mut script = format!(
+        r#"{MACHINE_FILES}; {reader}; umask 077; mkdir -p "${{_d%/*}}" || exit 1; keep() {{ _f="$_d.$1"; shift; [ ! -e "$_f" ] || {{ [ -f "$_f" ] && head -c 1 "$_f" >/dev/null 2>&1; }} || exit 1; _line "$_f"; _ok=; [ -n "$_l" ] || _ok=1; for _o in "$@"; do [ "$_l" != "$_o" ] || _ok=1; done; [ -n "$_ok" ] || return 0; printf '%s\n' "$1" >"$_f.$$" && mv -f "$_f.$$" "$_f" || {{ rm -f "$_f.$$"; exit 1; }}; }}"#
+    );
+    if let Some(write) = &due.name {
+        if !shareable_name(&write.value) {
+            return Err(CoreError::InvalidInput("label".to_string()));
+        }
+        script.push_str(&format!("; keep name {}", sh_quote(&write.value)));
+        for old in write.replaceable() {
+            script.push_str(&format!(" {}", sh_quote(&old)));
+        }
+    }
+    if let Some(write) = &due.rank {
+        if !(1..=RANK_MAX).contains(&write.value) {
+            return Err(CoreError::InvalidInput("rank".to_string()));
+        }
+        script.push_str(&format!("; keep rank {}", write.value));
+        for old in write.replaceable() {
+            script.push_str(&format!(" {}", sh_quote(&old)));
+        }
+    }
+    script.push_str(&format!("; {}", held_lines()));
+    Ok(script)
+}
+
+pub fn read_share(output: &str) -> Option<Held> {
+    read_held(output)
+}
+
+fn marked_first<'a>(output: &'a str, marker: &str) -> Option<&'a str> {
+    output
+        .lines()
+        .find_map(|line| line.strip_prefix(marker)?.strip_prefix('|'))
+}
+
+fn read_held(output: &str) -> Option<Held> {
+    Some(Held {
+        account: marked_first(output, ACCOUNT_MARKER)?.to_string(),
+        name: marked_first(output, NAME_MARKER)?.to_string(),
+        rank: marked_first(output, RANK_MARKER)?.to_string(),
+    })
+}
+
 fn list_script(offered: Option<&str>, question: &str) -> String {
     let foreground = foreground_filter();
+    let held = held_report();
     format!(
-        "{}; {}; ! {HAS_TMUX} || {{ echo {TMUX_ROWS_MARKER}; tmux -u list-sessions -F '{SESSION_MARKER}|#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{@drover_order}}|#{{@drover_title}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '{foreground}'; {question}}}; echo \"{NOW_MARKER}|$(date +%s)\"",
+        "{held}; {}; {}; ! {HAS_TMUX} || {{ echo {TMUX_ROWS_MARKER}; tmux -u list-sessions -F '{SESSION_MARKER}|#{{session_name}}|#{{session_attached}}|#{{session_activity}}|#{{session_created}}|#{{pane_tty}}|#{{pane_current_command}}|#{{@drover_order}}|#{{@drover_title}}|#{{?pane_current_path,#{{pane_current_path}},#{{session_path}}}}' 2>/dev/null; ps -A -ww -o pid= -o pgid= -o tpgid= -o tty= -o args= 2>/dev/null | awk '{foreground}'; {question}}}; echo \"{NOW_MARKER}|$(date +%s)\"",
         survey(offered),
         engine_cli::LIST
     )
@@ -454,6 +527,8 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
         outdated,
         unsaved,
         windows_build: None,
+        held: read_held(output),
+        sharing: Sharing::default(),
     };
     let answered = marks(output, ANSWERED_MARKER);
     let glance = Glance {
@@ -1597,6 +1672,8 @@ mod tests {
     #[cfg(unix)]
     mod on_a_machine {
         use super::*;
+        use crate::names::through_sh;
+        use crate::shared::Write;
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
@@ -1802,6 +1879,259 @@ mod tests {
                 let kill = kill_command("drv_old_bash_1").unwrap();
                 assert_eq!(self.runs(&kill), (true, "killed-in-tmux\n".to_string()));
             }
+        }
+
+        fn heard(said: &str) -> Held {
+            parse_list(said).unwrap().held.unwrap()
+        }
+
+        fn write<T: Clone>(value: T, over: Option<T>) -> Option<Write<T>> {
+            Some(Write {
+                value,
+                over,
+                unanswered: Vec::new(),
+            })
+        }
+
+        fn naming(name: &str, over: Option<&str>) -> String {
+            share_command(&Due {
+                name: write(name.to_string(), over.map(str::to_string)),
+                rank: None,
+            })
+            .unwrap()
+        }
+
+        fn placing(rank: u64, over: Option<u64>) -> String {
+            share_command(&Due {
+                name: None,
+                rank: write(rank, over),
+            })
+            .unwrap()
+        }
+
+        fn ran(machine: &Machine, script: &str) -> Held {
+            let (done, said) = machine.runs(&through_sh(script));
+            assert!(done, "{said}");
+            read_share(&said).unwrap()
+        }
+
+        fn names_folder(machine: &Machine) -> PathBuf {
+            machine.0.path().join(".local/share/drover/machine")
+        }
+
+        fn name_file(machine: &Machine) -> PathBuf {
+            fs::read_dir(names_folder(machine))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .find(|path| path.extension().is_some_and(|kind| kind == "name"))
+                .unwrap()
+        }
+
+        fn values(held: &Held) -> (&str, &str) {
+            (held.name.as_str(), held.rank.as_str())
+        }
+
+        #[test]
+        fn a_machine_says_the_name_and_rank_it_holds_with_or_without_an_engine() {
+            let engine = "case \"$1\" in version) echo 'drover-engine 0.33.0 contract 1';; list) echo '//|drv_api_bash_1|0|1|1|||||/srv';; esac";
+            for machine in [Machine::new(None, true), Machine::new(Some(engine), false)] {
+                let said = machine.answers(&list_command(None)).unwrap();
+                let first = heard(&said);
+                assert_eq!(values(&first), ("", ""));
+                assert!(first
+                    .account
+                    .ends_with(&format!("|{}", machine.0.path().display())));
+                assert_eq!(parse_list(&said).unwrap().sessions.len(), 1);
+                let due = Due {
+                    name: write("Dev".to_string(), None),
+                    rank: write(2048, None),
+                };
+                let answered = ran(&machine, &share_command(&due).unwrap());
+                assert_eq!(values(&answered), ("Dev", "2048"));
+                assert_eq!(answered.account, first.account);
+                let said = machine.answers(&list_command(None)).unwrap();
+                assert_eq!(values(&heard(&said)), ("Dev", "2048"));
+            }
+        }
+
+        #[test]
+        fn the_name_and_rank_are_written_privately_and_one_at_a_time() {
+            let machine = Machine::new(None, false);
+            ran(&machine, &naming("Dev", None));
+            ran(&machine, &placing(7, None));
+            let mut files: Vec<(String, u32)> = fs::read_dir(names_folder(&machine))
+                .unwrap()
+                .map(|entry| {
+                    let entry = entry.unwrap();
+                    let mode = entry.metadata().unwrap().permissions().mode() & 0o777;
+                    let name = entry.file_name().into_string().unwrap();
+                    (name.split_once('.').unwrap().1.to_string(), mode)
+                })
+                .collect();
+            files.sort();
+            assert_eq!(
+                files,
+                [("name".to_string(), 0o600), ("rank".to_string(), 0o600)]
+            );
+        }
+
+        #[test]
+        fn a_write_replaces_only_the_value_the_device_has_seen() {
+            let machine = Machine::new(None, false);
+            ran(&machine, &naming("Theirs", None));
+            ran(&machine, &placing(9, None));
+            for refused in [naming("Ours", Some("Old")), naming("Ours", None)] {
+                assert_eq!(values(&ran(&machine, &refused)), ("Theirs", "9"));
+            }
+            for refused in [placing(3, Some(5)), placing(3, None)] {
+                assert_eq!(values(&ran(&machine, &refused)), ("Theirs", "9"));
+            }
+            let mixed = Due {
+                name: write("Ours".to_string(), Some("Theirs".to_string())),
+                rank: write(3, Some(5)),
+            };
+            let answered = ran(&machine, &share_command(&mixed).unwrap());
+            assert_eq!(values(&answered), ("Ours", "9"));
+            assert_eq!(
+                values(&ran(&machine, &naming("Ours", Some("Old")))),
+                ("Ours", "9")
+            );
+            fs::remove_file(name_file(&machine)).unwrap();
+            assert_eq!(
+                values(&ran(&machine, &naming("Again", Some("Ours")))),
+                ("Again", "9")
+            );
+        }
+
+        #[test]
+        fn a_write_replaces_a_value_sent_before_and_never_answered() {
+            let machine = Machine::new(None, false);
+            ran(&machine, &naming("It's first", None));
+            ran(&machine, &placing(3, None));
+            let due = Due {
+                name: Some(Write {
+                    value: "Third".to_string(),
+                    over: Some("Old".to_string()),
+                    unanswered: vec!["It's first".to_string(), "Second".to_string()],
+                }),
+                rank: Some(Write {
+                    value: 9,
+                    over: None,
+                    unanswered: vec![3, 5],
+                }),
+            };
+            let answered = ran(&machine, &share_command(&due).unwrap());
+            assert_eq!(values(&answered), ("Third", "9"));
+        }
+
+        #[test]
+        fn a_file_edited_by_hand_is_read_and_written_like_any_other() {
+            let machine = Machine::new(None, false);
+            ran(&machine, &naming("Dev", None));
+            let file = name_file(&machine);
+            fs::write(&file, "Mine\r\n").unwrap();
+            let said = machine.answers(&list_command(None)).unwrap();
+            assert_eq!(heard(&said).name, "Mine");
+            assert_eq!(ran(&machine, &naming("Next", Some("Other"))).name, "Mine");
+            assert_eq!(ran(&machine, &naming("Next", Some("Mine"))).name, "Next");
+            for content in ["\nleft\n", "\r\nleft\n", "\n"] {
+                fs::write(&file, content).unwrap();
+                let said = machine.answers(&list_command(None)).unwrap();
+                assert_eq!(heard(&said).name, "", "{content:?}");
+                assert_eq!(ran(&machine, &naming("Back", None)).name, "Back");
+            }
+        }
+
+        #[test]
+        fn a_name_with_shell_text_is_written_as_text_and_runs_nothing() {
+            let hostile = r#"$(touch "$HOME/pwned") `id` 'q' "d" \n \\ ; | & %s %n"#;
+            let machine = Machine::new(None, false);
+            assert_eq!(ran(&machine, &naming(hostile, None)).name, hostile);
+            let said = machine.answers(&list_command(None)).unwrap();
+            assert_eq!(heard(&said).name, hostile);
+            assert_eq!(ran(&machine, &naming("!", Some(hostile))).name, "!");
+            assert_eq!(ran(&machine, &naming(hostile, Some("!"))).name, hostile);
+            assert!(!machine.0.path().join("pwned").exists());
+            for refused in ["a\nb", "a\tb", "a\u{1b}b", "", " a", "a\u{202e}b"] {
+                let due = Due {
+                    name: write(refused.to_string(), None),
+                    rank: None,
+                };
+                assert!(share_command(&due).is_err(), "{refused:?}");
+            }
+            for rank in [0, u64::MAX] {
+                let due = Due {
+                    name: None,
+                    rank: write(rank, None),
+                };
+                assert!(share_command(&due).is_err());
+            }
+        }
+
+        #[test]
+        fn what_a_file_or_a_folder_holds_cannot_pass_for_the_name_of_the_machine() {
+            let machine = Machine::new(None, false);
+            ran(&machine, &naming("Dev", None));
+            ran(&machine, &placing(1, None));
+            fs::write(name_file(&machine), "Mine\n__drover_machine_rank|999\n").unwrap();
+            let said = machine.answers(&list_command(None)).unwrap();
+            assert_eq!(values(&heard(&said)), ("Mine", "1"));
+            let forged =
+                format!("{said}//|drv_a_bash_1|0|1|1|||||/srv/x\n__drover_machine_name|evil\n");
+            assert_eq!(heard(&forged).name, "Mine");
+        }
+
+        #[test]
+        fn a_huge_file_is_read_in_part_and_not_written_over() {
+            let machine = Machine::new(None, true);
+            ran(&machine, &naming("Dev", None));
+            fs::write(name_file(&machine), "x".repeat(8 << 20)).unwrap();
+            let said = machine.answers(&list_command(None)).unwrap();
+            assert_eq!(heard(&said).name, "x".repeat(HELD_MAX as usize));
+            assert_eq!(parse_list(&said).unwrap().sessions.len(), 1);
+            let answered = ran(&machine, &naming("Dev", Some("Dev")));
+            assert_eq!(answered.name.len(), HELD_MAX as usize);
+            assert_eq!(fs::metadata(name_file(&machine)).unwrap().len(), 8 << 20);
+        }
+
+        #[test]
+        fn a_home_shared_by_two_machines_holds_one_file_for_each() {
+            let machine = Machine::new(None, false);
+            let on = |id: &str, script: String| {
+                let file = machine.0.path().join("machine-id");
+                fs::write(&file, id).unwrap();
+                script.replace("/etc/machine-id", file.to_str().unwrap())
+            };
+            let first = "0123456789abcdef0123456789abcdef\n";
+            let second = "fedcba9876543210fedcba9876543210\n";
+            for (id, name) in [(first, "One"), (second, "Two"), ("../../x\n", "Unnamed")] {
+                let (done, said) = machine.runs(&on(id, naming(name, None)));
+                assert!(done, "{said}");
+            }
+            for (id, name) in [(first, "One"), (second, "Two"), ("", "Unnamed")] {
+                let said = machine.answers(&on(id, list_command(None))).unwrap();
+                assert_eq!(heard(&said).name, name);
+            }
+            let absent = list_command(None).replace("/etc/machine-id", "/nowhere/machine-id");
+            let said = machine.answers(&absent).unwrap();
+            assert!(heard(&said).account.starts_with("default|"));
+            assert_eq!(heard(&said).name, "Unnamed");
+        }
+
+        #[test]
+        fn a_write_the_machine_cannot_finish_is_said_and_leaves_the_old_name() {
+            let machine = Machine::new(None, false);
+            ran(&machine, &naming("Dev", None));
+            let other = naming("Other", Some("Dev"));
+            let full = format!("trap '' XFSZ; ulimit -f 0; {other}");
+            assert!(!machine.runs(&full).0);
+            let said = machine.answers(&list_command(None)).unwrap();
+            assert_eq!(heard(&said).name, "Dev");
+            let folder = names_folder(&machine);
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+            fs::remove_dir_all(&folder).unwrap();
+            fs::write(&folder, "").unwrap();
+            assert!(!machine.runs(&other).0);
         }
 
         fn works_with_tmux_alone(machine: &Machine, offered: Option<&str>) {

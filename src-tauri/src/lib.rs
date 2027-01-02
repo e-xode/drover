@@ -833,7 +833,9 @@ async fn machine_update(
     machine_id: String,
     change: MachineChange,
 ) -> Result<Machine, CoreError> {
-    drover.machine_update(&machine_id, change).await
+    let machine = drover.machine_update(&machine_id, change).await?;
+    publish_one(drover.inner(), machine_id);
+    Ok(machine)
 }
 
 #[tauri::command]
@@ -956,7 +958,33 @@ async fn hook_set(
 
 #[tauri::command]
 async fn sessions_list(drover: Shared<'_>, machine_id: String) -> Result<Listing, CoreError> {
-    drover.sessions_list(&machine_id).await
+    let listing = drover.sessions_list(&machine_id).await?;
+    if drover.shared_waits(&machine_id) {
+        publish_one(drover.inner(), machine_id);
+    }
+    Ok(listing)
+}
+
+fn publish_shared(drover: &Arc<Drover>) {
+    let due = match drover.shared_due() {
+        Ok(due) => due,
+        Err(err) => {
+            eprintln!("{err}");
+            return;
+        }
+    };
+    for machine_id in due {
+        publish_one(drover, machine_id);
+    }
+}
+
+fn publish_one(drover: &Arc<Drover>, machine_id: String) {
+    let drover = drover.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = drover.shared_publish(&machine_id).await {
+            eprintln!("{err}");
+        }
+    });
 }
 
 #[tauri::command]
@@ -965,12 +993,16 @@ async fn machine_rename(
     machine_id: String,
     label: String,
 ) -> Result<Machine, CoreError> {
-    drover.machine_rename(&machine_id, &label)
+    let machine = drover.machine_rename(&machine_id, &label)?;
+    publish_one(drover.inner(), machine_id);
+    Ok(machine)
 }
 
 #[tauri::command]
 async fn machines_order(drover: Shared<'_>, ids: Vec<String>) -> Result<Vec<Machine>, CoreError> {
-    drover.machines_order(&ids)
+    let machines = drover.machines_order(&ids)?;
+    publish_shared(drover.inner());
+    Ok(machines)
 }
 
 #[tauri::command]

@@ -22,6 +22,7 @@ use crate::names::{
 };
 use crate::reply::{self, ReplyAction};
 use crate::settings::{Language, Settings};
+use crate::shared::{Due, Held as HeldNames, Reached, SharedStore, Sharing};
 use crate::shelf::{key_name, KeyShelf};
 use crate::ssh::{
     parse_host_key, probe_host_key, Connection, ExecOutput, Held, HostKeyInfo, Probe,
@@ -320,6 +321,8 @@ pub struct Drover {
     offered: Option<&'static str>,
     local: Option<Arc<LocalEngine>>,
     carried: Vec<&'static str>,
+    shared: SharedStore,
+    publishing: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 async fn copied_to_windows(
@@ -343,7 +346,10 @@ async fn copied_to_windows(
 
 impl Drover {
     pub fn new(vault: DeviceKeyVault, config: ConfigStore) -> Self {
+        let shared = SharedStore::at(config.sibling("shared.json"));
         Self {
+            shared,
+            publishing: Mutex::new(HashMap::new()),
             vault,
             shelf: None,
             picked: std::sync::Mutex::new(None),
@@ -615,8 +621,14 @@ impl Drover {
         if moved || machine.user != previous.user || machine.key != previous.key {
             self.drop_connection(id).await;
         }
+        if moved || machine.user != previous.user {
+            self.shared.forget(&self.config, id);
+        }
         if machine.key != previous.key {
             self.forget_unused_key(&previous.key)?;
+        }
+        if machine.label != previous.label {
+            self.shared.renamed(&self.config, id);
         }
         Ok(machine)
     }
@@ -888,11 +900,130 @@ impl Drover {
     }
 
     pub fn machine_rename(&self, id: &str, label: &str) -> Result<Machine, CoreError> {
-        self.config.rename_machine(id, &valid_label(label)?)
+        self.shared.rename(&self.config, id, &valid_label(label)?)
     }
 
     pub fn machines_order(&self, ids: &[String]) -> Result<Vec<Machine>, CoreError> {
-        self.config.order_machines(ids)
+        self.shared.order(&self.config, ids)
+    }
+
+    pub fn shared_due(&self) -> Result<Vec<String>, CoreError> {
+        self.shared.all_waiting(&self.config)
+    }
+
+    pub fn shared_waits(&self, machine_id: &str) -> bool {
+        self.shared
+            .waits(&self.config, machine_id)
+            .unwrap_or_else(|err| {
+                self.shared.report(err);
+                false
+            })
+    }
+
+    pub async fn shared_publish(&self, machine_id: &str) -> Result<(), CoreError> {
+        let turn = self
+            .publishing
+            .lock()
+            .await
+            .entry(machine_id.to_string())
+            .or_default()
+            .clone();
+        let _held = turn.lock().await;
+        if self.shared.due(&self.config, machine_id)?.is_none() {
+            return Ok(());
+        }
+        let sent_to = Reached::of(&self.config.get(machine_id)?);
+        let written = match self.takes_names(machine_id).await {
+            Ok(false) => return self.shared.unsupported(&self.config, machine_id),
+            Ok(true) => {
+                let Some(due) = self.shared.sending(&self.config, machine_id)? else {
+                    return Ok(());
+                };
+                self.write_names(machine_id, &due)
+                    .await
+                    .map(|held| (due, held))
+            }
+            Err(err) => Err(err),
+        };
+        match written {
+            Ok((due, held)) => {
+                self.shared
+                    .answered(&self.config, machine_id, &sent_to, &due, &held)
+            }
+            Err(err) => {
+                self.shared.write_failed(machine_id);
+                Err(err)
+            }
+        }
+    }
+
+    async fn takes_names(&self, machine_id: &str) -> Result<bool, CoreError> {
+        Ok(self.is_local(machine_id).await? || !self.connection(machine_id).await?.is_windows())
+    }
+
+    async fn write_names(&self, machine_id: &str, due: &Due) -> Result<HeldNames, CoreError> {
+        if self.is_local(machine_id).await? {
+            let engine = self.local.clone().ok_or(CoreError::EngineUnsupported)?;
+            let due = due.clone();
+            return locally(&engine, LOCAL_PATIENCE, move |engine| engine.hold(&due)).await;
+        }
+        let command = tmux::share_command(due)?;
+        let output = self.change(machine_id, &command).await?;
+        tmux::read_share(&output).ok_or_else(|| {
+            CoreError::RemoteCommand("the machine did not say the name it holds".to_string())
+        })
+    }
+
+    async fn runs_windows(&self, machine_id: &str) -> bool {
+        let link = self.link(machine_id).await;
+        let current = link.lock().await;
+        current
+            .connection
+            .as_ref()
+            .is_some_and(|connection| connection.is_windows())
+    }
+
+    async fn follow_shared(
+        &self,
+        machine_id: &str,
+        stamp: u64,
+        heard: Option<HeldNames>,
+    ) -> Sharing {
+        let mut sharing = Sharing::default();
+        if let Err(err) = self
+            .merge_shared(machine_id, stamp, heard, &mut sharing)
+            .await
+        {
+            sharing.sharing_failure = Some(err);
+        }
+        self.shared.fill(&mut sharing);
+        sharing
+    }
+
+    async fn merge_shared(
+        &self,
+        machine_id: &str,
+        stamp: u64,
+        heard: Option<HeldNames>,
+        sharing: &mut Sharing,
+    ) -> Result<(), CoreError> {
+        let heard = if self.is_local(machine_id).await? {
+            match &self.local {
+                Some(engine) => locally(engine, LOCAL_PATIENCE, |engine| engine.held()).await?,
+                None => None,
+            }
+        } else if self.runs_windows(machine_id).await {
+            self.shared.unsupported(&self.config, machine_id)?;
+            None
+        } else {
+            heard
+        };
+        if let Some(heard) = heard {
+            sharing.machines_changed =
+                self.shared
+                    .receive(&self.config, machine_id, stamp, &heard)?;
+        }
+        Ok(())
     }
 
     pub async fn machine_remove(&self, id: &str) -> Result<(), CoreError> {
@@ -904,6 +1035,8 @@ impl Drover {
         }
         self.drop_connection(id).await;
         self.connections.lock().await.remove(id);
+        self.publishing.lock().await.remove(id);
+        self.shared.forget(&self.config, id);
         self.forget_unused_key(&key)?;
         Ok(())
     }
@@ -1224,6 +1357,21 @@ impl Drover {
     }
 
     pub async fn sessions_list(&self, machine_id: &str) -> Result<Listing, CoreError> {
+        let stamp = self.shared.stamp(machine_id);
+        match self.listed_now(machine_id).await {
+            Ok(mut listing) => {
+                let heard = listing.held.take();
+                listing.sharing = Box::pin(self.follow_shared(machine_id, stamp, heard)).await;
+                Ok(listing)
+            }
+            Err(err) => {
+                self.shared.reachable_again(machine_id);
+                Err(err)
+            }
+        }
+    }
+
+    async fn listed_now(&self, machine_id: &str) -> Result<Listing, CoreError> {
         if let Way::Asked(asker) = self.way(machine_id).await? {
             return self.asked_list(&asker, Effect::Reads).await;
         }
@@ -2991,5 +3139,288 @@ mod tests {
         assert_eq!(drover.key_list().unwrap().len(), 2);
         drover.key_release("id_work").unwrap();
         assert_eq!(drover.key_list().unwrap().len(), 1);
+    }
+
+    fn holding(name: &str, rank: &str) -> String {
+        format!("__drover_machine_account|default|/home/dev\n__drover_machine_name|{name}\n__drover_machine_rank|{rank}\n{LISTED}__drover_now|9\n")
+    }
+
+    fn label_of(drover: &Drover, id: &str) -> String {
+        drover.config.get(id).unwrap().label
+    }
+
+    #[tokio::test]
+    async fn a_listing_adopts_the_name_of_the_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        stub.answer_with(&holding("Forge", "5"));
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+
+        let listing = drover.sessions_list(&machine.id).await.unwrap();
+
+        assert!(listing.sharing.machines_changed);
+        assert_eq!(label_of(&drover, &machine.id), "Forge");
+        assert_eq!(drover.config.get(&machine.id).unwrap().host, "127.0.0.1");
+        assert_eq!(stub.commands(), 1);
+        assert!(!drover.shared_waits(&machine.id));
+        let listing = drover.sessions_list(&machine.id).await.unwrap();
+        assert!(!listing.sharing.machines_changed);
+    }
+
+    #[tokio::test]
+    async fn a_machine_that_holds_nothing_is_given_its_name_and_place_after_the_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        stub.answer_with(&holding("", ""));
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+
+        let listing = drover.sessions_list(&machine.id).await.unwrap();
+
+        assert!(!listing.sharing.machines_changed);
+        assert_eq!(stub.commands(), 1);
+        assert_eq!(
+            drover.shared_due().unwrap(),
+            std::slice::from_ref(&machine.id)
+        );
+        stub.answer_with(&holding("stub", "1048576"));
+        drover.shared_publish(&machine.id).await.unwrap();
+        assert_eq!(stub.commands(), 2);
+        assert!(drover.shared_due().unwrap().is_empty());
+        drover.sessions_list(&machine.id).await.unwrap();
+        assert!(!drover.shared_waits(&machine.id));
+        assert_eq!(stub.commands(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_listing_answers_before_anything_waiting_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        stub.answer_with(&holding("stub", "5"));
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        drover.sessions_list(&machine.id).await.unwrap();
+        drover.machine_rename(&machine.id, "Forge").unwrap();
+
+        drover.sessions_list(&machine.id).await.unwrap();
+
+        assert_eq!(stub.commands(), 2);
+        assert!(drover.shared_waits(&machine.id));
+        stub.answer_with(&holding("Forge", "5"));
+        drover.shared_publish(&machine.id).await.unwrap();
+        assert_eq!(stub.commands(), 3);
+        assert!(!drover.shared_waits(&machine.id));
+    }
+
+    #[tokio::test]
+    async fn a_write_another_device_beat_reaches_the_interface_at_the_next_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        stub.answer_with(&holding("stub", "5"));
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        drover.sessions_list(&machine.id).await.unwrap();
+        drover.machine_rename(&machine.id, "Ours").unwrap();
+
+        stub.answer_with(&holding("Theirs", "5"));
+        drover.shared_publish(&machine.id).await.unwrap();
+
+        assert_eq!(label_of(&drover, &machine.id), "Theirs");
+        assert!(drover.shared_due().unwrap().is_empty());
+        let listing = drover.sessions_list(&machine.id).await.unwrap();
+        assert!(listing.sharing.machines_changed);
+        let listing = drover.sessions_list(&machine.id).await.unwrap();
+        assert!(!listing.sharing.machines_changed);
+    }
+
+    #[tokio::test]
+    async fn a_write_the_machine_does_not_confirm_is_tried_again_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        stub.answer_with(&holding("", ""));
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        drover.sessions_list(&machine.id).await.unwrap();
+
+        stub.answer_with("nothing it was asked for\n");
+        assert!(matches!(
+            drover.shared_publish(&machine.id).await,
+            Err(CoreError::RemoteCommand(_))
+        ));
+        assert!(!drover.shared_waits(&machine.id));
+    }
+
+    #[tokio::test]
+    async fn a_change_to_a_machine_that_is_off_is_kept_and_sent_when_it_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, host_key) = plain_drover(dir.path());
+        let machine = drover
+            .machine_add(machine_at("off", closed_port().await, &host_key))
+            .unwrap();
+
+        drover.machine_rename(&machine.id, "Later").unwrap();
+
+        assert!(drover.shared_publish(&machine.id).await.is_err());
+        assert!(!drover.shared_waits(&machine.id));
+        assert!(drover.sessions_list(&machine.id).await.is_err());
+        assert_eq!(
+            drover.shared_due().unwrap(),
+            std::slice::from_ref(&machine.id)
+        );
+        assert_eq!(label_of(&drover, &machine.id), "Later");
+    }
+
+    #[tokio::test]
+    async fn a_new_account_and_a_removal_forget_what_was_shared() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start().await;
+        stub.answer_with(&holding("Forge", "5"));
+        let machine = drover
+            .machine_add(machine_at("stub", stub.port, &stub.host_key))
+            .unwrap();
+        drover.sessions_list(&machine.id).await.unwrap();
+        let adopted = drover.config.get(&machine.id).unwrap();
+
+        drover
+            .machine_update(
+                &machine.id,
+                change_of(&adopted, |change| change.user = "other".to_string()),
+            )
+            .await
+            .unwrap();
+
+        assert!(drover.shared_due().unwrap().is_empty());
+        stub.answer_with(&holding("", ""));
+        drover.sessions_list(&machine.id).await.unwrap();
+        let due = drover.shared.due(&drover.config, &machine.id).unwrap();
+        let name = due.unwrap().name.unwrap();
+        assert_eq!((name.value.as_str(), name.over), ("Forge", None));
+        drover.machine_remove(&machine.id).await.unwrap();
+        assert!(drover.shared_due().unwrap().is_empty());
+        let kept = std::fs::read_to_string(dir.path().join("shared.json")).unwrap();
+        assert!(!kept.contains(&machine.id));
+    }
+
+    #[tokio::test]
+    async fn a_windows_machine_keeps_its_name_and_is_sent_nothing_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, _) = plain_drover(dir.path());
+        let stub = StubMachine::start_windows().await;
+        stub.answer_with(&holding("Forge", "5"));
+        let machine = drover
+            .machine_add(machine_at("desk", stub.port, &stub.host_key))
+            .unwrap();
+
+        let listing = drover.sessions_list(&machine.id).await.unwrap();
+
+        assert!(!listing.sharing.machines_changed);
+        assert_eq!(label_of(&drover, &machine.id), "desk");
+        let sent = stub.commands();
+        drover.machine_rename(&machine.id, "Desk").unwrap();
+        assert!(drover.shared_due().unwrap().is_empty());
+        drover.shared_publish(&machine.id).await.unwrap();
+        assert_eq!(stub.commands(), sent);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn this_computer_is_read_and_written_without_a_connection() {
+        use std::os::unix::fs::PermissionsExt;
+        const LISTING: &str = "#!/bin/sh\n[ \"$1\" = ask ] || { echo 'drover-engine 0.29.0 contract 1'; exit 0; }\nwhile read -r line; do case \"$line\" in version) printf 'ok\\ndrover-engine 0.29.0 contract 1\\n//end\\n';; list) printf 'ok\\n__drover_now|9\\n//end\\n';; *) printf 'ok\\n//end\\n';; esac; done\n";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("drover-engine");
+        std::fs::write(&file, LISTING).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = LocalEngine::at(crate::local::LINUX, file, dir.path().join("images"))
+            .keeping_the_names_of_an_account(dir.path(), "");
+        let drover = plain_drover(dir.path()).0.with_local_engine(engine);
+        let computer = drover.machine_add_local("This computer").unwrap();
+        let folder = dir.path().join(".local/share/drover/machine");
+        let kept = |kind: &str| std::fs::read_to_string(folder.join(format!("default.{kind}")));
+
+        drover.sessions_list(&computer.id).await.unwrap();
+        assert!(!folder.exists());
+        drover.shared_publish(&computer.id).await.unwrap();
+        assert_eq!(kept("rank").unwrap(), "1048576\n");
+        assert!(kept("name").is_err());
+        drover.machine_rename(&computer.id, "Desk").unwrap();
+        drover.shared_publish(&computer.id).await.unwrap();
+        assert_eq!(kept("name").unwrap(), "Desk\n");
+        let mode = std::fs::metadata(folder.join("default.name")).unwrap();
+        assert_eq!(mode.permissions().mode() & 0o777, 0o600);
+        std::fs::write(folder.join("default.name"), "Tower\n").unwrap();
+        let listing = drover.sessions_list(&computer.id).await.unwrap();
+        assert!(listing.sharing.machines_changed);
+        assert_eq!(label_of(&drover, &computer.id), "Tower");
+        std::fs::remove_file(folder.join("default.name")).unwrap();
+        drover.sessions_list(&computer.id).await.unwrap();
+        assert!(kept("name").is_err());
+        drover.shared_publish(&computer.id).await.unwrap();
+        assert_eq!(kept("name").unwrap(), "Tower\n");
+
+        drover.machine_rename(&computer.id, "Ours").unwrap();
+        std::fs::write(folder.join("default.name"), "Theirs\n").unwrap();
+        drover.shared_publish(&computer.id).await.unwrap();
+        assert_eq!(kept("name").unwrap(), "Theirs\n");
+        assert_eq!(label_of(&drover, &computer.id), "Theirs");
+    }
+
+    #[tokio::test]
+    async fn a_shared_file_that_cannot_be_used_fails_nothing_else() {
+        for damaged in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let shared = dir.path().join("shared.json");
+            if damaged {
+                std::fs::write(&shared, "not json").unwrap();
+                std::fs::create_dir_all(dir.path().join("shared.json.bak/held")).unwrap();
+            } else {
+                std::fs::create_dir(&shared).unwrap();
+            }
+            let (drover, _) = plain_drover(dir.path());
+            let stub = StubMachine::start().await;
+            stub.answer_with(&holding("Forge", "5"));
+            assert!(drover.machines_list().unwrap().is_empty());
+            let machine = drover
+                .machine_add(machine_at("stub", stub.port, &stub.host_key))
+                .unwrap();
+            let other = drover
+                .machine_add(machine_at("other", closed_port().await, &stub.host_key))
+                .unwrap();
+
+            let listing = drover.sessions_list(&machine.id).await.unwrap();
+
+            assert_eq!(listing.sessions.len(), 1);
+            assert!(listing.sharing.sharing_failure.is_some());
+            assert!(!drover.shared_waits(&machine.id));
+            drover.machine_rename(&machine.id, "Desk").unwrap();
+            let order = [other.id.clone(), machine.id.clone()];
+            drover.machines_order(&order).unwrap();
+            let renamed = drover.config.get(&machine.id).unwrap();
+            drover
+                .machine_update(
+                    &machine.id,
+                    change_of(&renamed, |change| {
+                        change.user = "other".to_string();
+                        change.label = "Moved".to_string();
+                    }),
+                )
+                .await
+                .unwrap();
+            drover.machine_remove(&other.id).await.unwrap();
+            assert_eq!(label_of(&drover, &machine.id), "Moved");
+            assert_eq!(drover.machines_list().unwrap().len(), 1);
+        }
     }
 }

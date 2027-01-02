@@ -59,6 +59,38 @@ if you keep trying with a key it refuses.
   terminal is attached again it is, even before its screen is redrawn. If it still fails after about
   20 seconds, or at once if the machine refuses, a red message offers **Retry**.
 
+## Names and order on your other devices
+
+The names you give your machines, and their order, are the same on all your devices, with nothing
+to press and nothing shown about it. Nothing goes through a server of Drover's: each machine keeps
+its own name and place in a small file of your account, and every device that reaches it reads them.
+
+- A machine that holds no name or no place is given them by the first device that reads it. The
+  first device you update therefore gives its names and order to the machines it reaches, and the
+  others take them.
+- A rename or a move is written to the machine. Your other devices show it the next time they list
+  that machine, without a notice.
+- Everyone who uses the same account of a machine shares them: renaming it changes what all of them
+  see.
+- The first change to reach a machine wins: Drover does not write over a name or a place that the
+  device has not read, except when two devices write in the very same instant. A change made while
+  a machine is off is sent when Drover reaches it again, unless another device has written it
+  meanwhile; the other one is then taken.
+- A move of a machine that the device has never read is not kept for later: once read, the machine
+  goes where the place it holds puts it, and where it holds none it takes the place it has on that
+  device. A name you typed for it is kept, and is written only if the machine holds none.
+- The address, the port, the user and the host key of a machine are never taken from it.
+- A name is not taken if another of your machines already has it (capitals and spacing aside), if
+  it is « This computer » for a machine reached over SSH, or if it holds more than 64 characters or
+  invisible ones. A name you type with such characters (some emoji are built with them) stays on
+  this device. The name « This computer » itself is not written until you give the computer a name.
+- Windows machines reached over SSH are not shared yet. « This computer » is, on Linux and Windows.
+- Every device needs a version of Drover that shares.
+
+The files are `~/.local/share/drover/machine/` on Linux and macOS, and `machine.name` and
+`machine.rank` in `%LOCALAPPDATA%\drover-engine` for « This computer » on Windows. If you remove
+them, a device that still has the machine writes them again.
+
 ## This computer
 
 On an x86_64 Linux desktop, the dialog that adds a machine starts with a choice: **Remote machine**

@@ -4,6 +4,7 @@ use crate::engine_cli::{self, Survey, Version, CONVERSING};
 use crate::error::CoreError;
 use crate::images;
 use crate::keys::write_private;
+use crate::shared::{Due, Held, HELD_MAX};
 use crate::windows_cli;
 use std::ffi::OsString;
 use std::fs;
@@ -36,6 +37,10 @@ const PASTED: &str = "paste-";
 const IMAGE_AGE: Duration = Duration::from_secs(24 * 3600);
 const RUNTIME_VARIABLE: &str = "DROVER_ENGINE_RUNTIME_DIR";
 const VERSION_MAX: u64 = 256;
+const NAMES_FOLDER: &str = ".local/share/drover/machine";
+const MACHINE_ID_FILE: &str = "/etc/machine-id";
+const MACHINE_ID_LENGTH: usize = 32;
+const UNNAMED_MACHINE: &str = "default";
 const VERSION_PATIENCE: Duration = Duration::from_secs(10);
 const BUSY_ATTEMPTS: u32 = 50;
 const BUSY_PAUSE: Duration = Duration::from_millis(10);
@@ -233,6 +238,55 @@ fn swap(incoming: &Path, file: &Path, in_one_step: bool) -> io::Result<()> {
     Ok(())
 }
 
+struct NameFiles {
+    name: PathBuf,
+    rank: PathBuf,
+    account: String,
+}
+
+impl NameFiles {
+    fn in_folder(folder: &Path, stem: &str, account: String) -> Self {
+        Self {
+            name: folder.join(format!("{stem}.name")),
+            rank: folder.join(format!("{stem}.rank")),
+            account,
+        }
+    }
+
+    fn of_an_account(home: &Path, written_id: &str) -> Self {
+        let written = written_id.trim();
+        let valid = written.len() == MACHINE_ID_LENGTH
+            && written.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let id = if valid { written } else { UNNAMED_MACHINE };
+        let account = format!("{id}|{}", home.display());
+        Self::in_folder(&home.join(NAMES_FOLDER), id, account)
+    }
+}
+
+fn first_line(path: &Path) -> Result<String, CoreError> {
+    match fs::metadata(path) {
+        Ok(found) if found.is_file() => {}
+        Ok(_) => return Ok(String::new()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(String::new()),
+        Err(error) => return Err(error.into()),
+    }
+    let mut content = Vec::new();
+    fs::File::open(path)?
+        .take(HELD_MAX)
+        .read_to_end(&mut content)?;
+    let text = String::from_utf8_lossy(&content);
+    let line = text.split('\n').next().unwrap_or_default();
+    Ok(line.strip_suffix('\r').unwrap_or(line).to_string())
+}
+
+fn write_over(path: &Path, value: &str, over: &[String]) -> Result<(), CoreError> {
+    let current = first_line(path)?;
+    if current.is_empty() || current == value || over.contains(&current) {
+        write_private(path, format!("{value}\n").as_bytes())?;
+    }
+    Ok(())
+}
+
 struct Helper {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -324,6 +378,7 @@ pub struct LocalEngine {
     system: &'static str,
     file: PathBuf,
     images: PathBuf,
+    names: Option<NameFiles>,
     runtime: Option<PathBuf>,
     helper: Mutex<Option<Helper>>,
     running: Mutex<Option<Child>>,
@@ -344,11 +399,39 @@ impl LocalEngine {
             system,
             file,
             images,
+            names: None,
             runtime: None,
             helper: Mutex::new(None),
             running: Mutex::new(None),
             lowering_fails: AtomicBool::new(false),
         }
+    }
+
+    pub fn keeping_the_names_of_an_account(mut self, home: &Path, machine_id: &str) -> Self {
+        self.names = Some(NameFiles::of_an_account(home, machine_id));
+        self
+    }
+
+    pub fn held(&self) -> Result<Option<Held>, CoreError> {
+        let Some(files) = &self.names else {
+            return Ok(None);
+        };
+        Ok(Some(Held {
+            account: files.account.clone(),
+            name: first_line(&files.name)?,
+            rank: first_line(&files.rank)?,
+        }))
+    }
+
+    pub fn hold(&self, due: &Due) -> Result<Held, CoreError> {
+        let files = self.names.as_ref().ok_or(CoreError::EngineUnsupported)?;
+        if let Some(write) = &due.name {
+            write_over(&files.name, &write.value, &write.replaceable())?;
+        }
+        if let Some(write) = &due.rank {
+            write_over(&files.rank, &write.value.to_string(), &write.replaceable())?;
+        }
+        self.held()?.ok_or(CoreError::EngineUnsupported)
     }
 
     pub fn keeping_its_runtime_in(mut self, folder: &Path) -> Self {
@@ -366,16 +449,24 @@ impl LocalEngine {
 
     pub fn of_this_computer(home: &Path, local_data: &Path) -> Option<Self> {
         let system = system()?;
-        let (file, images) = if system == LINUX {
+        let (file, images, names) = if system == LINUX {
+            let written_id = fs::read_to_string(MACHINE_ID_FILE).unwrap_or_default();
             (
                 home.join(".local/share/drover/engine/drover-engine"),
                 home.join(".cache/drover/images"),
+                NameFiles::of_an_account(home, &written_id),
             )
         } else {
             let folder = local_data.join("drover-engine");
-            (folder.join("drover-engine.exe"), folder.join("images"))
+            (
+                folder.join("drover-engine.exe"),
+                folder.join("images"),
+                NameFiles::in_folder(&folder, "machine", String::new()),
+            )
         };
-        Some(Self::at(system, file, images))
+        let mut engine = Self::at(system, file, images);
+        engine.names = Some(names);
+        Some(engine)
     }
 
     pub fn system(&self) -> &'static str {
@@ -732,6 +823,22 @@ mod tests {
             );
         } else {
             assert!(engine.file.ends_with("drover-engine/drover-engine.exe"));
+        }
+    }
+
+    #[test]
+    fn a_name_file_edited_by_hand_is_read_and_written_like_any_other() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("machine.name");
+        let write = |over: &str| write_over(&file, "Next", &[over.to_string()]);
+        fs::write(&file, "Mine\r\n").unwrap();
+        assert_eq!(first_line(&file).unwrap(), "Mine");
+        write("Other").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "Mine\r\n");
+        for content in ["Mine\r\n", "\nleft\n", "\r\nleft\n"] {
+            fs::write(&file, content).unwrap();
+            write("Mine").unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), "Next\n", "{content:?}");
         }
     }
 
