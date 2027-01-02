@@ -22,8 +22,9 @@ an existing Ed25519, ECDSA or RSA key imported from a file.
 | No keychain; Android without a secure lock or before Android 11 | OpenSSH private key file encrypted with the user's passphrase (bcrypt-pbkdf, AES-256-CTR), in the application's data directory | locked until the passphrase is typed |
 
 The choice is made once, when the first key is saved: the keychain if it answers, the passphrase
-file otherwise. It is recorded next to the application's data (`device_key.storage`) and never
-revisited: a keychain that stops answering is an error shown to the user, never a reason to create
+file otherwise. It is recorded next to the application's data (`device_key.storage`), for the
+keychain once it has accepted that first key, so that a creation given up records nothing, and
+never revisited: a keychain that stops answering is an error shown to the user, never a reason to create
 or look for another key. The interface only ever receives the public key.
 
 The key is optional at start: the first screen offers to create it or to continue without it, and
@@ -40,7 +41,8 @@ On Linux the keychain receives text only, `encode_unprotected`: a Secret Service
 as `text/plain`, and KWallet does not give back bytes that are not UTF-8. Entries in binary form
 written by earlier versions are still read (`decode_stored`). A key that does not read back as
 written is rolled back at once: the previous entry is restored, or the new one deleted, so that a
-failed attempt leaves no entry behind. An entry that exists but cannot be decoded is the state
+failed attempt leaves no entry behind. A store that closes between the write and the reading back
+is not a failed save. An entry that exists but cannot be decoded is the state
 `unreadable`: it is replaced by a new key only on the user's explicit request, and a key that
 decodes is never replaced by a new one. An import over such an entry is confirmed like any
 replacement, and the interface reads the state again just before it: the core itself does not
@@ -85,7 +87,9 @@ phone yet), the "keychain" is that Keystore-protected store, with the entry name
   only in a later run: once the key read from the store is the one of the file (same public
   key), the record becomes `keyring` and the file is deleted; a record `keyring` beside a file
   left by a stop in between ends the same way. A store that holds nothing or another key puts
-  the record back to `passphrase`. A move that fails is reported (`moveFailed` in the key
+  the record back to `passphrase`. A move never writes over another key the store already holds;
+  replacing the key while a move is pending first removes the copy that move wrote. A move that
+  fails is reported (`moveFailed` in the key
   status, shown in the settings), the file and its passphrase stay, and the next unlock tries
   again.
 - A key file is chosen in the system picker (`tauri-plugin-dialog`, called from Rust; no storage

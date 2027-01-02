@@ -786,6 +786,81 @@ mod tests {
     }
 
     #[test]
+    fn a_passcode_removed_after_a_cancelled_creation_leaves_a_first_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        items.state().closed = true;
+        let running = items.vault(dir.path());
+        assert!(matches!(
+            running.create(None, false),
+            Err(CoreError::KeyLocked)
+        ));
+        items.remove_passcode();
+
+        for vault in [&running, &items.vault(dir.path())] {
+            let status = vault.status().unwrap();
+            assert_eq!(status.state, KeyState::Missing);
+            assert!(status.needs_passphrase && !status.device_lock);
+        }
+        let created = running.create(Some(PASSPHRASE), false).unwrap();
+        assert_eq!(created.storage, "passphrase");
+    }
+
+    #[test]
+    fn a_key_kept_without_its_record_is_still_seen_erased() {
+        let dir = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        items.vault(dir.path()).create(None, false).unwrap();
+        std::fs::remove_file(dir.path().join("device_key.storage")).unwrap();
+        items.remove_passcode();
+
+        let vault = items.vault(dir.path());
+        assert_eq!(vault.status().unwrap().state, KeyState::Unreadable);
+        assert!(matches!(
+            vault.create(None, false),
+            Err(CoreError::KeyExists)
+        ));
+    }
+
+    #[test]
+    fn a_move_never_writes_over_another_key_in_the_keychain() {
+        let before = tempfile::tempdir().unwrap();
+        let items = FakeItems::default();
+        let first = items.vault(before.path()).create(None, false).unwrap();
+
+        let reinstalled = tempfile::tempdir().unwrap();
+        items.state().refusing = true;
+        let second = items
+            .vault(reinstalled.path())
+            .create(Some(PASSPHRASE), false)
+            .unwrap();
+        items.state().refusing = false;
+        let writes = items.writes();
+
+        let vault = items.vault(reinstalled.path());
+        vault.unlock(PASSPHRASE).unwrap();
+        items.state().closed = true;
+        assert!(matches!(
+            vault.move_to_device_lock(),
+            Err(CoreError::KeyLocked)
+        ));
+        items.state().closed = false;
+        assert!(matches!(
+            vault.move_to_device_lock(),
+            Err(CoreError::KeyStore(_))
+        ));
+        assert_eq!(items.writes(), writes);
+
+        let next_start = items.vault(reinstalled.path());
+        let opened = next_start.unlock(PASSPHRASE).unwrap();
+        assert_eq!(opened.storage, "passphrase");
+        assert_eq!(opened.public_key, second.public_key);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let untouched = items.vault(elsewhere.path()).status().unwrap();
+        assert_eq!(untouched.public_key, first.public_key);
+    }
+
+    #[test]
     fn the_record_of_the_keychain_storage_holds_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let items = FakeItems::default();
