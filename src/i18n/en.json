@@ -404,7 +404,9 @@
       "transcription": "Transcription",
       "enter": "Text to Enter",
       "turn": "Claude's turn",
+      "noticed": "End noticed",
       "fetch": "Reply fetched",
+      "tries": "Tries to fetch",
       "sound": "First sound received",
       "wait": "Wait before the voice",
       "pieces": "Pieces"

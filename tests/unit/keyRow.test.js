@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readOpenRows, tabGroup, toggleRow } from '../../src/shared/keyRow'
-import { statusReportHandler } from '../../src/shared/statusReport'
+import { reportsDone, statusReportHandler } from '../../src/shared/statusReport'
 import { createTapGuard } from '../../src/shared/tapGuard'
 import { leaveTextField } from '../../src/shared/focus'
 
@@ -49,11 +49,16 @@ describe('an armed Ctrl', () => {
 })
 
 describe('a status report in the terminal', () => {
-  it('is told without being read, and the question about them is not', () => {
-    let told = 0
-    const handle = statusReportHandler(() => (told += 1))
+  it('is handed on, and the question about them is not', () => {
+    const told = []
+    const handle = statusReportHandler((data) => told.push(data))
     expect(handle('state=working')).toBe(true)
     expect(handle('?')).toBe(true)
-    expect(told).toBe(1)
+    expect(told).toEqual(['state=working'])
+  })
+
+  it('is recognised when it says a turn is done', () => {
+    expect(['state=done', 'state=done:id=x'].map(reportsDone)).toEqual([true, true])
+    expect(['state=working', '?'].map(reportsDone)).toEqual([false, false])
   })
 })

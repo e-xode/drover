@@ -404,7 +404,9 @@
       "transcription": "Transcription",
       "enter": "Du texte à Entrée",
       "turn": "Tour de Claude",
+      "noticed": "Fin remarquée",
       "fetch": "Réponse récupérée",
+      "tries": "Essais de récupération",
       "sound": "Premier son reçu",
       "wait": "Attente avant la voix",
       "pieces": "Morceaux"

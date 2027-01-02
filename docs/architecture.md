@@ -943,7 +943,9 @@ With « Online », `drover-voice` (`speaking.rs`) posts `{model, voice, input, r
 `<address>/audio/speech` over HTTPS with the user's key, follows no redirection, keeps at most 8 MiB
 and gives up after 60 s; the bytes (mp3, wav on Linux) come to the interface and are played with
 Web Audio, so the content security policy is unchanged. A reply is asked for in pieces cut at
-sentence ends (`piecesOf`, `spokenText.js`), short first: one request at a time, at most one piece
+sentence ends (`piecesOf`, `spokenText.js`), short first (a first sentence over 80 characters is
+also cut at its first comma, semicolon or colon when both sides are long enough, and one over 160
+in any case): one request at a time, at most one piece
 waiting, the next one decoded while the current one plays. The first piece is prepared while a noise
 delays the reading, the following ones once it plays; a device voice gets the whole text. Its
 settings are in `speech.json` and its key in its own entry of the keychain. With the device's voice, Android speaks through `TextToSpeech`
@@ -952,6 +954,9 @@ of its own and offers the server only.
 
 The duration of each step of the last exchange is measured in the interface (`roundTrip.js`), kept
 as numbers in `fleet.js` until free listening ends, and shown with the spoken replies settings.
+When the tab's terminal reported `state=done`, Claude's turn ends there, and two more steps are
+shown: how long Drover then took to notice that end, and, when more than one, the tries it took to
+fetch the reply.
 
 ## Preview data
 

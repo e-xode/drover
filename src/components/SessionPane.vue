@@ -318,7 +318,10 @@ const {
   listed: () => fleet.status[props.machine.id],
   selected: () => (props.visible ? tabId(props.activeTab) : ''),
   speaker: () => fleet.speech.voice,
-  reply: trip.reply((tmuxName, action) => backend.tabReply(props.machine.id, tmuxName, action)),
+  reply: trip.reply(
+    (tmuxName, action) => backend.tabReply(props.machine.id, tmuxName, action),
+    (tmuxName) => panes.value[tmuxName]?.doneAt?.() ?? null
+  ),
   hooks: () => actions.listHooks(props.machine.id),
   voice: trip.voice(voiceOut),
   interrupting: () => fleet.interrupting,

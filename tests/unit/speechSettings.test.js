@@ -21,6 +21,14 @@ describe('the times of the last exchange, in the settings', () => {
     expect(html).not.toContain(en.replies.times.transcription)
   })
 
+  it('shows the tries as a count, and the end noticed in seconds', async () => {
+    i18n.global.locale.value = 'en'
+    fleet.lastTimes = { noticed: 400, tries: 3 }
+    const html = await rendered()
+    expect(html).toMatch(new RegExp(`>${en.replies.times.noticed}</dt><dd class="speech__time"[^>]*>0.4 sec</dd>`))
+    expect(html).toMatch(new RegExp(`>${en.replies.times.tries}</dt><dd class="speech__time"[^>]*>3</dd>`))
+  })
+
   it('shows nothing once the listening is over', async () => {
     fleet.lastTimes = null
     expect(await rendered()).not.toContain(en.replies.times.title)

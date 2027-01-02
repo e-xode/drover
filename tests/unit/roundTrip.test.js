@@ -43,6 +43,18 @@ const speaker = (world, pieces) => ({
   }
 })
 
+const reading = (world, doneAt, answer, ms = 100) =>
+  world.trip.reply(
+    async () => {
+      world.after(ms)
+      if (answer instanceof Error) {
+        throw answer
+      }
+      return answer
+    },
+    () => doneAt
+  )('tab', 'take')
+
 async function sent(world) {
   world.events.transcribing(true)
   world.after(700)
@@ -69,6 +81,59 @@ describe('the times of the last exchange', () => {
     expect(world.noted.flatMap((times) => Object.values(times)).every((value) => typeof value === 'number')).toBe(true)
     expect(stored).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
+  })
+
+  it('splits the turn at the end it was told of, from what it took to notice it and fetch the reply', async () => {
+    const world = setup()
+    await sent(world)
+    const ended = world.after(3000)
+    world.after(400)
+    await reading(world, ended, 'All tests pass.')
+    expect(world.last()).toEqual({ transcription: 700, enter: 200, turn: 3000, noticed: 400, fetch: 100 })
+  })
+
+  it('counts the tries that found no reply yet, and keeps their pauses in the fetch', async () => {
+    const world = setup()
+    await sent(world)
+    const ended = world.after(3000)
+    world.after(400)
+    await reading(world, ended, '')
+    world.after(700)
+    await reading(world, ended, '')
+    expect(world.last()).not.toHaveProperty('fetch')
+    world.after(2000)
+    await reading(world, ended, 'Done.')
+    expect(world.last()).toMatchObject({ turn: 3000, noticed: 400, fetch: 3000, tries: 3 })
+  })
+
+  it('counts a try that failed', async () => {
+    const world = setup()
+    await sent(world)
+    const ended = world.after(3000)
+    await expect(reading(world, ended, new Error('timeout'))).rejects.toThrow('timeout')
+    world.after(700)
+    await reading(world, ended, 'Done.')
+    expect(world.last()).toMatchObject({ noticed: 0, fetch: 900, tries: 2 })
+  })
+
+  it('counts from the latest end it was told of', async () => {
+    const world = setup()
+    await sent(world)
+    await reading(world, world.after(1000), '')
+    const ended = world.after(2000)
+    world.after(300)
+    await reading(world, ended, 'Done.')
+    expect(world.last()).toMatchObject({ turn: 3100, noticed: 300, fetch: 100 })
+    expect(world.last()).not.toHaveProperty('tries')
+  })
+
+  it('keeps the figures of the take when the end it was told of is older than Enter', async () => {
+    const world = setup()
+    const ended = world.after(10)
+    await sent(world)
+    world.after(4000)
+    await reading(world, ended, 'Done.')
+    expect(world.last()).toEqual({ transcription: 700, enter: 200, turn: 4000, fetch: 100 })
   })
 
   it('leaves out the steps that the voices of the device do not have', async () => {
