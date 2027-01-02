@@ -249,8 +249,7 @@ sent, with the host, port and user they were recorded for: what no longer matche
 used. A value that changed on the machine is taken; a change made here is written when the machine
 answers, unless another device wrote first; a value that disappeared is written again; a machine
 that holds nothing the device has seen is given the name and rank the device has for it, as soon as
-it is read, so that the first device to read it gives them. « This computer », as a name, is not
-written. A machine the device has never read is given no rank. Ranks are spaced so that a
+it is read, so that the first device to read it gives them. The default name of this computer is not written. A machine the device has never read is given no rank. Ranks are spaced so that a
 move usually rewrites one. Machines without a rank keep their place and the others fill the
 remaining places. A listing answers before anything is written: the application publishes after it,
 and a failed write waits 5 minutes, a new change or a listing that failed. A `shared.json` that

@@ -47,7 +47,8 @@ for a Linux or macOS machine, and for this computer, Drover writes two small fil
 its name and its place, with or without an engine: in `.local/share/drover/machine/` of its home
 folder, or, for a Windows computer, in `%LOCALAPPDATA%\drover-engine`. It is a basic function, by
 itself, with no click, setting or element on screen (owner, 2027-01-02): a machine read holding
-neither, or only one of the two, is given what the device has for the other; a rename or a move is
+neither, or only one of the two, is given what the device has for the other (never the default name
+of this computer, nor a name with refused characters); a rename or a move is
 written; what the device had read there is put back. A write never replaces a value the device has
 neither seen nor sent itself, except when two devices write in the same instant. A value read from a
 machine is not trusted: bounded in size, refused with control or invisible characters, never the
