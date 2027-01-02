@@ -17,7 +17,8 @@ All notable changes to Drover are documented here. The format follows
   longer leaves Drover unable to create a key. A phone already stuck that way gets out by setting a
   screen lock again. Not tried on a real phone.
 - A key already in the system store is no longer written over by the one moving there from a
-  passphrase file.
+  passphrase file. On Android, a phone where the key was replaced with 0.35.0 while that move was
+  still pending stays on its passphrase: the new key works, the move is refused.
 - A store that locks just after saving a key no longer reports the replacement as failed.
 
 ## [0.35.0] - 2027-01-02
