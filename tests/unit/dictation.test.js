@@ -119,6 +119,69 @@ describe('a dictation from the mic on the prompt', () => {
     expect(inserted).toEqual([SPOKEN])
   })
 
+  function answering(harness) {
+    const { pane, session } = harness
+    session.tabs[0].state = { name: 'waiting' }
+    pane.answerRow = true
+    pane.holdsAnswerRow = () => pane.answerRow
+    return harness
+  }
+
+  it('goes once into the free-text answer of a question, though the tab waits', async () => {
+    const { session, inserted, dictation } = answering(setup())
+    await dictation.listen('tab-1')
+    await settle()
+    expect([inserted, draftOf(ID)]).toEqual([[SPOKEN], ''])
+    session.tabs[0].state = { name: 'working' }
+    await settle()
+    expect(inserted).toEqual([SPOKEN])
+  })
+
+  it('is kept when the answer row is left while the states are read, then inserted once it is back', async () => {
+    let answer = null
+    const { pane, inserted, dictation } = answering(setup({ readHold: () => new Promise((resolve) => (answer = resolve)) }))
+    await dictation.listen('tab-1')
+    await settle()
+    pane.holdsAnswerRow = () => false
+    pane.answerRow = false
+    answer('waiting')
+    await settle()
+    expect([inserted, draftOf(ID), dictation.keptFor('tab-1')]).toEqual([[], SPOKEN, 'waiting'])
+    pane.holdsAnswerRow = () => true
+    pane.answerRow = true
+    await settle()
+    answer('waiting')
+    await settle()
+    expect([inserted, draftOf(ID)]).toEqual([[SPOKEN], ''])
+  })
+
+  it('is read again from the screen just before the paste', async () => {
+    const { pane, inserted, dictation } = answering(setup())
+    pane.holdsAnswerRow = () => false
+    await dictation.listen('tab-1')
+    await settle()
+    expect([inserted, draftOf(ID)]).toEqual([[], SPOKEN])
+  })
+
+  it('never takes a sentence of free listening while the tab waits', async () => {
+    const { session, inserted, dictation } = answering(setup())
+    session.tabs[0].kind = 'claude'
+    dictation.accept('tab-1', SPOKEN, { kind: 'claude', turn: true })
+    await settle()
+    expect([inserted, draftOf(ID), dictation.keptFor('tab-1')]).toEqual([[], SPOKEN, 'waiting'])
+  })
+
+  it('shows what is being dictated on that row, but not what free listening hears', () => {
+    const { pane, dictation } = answering(setup())
+    const shown = []
+    pane.preview = (text) => shown.push(text)
+    dictation.hear('tab-1', 'heard freely')
+    dictation.hear('tab-1', 'asked for', true)
+    pane.answerRow = false
+    dictation.hear('tab-1', 'asked for', true)
+    expect(shown).toEqual(['', 'asked for', ''])
+  })
+
   function offScreen(pane, inserted) {
     const screen = { block: 'prompt', released: 0 }
     pane.insert = (text) => {

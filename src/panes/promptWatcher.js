@@ -1,6 +1,10 @@
 const RULE_SHARE = 0.6
 const CLAUDE_PROMPT = /^[❯>!](\s|$)/
 const CLAUDE_TEXT_COLUMN = 2
+const CLAUDE_ANSWER = /^\s*[❯>]\s\d+\.\s(\[.\]\s)?/
+const CLAUDE_ANSWER_CONTINUED = /^(\s{7}|\s*$)/
+const CLAUDE_ANSWER_SUBMITS = /\benter to submit · (.* · )?esc to cancel$/
+const CLAUDE_ANSWER_CONFIRMS = /\benter to confirm · (.* · )?esc to cancel$/
 const OPENCODE_EDGE = /^( *)╹▀{3,}/
 const OPENCODE_ROWS = 4
 const COPY_MODE_POSITION = /\[\d+\/\d+\]$/
@@ -54,9 +58,40 @@ function scrolledBack(buffer) {
   return buffer.viewportY !== buffer.baseY
 }
 
-function screenRows(terminal) {
+function rowText(terminal, row) {
   const buffer = terminal.buffer.active
-  return Array.from({ length: terminal.rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? '')
+  return buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? ''
+}
+
+function screenRows(terminal) {
+  return Array.from({ length: terminal.rows }, (_, row) => rowText(terminal, row))
+}
+
+function inCopyMode(buffer, engine, firstRow) {
+  return !engine && buffer.type === 'alternate' && COPY_MODE_POSITION.test(firstRow)
+}
+
+function textBelow(terminal, row) {
+  return Array.from({ length: terminal.rows - row - 1 }, (_, index) => rowText(terminal, row + 1 + index).trim())
+    .filter(Boolean)
+    .join(' ')
+}
+
+export function onAnswerRow(terminal, { kind, engine }) {
+  const buffer = terminal.buffer.active
+  if (kind !== 'claude' || scrolledBack(buffer) || inCopyMode(buffer, engine, rowText(terminal, 0))) {
+    return false
+  }
+  let row = buffer.cursorY
+  while (row > 0 && CLAUDE_ANSWER_CONTINUED.test(rowText(terminal, row))) {
+    row -= 1
+  }
+  const option = CLAUDE_ANSWER.exec(rowText(terminal, row))
+  if (!option || buffer.cursorX < option[0].length) {
+    return false
+  }
+  const keys = option[1] ? CLAUDE_ANSWER_CONFIRMS : CLAUDE_ANSWER_SUBMITS
+  return keys.test(textBelow(terminal, buffer.cursorY))
 }
 
 export function pasteBlock(terminal, { kind, engine, drawn }) {
@@ -66,7 +101,8 @@ export function pasteBlock(terminal, { kind, engine, drawn }) {
   const matcher = BOXES[kind]
   const buffer = terminal.buffer.active
   if (matcher) {
-    return !scrolledBack(buffer) && matcher(screenRows(terminal), terminal.cols) ? '' : 'prompt'
+    const boxed = !scrolledBack(buffer) && matcher(screenRows(terminal), terminal.cols)
+    return boxed || onAnswerRow(terminal, { kind, engine }) ? '' : 'prompt'
   }
   return scrolledBack(buffer) || (engine && buffer.type === 'alternate') ? 'screen' : ''
 }
@@ -77,7 +113,7 @@ export function inputCursor(terminal, { kind, engine }) {
   }
   const buffer = terminal.buffer.active
   const rows = screenRows(terminal)
-  if (!engine && buffer.type === 'alternate' && COPY_MODE_POSITION.test(rows[0])) {
+  if (inCopyMode(buffer, engine, rows[0])) {
     return null
   }
   const box = BOXES[kind]?.(rows, terminal.cols)
@@ -144,7 +180,11 @@ export function inputState(terminal, screen) {
     return 'hidden'
   }
   const rows = screenRows(terminal)
-  return holds(terminal, rows, BOXES[screen.kind](rows, terminal.cols)) ? 'text' : 'empty'
+  const box = BOXES[screen.kind](rows, terminal.cols)
+  if (!box) {
+    return 'hidden'
+  }
+  return holds(terminal, rows, box) ? 'text' : 'empty'
 }
 
 export function createPasteGate(terminal, { screen, blocked }) {
@@ -186,14 +226,9 @@ export function createPasteGate(terminal, { screen, blocked }) {
   }
 }
 
-export function createPromptWatcher(terminal, { kind, active, wanted, found, filled }) {
+export function createPromptWatcher(terminal, { kind, engine = () => false, active, wanted, found, filled, waits = () => false, answered = () => {} }) {
   const texts = []
   let view = ''
-
-  function textOf(row) {
-    const buffer = terminal.buffer.active
-    return buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? ''
-  }
 
   function read(range) {
     const buffer = terminal.buffer.active
@@ -203,7 +238,7 @@ export function createPromptWatcher(terminal, { kind, active, wanted, found, fil
     texts.length = terminal.rows
     const last = whole ? terminal.rows - 1 : Math.min(range.end, terminal.rows - 1)
     for (let row = whole ? 0 : range.start; row <= last; row += 1) {
-      texts[row] = textOf(row)
+      texts[row] = rowText(terminal, row)
     }
   }
 
@@ -221,8 +256,10 @@ export function createPromptWatcher(terminal, { kind, active, wanted, found, fil
   function scan(range) {
     if (!active()) {
       view = ''
+      answered(false)
       return
     }
+    answered(waits() && onAnswerRow(terminal, { kind: kind(), engine: engine() }))
     const box = find(range)
     if (box) {
       filled(HOLDS[kind()](terminal, texts, box))

@@ -22,10 +22,14 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
   const typed = reactive(new Set())
   const turns = new Set()
 
+  function waitsElsewhere(tab) {
+    return tab.state?.name === 'waiting' && (turns.has(idOf(tab.tmuxName)) || !panes()[tab.tmuxName]?.answerRow)
+  }
+
   function takes(tab) {
     const stale = Boolean(tab.state) && status()?.state !== 'ok'
     const pane = panes()[tab.tmuxName]
-    return Boolean(pane?.attached) && !pane.pasteBlocked && tab.state?.name !== 'waiting' && !stale && !strayed(idOf(tab.tmuxName), tab.kind)
+    return Boolean(pane?.attached) && !pane.pasteBlocked && !waitsElsewhere(tab) && !stale && !strayed(idOf(tab.tmuxName), tab.kind)
   }
 
   const ready = computed(() =>
@@ -40,7 +44,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     if (strayed(id, tab.kind)) {
       return 'agent'
     }
-    if (tab.state?.name === 'waiting') {
+    if (waitsElsewhere(tab)) {
       return 'waiting'
     }
     if (parked.has(id)) {
@@ -111,7 +115,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
       }
     } else if (held === 'unread' && reported) {
       unread.add(id)
-    } else if (held !== 'waiting' && text && !strayed(id, kind) && pane?.insert?.(text)) {
+    } else if ((held !== 'waiting' || pane?.holdsAnswerRow?.()) && text && !strayed(id, kind) && pane?.insert?.(text)) {
       keepDraft(id, '')
     }
     preview(tmuxName, '')
@@ -184,9 +188,13 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     }
   }
 
-  function hear(tmuxName, text) {
-    const tab = tabNamed(tmuxName)
-    const fits = shown() === idOf(tmuxName) && tab?.state?.name !== 'waiting'
+  function waitsOutOfReach(tmuxName) {
+    return tabNamed(tmuxName)?.state?.name === 'waiting' && !panes()[tmuxName]?.answerRow
+  }
+
+  function hear(tmuxName, text, demanded = false) {
+    const held = demanded ? waitsOutOfReach(tmuxName) : tabNamed(tmuxName)?.state?.name === 'waiting'
+    const fits = shown() === idOf(tmuxName) && !held
     preview(tmuxName, fits ? spokenText(text) : '')
   }
 
@@ -235,7 +243,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
     const kind = tabNamed(tmuxName)?.kind
     target = { tmuxName, id, scope: scope() }
     discarded = false
-    const partial = (text) => hear(tmuxName, !discarded && tabNamed(tmuxName)?.kind === kind ? text : '')
+    const partial = (text) => hear(tmuxName, !discarded && tabNamed(tmuxName)?.kind === kind ? text : '', true)
     panes()[tmuxName]?.hush?.()
     typed.delete(id)
     phase.value = 'starting'
@@ -296,7 +304,7 @@ export function useDictation({ dictate, halt, drop, shown, readHold, reports, pa
   watch(() => `${shown()} ${tabs().map((tab) => tab.tmuxName).join(' ')}`, follow)
 
   watch(
-    () => listening.value && tabNamed(target.tmuxName)?.state?.name === 'waiting',
+    () => listening.value && waitsOutOfReach(target.tmuxName),
     (waits) => waits && preview(target.tmuxName, '')
   )
 

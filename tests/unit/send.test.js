@@ -319,7 +319,7 @@ describe('when the arrow is offered', () => {
       /kind: \(\) => props\.tab\.kind,\s*attached: \(\) => state\.value === 'attached',\s*veiled: \(\) => Boolean\(veil\.value\),\s*connected: isAttached,\s*placed: \(\) => prompted\.value,\s*write: send,/,
       /unlisten = sendControl\.listen\(host\.value\)/,
       /unlisten\?\.\(\)/,
-      /sendControl\.inserted\(\)\s*promptWatcher\?\.refresh\(\)/,
+      /const answering = holdsAnswerRow\(\)\s*pasteInto\(terminal, text\)\s*if \(!answering\) \{\s*sendControl\.inserted\(\)\s*\}\s*promptWatcher\?\.refresh\(\)/,
       /sendControl\.pressed\(sequence\)/,
       /settleInput\(\)\s*sendControl\.dictated\(\)\s*paste\(spaced/,
       /settleInput\(\)\s*sendControl\.edited\(\)\s*paste\(text\)/,

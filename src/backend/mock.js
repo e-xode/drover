@@ -268,12 +268,14 @@ function chunks(text, width) {
   return rows
 }
 
+const CLAUDE_BANNER = '\x1b[38;5;208m✻\x1b[0m Welcome to Claude Code (preview data, no machine is contacted)'
+
 function claudeScreen({ cols, sent, input }) {
   const rule = `\x1b[38;5;244m${'─'.repeat(cols)}\x1b[0m`
   const rows = chunks(input, cols - 3)
   const typed = rows.map((row, index) => `${index ? '  ' : '❯ '}${row}`)
   const column = 2 + Array.from(rows.at(-1)).length
-  const lines = ['\x1b[38;5;208m✻\x1b[0m Welcome to Claude Code (preview data, no machine is contacted)', '', ...sent.map((text) => `> ${text}`), rule, ...typed, rule]
+  const lines = [CLAUDE_BANNER, '', ...sent.map((text) => `> ${text}`), rule, ...typed, rule]
   return `${lines.join('\r\n')}\r\n  ? for shortcuts\x1b[2A\r\x1b[${column}C`
 }
 
@@ -290,6 +292,16 @@ function opencodeScreen({ cols, sent, input }) {
     '  ┃  Build · preview model'
   ]
   return `${lines.join('\r\n')}\r\n  ╹${'▀'.repeat(Math.max(3, cols - 5))}\x1b[3A\r\x1b[${column}C`
+}
+
+const ANSWER_INDENT = 7
+
+function questionScreen({ cols, input }) {
+  const rows = chunks(input || 'Type something else', cols - ANSWER_INDENT - 1)
+  const answer = rows.map((row, index) => `${index ? '       ' : '  \u276f 3. '}${row}`)
+  const column = ANSWER_INDENT + (input ? Array.from(rows.at(-1)).length : 0)
+  const lines = [CLAUDE_BANNER, '', '\u2500'.repeat(cols), '  Which one should I take?', '', '    1. The first', '    2. The second', ...answer, '', '  enter to submit \u00b7 esc to cancel']
+  return `${lines.join('\r\n')}\x1b[2A\r\x1b[${column}C`
 }
 
 const AGENT_SCREENS = { claude: claudeScreen, opencode: opencodeScreen }
@@ -312,10 +324,12 @@ function typeInto(prompt, text) {
 const MENU = ['\u2500'.repeat(30), ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' esc to cancel']
 const LEAVES_MENU = [ESC, '1', '2', '\r']
 
-function createProgram(tmuxName, cols, menu) {
+function createProgram(tmuxName, cols, dialog) {
   const kind = tmuxName.split('_')[2]
-  let asking = menu && kind === 'claude'
-  const draw = AGENT_SCREENS[kind] && ((prompt) => (asking ? MENU.join('\r\n') : AGENT_SCREENS[kind](prompt)))
+  const question = dialog === 'question'
+  let asking = dialog !== null && kind === 'claude'
+  const asked = (prompt) => (question ? questionScreen(prompt) : MENU.join('\r\n'))
+  const draw = AGENT_SCREENS[kind] && ((prompt) => (asking ? asked(prompt) : AGENT_SCREENS[kind](prompt)))
   const prompt = { cols, sent: [], input: '' }
   const decoder = new TextDecoder()
   return {
@@ -326,7 +340,7 @@ function createProgram(tmuxName, cols, menu) {
         return Array.from(bytes, (byte) => (byte === 13 ? '\r\n> ' : byte === 127 ? '\b \b' : String.fromCharCode(byte))).join('')
       }
       const text = decoder.decode(bytes, { stream: true })
-      if (asking) {
+      if (asking && !question) {
         asking = !LEAVES_MENU.includes(text)
       } else {
         typeInto(prompt, text)
@@ -1444,7 +1458,10 @@ export function createMockBackend(search, world = {}) {
         await wait()
         return fail('timeout')
       }
-      const program = createProgram(tmuxName, cols, params.has('menu'))
+      const program = createProgram(tmuxName, cols, params.get('menu'))
+      if (params.get('menu') === 'question' && tmuxName.split('_')[2] === 'claude') {
+        startAsking(machineId, tmuxName)
+      }
       let shown = false
       setTimeout(() => {
         shown = true

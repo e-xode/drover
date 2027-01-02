@@ -345,7 +345,8 @@ function dictateOnDemand() {
   return withStartSound(cues, fleet.sounds, (began) => listen(tmuxName, { began }), () => awake.value, backend.listenFreelyHush)
 }
 
-const holds = computed(() => dictates.value && offersSend(activeKind.value))
+const answerRow = computed(() => !coarse.value && dictates.value && Boolean(activePane.value?.answerRow))
+const holds = computed(() => dictates.value && offersSend(activeKind.value) && !answerRow.value)
 
 async function backToTerminal() {
   asking.value = ''
@@ -383,7 +384,7 @@ watch(() => props.visible, () => (asking.value = ''))
 const unplaced = computed(() => Boolean(activePane.value?.unplaced))
 const sendable = computed(() => !(awakeHere.value && freeSending.value) && (unplaced.value || Boolean(activePane.value?.sendable)))
 const paired = computed(() => offersSend(activeKind.value) && (recording.value || ending.value || awakeHere.value || delivers(props.activeTab) || Boolean(activePane.value?.offering)))
-const frozen = computed(() => asks.value || paneCovered.value || !activePane.value?.ready)
+const frozen = computed(() => (asks.value && !answerRow.value) || paneCovered.value || !activePane.value?.ready)
 const keptReason = computed(() => keptFor(props.activeTab))
 
 const listed = ref(false)
