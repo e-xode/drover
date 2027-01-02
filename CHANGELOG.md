@@ -6,6 +6,8 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.34.0] - 2027-01-02
+
 ### Added
 
 - The names of your machines and their order are the same on all your devices, for machines reached
