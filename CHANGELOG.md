@@ -10,6 +10,11 @@ All notable changes to Drover are documented here. The format follows
 
 - iPhone test version: the keys of the voice services are kept in the iPhone keychain instead of
   being lost when Drover closes; they have to be typed once again.
+- iPhone test version: removing Drover and installing it again now starts from scratch, as on
+  Android. The iPhone keeps what an app stored in its keychain after the app is removed, so Drover
+  erases it at the first launch after a new installation. The first launch after this update does
+  the same once: a voice service key typed into an earlier test version has to be typed again. Not
+  tried on a real iPhone.
 
 ### Fixed
 
