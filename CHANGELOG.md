@@ -12,8 +12,9 @@ All notable changes to Drover are documented here. The format follows
   macOS machines reached over SSH and for « This computer ». Each machine keeps its own name and
   place. Drover writes them on a machine once you press « Share this device's names and order », or
   rename or move a machine; a device that has read them also writes them back if they are removed
-  from the machine. It never writes over a name or a place the device has not read. A name that
-  another device changed is said under the machine, with its user and address.
+  from the machine. It does not write over a name or a place the device has not read, except when two
+  devices write in the very same instant. A name that another device changed is said under the
+  machine, with its user and address.
 - Windows machines reached over SSH are not shared yet: they keep their name and place on each
   device, and their window says so.
 - The window that removes a machine, and the one that asks you to check a changed or missing host

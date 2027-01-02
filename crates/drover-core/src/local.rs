@@ -275,12 +275,13 @@ fn first_line(path: &Path) -> Result<String, CoreError> {
         .take(HELD_MAX)
         .read_to_end(&mut content)?;
     let text = String::from_utf8_lossy(&content);
-    Ok(text.split('\n').next().unwrap_or_default().to_string())
+    let line = text.split('\n').next().unwrap_or_default();
+    Ok(line.strip_suffix('\r').unwrap_or(line).to_string())
 }
 
-fn write_over(path: &Path, value: &str, over: Option<&str>) -> Result<(), CoreError> {
+fn write_over(path: &Path, value: &str, over: &[String]) -> Result<(), CoreError> {
     let current = first_line(path)?;
-    if current.is_empty() || current == value || over == Some(current.as_str()) {
+    if current.is_empty() || current == value || over.contains(&current) {
         write_private(path, format!("{value}\n").as_bytes())?;
     }
     Ok(())
@@ -425,11 +426,10 @@ impl LocalEngine {
     pub fn hold(&self, due: &Due) -> Result<Held, CoreError> {
         let files = self.names.as_ref().ok_or(CoreError::EngineUnsupported)?;
         if let Some(write) = &due.name {
-            write_over(&files.name, &write.value, write.over.as_deref())?;
+            write_over(&files.name, &write.value, &write.replaceable())?;
         }
         if let Some(write) = &due.rank {
-            let over = write.over.map(|rank| rank.to_string());
-            write_over(&files.rank, &write.value.to_string(), over.as_deref())?;
+            write_over(&files.rank, &write.value.to_string(), &write.replaceable())?;
         }
         self.held()?.ok_or(CoreError::EngineUnsupported)
     }
@@ -823,6 +823,22 @@ mod tests {
             );
         } else {
             assert!(engine.file.ends_with("drover-engine/drover-engine.exe"));
+        }
+    }
+
+    #[test]
+    fn a_name_file_edited_by_hand_is_read_and_written_like_any_other() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("machine.name");
+        let write = |over: &str| write_over(&file, "Next", &[over.to_string()]);
+        fs::write(&file, "Mine\r\n").unwrap();
+        assert_eq!(first_line(&file).unwrap(), "Mine");
+        write("Other").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "Mine\r\n");
+        for content in ["Mine\r\n", "\nleft\n", "\r\nleft\n"] {
+            fs::write(&file, content).unwrap();
+            write("Mine").unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), "Next\n", "{content:?}");
         }
     }
 

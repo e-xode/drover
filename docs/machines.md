@@ -67,9 +67,14 @@ account, and every device that reaches it reads them.
 
 - **Once**, on the device whose names and order you want: « Share this device's names and order », at
   the bottom of the column. Renaming or moving a machine shares that change too, without the button.
-- The first change to reach a machine wins: Drover never writes over a name or a place that the
-  device has not read. A change made while a machine is off is sent when Drover reaches it again,
-  unless another device has written it meanwhile; the other one is then shown.
+- The first change to reach a machine wins: Drover does not write over a name or a place that the
+  device has not read, except when two devices write in the very same instant. A change made while
+  a machine is off is sent when Drover reaches it again, unless another device has written it
+  meanwhile; the other one is then shown.
+- The place of a machine that the device has never read is not kept for later. Once read, the
+  machine goes where the place it holds puts it; where it holds none, only the device on which you
+  pressed the button gives it one. A name you typed for it is kept, and is written only if the
+  machine holds none.
 - A name that changed from another device is said under the machine, with the user and address it
   is reached at, until you close the line. The address, the port, the user and the host key of a
   machine are never taken from it.

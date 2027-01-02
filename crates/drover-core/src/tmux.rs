@@ -229,7 +229,7 @@ fn foreground_filter() -> String {
 
 fn line_reader() -> String {
     format!(
-        r#"_line() {{ _l=; [ ! -f "$1" ] || _l="$(head -c {HELD_MAX} "$1" 2>/dev/null | {{ IFS= read -r _r; printf %s "$_r"; }})"; }}"#
+        r#"_line() {{ _l=; [ ! -f "$1" ] || _l="$(head -c {HELD_MAX} "$1" 2>/dev/null | {{ IFS= read -r _r; _c="$(printf '\r')"; printf %s "${{_r%"$_c"}}"; }})"; }}"#
     )
 }
 
@@ -246,25 +246,25 @@ fn held_report() -> String {
 pub fn share_command(due: &Due) -> Result<String, CoreError> {
     let reader = line_reader();
     let mut script = format!(
-        r#"{MACHINE_FILES}; {reader}; umask 077; mkdir -p "${{_d%/*}}" || exit 1; keep() {{ [ ! -e "$_d.$1" ] || {{ [ -f "$_d.$1" ] && [ -r "$_d.$1" ]; }} || exit 1; _line "$_d.$1"; [ -n "$_l" ] || [ ! -s "$_d.$1" ] || exit 1; [ -z "$_l" ] || [ "$_l" = "$3" ] || [ "$_l" = "$2" ] || return 0; printf '%s\n' "$2" >"$_d.$1.$$" && mv -f "$_d.$1.$$" "$_d.$1" || {{ rm -f "$_d.$1.$$"; exit 1; }}; }}"#
+        r#"{MACHINE_FILES}; {reader}; umask 077; mkdir -p "${{_d%/*}}" || exit 1; keep() {{ _f="$_d.$1"; shift; [ ! -e "$_f" ] || {{ [ -f "$_f" ] && head -c 1 "$_f" >/dev/null 2>&1; }} || exit 1; _line "$_f"; _ok=; [ -n "$_l" ] || _ok=1; for _o in "$@"; do [ "$_l" != "$_o" ] || _ok=1; done; [ -n "$_ok" ] || return 0; printf '%s\n' "$1" >"$_f.$$" && mv -f "$_f.$$" "$_f" || {{ rm -f "$_f.$$"; exit 1; }}; }}"#
     );
     if let Some(write) = &due.name {
         if !shareable_name(&write.value) {
             return Err(CoreError::InvalidInput("label".to_string()));
         }
-        let over = write.over.as_deref().unwrap_or_default();
-        script.push_str(&format!(
-            "; keep name {} {}",
-            sh_quote(&write.value),
-            sh_quote(over)
-        ));
+        script.push_str(&format!("; keep name {}", sh_quote(&write.value)));
+        for old in write.replaceable() {
+            script.push_str(&format!(" {}", sh_quote(&old)));
+        }
     }
     if let Some(write) = &due.rank {
         if !(1..=RANK_MAX).contains(&write.value) {
             return Err(CoreError::InvalidInput("rank".to_string()));
         }
-        let over = write.over.map(|rank| rank.to_string()).unwrap_or_default();
-        script.push_str(&format!("; keep rank {} {}", write.value, sh_quote(&over)));
+        script.push_str(&format!("; keep rank {}", write.value));
+        for old in write.replaceable() {
+            script.push_str(&format!(" {}", sh_quote(&old)));
+        }
     }
     script.push_str(&format!("; {}", held_lines()));
     Ok(script)
@@ -1886,7 +1886,11 @@ mod tests {
         }
 
         fn write<T: Clone>(value: T, over: Option<T>) -> Option<Write<T>> {
-            Some(Write { value, over })
+            Some(Write {
+                value,
+                over,
+                unanswered: Vec::new(),
+            })
         }
 
         fn naming(name: &str, over: Option<&str>) -> String {
@@ -1997,6 +2001,45 @@ mod tests {
                 values(&ran(&machine, &naming("Again", Some("Ours")))),
                 ("Again", "9")
             );
+        }
+
+        #[test]
+        fn a_write_replaces_a_value_sent_before_and_never_answered() {
+            let machine = Machine::new(None, false);
+            ran(&machine, &naming("It's first", None));
+            ran(&machine, &placing(3, None));
+            let due = Due {
+                name: Some(Write {
+                    value: "Third".to_string(),
+                    over: Some("Old".to_string()),
+                    unanswered: vec!["It's first".to_string(), "Second".to_string()],
+                }),
+                rank: Some(Write {
+                    value: 9,
+                    over: None,
+                    unanswered: vec![3, 5],
+                }),
+            };
+            let answered = ran(&machine, &share_command(&due).unwrap());
+            assert_eq!(values(&answered), ("Third", "9"));
+        }
+
+        #[test]
+        fn a_file_edited_by_hand_is_read_and_written_like_any_other() {
+            let machine = Machine::new(None, false);
+            ran(&machine, &naming("Dev", None));
+            let file = name_file(&machine);
+            fs::write(&file, "Mine\r\n").unwrap();
+            let said = machine.answers(&list_command(None)).unwrap();
+            assert_eq!(heard(&said).name, "Mine");
+            assert_eq!(ran(&machine, &naming("Next", Some("Other"))).name, "Mine");
+            assert_eq!(ran(&machine, &naming("Next", Some("Mine"))).name, "Next");
+            for content in ["\nleft\n", "\r\nleft\n", "\n"] {
+                fs::write(&file, content).unwrap();
+                let said = machine.answers(&list_command(None)).unwrap();
+                assert_eq!(heard(&said).name, "", "{content:?}");
+                assert_eq!(ran(&machine, &naming("Back", None)).name, "Back");
+            }
         }
 
         #[test]

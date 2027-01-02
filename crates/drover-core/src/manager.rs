@@ -622,17 +622,14 @@ impl Drover {
         if moved || machine.user != previous.user || machine.key != previous.key {
             self.drop_connection(id).await;
         }
-        let forgotten = if moved || machine.user != previous.user {
-            self.shared.forget(id)
-        } else {
-            Ok(())
-        };
+        if moved || machine.user != previous.user {
+            self.shared.forget(id);
+        }
         if machine.key != previous.key {
             self.forget_unused_key(&previous.key)?;
         }
-        forgotten?;
         if machine.label != previous.label {
-            self.shared.renamed(&self.config, id)?;
+            self.shared.renamed(&self.config, id);
         }
         Ok(machine)
     }
@@ -934,8 +931,13 @@ impl Drover {
         self.shared.all_waiting(&self.config)
     }
 
-    pub fn shared_waits(&self, machine_id: &str) -> Result<bool, CoreError> {
-        self.shared.waits(&self.config, machine_id)
+    pub fn shared_waits(&self, machine_id: &str) -> bool {
+        self.shared
+            .waits(&self.config, machine_id)
+            .unwrap_or_else(|err| {
+                self.shared.report(err);
+                false
+            })
     }
 
     pub async fn shared_publish(&self, machine_id: &str) -> Result<(), CoreError> {
@@ -947,12 +949,23 @@ impl Drover {
             .or_default()
             .clone();
         let _held = turn.lock().await;
-        let Some(due) = self.shared.due(&self.config, machine_id)? else {
+        if self.shared.due(&self.config, machine_id)?.is_none() {
             return Ok(());
+        }
+        let written = match self.takes_names(machine_id).await {
+            Ok(false) => return self.shared.unsupported(machine_id),
+            Ok(true) => {
+                let Some(due) = self.shared.sending(&self.config, machine_id)? else {
+                    return Ok(());
+                };
+                self.write_names(machine_id, &due)
+                    .await
+                    .map(|held| (due, held))
+            }
+            Err(err) => Err(err),
         };
-        match self.write_names(machine_id, &due).await {
-            Ok(Some(held)) => self.shared.answered(&self.config, machine_id, &due, &held),
-            Ok(None) => self.shared.unsupported(machine_id),
+        match written {
+            Ok((due, held)) => self.shared.answered(&self.config, machine_id, &due, &held),
             Err(err) => {
                 self.shared.write_failed(machine_id);
                 Err(err)
@@ -960,26 +973,21 @@ impl Drover {
         }
     }
 
-    async fn write_names(
-        &self,
-        machine_id: &str,
-        due: &Due,
-    ) -> Result<Option<HeldNames>, CoreError> {
+    async fn takes_names(&self, machine_id: &str) -> Result<bool, CoreError> {
+        Ok(self.is_local(machine_id).await? || !self.connection(machine_id).await?.is_windows())
+    }
+
+    async fn write_names(&self, machine_id: &str, due: &Due) -> Result<HeldNames, CoreError> {
         if self.is_local(machine_id).await? {
             let engine = self.local.clone().ok_or(CoreError::EngineUnsupported)?;
             let due = due.clone();
-            let held = locally(&engine, LOCAL_PATIENCE, move |engine| engine.hold(&due)).await?;
-            return Ok(Some(held));
-        }
-        if self.connection(machine_id).await?.is_windows() {
-            return Ok(None);
+            return locally(&engine, LOCAL_PATIENCE, move |engine| engine.hold(&due)).await;
         }
         let command = tmux::share_command(due)?;
         let output = self.change(machine_id, &command).await?;
-        let held = tmux::read_share(&output).ok_or_else(|| {
+        tmux::read_share(&output).ok_or_else(|| {
             CoreError::RemoteCommand("the machine did not say the name it holds".to_string())
-        })?;
-        Ok(Some(held))
+        })
     }
 
     async fn runs_windows(&self, machine_id: &str) -> bool {
@@ -1044,9 +1052,9 @@ impl Drover {
         self.drop_connection(id).await;
         self.connections.lock().await.remove(id);
         self.publishing.lock().await.remove(id);
-        let forgotten = self.shared.forget(id);
+        self.shared.forget(id);
         self.forget_unused_key(&key)?;
-        forgotten
+        Ok(())
     }
 
     pub async fn machine_trust_host_key(
@@ -3203,7 +3211,7 @@ mod tests {
         assert!(drover.shared_due().unwrap().is_empty());
 
         drover.machine_rename(&machine.id, "Forge").unwrap();
-        assert!(drover.shared_waits(&machine.id).unwrap());
+        assert!(drover.shared_waits(&machine.id));
         assert_eq!(
             drover.shared_due().unwrap(),
             std::slice::from_ref(&machine.id)
@@ -3225,11 +3233,11 @@ mod tests {
         drover.sessions_list(&machine.id).await.unwrap();
 
         assert_eq!(stub.commands(), 2);
-        assert!(drover.shared_waits(&machine.id).unwrap());
+        assert!(drover.shared_waits(&machine.id));
         stub.answer_with(&holding("Forge", ""));
         drover.shared_publish(&machine.id).await.unwrap();
         assert_eq!(stub.commands(), 3);
-        assert!(!drover.shared_waits(&machine.id).unwrap());
+        assert!(!drover.shared_waits(&machine.id));
     }
 
     #[tokio::test]
@@ -3273,7 +3281,7 @@ mod tests {
             drover.machines_share().await,
             Err(CoreError::RemoteCommand(_))
         ));
-        assert!(!drover.shared_waits(&machine.id).unwrap());
+        assert!(!drover.shared_waits(&machine.id));
     }
 
     #[tokio::test]
@@ -3287,7 +3295,7 @@ mod tests {
         drover.machine_rename(&machine.id, "Later").unwrap();
 
         assert!(drover.shared_publish(&machine.id).await.is_err());
-        assert!(!drover.shared_waits(&machine.id).unwrap());
+        assert!(!drover.shared_waits(&machine.id));
         assert!(drover.sessions_list(&machine.id).await.is_err());
         assert_eq!(
             drover.shared_due().unwrap(),
@@ -3393,5 +3401,52 @@ mod tests {
         drover.shared_publish(&computer.id).await.unwrap();
         assert_eq!(kept("name").unwrap(), "Theirs\n");
         assert_eq!(label_of(&drover, &computer.id), "Theirs");
+    }
+
+    #[tokio::test]
+    async fn a_shared_file_that_cannot_be_used_fails_nothing_else() {
+        for damaged in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let shared = dir.path().join("shared.json");
+            if damaged {
+                std::fs::write(&shared, "not json").unwrap();
+                std::fs::create_dir_all(dir.path().join("shared.json.bak/held")).unwrap();
+            } else {
+                std::fs::create_dir(&shared).unwrap();
+            }
+            let (drover, _) = plain_drover(dir.path());
+            let stub = StubMachine::start().await;
+            stub.answer_with(&holding("Forge", "5"));
+            assert!(drover.machines_list().unwrap().is_empty());
+            let machine = drover
+                .machine_add(machine_at("stub", stub.port, &stub.host_key))
+                .unwrap();
+            let other = drover
+                .machine_add(machine_at("other", closed_port().await, &stub.host_key))
+                .unwrap();
+
+            let listing = drover.sessions_list(&machine.id).await.unwrap();
+
+            assert_eq!(listing.sessions.len(), 1);
+            assert!(listing.sharing.sharing_failure.is_some());
+            assert!(!drover.shared_waits(&machine.id));
+            drover.machine_rename(&machine.id, "Desk").unwrap();
+            let order = [other.id.clone(), machine.id.clone()];
+            drover.machines_order(&order).unwrap();
+            let renamed = drover.config.get(&machine.id).unwrap();
+            drover
+                .machine_update(
+                    &machine.id,
+                    change_of(&renamed, |change| {
+                        change.user = "other".to_string();
+                        change.label = "Moved".to_string();
+                    }),
+                )
+                .await
+                .unwrap();
+            drover.machine_remove(&other.id).await.unwrap();
+            assert_eq!(label_of(&drover, &machine.id), "Moved");
+            assert_eq!(drover.machines_list().unwrap().len(), 1);
+        }
     }
 }

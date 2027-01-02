@@ -30,7 +30,8 @@ export function writeShareDismissed(storage) {
 }
 
 export function asksToShare(fleet) {
-  if (!fleet.shareOffered || fleet.shareDismissed || fleet.machines.every((machine) => machine.local)) {
+  const reachesAnother = fleet.machines.some((machine) => !machine.local && !fleet.status[machine.id]?.unshared)
+  if (!fleet.shareOffered || fleet.shareDismissed || !reachesAnother) {
     return false
   }
   return fleet.machines.every((machine) => !UNREAD.includes(fleet.status[machine.id]?.state ?? 'idle'))

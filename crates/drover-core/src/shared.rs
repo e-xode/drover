@@ -15,6 +15,7 @@ pub const HELD_MAX: u64 = 512;
 const UNNAMED_MACHINE: &str = "default|";
 const ACCOUNT_MAX: usize = 512;
 const RETRY_AFTER: Duration = Duration::from_secs(300);
+const UNANSWERED_KEPT: usize = 8;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Held {
@@ -44,6 +45,17 @@ pub enum Found<T> {
 pub struct Write<T> {
     pub value: T,
     pub over: Option<T>,
+    pub unanswered: Vec<T>,
+}
+
+impl<T: ToString> Write<T> {
+    pub fn replaceable(&self) -> Vec<String> {
+        self.over
+            .iter()
+            .chain(&self.unanswered)
+            .map(ToString::to_string)
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +144,8 @@ fn account_of(raw: &str) -> String {
 struct Value<T> {
     seen: Option<T>,
     pending: Option<T>,
+    #[serde(default = "Vec::new")]
+    unanswered: Vec<T>,
 }
 
 impl<T> Default for Value<T> {
@@ -139,6 +153,7 @@ impl<T> Default for Value<T> {
         Self {
             seen: None,
             pending: None,
+            unanswered: Vec::new(),
         }
     }
 }
@@ -155,6 +170,12 @@ impl<T: Clone + PartialEq> Value<T> {
     fn received(&mut self, value: &T) -> bool {
         if self.pending.as_ref() == Some(value) {
             self.pending = None;
+            self.unanswered.clear();
+            self.seen = Some(value.clone());
+            return false;
+        }
+        if let Some(landed) = self.unanswered.iter().position(|sent| sent == value) {
+            self.unanswered.drain(..=landed);
             self.seen = Some(value.clone());
             return false;
         }
@@ -163,6 +184,7 @@ impl<T: Clone + PartialEq> Value<T> {
         }
         self.seen = Some(value.clone());
         self.pending = None;
+        self.unanswered.clear();
         true
     }
 
@@ -180,7 +202,15 @@ impl<T: Clone + PartialEq> Value<T> {
         self.pending.clone().map(|value| Write {
             value,
             over: self.seen.clone(),
+            unanswered: self.unanswered.clone(),
         })
+    }
+
+    fn sending(&mut self, value: &T) {
+        self.unanswered.retain(|sent| sent != value);
+        self.unanswered.push(value.clone());
+        let extra = self.unanswered.len().saturating_sub(UNANSWERED_KEPT);
+        self.unanswered.drain(..extra);
     }
 
     fn unheard_since(&self, write: &Option<Write<T>>) -> bool {
@@ -188,6 +218,9 @@ impl<T: Clone + PartialEq> Value<T> {
     }
 
     fn answered(&mut self, value: &T, sent: &str, held: &str) {
+        if !held.is_empty() {
+            self.unanswered.clear();
+        }
         if held == sent {
             if self.pending.as_ref() == Some(value) {
                 self.pending = None;
@@ -502,6 +535,18 @@ impl Board {
         (due.name.is_some() || due.rank.is_some()).then_some(due)
     }
 
+    pub fn sending(&mut self, column: &[Machine], id: &str) -> Option<Due> {
+        let due = self.due(column, id)?;
+        let record = self.record(id);
+        if let Some(write) = &due.name {
+            record.name.sending(&write.value);
+        }
+        if let Some(write) = &due.rank {
+            record.rank.sending(&write.value);
+        }
+        Some(due)
+    }
+
     pub fn answered(&mut self, column: &[Machine], id: &str, due: &Due, held: &Held) -> Taken {
         let Some(record) = self.machines.get_mut(id) else {
             return Taken::default();
@@ -641,6 +686,12 @@ impl Kept {
         self.heard.remove(id);
     }
 
+    fn set_aside(&mut self, outcome: Result<(), CoreError>) {
+        if let Err(err) = outcome {
+            self.failure = Some(err);
+        }
+    }
+
     fn may_write(&self, id: &str) -> bool {
         self.failed
             .get(id)
@@ -757,27 +808,23 @@ impl SharedStore {
         let unchanged = config.get(id)?.label == label;
         let machine = config.rename_machine(id, label)?;
         if !unchanged {
-            self.note_rename(&mut kept, config, id)?;
+            self.note_rename(&mut kept, config, id);
         }
         Ok(machine)
     }
 
-    fn note_rename(
-        &self,
-        kept: &mut Kept,
-        config: &ConfigStore,
-        id: &str,
-    ) -> Result<(), CoreError> {
+    fn note_rename(&self, kept: &mut Kept, config: &ConfigStore, id: &str) {
         kept.touch(id);
         kept.failed.remove(id);
-        self.change(kept, |board| {
+        let noted = self.change(kept, |board| {
             board.renamed(&config.list()?, id);
             Ok(())
-        })
+        });
+        kept.set_aside(noted);
     }
 
-    pub fn renamed(&self, config: &ConfigStore, id: &str) -> Result<(), CoreError> {
-        self.note_rename(&mut self.kept(), config, id)
+    pub fn renamed(&self, config: &ConfigStore, id: &str) {
+        self.note_rename(&mut self.kept(), config, id);
     }
 
     pub fn order(&self, config: &ConfigStore, ids: &[String]) -> Result<Vec<Machine>, CoreError> {
@@ -788,7 +835,7 @@ impl SharedStore {
             for machine in &column {
                 kept.touch(&machine.id);
             }
-            let changed = self.change(&mut kept, |board| {
+            let noted = self.change(&mut kept, |board| {
                 let before = board.clone();
                 board.moved(&column);
                 Ok(column
@@ -796,9 +843,12 @@ impl SharedStore {
                     .map(|machine| machine.id.clone())
                     .filter(|id| board.of(id) != before.of(id))
                     .collect::<Vec<_>>())
-            })?;
-            for id in changed {
-                kept.failed.remove(&id);
+            });
+            match noted {
+                Ok(changed) => changed.iter().for_each(|id| {
+                    kept.failed.remove(id);
+                }),
+                Err(err) => kept.failure = Some(err),
             }
         }
         Ok(column)
@@ -817,15 +867,16 @@ impl SharedStore {
         })
     }
 
-    pub fn forget(&self, id: &str) -> Result<(), CoreError> {
+    pub fn forget(&self, id: &str) {
         let mut kept = self.kept();
         kept.touch(id);
         kept.failed.remove(id);
         kept.heard.clear();
-        self.change(&mut kept, |board| {
+        let forgotten = self.change(&mut kept, |board| {
             board.forget(id);
             Ok(())
-        })
+        });
+        kept.set_aside(forgotten);
     }
 
     pub fn unsupported(&self, id: &str) -> Result<(), CoreError> {
@@ -844,8 +895,13 @@ impl SharedStore {
 
     pub fn due(&self, config: &ConfigStore, id: &str) -> Result<Option<Due>, CoreError> {
         let mut kept = self.kept();
-        let board = self.load(&mut kept)?;
-        Ok(board.due(&config.list()?, id))
+        Ok(self.load(&mut kept)?.due(&config.list()?, id))
+    }
+
+    pub fn sending(&self, config: &ConfigStore, id: &str) -> Result<Option<Due>, CoreError> {
+        self.change(&mut self.kept(), |board| {
+            Ok(board.sending(&config.list()?, id))
+        })
     }
 
     pub fn waits(&self, config: &ConfigStore, id: &str) -> Result<bool, CoreError> {
@@ -882,6 +938,10 @@ impl SharedStore {
         })?;
         kept.untold |= changed;
         Ok(())
+    }
+
+    pub fn report(&self, err: CoreError) {
+        self.kept().failure = Some(err);
     }
 
     pub fn write_failed(&self, id: &str) {
@@ -1143,7 +1203,8 @@ mod tests {
             board.due(&column, "a").unwrap().name,
             Some(Write {
                 value: "Dev".to_string(),
-                over: Some("Other".to_string())
+                over: Some("Other".to_string()),
+                unanswered: Vec::new()
             })
         );
     }
@@ -1458,7 +1519,7 @@ mod tests {
         store.receive(&config, &id, 0, &held("Desk", "")).unwrap();
         let stamp = store.stamp(&id);
         store.rename(&config, &id, "Mine").unwrap();
-        let due = store.due(&config, &id).unwrap().unwrap();
+        let due = store.sending(&config, &id).unwrap().unwrap();
         store
             .answered(&config, &id, &due, &held("Mine", ""))
             .unwrap();
@@ -1544,6 +1605,76 @@ mod tests {
         assert_eq!(board.due(&column, "a"), None);
     }
 
+    fn lost_answer(board: &mut Board, column: &mut [Machine], label: &str) -> Due {
+        column[0].label = label.to_string();
+        board.renamed(column, "a");
+        board.sending(column, "a").unwrap()
+    }
+
+    #[test]
+    fn a_write_that_landed_without_an_answer_is_not_taken_for_another_devices() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Old"), remote("b", "B"), remote("c", "C")];
+        hears(&mut board, &mut column, "a", "Old", "5");
+        hears(&mut board, &mut column, "b", "", "7");
+        hears(&mut board, &mut column, "c", "", "9");
+        lost_answer(&mut board, &mut column, "First");
+        column.rotate_left(1);
+        board.moved(&column);
+        board.sending(&column, "a").unwrap();
+        let landed = board.of("a").unwrap().rank.unanswered[0];
+        column.swap(1, 2);
+        column[1].label = "Second".to_string();
+        board.renamed(&column, "a");
+        board.moved(&column);
+        let wanted = rank_due(&board, &column, "a");
+        assert!(wanted.is_some_and(|rank| rank != landed));
+        hears(&mut board, &mut column, "a", "First", &landed.to_string());
+        assert_eq!(labels(&column), ["B", "Second", "C"]);
+        assert_eq!(board.was("a"), None);
+        assert_eq!(name_due(&board, &column, "a").as_deref(), Some("Second"));
+        assert_eq!(rank_due(&board, &column, "a"), wanted);
+        let due = board.due(&column, "a").unwrap();
+        assert_eq!(due.name.unwrap().over.as_deref(), Some("First"));
+        assert_eq!(due.rank.unwrap().over, Some(landed));
+    }
+
+    #[test]
+    fn every_value_sent_without_an_answer_may_be_written_over() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Old")];
+        hears(&mut board, &mut column, "a", "Old", "");
+        for label in ["First", "Second"] {
+            lost_answer(&mut board, &mut column, label);
+        }
+        let due = lost_answer(&mut board, &mut column, "Third").name.unwrap();
+        assert_eq!(due.over.as_deref(), Some("Old"));
+        assert_eq!(due.unanswered, ["First", "Second"]);
+        for number in 0..20 {
+            lost_answer(&mut board, &mut column, &format!("Name {number}"));
+        }
+        let sent = &board.of("a").unwrap().name.unanswered;
+        assert_eq!(sent.len(), UNANSWERED_KEPT);
+        assert_eq!(sent.last().map(String::as_str), Some("Name 19"));
+        hears(&mut board, &mut column, "a", "Theirs", "");
+        assert_eq!(labels(&column), ["Theirs"]);
+        assert!(board.of("a").unwrap().name.unanswered.is_empty());
+    }
+
+    #[test]
+    fn a_name_kept_here_after_a_lost_answer_is_not_replaced_by_what_was_sent() {
+        let mut board = Board::default();
+        let mut column = vec![remote("a", "Old")];
+        hears(&mut board, &mut column, "a", "Old", "");
+        lost_answer(&mut board, &mut column, "First");
+        column[0].label = "Team \u{1f469}\u{200d}\u{1f4bb}".to_string();
+        board.renamed(&column, "a");
+        hears(&mut board, &mut column, "a", "First", "");
+        assert_eq!(column[0].label, "Team \u{1f469}\u{200d}\u{1f4bb}");
+        assert_eq!(board.was("a"), None);
+        assert_eq!(board.due(&column, "a"), None);
+    }
+
     #[test]
     fn a_machine_never_read_is_given_no_place_by_a_drag_or_by_the_share() {
         let mut board = Board::default();
@@ -1563,7 +1694,8 @@ mod tests {
             Some(Due {
                 name: Some(Write {
                     value: "Typed".to_string(),
-                    over: None
+                    over: None,
+                    unanswered: Vec::new()
                 }),
                 rank: None
             })
@@ -1634,7 +1766,7 @@ mod tests {
         store.receive(&config, "b", 0, &held("First", "3")).unwrap();
         assert_eq!(config.get("b").unwrap().label, "Second");
         config.remove("a").unwrap();
-        store.forget("a").unwrap();
+        store.forget("a");
         let stamp = store.stamp("b");
         assert!(store
             .receive(&config, "b", stamp, &held("First", "3"))

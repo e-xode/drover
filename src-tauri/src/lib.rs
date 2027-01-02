@@ -959,7 +959,7 @@ async fn hook_set(
 #[tauri::command]
 async fn sessions_list(drover: Shared<'_>, machine_id: String) -> Result<Listing, CoreError> {
     let listing = drover.sessions_list(&machine_id).await?;
-    if drover.shared_waits(&machine_id)? {
+    if drover.shared_waits(&machine_id) {
         publish_one(drover.inner(), machine_id);
     }
     Ok(listing)

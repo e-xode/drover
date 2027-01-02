@@ -171,6 +171,16 @@ describe('the names and order shared between devices', () => {
     expect(asksToShare(state)).toBe(false)
   })
 
+  it('does not ask to share where the only other machines are Windows ones', async () => {
+    const { state } = await listed('share&windows')
+    const windows = state.machines.find((machine) => machine.id === 'm5')
+    state.machines = [{ id: 'm1', label: 'This computer', local: true }, windows]
+    expect(state.status.m5.unshared).toBe(true)
+    expect(asksToShare(state)).toBe(false)
+    state.machines = [...state.machines, { id: 'm2', label: 'Forge' }]
+    expect(asksToShare(state)).toBe(true)
+  })
+
   it('says that sharing failed and still offers it', async () => {
     const context = await listed('share=fail')
     await expect(context.actions.shareMachines()).rejects.toMatchObject({ code: 'unreachable' })

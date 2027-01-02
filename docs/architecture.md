@@ -234,12 +234,14 @@ computer on Windows holds `machine.name` and `machine.rank` in `drover-engine`, 
 application data. A file is written to a temporary one, readable by the account only, then renamed.
 
 The listing script reads the first line of each file, 512 bytes at most (`head`, started only for a
-file that exists), before the sessions, and prints three lines (`__drover_machine_account`,
+file that exists), a final carriage return left out, before the sessions, and prints three lines (`__drover_machine_account`,
 `__drover_machine_name`, `__drover_machine_rank`); the core keeps the first of each. Writing is
 `tmux::share_command`, with the values validated and quoted. It replaces a value only where the
-machine holds nothing, the value the device last saw or the new one, then prints what the machine
-holds; where that is another value, the core takes it and drops its own. Two devices that write in
-the same instant are not locked against each other. This computer is read and written the same way
+machine holds nothing, the value the device last saw, one it sent and got no answer about, or the
+new one, then prints what the machine holds; where that is another value, the core takes it and
+drops its own. A value is noted as sent once the machine is connected, eight at most, so that
+reading it back is not taken for another device's change. Two devices that write in the same
+instant are not locked against each other. This computer is read and written the same way
 by the core itself (`local.rs`). No engine and no contract change.
 
 `shared.json`, beside `config.json`, keeps for each machine the last value seen and a change not yet
@@ -249,7 +251,9 @@ seen is written only by the device whose user pressed the share button, or for w
 renamed or moved. A machine the device has never read is given no rank. Ranks are spaced so that a
 move usually rewrites one. Machines without a rank keep their place and the others fill the
 remaining places. A listing answers before anything is written: the application publishes after it,
-and a failed write waits 5 minutes, a new change or a listing that failed.
+and a failed write waits 5 minutes, a new change or a listing that failed. A `shared.json` that
+cannot be used stops the sharing only: the failure is told, and listings and changes to the
+machines go on.
 
 What comes from a machine is untrusted: a name of at most 64 characters, with no control, invisible
 or direction-override character, not looking like the name of another machine of the device
