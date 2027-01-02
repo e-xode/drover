@@ -1046,7 +1046,18 @@ the text that was read (`echo.js`): an echo stays unsent on the tab, and reading
 more until free listening restarts. The check of the speakers (`speakerCheck.js`) reads a fixed
 sentence with a watch open, and passes only if nothing was heard until its end on the same output.
 Windows takes the microphone through its echo canceller (`drover-winsys`, `capture.rs`), Android
-through `AcousticEchoCanceler`. On desktop Linux, `drover-voice` (`linux.rs`) asks PulseAudio or
+through `AcousticEchoCanceler`. That canceller removes what the phone plays as a call, not as media.
+So for a watched microphone on the phone's own speaker, and for nothing else,
+`CommunicationAudio.kt` puts the phone in `MODE_IN_COMMUNICATION` and selects the speaker
+(`setCommunicationDevice`, `setSpeakerphoneOn` before Android 12) before the microphone opens, never
+over a telephone call, and the voice plays as `USAGE_VOICE_COMMUNICATION`: `TextToSpeech` for the
+device's voice, a `MediaPlayer` reading the fetched bytes from memory (`playSound`, `speech_play`)
+for the server's. All of it is given back when the voice ends or is stopped, when the watch closes
+and no voice sounds, when another output is plugged in, and when the application is paused or
+destroyed; a watch that closes during a reading leaves it until the voice ends, so that the rest is
+not sent to the earpiece. Headsets, Bluetooth speakers included, stay on the media path. On speakers
+the watch ignores the first second of the voice: the phone says when the voice begins (`voiced` on
+the microphone channel) and that second starts again there. On desktop Linux, `drover-voice` (`linux.rs`) asks PulseAudio or
 PipeWire for the default output, takes it for a headset when its active port is headphones or a
 headset or its `device.form_factor` says so, and for speakers otherwise. Speakers plugged into a
 headphone jack may therefore be taken for a headset: they are then neither checked nor echo
@@ -1059,7 +1070,9 @@ Where the output has no monitor, the settings say to use a headset or the button
 With « Online », `drover-voice` (`speaking.rs`) posts `{model, voice, input, response_format}` to
 `<address>/audio/speech` over HTTPS with the user's key, follows no redirection, keeps at most 8 MiB
 and gives up after 60 s; the bytes (mp3, wav on Linux) come to the interface and are played with
-Web Audio, so the content security policy is unchanged. A reply is asked for in pieces cut at
+Web Audio, so the content security policy is unchanged. On a phone, during a watched reading on
+speakers and the check, the interface hands each piece back to the core for the phone's own player
+(`phonePlayer.js`), and falls back to Web Audio if the phone cannot open it. A reply is asked for in pieces cut at
 sentence ends (`piecesOf`, `spokenText.js`), short first (a first sentence over 80 characters is
 also cut at its first comma, semicolon or colon when both sides are long enough, and one over 160
 in any case): one request at a time, at most one piece

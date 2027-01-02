@@ -1,9 +1,10 @@
 import { backend } from '../backend'
 import { errorKey } from './errors'
+import { createPhonePlayer } from './phonePlayer'
 import { player } from './player'
 import { piecesOf } from './spokenText'
 
-function inPieces(api, out, sound, others, language) {
+function inPieces(api, players, sound, others, language) {
   let stopped = false
   let fetching = false
   let cancelled = null
@@ -21,7 +22,8 @@ function inPieces(api, out, sound, others, language) {
     }
   }
 
-  async function play(started) {
+  async function play(started, onSpeakers = false) {
+    const out = onSpeakers && api.speechPlayable() ? players.phone : players.usual
     try {
       await out.play(sound, more, started)
     } finally {
@@ -31,6 +33,7 @@ function inPieces(api, out, sound, others, language) {
 
   async function stop() {
     stopped = true
+    const out = api.speechPlayable() ? players.phone : players.usual
     out.stop()
     if (fetching) {
       cancelled ??= api.speechCancel().catch((err) => console.error(err))
@@ -42,6 +45,8 @@ function inPieces(api, out, sound, others, language) {
 }
 
 export function createVoiceOut(api, out) {
+  const players = { usual: out, phone: createPhonePlayer(api, out) }
+
   async function utterance(voice, text, language) {
     if (voice === 'device') {
       const play = (started = () => {}) => {
@@ -52,7 +57,7 @@ export function createVoiceOut(api, out) {
     }
     const [first, ...others] = piecesOf(text)
     const sound = await api.speechFetch(first, language)
-    return inPieces(api, out, sound, others, language)
+    return inPieces(api, players, sound, others, language)
   }
   return { utterance, cancel: () => api.speechCancel(), wake: () => out.wake() }
 }

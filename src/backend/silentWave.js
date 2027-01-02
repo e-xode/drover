@@ -2,6 +2,10 @@ const RATE = 8000
 const HEADER = 44
 const SILENCE = 128
 
+export function waveMilliseconds(wave) {
+  return ((wave.byteLength - HEADER) / RATE) * 1000
+}
+
 export function silentWave(milliseconds) {
   const samples = Math.max(1, Math.round((milliseconds / 1000) * RATE))
   const bytes = new Uint8Array(HEADER + samples).fill(SILENCE, HEADER)

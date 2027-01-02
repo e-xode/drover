@@ -106,6 +106,7 @@ PLUGIN_FOUND="$(unzip -p "$OUTPUT" 'classes*.dex' | grep -a -c -F 'Lnet/e_xode/d
 say "Checking the permissions of the package"
 BADGING="$("$BUILD_TOOLS/aapt2" dump badging "$OUTPUT")"
 EXPECTED_PERMISSIONS="android.permission.INTERNET
+android.permission.MODIFY_AUDIO_SETTINGS
 android.permission.RECORD_AUDIO
 android.permission.USE_BIOMETRIC
 android.permission.USE_FINGERPRINT

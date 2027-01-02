@@ -40,6 +40,7 @@ describe('the speech commands', () => {
     await speech.speechSpeak('Done.', 'en')
     await speech.speechHush()
     await speech.speechDevice()
+    await speech.speechPlay(new Uint8Array([1, 2, 3]).buffer)
     await speech.tabReply('m1', 'drv_api_claude_1', 'take')
     expect(calls).toEqual([
       ['speech_get', undefined],
@@ -52,8 +53,18 @@ describe('the speech commands', () => {
       ['speech_speak', { text: 'Done.', language: 'en' }],
       ['speech_hush', undefined],
       ['speech_device', undefined],
+      ['speech_play', { sound: 'AQID' }],
       ['tab_reply', { machineId: 'm1', tab: 'drv_api_claude_1', action: 'take' }]
     ])
+  })
+
+  it.each([
+    ['Mozilla/5.0 (Linux; Android 15; wv)', true],
+    ['Mozilla/5.0 (X11; Linux x86_64)', false],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', false]
+  ])('plays a fetched sound itself only on a phone (%s)', (userAgent, playable) => {
+    vi.stubGlobal('navigator', { userAgent })
+    expect(createSpeech(async () => {}).speechPlayable()).toBe(playable)
   })
 
   it('speaks with the webview on Windows, without asking the core', async () => {

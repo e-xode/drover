@@ -13,6 +13,12 @@ All notable changes to Drover are documented here. The format follows
 
 ### Fixed
 
+- On Android, the check of « Stop when I speak » could say that Drover heard its own voice although
+  you stayed silent. With it on, a reply read on the phone's speaker, and the check, now play like a
+  call, which the phone can remove from what its microphone hears: the volume keys then set the call
+  volume, and the voice may sound like one. Android gets one more permission, to change audio
+  settings, without a question. The message of a failed check now says that a voice was heard,
+  Drover's, yours or a noise. Run the check again. Not tried on a phone.
 - Cancelling the system prompt while the first key was created, then removing the screen lock, no
   longer leaves Drover unable to create a key. A phone already stuck that way gets out by setting a
   screen lock again. Not tried on a real phone.

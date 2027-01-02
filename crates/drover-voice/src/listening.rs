@@ -7,7 +7,7 @@ use crate::speech::{hush_samples, Ears, FreeSilence, Listening, Turn, Watch, Way
 use crate::wav;
 use drover_core::settings::Language;
 use drover_core::CoreError;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -59,6 +59,7 @@ pub struct Session {
     language: Language,
     silence: FreeSilence,
     hush: AtomicUsize,
+    voiced: AtomicBool,
     over: Mutex<bool>,
     teller: Tell,
 }
@@ -191,6 +192,9 @@ fn overhear(
         let Some(block) = next_block(session, blocks, &mut last, stall) else {
             continue;
         };
+        if session.voiced.swap(false, Ordering::SeqCst) {
+            watching.watch.voiced();
+        }
         watching.watch.hush(session.hush.swap(0, Ordering::SeqCst));
         let confirmed = watching.watch.feed(&block);
         let best = watching.watch.best_ms();
@@ -358,6 +362,7 @@ impl FreeListening {
             language,
             silence,
             hush: AtomicUsize::new(0),
+            voiced: AtomicBool::new(false),
             over: Mutex::new(false),
             teller: Box::new(tell),
         });
@@ -474,6 +479,12 @@ impl FreeListening {
             session
                 .hush
                 .fetch_max(hush_samples(millis), Ordering::SeqCst);
+        }
+    }
+
+    pub fn voiced(&self) {
+        if let Some(session) = self.current().as_ref() {
+            session.voiced.store(true, Ordering::SeqCst);
         }
     }
 
@@ -1066,6 +1077,21 @@ mod tests {
         assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
         assert!(set.server.requests().is_empty());
         assert_eq!(microphone.readings_over(), 0);
+    }
+
+    #[test]
+    fn a_voice_that_begins_late_is_given_its_own_ignored_second() {
+        let set = set(Answer::text("yes"));
+        let microphone = Hand::default();
+        let told = overheard(&set, &microphone, Way::SPEAKERS, false, true);
+        microphone.push(voice(1_000, 0));
+        microphone.push(voice(500, 5_000));
+        assert!(only_watched(&told) >= 300);
+        set.free.voiced();
+        microphone.push(voice(992, 5_000));
+        assert!(told.recv_timeout(Duration::from_millis(300)).is_err());
+        microphone.push(voice(608, 5_000));
+        assert!(matches!(after_watching(&told), (Told::Interrupted, _)));
     }
 
     #[test]

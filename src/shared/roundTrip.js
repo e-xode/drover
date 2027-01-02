@@ -105,7 +105,7 @@ export function createRoundTrip(note, now = () => performance.now()) {
       if (made.pieces) {
         tell(awaited, { sound: ready - asked, pieces: made.pieces })
       }
-      return { ...made, play: () => made.play(() => tell(awaited, { wait: now() - ready })) }
+      return { ...made, play: (started, onSpeakers) => made.play(() => tell(awaited, { wait: now() - ready }), onSpeakers) }
     }
   })
 

@@ -26,6 +26,10 @@ const MAX_SOUND: u64 = 8 * 1024 * 1024;
 const MAX_INPUT: usize = 4_096;
 const TICK: Duration = Duration::from_millis(50);
 
+pub fn holds_a_sound(base64: &str) -> bool {
+    !base64.is_empty() && base64.len() as u64 <= MAX_SOUND.div_ceil(3) * 4
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SpeechVoice {
@@ -564,6 +568,14 @@ mod tests {
         assert_eq!(fetch(&set, "a"), Err("voice_too_long"));
         set.server.answers(Answer::ok(""));
         assert_eq!(fetch(&set, "a"), Err("voice_failed"));
+    }
+
+    #[test]
+    fn takes_back_no_sound_longer_than_one_it_can_give() {
+        let longest = (MAX_SOUND as usize).div_ceil(3) * 4;
+        assert!(holds_a_sound(&"a".repeat(longest)));
+        assert!(!holds_a_sound(&"a".repeat(longest + 1)));
+        assert!(!holds_a_sound(""));
     }
 
     #[test]

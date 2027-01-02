@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 const STOPPED: &str = "stopped";
 const LEFT: &str = "left";
 const DENIED: &str = "denied";
+const VOICED: &str = "voiced";
 
 pub fn refusal(code: Option<&str>) -> CoreError {
     match code {
@@ -20,6 +21,10 @@ pub fn ending(event: Option<&str>) -> End {
         Some(LEFT) => End::Left,
         _ => End::Stopped,
     }
+}
+
+pub fn voice_began(event: Option<&str>) -> bool {
+    event == Some(VOICED)
 }
 
 #[derive(Clone)]
@@ -86,6 +91,14 @@ mod tests {
     }
 
     #[test]
+    fn only_its_own_word_says_that_the_voice_began() {
+        assert!(voice_began(Some(VOICED)));
+        for event in [Some(STOPPED), Some(LEFT), Some(UNAVAILABLE), None] {
+            assert!(!voice_began(event), "{event:?}");
+        }
+    }
+
+    #[test]
     fn only_a_capture_taken_away_is_given_up_and_once() {
         for (event, dropped) in [
             (Some("stopped"), true),
@@ -124,6 +137,7 @@ mod tests {
             "var live: Channel?".to_string(),
             "put(\"pcm\", pcm)".to_string(),
             "put(\"event\", event)".to_string(),
+            format!("tellEvent(it, \"{VOICED}\")"),
         ] {
             assert!(PLUGIN.contains(&said), "{said}");
         }

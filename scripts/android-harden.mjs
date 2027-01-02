@@ -14,6 +14,10 @@ const DICTATION_ENTRIES = [
     entry: '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
   },
   {
+    present: /<uses-permission\b[^>]*android:name="android\.permission\.MODIFY_AUDIO_SETTINGS"/,
+    entry: '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />'
+  },
+  {
     present: /<uses-feature\b[^>]*android:name="android\.hardware\.microphone"/,
     entry: '<uses-feature android:name="android.hardware.microphone" android:required="false" />'
   },
@@ -39,7 +43,7 @@ export function allowDictation(xml) {
   return xml.slice(0, end) + missing + xml.slice(end)
 }
 
-const KOTLIN_SOURCES = ['DictationPlugin.kt', 'Recording.kt', 'FreeListening.kt', 'MicrophoneStream.kt', 'Speaking.kt', 'ClipboardPlugin.kt']
+const KOTLIN_SOURCES = ['DictationPlugin.kt', 'Recording.kt', 'FreeListening.kt', 'MicrophoneStream.kt', 'Speaking.kt', 'CommunicationAudio.kt', 'ClipboardPlugin.kt']
 
 export function hardenManifest(xml) {
   const match = /<application\b[^>]*>/s.exec(xml)
@@ -119,7 +123,7 @@ function main() {
   for (const source of KOTLIN_SOURCES) {
     copyFileSync(join(root, 'src-tauri', 'android', source), join(sources, source))
   }
-  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation added with the microphone permission\n`)
+  process.stdout.write(`Android project: API ${targetSdk} targeted, system backup and device transfer disabled, resized above the keyboard, dictation added with the microphone and audio settings permissions\n`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

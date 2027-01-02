@@ -3,13 +3,21 @@ use drover_core::keys::Secret;
 use drover_core::settings::Language;
 use drover_core::CoreError;
 use drover_voice::key::KeyCell;
-use drover_voice::speaking::{SpeechService, SpeechState, SpeechVoice};
+use drover_voice::speaking::{holds_a_sound, SpeechService, SpeechState, SpeechVoice};
 use std::path::Path;
 use std::sync::Arc;
 use tauri::ipc::Response;
 use tauri::{Manager, State, Webview};
 
 pub type Shared<'a> = State<'a, Arc<SpeechService>>;
+
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Played {
+    Ended,
+    Stopped,
+    Unavailable,
+}
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn key_cell(identifier: &str) -> Box<dyn KeyCell> {
@@ -59,6 +67,7 @@ fn quiet_the_phone(_webview: &Webview) {}
 
 #[cfg(target_os = "android")]
 mod android {
+    use super::Played;
     use crate::ask_plugin;
     use drover_core::settings::Language;
     use drover_core::CoreError;
@@ -69,6 +78,16 @@ mod android {
     struct Said {
         text: String,
         language: Option<Language>,
+    }
+
+    #[derive(Serialize)]
+    struct Sound {
+        sound: String,
+    }
+
+    #[derive(Deserialize)]
+    struct Outcome {
+        outcome: Played,
     }
 
     #[derive(Deserialize)]
@@ -84,6 +103,16 @@ mod android {
         ask_plugin::<()>(webview, "speak", Said { text, language }).await
     }
 
+    pub async fn play(webview: &Webview, sound: String) -> Result<Played, CoreError> {
+        ask_plugin::<Outcome>(webview, "playSound", Sound { sound })
+            .await
+            .map(|told| told.outcome)
+            .map_err(|err| {
+                eprintln!("{err}");
+                CoreError::VoiceFailed
+            })
+    }
+
     pub async fn hush(webview: &Webview) -> Result<(), CoreError> {
         ask_plugin::<()>(webview, "stopSpeaking", ()).await
     }
@@ -97,6 +126,7 @@ mod android {
 
 #[cfg(not(target_os = "android"))]
 mod android {
+    use super::Played;
     use drover_core::settings::Language;
     use drover_core::CoreError;
     use tauri::Webview;
@@ -107,6 +137,10 @@ mod android {
         _language: Option<Language>,
     ) -> Result<(), CoreError> {
         Err(CoreError::InvalidInput("speech_speak".to_string()))
+    }
+
+    pub async fn play(_webview: &Webview, _sound: String) -> Result<Played, CoreError> {
+        Err(CoreError::InvalidInput("speech_play".to_string()))
     }
 
     pub async fn hush(_webview: &Webview) -> Result<(), CoreError> {
@@ -203,6 +237,27 @@ pub async fn speech_speak(
             android::speak(&webview, text, language).await
         }
         SpeechVoice::Device => Ok(()),
+        _ => Err(CoreError::DictationUnavailable),
+    }
+}
+
+#[tauri::command]
+pub async fn speech_play(
+    webview: Webview,
+    speech: Shared<'_>,
+    sound: String,
+) -> Result<Played, CoreError> {
+    if !holds_a_sound(&sound) {
+        return Err(CoreError::InvalidInput("sound".to_string()));
+    }
+    let service = speech.inner().clone();
+    let utterance = service.utterance();
+    let reader = service.clone();
+    match blocking(move || reader.voice()).await? {
+        SpeechVoice::Server if service.still_to_say(utterance) => {
+            android::play(&webview, sound).await
+        }
+        SpeechVoice::Server => Ok(Played::Stopped),
         _ => Err(CoreError::DictationUnavailable),
     }
 }

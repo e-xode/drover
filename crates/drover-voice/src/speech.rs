@@ -332,6 +332,13 @@ impl Watch {
         self.hushed = self.hushed.max(samples);
     }
 
+    pub(crate) fn voiced(&mut self) {
+        if self.way.ignored > 0 {
+            self.ignored = self.way.ignored;
+            self.recent.clear();
+        }
+    }
+
     pub(crate) fn best_ms(&self) -> u32 {
         (self.best * FRAME / (SECOND / 1_000)) as u32
     }
@@ -404,6 +411,25 @@ pub(crate) mod tests {
         assert!(watch.feed(&sound(62, 5_000)).is_none());
         assert_eq!(watch.best_ms(), 0);
         assert!(watch.feed(&sound(37, 5_000)).is_none());
+        assert!(watch.feed(&sound(1, 5_000)).is_some());
+    }
+
+    #[test]
+    fn speakers_ignore_the_first_second_of_a_voice_that_begins_late() {
+        let mut watch = loud_watch(Way::SPEAKERS);
+        assert!(watch.feed(&sound(200, 0)).is_none());
+        assert!(watch.feed(&sound(30, 5_000)).is_none());
+        watch.voiced();
+        assert!(watch.feed(&sound(62, 5_000)).is_none());
+        assert!(watch.feed(&sound(37, 5_000)).is_none());
+        assert!(watch.feed(&sound(1, 5_000)).is_some());
+    }
+
+    #[test]
+    fn a_headset_keeps_what_it_heard_when_the_voice_begins() {
+        let mut watch = loud_watch(Way::HEADSET);
+        assert!(watch.feed(&sound(29, 5_000)).is_none());
+        watch.voiced();
         assert!(watch.feed(&sound(1, 5_000)).is_some());
     }
 

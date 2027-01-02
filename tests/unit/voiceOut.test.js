@@ -33,7 +33,8 @@ function fakeContext(events) {
   }
 }
 
-function setup({ failing = '', cancelMs = 0 } = {}) {
+function setup({ failing = '', cancelMs = 0, phone = false, answer = 'ended' } = {}) {
+  let endPhone = () => {}
   const events = []
   const open = new Set()
   let most = 0
@@ -54,7 +55,24 @@ function setup({ failing = '', cancelMs = 0 } = {}) {
       events.push(['cancel'])
     },
     speechSpeak: async (text) => events.push(['speak', text]),
-    speechHush: async () => events.push(['hush'])
+    speechHush: async () => {
+      events.push(['hush'])
+      endPhone('stopped')
+    },
+    speechPlayable: () => phone,
+    speechPlay: (sound) => {
+      events.push(['phone', sound.text])
+      if (answer !== 'ended') {
+        return answer === 'failed' ? Promise.reject({ code: 'voice_failed' }) : Promise.resolve(answer)
+      }
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve('ended'), SPEAK_MS)
+        endPhone = (ending) => {
+          clearTimeout(timer)
+          resolve(ending)
+        }
+      })
+    }
   }
   const context = fakeContext(events)
   const voice = createVoiceOut(api, createPlayer(() => context))
@@ -159,5 +177,91 @@ describe('the voice of the server, in pieces', () => {
     await utterance.play()
     await utterance.stop()
     expect(world.events).toEqual([['speak', REPLY], ['hush']])
+  })
+})
+
+function playingOnSpeakers(utterance, started) {
+  const outcome = { done: false, failures: [] }
+  utterance.play(started, true).then(
+    () => (outcome.done = true),
+    (err) => outcome.failures.push(err.code)
+  )
+  return outcome
+}
+
+describe('the voice of the server on the speakers of a phone, during a watched reading', () => {
+  it('is played by the phone, piece after piece, one fetched ahead', async () => {
+    const world = setup({ phone: true })
+    const started = vi.fn()
+    const outcome = playingOnSpeakers(await world.prepared(), started)
+    await flush()
+    expect(started).toHaveBeenCalledTimes(1)
+    expect(world.of('fetch')).toEqual([ONE, TWO])
+    await pass(60_000)
+    expect(outcome.done).toBe(true)
+    expect(started).toHaveBeenCalledTimes(1)
+    expect(world.of('phone').join(' ')).toBe(REPLY)
+    expect(world.of('sound')).toEqual([])
+    expect(world.most()).toBe(1)
+    expect(world.of('hush')).toEqual([])
+  })
+
+  it('stops at once and tells the phone, which gives the audio back', async () => {
+    const world = setup({ phone: true })
+    const utterance = await world.prepared()
+    const outcome = playingOnSpeakers(utterance)
+    await pass(SPEAK_MS / 2)
+    await utterance.stop()
+    await pass(60_000)
+    expect(outcome.done).toBe(true)
+    expect(world.of('phone')).toEqual([ONE])
+    expect(world.of('hush')).toHaveLength(1)
+  })
+
+  it('tells the phone of a stop that comes before the first sound', async () => {
+    const world = setup({ phone: true })
+    await (await world.prepared()).stop()
+    expect(world.of('hush')).toHaveLength(1)
+  })
+
+  it('reads no further once the phone has stopped it by itself', async () => {
+    const world = setup({ phone: true, answer: 'stopped' })
+    const outcome = playingOnSpeakers(await world.prepared())
+    await pass(60_000)
+    expect(outcome.done).toBe(true)
+    expect(world.of('phone')).toEqual([ONE])
+  })
+
+  it('is played the usual way when the phone cannot play it, whole and fetched once', async () => {
+    const world = setup({ phone: true, answer: 'unavailable' })
+    const outcome = playingOnSpeakers(await world.prepared())
+    await pass(60_000)
+    expect(outcome.done).toBe(true)
+    expect(world.of('phone')).toEqual([ONE])
+    expect(world.of('sound').join(' ')).toBe(REPLY)
+    expect(world.of('fetch').join(' ')).toBe(REPLY)
+  })
+
+  it('fails once when the phone does', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = setup({ phone: true, answer: 'failed' })
+    const outcome = playingOnSpeakers(await world.prepared())
+    await pass(60_000)
+    expect(outcome.failures).toEqual(['voice_failed'])
+    expect(world.of('sound')).toEqual([])
+  })
+
+  it('keeps the usual way off the speakers of a phone', async () => {
+    const headset = setup({ phone: true })
+    playing(await headset.prepared('Done.'))
+    await pass(60_000)
+    expect(headset.of('sound')).toEqual(['Done.'])
+    expect(headset.of('phone')).toEqual([])
+
+    const computer = setup()
+    playingOnSpeakers(await computer.prepared('Done.'))
+    await pass(60_000)
+    expect(computer.of('sound')).toEqual(['Done.'])
+    expect(computer.of('phone')).toEqual([])
   })
 })

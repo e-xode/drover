@@ -68,6 +68,7 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const noted = (outcome) => readings.push(outcome)
   const outputs = []
   const plugged = { output }
+  const routes = []
   const readHold = async (name) => (tabNamed(name)?.state?.name === 'waiting' ? 'waiting' : '')
 
   const out = {
@@ -80,8 +81,9 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
         }
       }
       return {
-        play: () =>
+        play: (started, onSpeakers) =>
           new Promise((resolve, reject) => {
+            routes.push(onSpeakers)
             if (refused.play) {
               reject({ code: refused.play })
               return
@@ -237,7 +239,7 @@ function setup({ voice = 'device', listed = READY, replies = ['I fixed it.'], re
   const of = (name) => events.filter(([event]) => event === name)
   const said = () => opened.at(-1).said
 
-  return { ...made, engine, events, of, state, list, finish, turn, said, opened, mic, onScreen, covered, chosen, panes, reports, readings, outputs, plugged, scope, voiceState, aloud, tabNamed }
+  return { ...made, engine, events, of, state, list, finish, turn, said, opened, mic, onScreen, covered, chosen, panes, reports, readings, outputs, plugged, routes, scope, voiceState, aloud, tabNamed }
 }
 
 const takes = (world) => world.of('reply').filter(([, action]) => action === 'take').length
@@ -1284,6 +1286,15 @@ describe('stopping the reading by voice', () => {
     expect(world.mic.open).toBe(true)
   })
 
+  it('asks for the speakers of the device only for a watched reading on them', async () => {
+    const checked = { on: true, checks: { 'device|speakers|Example speakers': 'passed' } }
+    expect((await reading({ output: SPEAKERS, interrupting: checked })).routes).toEqual([true])
+    expect((await reading({ output: SPEAKERS, interrupting: checked, watching: 'refused' })).routes).toEqual([false])
+    expect((await reading({ output: SPEAKERS })).routes).toEqual([false])
+    expect((await reading()).routes).toEqual([false])
+    expect((await reading({ interrupting: { on: false, checks: {} }, output: SPEAKERS })).routes).toEqual([false])
+  })
+
   it('opens no watch on speakers without a passed check, and one with it', async () => {
     const unchecked = await reading({ output: SPEAKERS })
     expect(watches(unchecked)).toEqual([])
@@ -1347,7 +1358,8 @@ function inPieces({ failing = 0 } = {}) {
         }
         return { text }
       },
-      speechCancel: async () => events.push(['cancel'])
+      speechCancel: async () => events.push(['cancel']),
+      speechPlayable: () => false
     }
     return createVoiceOut(api, createPlayer(() => context))
   }

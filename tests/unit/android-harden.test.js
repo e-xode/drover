@@ -109,10 +109,11 @@ describe('the dictation plugin', () => {
     const allowed = allowDictation(GENERATED)
     const count = (part) => allowed.split(part).length - 1
     expect(count('<uses-permission android:name="android.permission.RECORD_AUDIO" />')).toBe(1)
+    expect(count('<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />')).toBe(1)
     expect(count('<uses-feature android:name="android.hardware.microphone" android:required="false" />')).toBe(1)
     expect(count('<queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>')).toBe(1)
     expect(count('<queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>')).toBe(1)
-    expect(count('<uses-permission')).toBe(2)
+    expect(count('<uses-permission')).toBe(3)
     expect(allowed.indexOf('RECORD_AUDIO')).toBeLessThan(allowed.indexOf('<application'))
     expect(allowDictation(allowed)).toBe(allowed)
     expect(() => allowDictation('<application />')).toThrow()
@@ -373,10 +374,10 @@ describe('the microphone of the phone during a reading', () => {
     expect(stream).not.toMatch(/\bLog\.|println/)
   })
 
-  it('tells the output it reads aloud on, and changes no audio mode', () => {
+  it('tells the output it reads aloud on, and changes the audio mode in one place', () => {
     const speaking = read('src-tauri/android/Speaking.kt')
     const plugin = read('src-tauri/android/DictationPlugin.kt')
-    expect(speaking).toContain('audio.getAudioDevicesForAttributes(attributes)')
+    expect(speaking).toContain('audio.getAudioDevicesForAttributes(media)')
     expect(speaking).toContain('audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)')
     expect(speaking).toContain('AcousticEchoCanceler.isAvailable()')
     for (const type of ['WIRED_HEADSET', 'WIRED_HEADPHONES', 'USB_HEADSET', 'BLE_HEADSET']) {
@@ -388,9 +389,89 @@ describe('the microphone of the phone during a reading', () => {
       expect(plugin).toContain(`put("${key}", output.${key})`)
     }
     for (const source of [speaking, plugin, read('src-tauri/android/MicrophoneStream.kt')]) {
-      expect(source).not.toContain('setMode(')
+      expect(source).not.toMatch(/setMode\(|audio\.mode|isSpeakerphoneOn|setCommunicationDevice/)
     }
-    expect(read('scripts/android-harden.mjs')).not.toContain('MODIFY_AUDIO_SETTINGS')
+  })
+})
+
+describe('the call audio of the phone during a watched reading on its speaker', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const call = read('src-tauri/android/CommunicationAudio.kt')
+  const speaking = read('src-tauri/android/Speaking.kt')
+  const plugin = read('src-tauri/android/DictationPlugin.kt')
+  const body = (source, declared) => source.slice(source.indexOf(declared)).split(/\n {2}\}\n/)[0]
+
+  it('is a source copied with the others, which logs nothing, and one permission the build expects', () => {
+    expect(read('scripts/android-harden.mjs')).toContain("'CommunicationAudio.kt'")
+    expect(call).toContain('package net.e_xode.drover\n')
+    expect(call).not.toMatch(/\bLog\.|println/)
+    expect(read('scripts/build-android.sh')).toContain(
+      'EXPECTED_PERMISSIONS="android.permission.INTERNET\nandroid.permission.MODIFY_AUDIO_SETTINGS\nandroid.permission.RECORD_AUDIO\nandroid.permission.USE_BIOMETRIC\n'
+    )
+  })
+
+  it('selects the speaker, never over a call, and gives back all it changed, once', () => {
+    const enter = body(call, 'fun enter()')
+    const leave = body(call, 'fun leave()')
+    expect(enter).toContain('if (held || taken()) return')
+    expect(enter).toContain('audio.mode = AudioManager.MODE_IN_COMMUNICATION')
+    expect(enter).toMatch(/if \(!selectSpeaker\(\)\) \{\s*audio\.mode = AudioManager\.MODE_NORMAL\s*return/)
+    expect(leave).toContain('if (!held) return')
+    expect(leave).toContain('audio.unregisterAudioDeviceCallback(plugged)')
+    expect(leave).toContain('releaseSpeaker()')
+    expect(leave).toContain('audio.mode = AudioManager.MODE_NORMAL')
+    expect(call).toContain('audio.setCommunicationDevice(speaker)')
+    expect(call).toContain('audio.clearCommunicationDevice()')
+    expect(call).toContain('audio.isSpeakerphoneOn = speakerphoneWas')
+    expect(call).toMatch(/onAudioDevicesAdded[\s\S]{0,120}if \(addedDevices\.any \{[^}]*\}\) leave\(\)/)
+  })
+
+  it('is entered only for a watched microphone with echo cancellation, on the speaker of the phone, before it opens', () => {
+    const stream = body(plugin, 'private fun stream(')
+    expect(stream).toContain('val onSpeakers = asked.watch && asked.cancelled')
+    expect(stream).toContain('if (onSpeakers && speaking.onOwnSpeaker()) callAudio.enter() else callAudio.leave()')
+    expect(plugin.split('callAudio.enter()')).toHaveLength(2)
+    expect(stream.indexOf('callAudio.enter()')).toBeLessThan(stream.indexOf('next.start()'))
+    expect(speaking).toContain('AudioDeviceInfo.TYPE_BUILTIN_SPEAKER in types && types.all { it in PARTS_OF_THE_PHONE }')
+  })
+
+  it('is left on every way out of a reading', () => {
+    expect(body(plugin, 'override fun onPause(')).toContain('callAudio.leave()')
+    expect(body(plugin, 'override fun onDestroy(')).toContain('callAudio.leave()')
+    expect(body(plugin, 'private fun stopStream(')).toContain('if (watched != null) watchOver()')
+    expect(body(plugin, 'private fun watchOver()')).toContain('if (!speaking.sounding) callAudio.leave()')
+    expect(body(plugin, 'private fun voiceOver(')).toContain('if (readingOver || watched == null) callAudio.leave()')
+    expect(plugin).toContain('if (own != null && watched === own) watchOver()')
+    expect(body(speaking, 'fun hush()')).toMatch(/silence\(\)\s*over\(true\)/)
+    expect(body(speaking, 'private fun finish(')).toContain('if (settle(current, outcome)) over(true)')
+    expect(body(speaking, 'private fun finishSound(')).toContain('if (settleSound(current, outcome)) over(false)')
+  })
+
+  it('is kept when one reading replaces another', () => {
+    for (const declared of ['fun speak(', 'fun play(']) {
+      expect(body(speaking, declared)).toContain('silence()')
+      expect(body(speaking, declared)).not.toContain('hush()')
+    }
+    expect(body(speaking, 'private fun silence()')).not.toContain('over(')
+  })
+
+  it('plays the sound of the server from memory, as call audio only while it is held', () => {
+    expect(speaking).toContain('private fun attributes(): AudioAttributes = if (call.held) conversation else media')
+    expect(speaking).toContain('spoken(AudioAttributes.USAGE_VOICE_COMMUNICATION)')
+    expect(speaking).toContain('private class HeldSound(private val bytes: ByteArray) : MediaDataSource()')
+    expect(speaking).toContain('player.setDataSource(HeldSound(sound))')
+    expect(speaking).toContain('speaker.setAudioAttributes(attributes())')
+    for (const source of [speaking, plugin]) {
+      expect(source).not.toMatch(/FileOutputStream|createTempFile|writeBytes|cacheDir|openFileOutput/)
+    }
+    expect(plugin).toMatch(/@Command\s*fun playSound\(invoke: Invoke\)/)
+  })
+
+  it('says once that the voice began, only to a watch on speakers', () => {
+    expect(plugin).toContain('voiceAwaited = if (onSpeakers) live else null')
+    expect(plugin).toMatch(/voiceAwaited\?\.let \{ tellEvent\(it, "voiced"\) \}\s*voiceAwaited = null/)
+    expect(speaking).toContain('if (current.at == 0) began()')
+    expect(body(speaking, 'private fun start(')).toMatch(/current\.player\.start\(\)[\s\S]*began\(\)/)
   })
 })
 

@@ -5,7 +5,7 @@ import { suggestSessionName } from '../shared/names'
 import { inOrder } from '../shared/order'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 import { appearanceOf, customOf, customProblem, shippedAppearance } from '../shared/theme'
-import { silentWave } from './silentWave'
+import { silentWave, waveMilliseconds } from './silentWave'
 import { CUSTOM, DEFAULT_THEME, THEME_NAMES } from '../shared/themes'
 
 const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewOnlyNotARealKeyPreviewOnlyNotAReal drover'
@@ -699,6 +699,17 @@ export function createMockBackend(search, world = {}) {
   let turns = FIRST_TURN
   let takes = 0
 
+  function voiceFor(milliseconds) {
+    endSpeaking()
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve('ended'), milliseconds)
+      endSpeaking = () => {
+        clearTimeout(timer)
+        resolve('stopped')
+      }
+    })
+  }
+
   function spoken(change) {
     speech = { ...speech, ...change }
     return { ...speech }
@@ -1138,16 +1149,11 @@ export function createMockBackend(search, world = {}) {
     speechCancel: async () => {},
     async speechSpeak(text) {
       read = text
-      endSpeaking()
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, spokenMilliseconds(text))
-        endSpeaking = () => {
-          clearTimeout(timer)
-          resolve()
-        }
-      })
+      await voiceFor(spokenMilliseconds(text))
     },
     speechHush: async () => endSpeaking(),
+    speechPlayable: () => voice.choices.includes('device'),
+    speechPlay: (sound) => voiceFor(waveMilliseconds(sound)),
     speechDevice: async () => params.get('voices') !== 'none',
     voiceOutput: async () => outputNow(),
     async tabReply(machineId, tmuxName, action) {

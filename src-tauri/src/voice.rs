@@ -342,7 +342,7 @@ mod android {
     use drover_core::CoreError;
     use drover_voice::microphone::{Block, Guard, Microphone};
     use drover_voice::output::Output;
-    use drover_voice::phone::{ending, refusal, Line};
+    use drover_voice::phone::{ending, refusal, voice_began, Line};
     use serde::de::IgnoredAny;
     use serde::{Deserialize, Serialize};
     use std::sync::mpsc::Sender;
@@ -411,6 +411,7 @@ mod android {
         let (pcm, event) = told.map_or((None, None), |told| (told.pcm, told.event));
         match pcm.and_then(|pcm| STANDARD.decode(pcm).ok()) {
             Some(sound) => line.sound(&sound),
+            None if voice_began(event.as_deref()) => voice.free.voiced(),
             None => line.ended(event.as_deref(), || over(voice, free, event.as_deref())),
         }
     }
