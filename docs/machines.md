@@ -73,6 +73,8 @@ account, and every device that reaches it reads them.
   device has not read, except when two devices write in the very same instant. A change made while
   a machine is off is sent when Drover reaches it again, unless another device has written it
   meanwhile; the other one is then shown.
+- After the button, a machine that the device reads later (added since, or off at that moment) is
+  given whichever of its name and its place it does not hold yet.
 - The place of a machine that the device has never read is not kept for later. Once read, the
   machine goes where the place it holds puts it; where it holds none, only the device on which you
   pressed the button gives it one. A name you typed for it is kept, and is written only if the

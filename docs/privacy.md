@@ -78,8 +78,10 @@ To the machines you have added, over an encrypted SSH connection:
   from the column is kept on the machine, with their order (in the engine's list of your tabs, or on
   the `tmux` session), so that your other devices hide them too;
 - the name and the place you give a machine, once you share them or rename or move it: the machine
-  keeps them in a small file of your account, so that your other devices show the same. Drover reads
-  them each time it lists the machine, and only after its host key is checked;
+  keeps them in two small files of your account, so that your other devices show the same. Anyone who
+  uses that account sees them and can change them. Drover reads them each time it lists the machine,
+  and only after its host key is checked. After you share, a machine read later is given whichever of
+  the two it does not hold yet;
 - Drover's session engine, only when you ask for it to be installed or updated. It runs on the
   machine, does not listen on the network and does not write terminal content to disk. On the
   machine, the engine keeps a list of your open tabs (name, order, title, folder, agent and the
@@ -353,9 +355,11 @@ Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
   de vos onglets que tient le moteur, ou sur la session `tmux`), pour que vos autres appareils les
   masquent aussi ;
 - le nom et la place que vous donnez à une machine, une fois que vous les partagez ou que vous la
-  renommez ou la déplacez : la machine les garde dans un petit fichier de votre compte, pour que vos
-  autres appareils affichent les mêmes. Drover les lit à chaque fois qu'il liste la machine, et
-  seulement après la vérification de sa clé d'hôte ;
+  renommez ou la déplacez : la machine les garde dans deux petits fichiers de votre compte, pour que
+  vos autres appareils affichent les mêmes. Toute personne qui utilise ce compte les voit et peut les
+  changer. Drover les lit à chaque fois qu'il liste la machine, et seulement après la vérification de
+  sa clé d'hôte. Après un partage, une machine lue plus tard reçoit celui des deux qu'elle n'a pas
+  encore ;
 - le moteur de sessions de Drover, seulement quand vous demandez son installation ou sa mise à
   jour. Il fonctionne sur la machine, n'écoute pas sur le réseau et n'écrit pas le contenu des
   terminaux sur le disque. Sur la machine, le moteur garde la liste de vos onglets ouverts (nom,
