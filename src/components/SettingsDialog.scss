@@ -128,6 +128,19 @@
     overflow-y: scroll;
   }
 
+  &__crumb {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    margin: (-$space-2) 0 $space-1 (-$space-2);
+  }
+
+  &__subtitle {
+    margin: 0;
+    font-size: $font-size-base;
+    font-weight: 600;
+  }
+
   &__field {
     margin-bottom: $space-5;
 
@@ -149,36 +162,9 @@
     align-items: center;
     justify-content: space-between;
     gap: $space-2 $space-3;
-
-    &--ruled {
-      flex-wrap: nowrap;
-      min-height: $touch-target + $space-2;
-      padding: $space-1 0;
-      border-bottom: 1px solid $color-border;
-
-      &:last-child {
-        border-bottom: 0;
-      }
-    }
-
-    &--later {
-      color: $color-text-muted;
-    }
   }
 
-  &__line--ruled .choices {
-    flex: none;
-    flex-wrap: nowrap;
-  }
-
-  &__what {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  &__about {
-    color: $color-text-muted;
+  &__later {
     font-size: $font-size-small;
   }
 
@@ -329,10 +315,6 @@
     color: $color-text;
   }
 
-  &__row-mark--inside {
-    transform: rotate(-90deg);
-  }
-
   &__combos {
     display: flex;
     flex: none;
@@ -364,6 +346,10 @@
     line-height: $kbd-height;
     text-align: center;
   }
+}
+
+.settings__page.settings__page--flush {
+  padding-bottom: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -432,6 +418,22 @@
       display: none;
       margin: 0;
       padding: $space-3 ($space-4 - $scroll-grab) $space-3 $space-4;
+    }
+
+    &__crumb {
+      display: none;
+    }
+
+    :deep(.choice),
+    :deep(.button),
+    :deep(.field__input),
+    :deep(.switch) {
+      min-height: $touch-min;
+    }
+
+    :deep(.button--icon) {
+      width: $touch-min;
+      height: $touch-min;
     }
 
     &__where--wide {

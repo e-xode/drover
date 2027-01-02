@@ -3,11 +3,9 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { transcripts } from '../shared/transcripts'
 import AppIcon from './AppIcon.vue'
-import BaseDialog from './BaseDialog.vue'
 
 const COPIED_MS = 1500
 
-const emit = defineEmits(['close'])
 const { t, locale } = useI18n()
 const copied = ref(0)
 const asking = ref(false)
@@ -48,7 +46,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <BaseDialog class="transcripts" :title="t('transcripts.title')" @close="emit('close')">
+  <div class="transcripts">
     <template v-if="days.length">
       <p class="transcripts__note">{{ t('transcripts.note') }}</p>
       <section v-for="group in days" :key="group.day" class="transcripts__day">
@@ -66,15 +64,15 @@ onBeforeUnmount(() => clearTimeout(timer))
     </template>
     <p v-else class="transcripts__empty">{{ t('transcripts.empty') }}</p>
     <span class="visually-hidden" role="status">{{ copied ? t('common.copied') : '' }}</span>
-    <template v-if="days.length" #actions>
+    <footer v-if="days.length" class="transcripts__actions">
       <template v-if="asking">
         <p class="transcripts__ask">{{ t('transcripts.ask') }}</p>
         <button class="button" type="button" @click="asking = false">{{ t('common.cancel') }}</button>
         <button class="button button--danger" type="button" @click="erase">{{ t('transcripts.erase') }}</button>
       </template>
       <button v-else class="button" type="button" @click="asking = true">{{ t('transcripts.eraseAll') }}</button>
-    </template>
-  </BaseDialog>
+    </footer>
+  </div>
 </template>
 
-<style lang="scss" scoped src="./TranscriptsDialog.scss"></style>
+<style lang="scss" scoped src="./TranscriptsList.scss"></style>

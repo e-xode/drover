@@ -18,20 +18,31 @@ import { useNarrow } from '../shared/useNarrow'
 import { dictatesWith } from '../shared/voice'
 import { actions, fleet } from '../stores/fleet'
 import AppIcon from './AppIcon.vue'
+import ChoiceGroup from './ChoiceGroup.vue'
 import DeviceKeyDialog from './DeviceKeyDialog.vue'
-import LicencesDialog from './LicencesDialog.vue'
-import PrivacyDialog from './PrivacyDialog.vue'
+import LicencesText from './LicencesText.vue'
+import PrivacyText from './PrivacyText.vue'
+import SettingGroup from './SettingGroup.vue'
+import SettingLink from './SettingLink.vue'
+import SettingRow from './SettingRow.vue'
 import SoundSettings from './SoundSettings.vue'
 import SpeechSettings from './SpeechSettings.vue'
+import SwitchButton from './SwitchButton.vue'
 import ThemeChooser from './ThemeChooser.vue'
-import TranscriptsDialog from './TranscriptsDialog.vue'
+import TranscriptsList from './TranscriptsList.vue'
 import VoiceSettings from './VoiceSettings.vue'
 
-const FAMILIES = ['general', 'appearance', 'notifications', 'sounds', 'keyboard', 'voice', 'deviceKey', 'about']
-const LINK_GROUPS = [
-  { name: 'project', links: PROJECT_LINKS },
-  { name: 'publisher', links: [PUBLISHER_LINK] }
-]
+const FAMILIES = ['general', 'appearance', 'notifications', 'sounds', 'keyboard', 'dictation', 'replies', 'deviceKey', 'about']
+const SUBPAGES = {
+  dictationServer: 'settings.voice.server',
+  transcripts: 'transcripts.title',
+  replyServer: 'replies.server',
+  times: 'replies.times.title',
+  privacy: 'about.notices.privacy',
+  licences: 'about.notices.licences'
+}
+const SPEECH_PAGES = { replyServer: 'server', times: 'times' }
+const PROJECT = [...PROJECT_LINKS, PUBLISHER_LINK]
 const NOTICES = ['privacy', 'licences']
 const LANGUAGES = ['auto', 'en', 'fr']
 const KEY_ACTIONS = { none: 'key.createDrover', ready: 'settings.deviceKey.show', locked: 'key.unlock' }
@@ -58,7 +69,9 @@ const error = ref('')
 const shortcuts = computed(() => shortcutsFor({ fullscreen: props.canFullscreen }))
 const showingKey = ref(false)
 const asking = ref(false)
-const notice = ref('')
+const subpage = ref('')
+const page = ref(null)
+const crumbButton = ref(null)
 const linkFailed = ref(false)
 const standing = computed(() => keyStanding(fleet.key, fleet.keyError))
 const keyAction = computed(() => KEY_ACTIONS[standing.value] || 'common.retry')
@@ -80,6 +93,10 @@ const keyState = computed(() => {
 })
 const ownKeysOnly = computed(() => standing.value === 'none' && everyMachineHasItsKey(fleet.machines))
 const systemLanguage = computed(() => t(`settings.languageInText.${resolveLocale('auto')}`))
+const languages = computed(() => LANGUAGES.map((value) => ({ value, label: t(`settings.languages.${value}`) })))
+const familyTitle = computed(() => t(`settings.families.${family.value}`))
+const subpageTitle = computed(() => (subpage.value ? t(SUBPAGES[subpage.value]) : ''))
+const backLabel = computed(() => (subpage.value ? t('settings.backTo', { page: familyTitle.value }) : t('settings.back')))
 function soundSummary({ on, off }) {
   if (!on) {
     return t('settings.sounds.off')
@@ -87,13 +104,22 @@ function soundSummary({ on, off }) {
   return off.length ? t('settings.sounds.some', { count: SOUNDS.length - off.length, total: SOUNDS.length }) : t('settings.sounds.on')
 }
 
+function repliesSummary() {
+  const { voice } = fleet.speech
+  if (voice !== 'device') {
+    return t(`replies.choices.${voice}`)
+  }
+  return t(fleet.voice.choices.includes('device') ? 'replies.choices.phone' : 'replies.choices.computer')
+}
+
 const summaries = computed(() => ({
   general: t(`settings.languages.${fleet.settings.language}`),
   appearance: t(`settings.theme.names.${fleet.appearance.name}`),
-  notifications: '',
+  notifications: t(fleet.noticeSettings.shown ? 'settings.notices.on' : 'settings.notices.off'),
   sounds: soundSummary(fleet.sounds),
   keyboard: '',
-  voice: t(`settings.voice.choices.${fleet.voice.transcriber}`),
+  dictation: t(`settings.voice.choices.${fleet.voice.transcriber}`),
+  replies: repliesSummary(),
   deviceKey: KEY_SUMMARIES[standing.value] ? t(KEY_SUMMARIES[standing.value]) : '',
   about: VERSION
 }))
@@ -154,6 +180,15 @@ function refusalText({ reason, name, combo }) {
 }
 
 watch(family, stopCapture)
+watch(
+  [family, subpage],
+  () => {
+    if (page.value) {
+      page.value.scrollTop = 0
+    }
+  },
+  { flush: 'post' }
+)
 
 function isShown(element) {
   return Boolean(element?.getClientRects().length)
@@ -165,12 +200,47 @@ function focusFamily() {
   held?.focus()
 }
 
-async function openFamily(name) {
+function keepTyped() {
+  if (page.value?.contains(document.activeElement)) {
+    document.activeElement.blur()
+  }
+}
+
+function showFamily(name) {
+  keepTyped()
+  subpage.value = ''
   family.value = name
+}
+
+async function openFamily(name) {
+  showFamily(name)
   paged.value = true
   await nextTick()
   if (isShown(backButton.value)) {
     backButton.value.focus()
+  }
+}
+
+async function openPage(name) {
+  subpage.value = name
+  await nextTick()
+  const held = isShown(backButton.value) ? backButton.value : crumbButton.value
+  held?.focus()
+}
+
+async function leavePage() {
+  const name = subpage.value
+  if (!name) {
+    return
+  }
+  document.activeElement?.blur()
+  subpage.value = ''
+  await nextTick()
+  const row = page.value?.querySelector(`[data-opens="${name}"]`)
+  if (row) {
+    row.focus()
+  } else {
+    focusFamily()
   }
 }
 
@@ -180,13 +250,22 @@ async function backToFamilies() {
   focusFamily()
 }
 
+function goBack() {
+  return subpage.value ? leavePage() : backToFamilies()
+}
+
+function closeSettings() {
+  keepTyped()
+  emit('close')
+}
+
 async function onRailKeydown(event) {
   const next = neighbour(FAMILIES, family.value, event.key)
   if (!next) {
     return
   }
   event.preventDefault()
-  family.value = next
+  showFamily(next)
   await nextTick()
   focusFamily()
 }
@@ -194,13 +273,19 @@ async function onRailKeydown(event) {
 const narrow = useNarrow()
 useBackLayer(
   () => true,
-  () => emit('close')
+  closeSettings
 )
 useBackLayer(() => narrow.value && paged.value, backToFamilies)
+useBackLayer(() => Boolean(subpage.value), leavePage)
 
 function onKeydown(event) {
-  if (event.key === 'Escape' && !showingKey.value && !notice.value) {
-    emit('close')
+  if (event.key !== 'Escape' || showingKey.value) {
+    return
+  }
+  if (subpage.value) {
+    leavePage()
+  } else {
+    closeSettings()
   }
 }
 
@@ -224,12 +309,6 @@ function openKey() {
 
 async function closeKey() {
   showingKey.value = false
-  await nextTick()
-  focusFamily()
-}
-
-async function closeNotice() {
-  notice.value = ''
   await nextTick()
   focusFamily()
 }
@@ -277,18 +356,15 @@ onBeforeUnmount(() => {
 
 <template>
   <DeviceKeyDialog v-if="showingKey" @close="closeKey" />
-  <PrivacyDialog v-else-if="notice === 'privacy'" @close="closeNotice" />
-  <LicencesDialog v-else-if="notice === 'licences'" @close="closeNotice" />
-  <TranscriptsDialog v-else-if="notice === 'transcripts'" @close="closeNotice" />
   <div v-else class="settings" :class="{ 'settings--paged': paged }" role="dialog" aria-modal="true" :aria-label="t('settings.title')">
     <div class="settings__panel">
       <header class="settings__header">
-        <button ref="backButton" class="button button--ghost button--icon settings__back" type="button" :data-tip="t('settings.back')" :aria-label="t('settings.back')" @click="backToFamilies"><AppIcon class="settings__back-mark" name="chevron" /></button>
+        <button ref="backButton" class="button button--ghost button--icon settings__back" type="button" :data-tip="backLabel" :aria-label="backLabel" @click="goBack"><AppIcon class="settings__back-mark" name="chevron" /></button>
         <h2 class="settings__title">
           <span class="settings__title-all">{{ t('settings.title') }}</span>
-          <span class="settings__title-family">{{ t(`settings.families.${family}`) }}</span>
+          <span class="settings__title-family">{{ subpageTitle || familyTitle }}</span>
         </h2>
-        <button class="button button--ghost button--icon" type="button" :data-tip="t('common.close')" :aria-label="t('common.close')" @click="emit('close')"><AppIcon name="close" /></button>
+        <button class="button button--ghost button--icon" type="button" :data-tip="t('common.close')" :aria-label="t('common.close')" @click="closeSettings"><AppIcon name="close" /></button>
       </header>
       <div class="settings__columns">
         <div class="settings__rail" role="tablist" aria-orientation="vertical" :aria-label="t('settings.title')" @keydown="onRailKeydown">
@@ -310,66 +386,60 @@ onBeforeUnmount(() => {
             <AppIcon class="settings__family-mark" name="chevron" />
           </button>
         </div>
-        <div id="settings-page" class="settings__page scroll-edge" role="tabpanel" :aria-labelledby="`settings-family-${family}`">
-          <template v-if="family === 'general'">
-            <section class="settings__field">
-              <h3 class="settings__label">{{ t('settings.language') }}</h3>
-              <div class="choices" role="group" :aria-label="t('settings.language')">
-                <button
-                  v-for="language in LANGUAGES"
-                  :key="language"
-                  class="choice"
-                  type="button"
-                  :aria-pressed="language === fleet.settings.language"
-                  @click="choose(language)"
-                >
-                  {{ t(`settings.languages.${language}`) }}
-                </button>
-              </div>
-              <p v-if="fleet.settings.language === 'auto'" class="settings__hint">{{ t('settings.autoHint', { language: systemLanguage }) }}</p>
-              <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-            </section>
-            <section v-if="!demo" class="settings__field">
-              <h3 class="settings__label">{{ t('settings.demo.label') }}</h3>
-              <div class="settings__line">
-                <span>{{ t('settings.demo.about') }}</span>
-                <button class="button" type="button" @click="emit('try-demo')">{{ t('settings.demo.open') }}</button>
-              </div>
-            </section>
-          </template>
+        <div
+          id="settings-page"
+          ref="page"
+          class="settings__page scroll-edge"
+          :class="{ 'settings__page--flush': subpage === 'transcripts' }"
+          role="tabpanel"
+          :aria-labelledby="subpage ? undefined : `settings-family-${family}`"
+          :aria-label="subpageTitle || undefined"
+        >
+          <div v-if="subpage" class="settings__crumb">
+            <button ref="crumbButton" class="button button--ghost button--icon" type="button" :data-tip="backLabel" :aria-label="backLabel" @click="leavePage"><AppIcon class="settings__back-mark" name="chevron" /></button>
+            <h3 class="settings__subtitle">{{ subpageTitle }}</h3>
+          </div>
+          <TranscriptsList v-if="subpage === 'transcripts'" />
+          <PrivacyText v-else-if="subpage === 'privacy'" />
+          <LicencesText v-else-if="subpage === 'licences'" />
+          <SettingGroup v-else-if="family === 'general'">
+            <SettingRow :name="t('settings.language')" stacked>
+              <ChoiceGroup :label="t('settings.language')" :options="languages" :chosen="fleet.settings.language" @choose="choose" />
+              <template v-if="fleet.settings.language === 'auto' || error" #about>
+                <span v-if="fleet.settings.language === 'auto'">{{ t('settings.autoHint', { language: systemLanguage }) }}</span>
+                <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+              </template>
+            </SettingRow>
+            <SettingRow v-if="!demo" :name="t('settings.demo.label')" beside>
+              <template #about>{{ t('settings.demo.about') }}</template>
+              <button class="button" type="button" :aria-label="t('settings.demo.open')" @click="emit('try-demo')">{{ t('settings.demo.run') }}</button>
+            </SettingRow>
+          </SettingGroup>
           <section v-else-if="family === 'appearance'" class="settings__field">
             <h3 class="settings__label">{{ t('settings.theme.label') }}</h3>
             <ThemeChooser @edit="emit('edit-colours')" />
           </section>
           <template v-else-if="family === 'notifications'">
-            <section class="settings__field">
-              <h3 class="settings__label">{{ t('settings.notices.when') }}</h3>
-              <div class="choices" role="group" :aria-label="t('settings.notices.when')">
-                <button v-for="name in NOTICE_STATES" :key="name" class="choice" type="button" :disabled="!fleet.noticeSettings.shown" :aria-pressed="fleet.noticeSettings.states.includes(name)" @click="toggleState(name)">
+            <SettingGroup>
+              <SettingRow :name="t('settings.notices.inside')" beside>
+                <template #about>{{ t('settings.notices.insideHint') }}</template>
+                <SwitchButton :on="fleet.noticeSettings.shown" :label="t('settings.notices.inside')" @toggle="actions.setNotices({ shown: !fleet.noticeSettings.shown })" />
+              </SettingRow>
+              <SettingRow :name="t('settings.notices.system')" muted>
+                <span class="settings__later">{{ t('settings.notices.later') }}</span>
+              </SettingRow>
+            </SettingGroup>
+            <SettingGroup :title="t('settings.notices.when')">
+              <SettingRow v-for="name in NOTICE_STATES" :key="name" :name="t(`settings.notices.states.${name}`)" :dimmed="!fleet.noticeSettings.shown" beside>
+                <template #icon>
                   <span class="settings__state" :class="`settings__state--${name}`"><AppIcon :name="name" /></span>
-                  {{ t(`settings.notices.states.${name}`) }}
-                </button>
-              </div>
-            </section>
-            <section class="settings__field">
-              <h3 class="settings__label">{{ t('settings.notices.how') }}</h3>
-              <div class="settings__line settings__line--ruled">
-                <span class="settings__what">{{ t('settings.notices.inside') }}<span class="settings__about">{{ t('settings.notices.insideHint') }}</span></span>
-                <span class="choices" role="group" :aria-label="t('settings.notices.inside')">
-                  <button v-for="on in [true, false]" :key="on" class="choice" type="button" :aria-pressed="fleet.noticeSettings.shown === on" @click="actions.setNotices({ shown: on })">{{ t(on ? 'common.yes' : 'common.no') }}</button>
-                </span>
-              </div>
-              <div class="settings__line settings__line--ruled settings__line--later">
-                <span class="settings__what">{{ t('settings.notices.system') }}<span class="settings__about">{{ t('settings.notices.later') }}</span></span>
-                <span class="choices" role="group" :aria-label="`${t('settings.notices.system')}, ${t('settings.notices.later')}`">
-                  <button v-for="on in [true, false]" :key="on" class="choice" type="button" disabled :aria-pressed="!on">{{ t(on ? 'common.yes' : 'common.no') }}</button>
-                </span>
-              </div>
-            </section>
+                </template>
+                <SwitchButton :on="fleet.noticeSettings.states.includes(name)" :label="t(`settings.notices.states.${name}`)" :disabled="!fleet.noticeSettings.shown" @toggle="toggleState(name)" />
+              </SettingRow>
+            </SettingGroup>
           </template>
           <SoundSettings v-else-if="family === 'sounds'" />
           <section v-else-if="family === 'keyboard'" class="settings__field">
-            <h3 class="settings__label">{{ t('settings.shortcuts') }}</h3>
             <ul class="settings__keys">
               <li v-if="dictateListed" class="settings__shortcut settings__shortcut--editable">
                 <span>{{ t('settings.shortcut.dictate') }}</span>
@@ -402,12 +472,9 @@ onBeforeUnmount(() => {
             </ul>
             <p class="settings__hint">{{ t('settings.shortcutsHint') }}</p>
           </section>
-          <template v-else-if="family === 'voice'">
-            <VoiceSettings @transcripts="notice = 'transcripts'" />
-            <SpeechSettings />
-          </template>
+          <VoiceSettings v-else-if="family === 'dictation'" :page="subpage === 'dictationServer' ? 'server' : ''" @open="openPage" />
+          <SpeechSettings v-else-if="family === 'replies'" :page="SPEECH_PAGES[subpage] ?? ''" @open="(name) => (name ? openPage(name) : leavePage())" />
           <section v-else-if="family === 'deviceKey'" class="settings__field">
-            <h3 class="settings__label">{{ t('settings.deviceKey.label') }}</h3>
             <div class="settings__line">
               <span>{{ t(keyState) }}</span>
               <button class="button" type="button" :disabled="asking" @click="openKey">{{ t(keyAction) }}</button>
@@ -426,10 +493,9 @@ onBeforeUnmount(() => {
                 </i18n-t>
               </div>
             </div>
-            <section v-for="group in LINK_GROUPS" :key="group.name" class="settings__field">
-              <h3 class="settings__label">{{ t(`about.groups.${group.name}`) }}</h3>
+            <SettingGroup :title="t('about.groups.project')">
               <ul class="settings__keys">
-                <li v-for="link in group.links" :key="link.name">
+                <li v-for="link in PROJECT" :key="link.name">
                   <button class="settings__row" type="button" :data-tip="t('about.opens')" @click="openLink(link.name)">
                     <span class="settings__row-name">{{ t(`about.links.${link.name}`) }}</span>
                     <span class="settings__where settings__where--wide">{{ link.where }}</span>
@@ -438,19 +504,11 @@ onBeforeUnmount(() => {
                   </button>
                 </li>
               </ul>
-            </section>
-            <section class="settings__field">
-              <h3 class="settings__label">{{ t('about.groups.notices') }}</h3>
-              <ul class="settings__keys">
-                <li v-for="name in NOTICES" :key="name">
-                  <button class="settings__row" type="button" @click="notice = name">
-                    <span class="settings__row-name">{{ t(`about.notices.${name}`) }}</span>
-                    <AppIcon class="settings__row-mark settings__row-mark--inside" name="chevron" />
-                  </button>
-                </li>
-              </ul>
+            </SettingGroup>
+            <SettingGroup :title="t('about.groups.notices')">
+              <SettingLink v-for="name in NOTICES" :key="name" :name="t(`about.notices.${name}`)" :opens="name" @open="openPage(name)" />
               <p v-if="linkFailed" class="error-text" role="alert">{{ t(demo ? 'demo.noLink' : 'about.openFailed') }}</p>
-            </section>
+            </SettingGroup>
           </template>
         </div>
       </div>

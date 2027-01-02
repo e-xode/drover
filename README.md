@@ -118,8 +118,7 @@ npm run dev
 
 Then open <http://localhost:1420>.
 
-Drover is young: [docs/install.md](docs/install.md) says, per system, what has been tried, and
-how to check a download.
+[docs/install.md](docs/install.md) lists the packages of each system and how to check a download.
 
 ## Going further
 

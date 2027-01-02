@@ -5,6 +5,7 @@ import { createMockBackend } from '../../src/backend/mock'
 import { createVoice } from '../../src/backend/voice'
 import { DEFAULT_LIMITS } from '../../src/shared/dictationLimits'
 import FreeListeningDialog from '../../src/components/FreeListeningDialog.vue'
+import ServerLink from '../../src/components/ServerLink.vue'
 import VoiceSettings from '../../src/components/VoiceSettings.vue'
 import { i18n } from '../../src/i18n'
 import { DEFAULT_DICTATE, comboOf, isDefaultShortcut, pressesCombo, readDictateShortcut, refusalOf, writeDictateShortcut } from '../../src/shared/shortcuts'
@@ -148,10 +149,10 @@ describe('voice to text in the preview', () => {
 })
 
 describe('the voice page of the settings', () => {
-  async function page(voice, language = 'fr') {
+  async function page(voice, shown = '', language = 'fr') {
     fleet.voice = voice
     i18n.global.locale.value = language
-    return renderToString(createSSRApp(VoiceSettings).use(i18n))
+    return renderToString(createSSRApp(VoiceSettings, { page: shown }).use(i18n))
   }
 
   afterEach(() => {
@@ -166,34 +167,61 @@ describe('the voice page of the settings', () => {
     expect(html).not.toContain('Adresse')
   })
 
-  it('asks for an address and a key with a server, and offers no keyword', async () => {
-    const html = await page(SERVER)
-    expect(html).toContain('type="password"')
-    expect(html).toContain('placeholder="Enregistrée"')
-    expect(html).toContain('Pas encore testé.')
-    expect(html).toContain('En écoute libre, chaque phrase part à l’agent sans confirmation.')
-    expect(html).not.toContain('Mot-clé')
+  it('asks for an address and a key on the page of the server, and offers no keyword', async () => {
+    const server = await page(SERVER, 'server')
+    expect(server).toContain('type="password"')
+    expect(server).toContain('placeholder="Enregistrée"')
+    expect(server).toContain('Pas encore testé.')
+    const main = await page(SERVER)
+    expect(main).toContain('Chaque phrase part à l’agent sans confirmation.')
+    expect(main).toMatch(/data-opens="dictationServer"[\s\S]*Serveur de dictée[\s\S]*voice\.example\.test[\s\S]*Votre voix est envoyée à cette adresse\./)
+    expect(main).not.toContain('type="password"')
+    expect(main + server).not.toContain('Mot-clé')
   })
 
-  it('offers an optional model with a server only', async () => {
-    const html = await page(SERVER)
+  it('offers an optional model on the page of the server only', async () => {
+    const html = await page(SERVER, 'server')
     expect(html).toContain('Modèle')
     expect(html).toContain('placeholder="Facultatif"')
-    for (const transcriber of ['device', 'off']) {
-      const other = await page({ ...SERVER, transcriber, choices: ['off', 'device', 'server'] })
-      expect(other).not.toContain('voice-model')
-    }
+    expect(await page(SERVER)).not.toContain('voice-model')
   })
 
   it('leaves the server out when the phone transcribes', async () => {
     const device = { ...SERVER, transcriber: 'device', choices: ['off', 'device', 'server'] }
-    expect(await page(device)).not.toContain('type="password"')
+    const html = await page(device)
+    expect(html).not.toContain('type="password"')
+    expect(html).not.toContain('Serveur de dictée')
+    expect(html).toContain('Le service vocal du téléphone transcrit.')
   })
 
   it('says a refused key stops everything', async () => {
-    const html = await page({ ...SERVER, refused: true })
+    const html = await page({ ...SERVER, refused: true }, 'server')
     expect(html).toContain('Plus rien n’est envoyé avant une nouvelle clé.')
     expect(html).toMatch(/<button class="button" type="button" disabled[^>]*>Tester/)
+  })
+
+  it.each([
+    [{ address: '', hasKey: false }, 'Aucune adresse\u00a0: rien n’est envoyé.'],
+    [{ hasKey: false }, 'Aucune clé\u00a0: rien n’est envoyé.'],
+    [{ refused: true }, 'Plus rien n’est envoyé avant une nouvelle clé.'],
+    [{}, 'Votre voix est envoyée à cette adresse.']
+  ])('says on the row of the server what %o means', async (change, said) => {
+    expect(await page({ ...SERVER, ...change })).toContain(said)
+  })
+
+  it.each([
+    [{ address: '', hasKey: false }, '', [['settings.voice.noAddress', false]]],
+    [{ hasKey: false }, '', [['settings.voice.noKey', false]]],
+    [{}, 'voice_key_refused', [['settings.voice.test.voice_key_refused', true]]],
+    [{}, 'voice_paused', [['settings.voice.test.voice_paused', true]]],
+    [{}, 'voice_unreachable', [['settings.voice.hint.server', false], ['settings.voice.test.voice_unreachable', true]]],
+    [{}, 'ok', [['settings.voice.hint.server', false]]]
+  ])('writes the row of the dictation server for %o and « %s »', async (change, testState, lines) => {
+    i18n.global.locale.value = 'en'
+    const props = { name: 'Dictation server', opens: 'dictationServer', address: SERVER.address, hasKey: true, testState, sent: 'settings.voice.hint.server', ...change }
+    const html = await renderToString(createSSRApp(ServerLink, props).use(i18n))
+    const shown = [...html.matchAll(/<span class="(server-link__line[^"]*)"[^>]*>([^<]*)</g)].map(([, names, text]) => [text, names.includes('--failed')])
+    expect(shown).toEqual(lines.map(([key, failed]) => [i18n.global.t(key), failed]))
   })
 
   it('names the server by its host', () => {
@@ -215,14 +243,13 @@ describe('the two settings of a dictation', () => {
     return renderToString(createSSRApp(VoiceSettings).use(i18n))
   }
 
-  const pressed = (html) => [...html.matchAll(/aria-pressed="true"[^>]*>([^<]*)</g)].map(([, text]) => text.trim())
+  const pressed = (html) => [...html.matchAll(/aria-checked="true"[^>]*>([^<]*)</g)].map(([, text]) => text.trim())
 
   it('show the usual silence and length', async () => {
     const html = await rows(SERVER)
     expect(html).toContain('S’arrêter après un silence de')
     expect(html).toContain('Durée maximum')
     expect(pressed(html)).toEqual(expect.arrayContaining(['6 s', '5 min']))
-    expect(html).toContain('L’écoute libre garde ses propres pauses.')
     expect(html).not.toContain('Environ 19 Mo')
     expect(html).not.toContain('peut s’arrêter plus tôt')
   })
@@ -330,7 +357,7 @@ describe('the silence that sends a sentence in free listening', () => {
     i18n.global.locale.value = 'en'
   })
 
-  const pressed = (html) => [...html.matchAll(/aria-pressed="true"[^>]*>([^<]*)</g)].map(([, text]) => text.trim())
+  const pressed = (html) => [...html.matchAll(/aria-checked="true"[^>]*>([^<]*)</g)].map(([, text]) => text.trim())
 
   async function shown(component, language, free, props) {
     actions.setDictationLimits({ free })
@@ -341,7 +368,8 @@ describe('the silence that sends a sentence in free listening', () => {
 
   it('is offered in the settings, with the usual one and a half seconds', async () => {
     const html = await shown(VoiceSettings, 'fr', 1500)
-    expect(html).toContain('Écoute libre\u00a0: envoyer après un silence de')
+    expect(html).toContain('>Écoute libre</h3>')
+    expect(html).toContain('aria-label="Écoute libre: Envoyer après un silence de"')
     expect(pressed(html)).toEqual(expect.arrayContaining(['1,5 s']))
     expect(pressed(await shown(VoiceSettings, 'en', 3000))).toEqual(expect.arrayContaining(['3 s']))
   })

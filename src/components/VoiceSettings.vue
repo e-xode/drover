@@ -3,16 +3,24 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FREE_SILENCES, LENGTHS, SILENCES, secondsShown } from '../shared/dictationLimits'
 import { errorKey, normalizeError } from '../shared/errors'
+import { sameServer } from '../shared/serverLines'
 import { transcripts } from '../shared/transcripts'
 import { dictatesWith, onServer } from '../shared/voice'
 import { actions, fleet } from '../stores/fleet'
-import AppIcon from './AppIcon.vue'
+import ChoiceGroup from './ChoiceGroup.vue'
+import ServerLink from './ServerLink.vue'
+import SettingGroup from './SettingGroup.vue'
+import SettingLink from './SettingLink.vue'
+import SettingRow from './SettingRow.vue'
 
 const LANGUAGES = ['auto', 'en', 'fr']
 const TEST_TEXTS = { '': 'settings.voice.test.idle', testing: 'settings.voice.test.running', ok: 'settings.voice.test.ok' }
 const BLOCKED = ['testing', 'voice_key_refused', 'voice_paused']
 
-const emit = defineEmits(['transcripts'])
+const props = defineProps({
+  page: { type: String, default: '' }
+})
+const emit = defineEmits(['open'])
 const { t, locale } = useI18n()
 const address = ref('')
 const model = ref('')
@@ -24,32 +32,26 @@ transcripts.purge()
 
 const dictates = computed(() => dictatesWith(fleet.voice))
 const server = computed(() => onServer(fleet.voice))
+const moving = ref(false)
 const unsaved = computed(() => address.value.trim() !== fleet.voice.address)
 const phone = computed(() => fleet.voice.choices.includes('device'))
 const testState = computed(() => (fleet.voice.refused && test.value !== 'voice_paused' && test.value !== 'testing' ? 'voice_key_refused' : test.value))
 const testText = computed(() => TEST_TEXTS[testState.value] || `settings.voice.test.${testState.value}`)
 const testFailed = computed(() => !(testState.value in TEST_TEXTS))
 const testable = computed(() => Boolean(fleet.voice.address) && fleet.voice.hasKey && !BLOCKED.includes(testState.value))
-const serviceHint = computed(() => {
-  const sent = server.value ? 'settings.voice.hint.server' : 'settings.voice.hint.device'
-  return [sent, 'settings.voice.hint.listening']
-})
-const silenceHints = computed(() => (server.value ? [] : ['settings.voice.hint.silencePhone']))
-const longestHints = computed(() => {
-  const sizeable = server.value && fleet.dictationLimits.longest === LENGTHS.at(-1)
-  return [...(sizeable ? ['settings.voice.hint.longestServer'] : []), 'settings.voice.hint.ownPauses']
-})
+const sizeable = computed(() => server.value && fleet.dictationLimits.longest === LENGTHS.at(-1))
 const transcriptsListed = computed(() => dictates.value || transcripts.entries.value.length > 0)
-const closingHint = computed(() => {
+const whoHint = computed(() => {
   if (!dictates.value) {
     return phone.value ? 'settings.voice.hint.offPhone' : 'settings.voice.hint.offDesktop'
   }
-  return phone.value ? 'settings.voice.hint.keyboard' : ''
+  return server.value ? '' : 'settings.voice.hint.device'
 })
-
-function say(keys) {
-  return keys.map((name) => t(name)).join(' ')
-}
+const whoOptions = computed(() => fleet.voice.choices.map((value) => ({ value, label: t(`settings.voice.choices.${value}`) })))
+const languageOptions = computed(() => LANGUAGES.map((value) => ({ value, label: t(`settings.languages.${value}`) })))
+const silenceOptions = computed(() => SILENCES.map((value) => ({ value, label: t('settings.voice.seconds', { count: value }) })))
+const freeOptions = computed(() => FREE_SILENCES.map((value) => ({ value, label: t('settings.voice.seconds', { count: secondsShown(value, locale.value) }) })))
+const lengthOptions = computed(() => LENGTHS.map((value) => ({ value, label: t('settings.voice.minutes', { count: value / 60 }) })))
 
 function report(err) {
   error.value = t(errorKey(err))
@@ -74,20 +76,45 @@ function choose(transcriber) {
   }
 }
 
+function applyServer(typed) {
+  test.value = ''
+  run(async () => {
+    await actions.setVoiceAddress(typed)
+    if (address.value.trim() === typed.address) {
+      address.value = fleet.voice.address
+    }
+  })
+}
+
+function typedServer() {
+  return { address: address.value.trim(), model: model.value.trim() }
+}
+
 function saveServer() {
-  const typed = { address: address.value.trim(), model: model.value.trim() }
+  const typed = typedServer()
+  moving.value = Boolean(typed.address) && fleet.voice.hasKey && !sameServer(typed.address, fleet.voice.address)
   if (!typed.address) {
     address.value = fleet.voice.address
-  } else if (typed.address !== fleet.voice.address || typed.model !== fleet.voice.model) {
-    test.value = ''
-    run(async () => {
-      await actions.setVoiceAddress(typed)
-      if (address.value.trim() === typed.address) {
-        address.value = fleet.voice.address
-      }
-    })
+  } else if (!moving.value && (typed.address !== fleet.voice.address || typed.model !== fleet.voice.model)) {
+    applyServer(typed)
   }
 }
+
+function changeServer() {
+  moving.value = false
+  applyServer(typedServer())
+}
+
+function keepServer() {
+  moving.value = false
+  address.value = fleet.voice.address
+  saveServer()
+}
+
+watch(
+  () => props.page,
+  () => moving.value && keepServer()
+)
 
 function saveKey() {
   const typed = key.value
@@ -141,20 +168,16 @@ onMounted(() => run(() => actions.readVoice()))
 
 <template>
   <div class="voice">
-    <div class="voice__row">
-      <span class="voice__label">{{ t(phone ? 'settings.voice.who' : 'settings.voice.transcription') }}</span>
-      <span class="choices" role="group" :aria-label="t(phone ? 'settings.voice.who' : 'settings.voice.transcription')">
-        <button v-for="name in fleet.voice.choices" :key="name" class="choice" type="button" :aria-pressed="name === fleet.voice.transcriber" @click="choose(name)">
-          {{ t(`settings.voice.choices.${name}`) }}
-        </button>
-      </span>
-      <p v-if="dictates && !server" class="voice__hint voice__hint--under">{{ say(serviceHint) }}</p>
-    </div>
-    <template v-if="server">
+    <template v-if="page === 'server'">
       <div class="voice__row">
         <label class="voice__label" for="voice-address">{{ t('settings.voice.address') }}</label>
         <input id="voice-address" v-model="address" class="field__input voice__input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" maxlength="500" @change="saveServer" />
-        <p class="voice__hint voice__hint--under voice__hint--field">{{ say(serviceHint) }}</p>
+        <p class="voice__hint voice__hint--under voice__hint--field">{{ t('settings.voice.hint.server') }}</p>
+      </div>
+      <div v-if="moving" class="voice__row voice__row--move" role="alert">
+        <span class="voice__message">{{ t('settings.voice.moveKey') }}</span>
+        <button class="button" type="button" @click="keepServer">{{ t('common.cancel') }}</button>
+        <button class="button" type="button" data-move @click="changeServer">{{ t('settings.voice.move') }}</button>
       </div>
       <div class="voice__row">
         <label class="voice__label" for="voice-key">{{ t('settings.voice.key') }}</label>
@@ -171,52 +194,39 @@ onMounted(() => run(() => actions.readVoice()))
         <span class="voice__message" :class="{ 'voice__message--failed': testFailed, 'voice__message--quiet': testState === '' || testState === 'testing' }" role="status">{{ t(testText) }}</span>
         <button class="button" type="button" :disabled="!testable" @click="runTest">{{ t('settings.voice.test.run') }}</button>
       </div>
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     </template>
-    <template v-if="dictates">
-      <div class="voice__row">
-        <span class="voice__label">{{ t('settings.voice.language') }}</span>
-        <span class="choices" role="group" :aria-label="t('settings.voice.language')">
-          <button v-for="language in LANGUAGES" :key="language" class="choice" type="button" :aria-pressed="language === fleet.dictationLanguage" @click="actions.setDictationLanguage(language)">
-            {{ t(`settings.languages.${language}`) }}
-          </button>
-        </span>
-      </div>
-      <div class="voice__row">
-        <span class="voice__label voice__label--long">{{ t('settings.voice.silence') }}</span>
-        <span class="choices" role="group" :aria-label="t('settings.voice.silence')">
-          <button v-for="seconds in SILENCES" :key="seconds" class="choice" type="button" :aria-pressed="seconds === fleet.dictationLimits.silence" @click="actions.setDictationLimits({ silence: seconds })">
-            {{ t('settings.voice.seconds', { count: seconds }) }}
-          </button>
-        </span>
-        <p v-if="silenceHints.length" class="voice__hint voice__hint--under">{{ say(silenceHints) }}</p>
-      </div>
-      <div class="voice__row">
-        <span class="voice__label voice__label--long">{{ t('settings.voice.freeSilence') }}</span>
-        <span class="choices" role="group" :aria-label="t('settings.voice.freeSilence')">
-          <button v-for="free in FREE_SILENCES" :key="free" class="choice" type="button" :aria-pressed="free === fleet.dictationLimits.free" @click="actions.setDictationLimits({ free })">
-            {{ t('settings.voice.seconds', { count: secondsShown(free, locale) }) }}
-          </button>
-        </span>
-      </div>
-      <div class="voice__row">
-        <span class="voice__label voice__label--long">{{ t('settings.voice.longest') }}</span>
-        <span class="choices" role="group" :aria-label="t('settings.voice.longest')">
-          <button v-for="seconds in LENGTHS" :key="seconds" class="choice" type="button" :aria-pressed="seconds === fleet.dictationLimits.longest" @click="actions.setDictationLimits({ longest: seconds })">
-            {{ t('settings.voice.minutes', { count: seconds / 60 }) }}
-          </button>
-        </span>
-        <p class="voice__hint voice__hint--under">{{ say(longestHints) }}</p>
-      </div>
+    <template v-else>
+      <SettingGroup>
+        <SettingRow :name="t('settings.voice.who')" stacked>
+          <ChoiceGroup :label="t('settings.voice.who')" :options="whoOptions" :chosen="fleet.voice.transcriber" @choose="choose" />
+          <template v-if="whoHint" #about>{{ t(whoHint) }}</template>
+        </SettingRow>
+        <ServerLink v-if="server" :name="t('settings.voice.server')" opens="dictationServer" :address="fleet.voice.address" :has-key="fleet.voice.hasKey" :test-state="testState" sent="settings.voice.hint.server" @open="emit('open', 'dictationServer')" />
+        <template v-if="dictates">
+          <SettingRow :name="t('settings.voice.language')">
+            <ChoiceGroup :label="t('settings.voice.language')" :options="languageOptions" :chosen="fleet.dictationLanguage" @choose="actions.setDictationLanguage" />
+          </SettingRow>
+          <SettingRow :name="t('settings.voice.silence')">
+            <ChoiceGroup :label="t('settings.voice.silence')" :options="silenceOptions" :chosen="fleet.dictationLimits.silence" @choose="(silence) => actions.setDictationLimits({ silence })" />
+            <template v-if="!server" #about>{{ t('settings.voice.hint.silencePhone') }}</template>
+          </SettingRow>
+          <SettingRow :name="t('settings.voice.longest')">
+            <ChoiceGroup :label="t('settings.voice.longest')" :options="lengthOptions" :chosen="fleet.dictationLimits.longest" @choose="(longest) => actions.setDictationLimits({ longest })" />
+            <template v-if="sizeable" #about>{{ t('settings.voice.hint.longestServer') }}</template>
+          </SettingRow>
+        </template>
+        <SettingLink v-if="transcriptsListed" :name="t('transcripts.title')" :value="t('transcripts.kept')" opens="transcripts" @open="emit('open', 'transcripts')" />
+      </SettingGroup>
+      <SettingGroup v-if="dictates" :title="t('settings.voice.free')">
+        <SettingRow :name="t('settings.voice.freeSilence')">
+          <ChoiceGroup :label="`${t('settings.voice.free')}: ${t('settings.voice.freeSilence')}`" :options="freeOptions" :chosen="fleet.dictationLimits.free" @choose="(free) => actions.setDictationLimits({ free })" />
+          <template #about>{{ t('settings.voice.hint.listening') }}</template>
+        </SettingRow>
+      </SettingGroup>
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+      <p v-if="dictates && phone" class="voice__hint">{{ t('settings.voice.hint.keyboard') }}</p>
     </template>
-    <div v-if="transcriptsListed" class="voice__row">
-      <button class="voice__open" type="button" @click="emit('transcripts')">
-        <span class="voice__open-name">{{ t('transcripts.title') }}</span>
-        <span class="voice__open-value">{{ t('transcripts.kept') }}</span>
-        <AppIcon class="voice__open-mark" name="chevron" />
-      </button>
-    </div>
-    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-    <p v-if="closingHint" class="voice__hint">{{ t(closingHint) }}</p>
   </div>
 </template>
 

@@ -105,19 +105,33 @@ async function opened({ device = HANDSET, query = 'lang=en', transcripts = 0 } =
   await (device.hasTouch ? session.tap() : session.click())
   await shows('Welcome to Claude Code', 'the terminal should be drawn')
 
-  async function openTranscripts() {
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+
+  async function openSettings() {
     await page.waitForTimeout(GUARD_MS)
-    await page.locator(`.session-pane__menu:visible`).tap()
-    await page.locator('.sidebar__settings').tap()
-    await page.getByRole('tab', { name: 'Voice' }).tap()
-    await page.locator('.voice__open').tap()
-    const transcripts = page.getByRole('dialog', { name: 'Transcripts' })
+    if (device.hasTouch) {
+      await page.locator(`.session-pane__menu:visible`).tap()
+      await page.locator('.sidebar__settings').tap()
+    } else {
+      await page.locator('.sidebar__settings').click()
+    }
+    await settings.waitFor()
+    await page.waitForTimeout(SETTLE_MS)
+  }
+
+  async function openTranscripts() {
+    await openSettings()
+    await page.getByRole('tab', { name: 'Dictation' }).tap()
+    await page.locator('[data-opens="transcripts"]').tap()
+    const transcripts = page.getByRole('tabpanel', { name: 'Transcripts' })
     await transcripts.waitFor()
     return transcripts
   }
 
   return {
     page,
+    settings,
+    openSettings,
     openTranscripts,
     dialog,
     labelBecomes,
@@ -182,6 +196,30 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
     } finally {
       await app.page.context().close()
     }
+  }
+
+  for (const [family, row, field, key] of [
+    ['Dictation', 'dictationServer', '#voice-address', '#voice-key'],
+    ['Spoken replies', 'replyServer', '#speech-address', '#speech-key']
+  ]) {
+    it(`keeps the saved key of « ${family} » when a half-typed address is left with Escape`, () =>
+      walk(
+        async (app) => {
+          const { page } = app
+          await app.openSettings()
+          await page.getByRole('tab', { name: family }).click()
+          const line = page.locator(`[data-opens="${row}"]`)
+          await line.click()
+          const address = page.locator(field)
+          const kept = await address.inputValue()
+          await address.fill('https://vo')
+          await page.keyboard.press('Escape')
+          await line.click()
+          assert.equal(await address.inputValue(), kept)
+          assert.equal(await page.locator(key).getAttribute('placeholder'), 'Saved')
+        },
+        { device: { viewport: DESKTOP }, query: 'lang=en&voice=server&speech=server' }
+      ))
   }
 
   it('dictates and sends without ever asking for the phone keyboard', () =>
@@ -383,6 +421,129 @@ describe('the bottom bar of a phone, against its keyboard', { timeout: 120000 },
         assert.ok(action.y + action.height <= PHONE.height, 'the footer should stay on screen')
       },
       { transcripts: 500 }
+    ))
+
+  const focused = (page) => page.evaluate(() => document.activeElement?.getAttribute('data-opens') ?? '')
+  const panel = (app, name) => app.page.getByRole('tabpanel', { name })
+  const family = (app, name) => app.page.getByRole('tab', { name })
+
+  async function back(app) {
+    await app.page.waitForTimeout(SETTLE_MS)
+    await app.page.goBack()
+    await app.page.waitForTimeout(SETTLE_MS)
+  }
+
+  async function openReplyServer(app) {
+    await app.openSettings()
+    await family(app, 'Spoken replies').tap()
+    await app.page.locator('[data-opens="replyServer"]').tap()
+    await panel(app, 'Reply server').waitFor()
+  }
+
+  it('keeps an address typed before the back button of the phone, on the side it was typed', () =>
+    walk(
+      async (app) => {
+        await openReplyServer(app)
+        await app.page.locator('#speech-address').fill('https://replies.example.test/v1')
+        await back(app)
+        const row = app.page.locator('[data-opens="replyServer"]')
+        await app.until(() => row.textContent(), (found) => found.includes('replies.example.test'), 'the row should name the new server')
+        assert.equal(await focused(app.page), 'replyServer')
+        await back(app)
+        await family(app, 'Dictation').tap()
+        assert.match(await app.page.locator('[data-opens="dictationServer"]').textContent(), /voice\.example\.test/)
+      },
+      { query: 'lang=en&voice=server&speech=nokey' }
+    ))
+
+  it('drops a new server typed before the back button of the phone, so that the saved key stays', () =>
+    walk(
+      async (app) => {
+        await openReplyServer(app)
+        await app.page.locator('#speech-address').fill('https://replies.example.test/v1')
+        await back(app)
+        const row = app.page.locator('[data-opens="replyServer"]')
+        assert.match(await row.textContent(), /speech\.example\.test/)
+        await row.tap()
+        assert.equal(await app.page.locator('#speech-address').inputValue(), 'https://speech.example.test/v1')
+        assert.equal(await app.page.locator('#speech-key').getAttribute('placeholder'), 'Saved')
+      },
+      { query: 'lang=en&speech=server' }
+    ))
+
+  const LEFT_BY = {
+    'the back button of the phone': back,
+    'Escape': (app) => app.page.keyboard.press('Escape'),
+    'the arrow on screen': (app) => app.page.locator('button.settings__back').tap()
+  }
+
+  for (const [way, leave] of Object.entries(LEFT_BY)) {
+    it(`keeps the key when an address still being composed is left with ${way}`, () =>
+      walk(
+        async (app) => {
+          await openReplyServer(app)
+          const address = app.page.locator('#speech-address')
+          await address.selectText()
+          const keyboard = await app.page.context().newCDPSession(app.page)
+          await keyboard.send('Input.imeSetComposition', { text: 'https://vo', selectionStart: 10, selectionEnd: 10 })
+          assert.equal(await address.inputValue(), 'https://vo')
+          await leave(app)
+          await app.page.waitForTimeout(SETTLE_MS)
+          await app.page.locator('[data-opens="replyServer"]').tap()
+          assert.equal(await address.inputValue(), 'https://speech.example.test/v1')
+          assert.equal(await app.page.locator('#speech-key').getAttribute('placeholder'), 'Saved')
+        },
+        { query: 'lang=en&speech=server' }
+      ))
+  }
+
+  it('erases the key for another server only once confirmed', () =>
+    walk(
+      async (app) => {
+        await openReplyServer(app)
+        const address = app.page.locator('#speech-address')
+        const key = app.page.locator('#speech-key')
+        await address.fill('https://replies.example.test/v1')
+        await address.press('Enter')
+        await app.page.getByText('Changing the server erases the saved key.').waitFor()
+        assert.equal(await key.getAttribute('placeholder'), 'Saved')
+        await app.page.locator('[data-move]').tap()
+        await app.until(() => key.getAttribute('placeholder'), (found) => found === '', 'the key should be erased')
+        assert.equal(await address.inputValue(), 'https://replies.example.test/v1')
+        assert.equal(await app.page.locator('[data-move]').count(), 0)
+      },
+      { query: 'lang=en&speech=server' }
+    ))
+
+  it('goes back one page, then to the list, then out of the settings with the back button of the phone', () =>
+    walk(
+      async (app) => {
+        await openReplyServer(app)
+        await back(app)
+        assert.equal(await panel(app, 'Spoken replies').isVisible(), true)
+        assert.equal(await app.page.locator('#speech-address').count(), 0)
+        await back(app)
+        assert.deepEqual([await family(app, 'Spoken replies').isVisible(), await app.page.locator('#settings-page').isVisible()], [true, false])
+        await back(app)
+        assert.equal(await app.settings.count(), 0)
+      },
+      { query: 'lang=en&speech=server' }
+    ))
+
+  it('leaves a page with Escape on a computer, then the settings', () =>
+    walk(
+      async (app) => {
+        await app.openSettings()
+        await family(app, 'Spoken replies').click()
+        await app.page.locator('[data-opens="replyServer"]').click()
+        await panel(app, 'Reply server').waitFor()
+        await app.page.keyboard.press('Escape')
+        await panel(app, 'Spoken replies').waitFor()
+        assert.equal(await focused(app.page), 'replyServer')
+        await app.page.keyboard.press('Escape')
+        await app.until(() => app.settings.count(), (found) => found === 0, 'the settings should close')
+      },
+      { device: { viewport: DESKTOP }, query: 'lang=en&speech=server' }
     ))
 
   it('puts the answer keys beside the mic while the agent waits, and sends nothing more', () =>
