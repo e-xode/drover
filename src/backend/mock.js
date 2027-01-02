@@ -365,6 +365,7 @@ export function createMockBackend(search, world = {}) {
     storage: params.get('storage') || 'keyring'
   }
   const phone = params.get('phone') || ''
+  const system = params.get('system') || (phone ? 'android' : 'desktop')
   const approval = params.get('approve') || ''
   const approves = !['off', 'weak'].includes(approval)
   const moves = params.get('move') || ''
@@ -372,7 +373,7 @@ export function createMockBackend(search, world = {}) {
   let pickedLive = false
   const pickEncrypted = params.get('pick') === 'locked'
   const settings = { ...DEFAULT_SETTINGS, language: params.get('lang') || DEFAULT_SETTINGS.language, ...previewTheme(params), ...world.settings }
-  const canImport = params.get('import') !== 'off' && phone !== 'nolock'
+  const canImport = system !== 'ios' && params.get('import') !== 'off' && phone !== 'nolock'
   const ownKey = params.get('keys') === 'own' ? 'id_work' : ''
   const machines =
     world.machines ??
@@ -875,7 +876,8 @@ export function createMockBackend(search, world = {}) {
       deviceLock: phone === 'lock' && !key.needsPassphrase,
       movesToDeviceLock: phone === 'lock' && key.needsPassphrase && !moveFailed,
       moveFailed,
-      keepsPasswords
+      keepsPasswords,
+      system
     }
   }
 

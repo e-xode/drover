@@ -863,5 +863,39 @@
     "eraseAll": "Tout effacer",
     "ask": "Effacer toutes les transcriptions ?",
     "erase": "Effacer"
+  },
+  "ios": {
+    "key": {
+      "createPassphrase": "Cet appareil n’a pas de code : Drover ne peut pas garder la clé dans le trousseau. La clé sera enregistrée chiffrée par une phrase de passe, à saisir au démarrage de l’application.",
+      "offerLock": "Sur cet appareil, les clés s’ouvrent avec Face ID, Touch ID ou le code. Aucune phrase de passe à retenir.",
+      "approveHint": "Face ID, Touch ID ou le code",
+      "lockNote": "Protégée par le code de cet appareil. Si vous retirez le code, iOS efface les clés de Drover.",
+      "createLock": "Elle sera protégée par le code de cet appareil : Face ID, Touch ID ou le code l’ouvrent. Si vous retirez le code, iOS efface les clés de Drover.",
+      "passwordUnderLock": "Gardé sous le code de cet appareil.",
+      "pickHint": "Drover en garde une copie, protégée par le code de cet appareil. Votre fichier n’est pas modifié.",
+      "pickPassphraseHint": "Demandée une seule fois : la copie gardée par Drover est protégée par le code de cet appareil, et Drover ne la redemandera pas.",
+      "lockedIntro": "Ouvrez-les avec Face ID, Touch ID ou le code pour vous connecter à vos machines.",
+      "unlockLast": "C’est la dernière fois : ensuite, Face ID, Touch ID ou le code suffira. La clé reste la même, vos machines ne voient aucun changement.",
+      "erasedIntro": "iOS efface les clés protégées quand le code de l’appareil est retiré. Vos machines sont toujours dans la liste, et leurs sessions continuent.",
+      "erasedNext": "Une nouvelle clé Drover devra être autorisée sur chaque machine. Pour une machine qui se connecte par mot de passe, tapez-le à nouveau dans sa fiche.",
+      "noLockIntro": "Cet appareil n’a pas de code. Avec un code, Drover protège ses clés sans rien vous demander de retenir.",
+      "noLockPassphrase": "Sans code, Drover crée sa clé sous une phrase de passe que vous saisirez à chaque ouverture.",
+      "lockSet": "J’ai défini un code"
+    },
+    "settings": {
+      "deviceKey": {
+        "underLock": "Créée, protégée par le code de cet appareil",
+        "moveFailed": "La clé n’a pas pu être placée sous le code de cet appareil. La phrase de passe reste, et Drover réessaie au prochain déverrouillage."
+      }
+    },
+    "errors": {
+      "keys_erased": "Les clés de Drover ont été effacées avec le code de cet appareil.",
+      "key_needs_code": "Les clés de Drover ne se sont pas ouvertes avec Face ID ou Touch ID. Déverrouillez à nouveau en choisissant le code."
+    },
+    "privacy": {
+      "device": "La clé SSH de l’appareil, dans le trousseau du système, sur ce seul appareil et jamais synchronisée avec iCloud : Face ID, Touch ID ou le code l’ouvrent, et iOS l’efface si le code est retiré. Drover ne voit jamais ce que lisent Face ID ou Touch ID, ni votre code. Sans code sur l’appareil, la clé de l’appareil est dans le fichier device_key du dossier de données de l’application, chiffrée par votre phrase de passe, qui n’est jamais enregistrée. Aucun fichier de clé ne peut encore être importé. Le mot de passe d’une machine, si vous avez choisi ce mode : gardé comme la clé de l’appareil, jamais réaffiché, et effacé quand la machine le refuse, quand vous acceptez une clé d’hôte qui a changé, quand vous revenez à une clé pour cette machine ou quand vous la retirez. Sans stockage protégé, il reste en mémoire jusqu’à la fermeture de Drover, et il est redemandé à l’ouverture suivante. La liste de vos machines : nom, adresse, port, utilisateur et clé d’hôte vérifiée. Ce qui a été lu en dernier du nom et de la place partagés de chaque machine est gardé à côté, avec le compte d’où cela vient (l’identifiant de la machine et le dossier personnel, ou sous Windows le nom de l’ordinateur et le dossier du moteur). Sur « Cet ordinateur », Drover écrit aussi de lui-même ce nom et cette place, sans que vous le demandiez, dans deux petits fichiers de votre compte sur cet ordinateur ; rien ne passe par le réseau pour cela. Les réglages, les machines repliées, les sessions terminées déjà consultées, les avis choisis, les machines mises en silence et les sons coupés, l’endroit où vous avez confirmé l’écoute libre (l’appareil ou l’hôte du service en ligne), et la ligne de touches dépliée ou non. Le nom des sessions que vous avez masquées avec une version antérieure y reste jusqu’à ce que leur machine les ait reprises. Les réglages de la dictée vocale : qui transcrit, l’adresse et le modèle que vous avez saisis, et la clé de cette adresse, dans le trousseau du système (lue sans Face ID, Touch ID ni le code), que Drover ne réaffiche jamais ; la langue de dictée, le raccourci de dictée, le silence qui termine une dictée et sa durée maximum, et le silence qui envoie une phrase en écoute libre. Les réglages des réponses parlées : qui parle, l’adresse du service vocal, son modèle et sa voix, dans speech.json ; sa clé est gardée comme celle de la dictée. Si votre voix arrête la lecture, et le résultat des vérifications des haut-parleurs avec le nom de la sortie audio (drover.interrupting). Les textes de vos dictées et de l’écoute libre des dernières 24 heures, avec leur heure, y compris ceux qui ne sont pas partis, dans drover.transcripts, sans chiffrement de la part de Drover : au-delà de 500 textes ou de 200 000 caractères les plus anciens partent d’abord, ceux de plus de 24 heures sont retirés à l’ouverture de Drover, à son retour au premier plan et à chaque nouveau texte, et « Tout effacer » les retire. Le contenu des terminaux n’est gardé qu’en mémoire. Drover tient son dossier de données (vos machines, vos réglages et, sans code sur l’appareil, le fichier de la clé) hors des sauvegardes de l’appareil et d’iCloud, pour qu’un appareil restauré reparte de zéro. Ce que l’interface retient, comme l’état de l’affichage, est hors de ce dossier et peut faire partie d’une sauvegarde.",
+      "permissions": "Sur cet appareil, Drover demande à utiliser Face ID, pour ouvrir ses clés et les mots de passe qu’il garde : il ne voit jamais ce que lisent Face ID ou Touch ID, ni votre code. Le code les ouvre aussi. La version d’essai n’a pas de dictée et ne demande pas le micro.",
+      "deletion": "Retirer une machine dans Drover efface son enregistrement, et son mot de passe, sur cet appareil ; ses sessions continuent sur la machine. Désinstaller Drover laisse dans le trousseau du système ce qu’il y gardait (la clé de l’appareil, les mots de passe de vos machines, les clés de vos services vocaux) : Drover l’efface à son premier lancement après une réinstallation, ou après la restauration de l’appareil depuis une sauvegarde. Sans cela, ces éléments y restent. Ce qui est sur vos machines, vous le supprimez vous-même : la ligne de Drover dans ~/.ssh/authorized_keys, le dossier ~/.cache/drover, les hooks que vous avez demandés (« Retirer » dans la fenêtre de la machine ; ~/.claude/skills/drover pour Claude Code, ~/.copilot/hooks/drover.json pour Copilot, ~/.grok/hooks/drover.json pour Grok) et le moteur, avec sa liste de vos onglets. Le nom et la place d’une machine sont dans ~/.local/share/drover/machine (pour un ordinateur Windows, machine.name et machine.rank dans %LOCALAPPDATA%\\drover-engine) ; si vous les supprimez, un appareil qui a encore la machine les réécrit."
+    }
   }
 }

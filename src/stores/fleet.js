@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { backend } from '../backend'
+import { wordFor } from '../i18n'
 import { readCollapsed, writeCollapsed } from '../shared/collapsed'
 import { readDictationLanguage, writeDictationLanguage } from '../shared/dictationLanguage'
 import { readDictationLimits, writeDictationLimits } from '../shared/dictationLimits'
@@ -38,7 +39,7 @@ export const fleet = reactive({
   startupError: null,
   settings: DEFAULT_SETTINGS,
   appearance: shippedAppearance(DEFAULT_THEME),
-  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false, deviceLock: false, movesToDeviceLock: false, moveFailed: false, keepsPasswords: false },
+  key: { state: 'missing', publicKey: null, needsPassphrase: false, storage: '', installCommand: null, canImport: false, deviceLock: false, movesToDeviceLock: false, moveFailed: false, keepsPasswords: false, system: 'desktop' },
   keyError: null,
   keyRefusal: null,
   keySkipped: false,
@@ -639,6 +640,7 @@ export function createFleetActions(api = backend, state = fleet, storage = undef
   }
 
   function adoptKey(key) {
+    wordFor(key.system)
     state.key = key
     state.keyError = null
     if (key.state === 'ready') {

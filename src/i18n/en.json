@@ -863,5 +863,39 @@
     "eraseAll": "Erase all",
     "ask": "Erase all transcripts?",
     "erase": "Erase"
+  },
+  "ios": {
+    "key": {
+      "createPassphrase": "This device has no passcode: Drover cannot keep the key in the keychain. The key will be stored encrypted with a passphrase that you type when the application starts.",
+      "offerLock": "On this device, keys open with Face ID, Touch ID or the passcode. No passphrase to remember.",
+      "approveHint": "Face ID, Touch ID or passcode",
+      "lockNote": "Protected by this device’s passcode. If you remove the passcode, iOS erases Drover’s keys.",
+      "createLock": "It will be protected by this device’s passcode: Face ID, Touch ID or the passcode opens it. If you remove the passcode, iOS erases Drover’s keys.",
+      "passwordUnderLock": "Kept under this device’s passcode.",
+      "pickHint": "Drover keeps a copy, protected by this device’s passcode. Your file is not changed.",
+      "pickPassphraseHint": "Asked once only: the copy Drover keeps is protected by this device’s passcode, and Drover will not ask for it again.",
+      "lockedIntro": "Open them with Face ID, Touch ID or the passcode to connect to your machines.",
+      "unlockLast": "This is the last time: afterwards Face ID, Touch ID or the passcode will do. The key stays the same, your machines see no change.",
+      "erasedIntro": "iOS erases protected keys when the passcode is removed. Your machines are still in the list, and their sessions go on.",
+      "erasedNext": "A new Drover key will have to be authorised on each machine. For a machine that signs in with a password, type it again in its settings.",
+      "noLockIntro": "This device has no passcode. With a passcode, Drover protects its keys without anything for you to remember.",
+      "noLockPassphrase": "Without a passcode, Drover creates its key under a passphrase that you type each time it opens.",
+      "lockSet": "I have set a passcode"
+    },
+    "settings": {
+      "deviceKey": {
+        "underLock": "Created, protected by this device’s passcode",
+        "moveFailed": "The key could not be placed under this device’s passcode. The passphrase stays, and Drover tries again at the next unlock."
+      }
+    },
+    "errors": {
+      "keys_erased": "Drover’s keys were erased with this device’s passcode.",
+      "key_needs_code": "Drover’s keys did not open with Face ID or Touch ID. Unlock again and choose the passcode."
+    },
+    "privacy": {
+      "device": "The SSH key of the device, in the system keychain, on this device only and never synchronised to iCloud: Face ID, Touch ID or the passcode opens it, and iOS erases it if the passcode is removed. Drover never sees what Face ID or Touch ID reads, nor your passcode. Without a passcode, the key of the device is in the file device_key of the application data folder, encrypted with your passphrase, which is never stored. No key file can be imported yet. The password of a machine, if you chose to sign in with one: kept like the key of the device, never shown again, and erased when the machine refuses it, when you accept a changed host key, when you switch the machine back to a key or when you remove it. Where there is no protected storage, it stays in memory until Drover closes, and is asked for again at the next opening. The list of your machines: name, address, port, user and verified host key. What was last read of each machine's shared name and place is kept beside it, with the account it came from (the identifier of the machine and the home folder, or on Windows the name of the computer and the engine's folder). On « This computer », Drover writes that name and place by itself too, without being asked, in two small files of your account on that computer; nothing goes over the network for it. The settings, the machines you folded, the finished sessions you have already looked at, the notices you chose, the machines you muted and the sounds you turned off, where you confirmed free listening (the device or the host of the online service), and whether the row of keys is unfolded. The names of the sessions you hid with an earlier version stay there until their machine has taken them. The voice to text settings: who transcribes, the address and the model you typed, and that address's key, in the system keychain (read without Face ID, Touch ID or the passcode), which Drover never shows again; the dictation language, the dictation shortcut, the silence that ends a dictation and its longest time, and the silence that sends a sentence in free listening. The spoken replies settings: who speaks, the address of your speech server, its model and voice, in speech.json; its key is kept like the key of voice to text. Whether your voice stops the reading, and the result of the speaker checks with the name of the audio output (drover.interrupting). The texts of your dictations and of free listening of the last 24 hours, with their time, including those that were not sent, in drover.transcripts, not encrypted by Drover: beyond 500 texts or 200,000 characters the oldest go first, those older than 24 hours are removed when Drover opens, comes back to the front and at each new text, and « Erase all » removes them. Terminal content is kept in memory only. Drover keeps its data folder (your machines, your settings and, without a passcode, the file of the key) out of the device’s and iCloud backups, so that a restored device starts from scratch. What the interface remembers, such as the state of the display, is outside that folder and can be part of a backup.",
+      "permissions": "On this device, Drover asks to use Face ID, to open its keys and the passwords it keeps: it never sees what Face ID or Touch ID reads, nor your passcode. The passcode opens them too. The test version has no dictation and does not ask for the microphone.",
+      "deletion": "Removing a machine in Drover erases its record, and its password, on this device; its sessions go on on the machine. Uninstalling Drover leaves in the system’s Keychain what it kept there (the key of the device, the passwords of your machines, the keys of your voice services): Drover erases it at its first launch after it is installed again, or after the device is restored from a backup. Without that, it stays there. What is on your machines is yours to delete: Drover's line in ~/.ssh/authorized_keys, the folder ~/.cache/drover, the hooks you asked for (« Remove » in the window of the machine; ~/.claude/skills/drover for Claude Code, ~/.copilot/hooks/drover.json for Copilot, ~/.grok/hooks/drover.json for Grok) and the engine, with its list of your tabs. The name and the place of a machine are in ~/.local/share/drover/machine (for a Windows computer, machine.name and machine.rank in %LOCALAPPDATA%\\drover-engine); if you remove them, a device that still has the machine writes them again."
+    }
   }
 }
