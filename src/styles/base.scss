@@ -210,7 +210,7 @@ button {
     outline-offset: 2px;
   }
 
-  &[aria-pressed='true'] {
+  &[aria-checked='true'] {
     border-color: $color-border-strong;
     background: $color-surface-raised;
     color: $color-text;

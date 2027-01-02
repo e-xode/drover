@@ -6,6 +6,19 @@ All notable changes to Drover are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] - 2027-01-02
+
+### Changed
+
+- The settings are made of shorter pages. « Voice » is now two entries, « Dictation » and « Spoken
+  replies ». Each keeps its own server, with its own address and key, on a page of its own, and
+  nothing is shared between the two.
+- Transcripts, the last exchange, the privacy policy and the licences open in the same window; the
+  back button returns one step.
+- « Notifications » uses switches, and so does the window of a machine. The agent hooks of a machine
+  are on a page of their own.
+- Not tried on a real phone, on a real computer, on Windows or with a screen reader.
+
 ## [0.32.5] - 2027-01-02
 
 ### Changed

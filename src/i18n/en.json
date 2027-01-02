@@ -14,9 +14,7 @@
     "remove": "Remove",
     "confirm": "Confirm",
     "save": "Save",
-    "done": "Done",
-    "yes": "Yes",
-    "no": "No"
+    "done": "Done"
   },
   "key": {
     "createIntro": "Drover creates an SSH key for this device. The private part never leaves it.",
@@ -172,8 +170,6 @@
     "offline": "offline",
     "offlineRetry": "{label} is offline: retry the connection",
     "slow": "slow to answer",
-    "notify": "Notify",
-    "quiet": "Mute",
     "quietHint": "The state marks stay in the sidebar. No notice for the sessions of this machine."
   },
   "hooks": {
@@ -354,7 +350,6 @@
     "spokenWatched": "Claude's replies are read aloud; speak to stop them."
   },
   "replies": {
-    "title": "Spoken replies",
     "who": "Who speaks",
     "choices": {
       "off": "Off",
@@ -365,9 +360,11 @@
     "hint": "In free listening, Claude's reply is read aloud. Claude Code only.",
     "hintPhone": "The phone's voice may send the text to its publisher.",
     "hintServer": "The text of the reply is sent to this address.",
+    "server": "Reply server",
     "model": "Model",
     "voice": "Voice",
     "listen": "Listen",
+    "try": "Try this voice",
     "sample": "This is the voice that will read Claude's replies.",
     "stop": "Stop the voice",
     "waiting": "Claude is waiting for your answer.",
@@ -383,14 +380,14 @@
     "deviceFailed": "The voice of this device could not speak.",
     "restart": "Spoken replies: close every tab of this machine and open them again, or restart it.",
     "interrupt": "Stop when I speak",
-    "interruptOff": "Off",
-    "interruptOn": "On",
     "interruptHint": "The mic then listens during the reading, on this device only. With « Online », once your voice stops it, the last 1.5 seconds go to your server with your sentence.",
     "check": "Check the speakers",
+    "checkRun": "Check",
     "checkHint": "The mic listens during the check, on this device only; nothing is sent. Stay silent.",
     "checkText": "This check makes sure that Drover does not take its own voice for yours. Please stay silent until the end of this sentence.",
     "checkPassed": "Speakers checked: you can interrupt the voice.",
     "noCancel": "With speakers, this computer cannot tell your voice from Drover's: use a headset or the button.",
+    "noDictation": "Dictation is off: without it there is no free listening, so no reply is read.",
     "checkFailed": "Drover hears its own voice here: use a headset or the button.",
     "why": {
       "interrupted": "Last reading: stopped by your voice.",
@@ -419,13 +416,15 @@
   "settings": {
     "title": "Settings",
     "back": "Back to settings",
+    "backTo": "Back to {page}",
     "families": {
       "general": "General",
       "appearance": "Appearance",
       "notifications": "Notifications",
       "sounds": "Sounds",
       "keyboard": "Keyboard",
-      "voice": "Voice",
+      "dictation": "Dictation",
+      "replies": "Spoken replies",
       "deviceKey": "Drover's key",
       "about": "About"
     },
@@ -505,13 +504,16 @@
     },
     "autoHint": "Automatic: the language of the system, here {language}.",
     "voice": {
-      "transcription": "Transcription",
       "who": "Who transcribes",
       "choices": {
         "off": "Off",
         "device": "This phone",
         "server": "Online"
       },
+      "server": "Dictation server",
+      "noAddress": "No address yet: nothing is sent.",
+      "noKey": "No key yet: nothing is sent.",
+      "free": "Free listening",
       "address": "Address",
       "key": "Key",
       "keySaved": "Saved",
@@ -529,27 +531,26 @@
       "hint": {
         "server": "Your voice is sent to this address.",
         "device": "The speech service of the phone transcribes. It may send the audio to its publisher.",
-        "listening": "In free listening, each sentence goes to the agent without confirmation.",
+        "listening": "Each sentence goes to the agent without confirmation.",
         "offDesktop": "Do you have your own dictation software? Leave it Off: it keeps writing into Drover like a keyboard.",
         "offPhone": "Drover shows no microphone any more: dictate with your keyboard’s.",
         "keyboard": "To keep your keyboard’s dictation, choose Off.",
         "silencePhone": "The speech service of the phone may stop sooner.",
-        "longestServer": "About 19 MB to send: the online service must accept it.",
-        "ownPauses": "Free listening keeps its own pauses."
+        "longestServer": "About 19 MB to send: the online service must accept it."
       },
       "silence": "Stop after a silence of",
       "longest": "Longest recording",
       "seconds": "{count} s",
       "minutes": "{count} min",
-      "freeSilence": "Free listening: send after a silence of"
+      "freeSilence": "Send after a silence of"
     },
     "demo": {
       "label": "Demonstration",
       "about": "Invented machines. Yours are not changed.",
-      "open": "Open the demonstration"
+      "open": "Open the demonstration",
+      "run": "Open"
     },
     "deviceKey": {
-      "label": "Drover's key",
       "none": "None",
       "created": "Created",
       "hint": "Your machines use their own keys.",
@@ -561,7 +562,6 @@
       "underLock": "Created, protected by this phone’s screen lock",
       "moveFailed": "The key could not be placed under this phone’s screen lock. The passphrase stays, and Drover tries again at the next unlock."
     },
-    "shortcuts": "Keyboard shortcuts",
     "or": "or",
     "shortcutsHint": "Every other key goes to the program in the terminal.",
     "capture": {
@@ -627,11 +627,12 @@
         "failed": "Failed",
         "done": "Finished"
       },
-      "how": "How",
       "inside": "Notice in Drover",
       "insideHint": "When the session is not on screen.",
       "system": "System notification",
-      "later": "Coming soon"
+      "later": "Coming soon",
+      "on": "On",
+      "off": "Off"
     }
   },
   "about": {
@@ -639,7 +640,6 @@
     "release": "Version {version} · free software, MIT licence",
     "groups": {
       "project": "Project",
-      "publisher": "Publisher",
       "notices": "Notices"
     },
     "links": {
@@ -654,7 +654,6 @@
     },
     "opens": "Opens in the browser",
     "openFailed": "The browser could not be opened.",
-    "licencesTitle": "Licences",
     "components": "Components",
     "licencesLoading": "Reading…",
     "licencesFailed": "The licences could not be read."
@@ -700,8 +699,8 @@
     "dictation_nothing": "Nothing was heard.",
     "dictation_denied": "Drover may not use the microphone. Tap the mic again to dictate in your phone's own speech window.",
     "voice_address": "This address cannot be used: it must start with https://.",
-    "voice_key_missing": "No key is saved: add it in Settings, Voice.",
-    "voice_key_refused": "The online service refused the key. Change it in Settings, Voice.",
+    "voice_key_missing": "No key is saved: add it in Settings, Dictation or Spoken replies.",
+    "voice_key_refused": "The online service refused the key. Change it in Settings, Dictation or Spoken replies.",
     "voice_paused": "Key refused three times. Try again in 10 minutes.",
     "voice_unreachable": "The online service did not answer. Nothing was sent to the agent.",
     "voice_failed": "The online service gave no text. Nothing was sent to the agent.",

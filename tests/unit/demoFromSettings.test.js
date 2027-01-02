@@ -30,6 +30,7 @@ async function core() {
     settings_get: () => ({ ...DEFAULT_SETTINGS, language: 'fr' }),
     theme_get: () => shippedAppearance(DEFAULT_THEME),
     key_status: () => KEY,
+    speech_get: () => ({ voice: 'off', choices: ['off', 'device', 'server'], address: '', model: '', name: '', hasKey: false, refused: false }),
     voice_get: () => ({ transcriber: 'device', choices: ['off', 'device', 'server'], address: '', hasKey: false, refused: false }),
     machines_list: () => MACHINES,
     sessions_list: () => ({ sessions: [{ name: 'api', label: 'api', tabs: [{ tmuxName: 'drv_api_claude_1', kind: 'claude', index: 1, state: null }] }] }),
@@ -222,19 +223,22 @@ describe('the settings', () => {
 
   it('keep what concerns the voice on its own page, not in General', async () => {
     const { html } = await general()
-    expect(html).toContain('>Voix<')
+    expect(html).toContain('>Dictée<')
+    expect(html).toContain('>Réponses parlées<')
+    expect(html).not.toContain('>Voix<')
     expect(html).not.toContain('Mot-clé')
   })
 
   it('offer the demonstration', async () => {
-    expect((await general()).html).toContain('Ouvrir la démonstration')
+    expect((await general()).html).toContain('aria-label="Ouvrir la démonstration"')
   })
 
   it('show every page from inside', async () => {
     globalThis.sessionStorage.setItem('drover.demo', '{"language":"fr"}')
     const { html } = await general()
     const { default: fr } = await import('../../src/i18n/fr.json')
-    expect(html).toContain(`>${fr.settings.families.voice}<`)
+    expect(html).toContain(`>${fr.settings.families.dictation}<`)
+    expect(html).toContain(`>${fr.settings.families.replies}<`)
     expect(html).toContain(`>${fr.settings.families.deviceKey}<`)
   })
 

@@ -8,7 +8,7 @@ import { placeTip, TIP_DELAY_MS, watchTips } from '../../src/shared/tips'
 const ELEMENT_NODE = 1
 const ATTRIBUTE = 6
 const DIRECTIVE = 7
-const COMPONENTS_WITH_A_TITLE = ['BaseDialog', 'GateCard']
+const COMPONENTS_WITH_A_TITLE = ['BaseDialog', 'GateCard', 'SettingGroup']
 
 const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
 const WINDOW = box(8, 8, 784, 584)

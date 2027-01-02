@@ -14,9 +14,7 @@
     "remove": "Retirer",
     "confirm": "Confirmer",
     "save": "Enregistrer",
-    "done": "Terminé",
-    "yes": "Oui",
-    "no": "Non"
+    "done": "Terminé"
   },
   "key": {
     "createIntro": "Drover crée une clé SSH propre à cet appareil. La partie privée n’en sort pas.",
@@ -172,8 +170,6 @@
     "offline": "hors ligne",
     "offlineRetry": "{label} est hors ligne : réessayer la connexion",
     "slow": "lente à répondre",
-    "notify": "Prévenir",
-    "quiet": "Silence",
     "quietHint": "Les marques d'état restent dans la colonne. Aucun avis pour les sessions de cette machine."
   },
   "hooks": {
@@ -354,7 +350,6 @@
     "spokenWatched": "Les réponses de Claude sont lues à voix haute ; parlez pour les arrêter."
   },
   "replies": {
-    "title": "Réponses parlées",
     "who": "Qui parle",
     "choices": {
       "off": "Désactivées",
@@ -365,9 +360,11 @@
     "hint": "En écoute libre, la réponse de Claude est lue à voix haute. Claude Code seulement.",
     "hintPhone": "La voix du téléphone peut envoyer le texte à son éditeur.",
     "hintServer": "Le texte de la réponse est envoyé à cette adresse.",
+    "server": "Serveur de lecture",
     "model": "Modèle",
     "voice": "Voix",
     "listen": "Écouter",
+    "try": "Essayer cette voix",
     "sample": "Voici la voix qui lira les réponses de Claude.",
     "stop": "Arrêter la voix",
     "waiting": "Claude attend votre réponse.",
@@ -383,14 +380,14 @@
     "deviceFailed": "La voix de cet appareil n’a pas pu parler.",
     "restart": "Réponses parlées : fermez tous les onglets de cette machine puis rouvrez-les, ou redémarrez-la.",
     "interrupt": "S'arrêter quand je parle",
-    "interruptOff": "Non",
-    "interruptOn": "Oui",
     "interruptHint": "Le micro écoute alors pendant la lecture, sur cet appareil seulement. Avec « En ligne », quand votre voix l’arrête, la dernière seconde et demie part à votre serveur avec votre phrase.",
     "check": "Vérifier les haut-parleurs",
+    "checkRun": "Vérifier",
     "checkHint": "Le micro écoute pendant la vérification, sur cet appareil seulement ; rien n'est envoyé. Gardez le silence.",
     "checkText": "Cette vérification s’assure que Drover ne prend pas sa propre voix pour la vôtre. Gardez le silence jusqu’à la fin de cette phrase.",
     "checkPassed": "Haut-parleurs vérifiés : vous pouvez couper la voix.",
     "noCancel": "Avec des haut-parleurs, cet ordinateur ne distingue pas votre voix de celle de Drover : utilisez un casque ou le bouton.",
+    "noDictation": "La dictée est désactivée : sans elle, pas d’écoute libre, donc aucune réponse lue.",
     "checkFailed": "Drover entend sa propre voix ici : utilisez un casque ou le bouton.",
     "why": {
       "interrupted": "Dernière lecture : arrêtée par votre voix.",
@@ -419,13 +416,15 @@
   "settings": {
     "title": "Réglages",
     "back": "Retour aux réglages",
+    "backTo": "Retour : {page}",
     "families": {
       "general": "Général",
       "appearance": "Apparence",
       "notifications": "Notifications",
       "sounds": "Sons",
       "keyboard": "Clavier",
-      "voice": "Voix",
+      "dictation": "Dictée",
+      "replies": "Réponses parlées",
       "deviceKey": "Clé de Drover",
       "about": "À propos"
     },
@@ -505,13 +504,16 @@
     },
     "autoHint": "Automatique : la langue du système, ici {language}.",
     "voice": {
-      "transcription": "Transcription",
       "who": "Qui transcrit",
       "choices": {
         "off": "Désactivée",
         "device": "Ce téléphone",
         "server": "En ligne"
       },
+      "server": "Serveur de dictée",
+      "noAddress": "Aucune adresse : rien n’est envoyé.",
+      "noKey": "Aucune clé : rien n’est envoyé.",
+      "free": "Écoute libre",
       "address": "Adresse",
       "key": "Clé",
       "keySaved": "Enregistrée",
@@ -529,27 +531,26 @@
       "hint": {
         "server": "Votre voix est envoyée à cette adresse.",
         "device": "Le service vocal du téléphone transcrit. Il peut envoyer le son à son éditeur.",
-        "listening": "En écoute libre, chaque phrase part à l’agent sans confirmation.",
+        "listening": "Chaque phrase part à l’agent sans confirmation.",
         "offDesktop": "Vous avez votre propre logiciel de dictée ? Laissez sur Désactivée : il continue d’écrire dans Drover comme un clavier.",
         "offPhone": "Drover n’affiche plus de micro : dictez avec celui de votre clavier.",
         "keyboard": "Pour garder la dictée de votre clavier, choisissez Désactivée.",
         "silencePhone": "Le service vocal du téléphone peut s’arrêter plus tôt.",
-        "longestServer": "Environ 19 Mo à envoyer : le service en ligne doit les accepter.",
-        "ownPauses": "L’écoute libre garde ses propres pauses."
+        "longestServer": "Environ 19 Mo à envoyer : le service en ligne doit les accepter."
       },
       "silence": "S’arrêter après un silence de",
       "longest": "Durée maximum",
       "seconds": "{count} s",
       "minutes": "{count} min",
-      "freeSilence": "Écoute libre : envoyer après un silence de"
+      "freeSilence": "Envoyer après un silence de"
     },
     "demo": {
       "label": "Démonstration",
       "about": "Des machines inventées. Les vôtres ne changent pas.",
-      "open": "Ouvrir la démonstration"
+      "open": "Ouvrir la démonstration",
+      "run": "Ouvrir"
     },
     "deviceKey": {
-      "label": "Clé de Drover",
       "none": "Aucune",
       "created": "Créée",
       "hint": "Vos machines utilisent leurs propres clés.",
@@ -561,7 +562,6 @@
       "underLock": "Créée, protégée par le verrouillage de ce téléphone",
       "moveFailed": "La clé n’a pas pu être placée sous le verrouillage de ce téléphone. La phrase de passe reste, et Drover réessaie au prochain déverrouillage."
     },
-    "shortcuts": "Raccourcis clavier",
     "or": "ou",
     "shortcutsHint": "Toutes les autres touches vont au programme du terminal.",
     "capture": {
@@ -627,11 +627,12 @@
         "failed": "A échoué",
         "done": "A terminé"
       },
-      "how": "Comment",
       "inside": "Avis dans Drover",
       "insideHint": "Quand la session n'est pas à l'écran.",
       "system": "Notification du système",
-      "later": "Bientôt"
+      "later": "Bientôt",
+      "on": "Activées",
+      "off": "Coupées"
     }
   },
   "about": {
@@ -639,7 +640,6 @@
     "release": "Version {version} · logiciel libre, licence MIT",
     "groups": {
       "project": "Projet",
-      "publisher": "Éditeur",
       "notices": "Mentions"
     },
     "links": {
@@ -654,7 +654,6 @@
     },
     "opens": "S'ouvre dans le navigateur",
     "openFailed": "Le navigateur n'a pas pu être ouvert.",
-    "licencesTitle": "Licences",
     "components": "Composants",
     "licencesLoading": "Lecture…",
     "licencesFailed": "Les licences n'ont pas pu être lues."
@@ -700,8 +699,8 @@
     "dictation_nothing": "Rien n'a été entendu.",
     "dictation_denied": "Drover n'a pas accès au micro. Touchez de nouveau le micro pour dicter dans la fenêtre vocale de votre téléphone.",
     "voice_address": "Cette adresse ne convient pas : elle doit commencer par https://.",
-    "voice_key_missing": "Aucune clé enregistrée : ajoutez-la dans Réglages, Voix.",
-    "voice_key_refused": "Clé refusée par le service en ligne. Changez-la dans Réglages, Voix.",
+    "voice_key_missing": "Aucune clé enregistrée : ajoutez-la dans Réglages, Dictée ou Réponses parlées.",
+    "voice_key_refused": "Clé refusée par le service en ligne. Changez-la dans Réglages, Dictée ou Réponses parlées.",
     "voice_paused": "Clé refusée trois fois. Réessayez dans 10 minutes.",
     "voice_unreachable": "Le service en ligne n’a pas répondu. Rien n’a été envoyé à l’agent.",
     "voice_failed": "Le service en ligne n’a pas donné de texte. Rien n’a été envoyé à l’agent.",
