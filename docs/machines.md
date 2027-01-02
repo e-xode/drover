@@ -84,12 +84,18 @@ its own name and place in a small file of your account, and every device that re
   it is « This computer » for a machine reached over SSH, or if it holds more than 64 characters or
   invisible ones. A name you type with such characters (some emoji are built with them) stays on
   this device. The name « This computer » itself is not written until you give the computer a name.
-- Windows machines reached over SSH are not shared yet. « This computer » is, on Linux and Windows.
+- A Windows machine reached over SSH is shared by its session engine, from version 0.34.0. With an
+  older engine everything works as before and each device keeps its own name and place for it.
+  Drover shows nothing about it and offers no update for this alone: the engine is replaced by the
+  updates Drover offers for other reasons, which are below 0.29.0, or with the agent hooks below
+  0.32.2. Where your SSH session to that PC has administrator rights and an engine an earlier
+  version started with them still runs, the name is read but not written until that engine ends.
+- « This computer » is shared on Linux and on Windows.
 - Every device needs a version of Drover that shares.
 
 The files are `~/.local/share/drover/machine/` on Linux and macOS, and `machine.name` and
-`machine.rank` in `%LOCALAPPDATA%\drover-engine` for « This computer » on Windows. If you remove
-them, a device that still has the machine writes them again.
+`machine.rank` in `%LOCALAPPDATA%\drover-engine` on Windows. If you remove them, a device that
+still has the machine writes them again.
 
 ## This computer
 

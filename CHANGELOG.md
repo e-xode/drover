@@ -8,18 +8,20 @@ All notable changes to Drover are documented here. The format follows
 
 ### Added
 
-- The names of your machines and their order are the same on all your devices, for Linux and macOS
-  machines reached over SSH and for « This computer », with nothing to press. Each machine keeps its
-  own name and place: one that holds none is given those of the first of your devices that reads it,
+- The names of your machines and their order are the same on all your devices, for machines reached
+  over SSH and for « This computer », with nothing to press. Each machine keeps its own name and
+  place: one that holds none is given those of the first of your devices that reads it,
   so the first device you update gives its names and order to the machines it reaches. A rename or a
   move is written to the machine, and reaches your other devices without a notice. Drover does not write over a name or a
   place the device has not read, except when two devices write in the very same instant.
 - Your devices take the names and the order the machines hold, in place of the ones they had.
   Everyone who uses the same account of a machine shares them: renaming it changes what all of them
   see.
-- Windows machines reached over SSH are not shared yet: they keep their name and place on each
-  device.
-- No engine update is needed. Not tried on a real phone, computer or Windows machine.
+- A Windows machine reached over SSH is shared when its session engine is 0.34.0 or later. With an
+  older engine each device keeps its own name and place for it, and everything else works as
+  before. Drover offers no update for this alone.
+- Linux and macOS machines need no engine update. Not tried on a real phone, computer or Windows
+  machine.
 
 ### Changed
 

@@ -347,7 +347,9 @@ impl Daemons {
             | Request::Report { .. }
             | Request::Said { .. }
             | Request::Reply { .. } => self.ask_the_owner(request),
-            Request::Attach { .. } | Request::Hooks { .. } => Err(Failure::Protocol),
+            Request::Attach { .. } | Request::Hooks { .. } | Request::Machine(_) => {
+                Err(Failure::Protocol)
+            }
         }
     }
 

@@ -30,8 +30,9 @@ text-to-speech service of the system, which on Android may send it to its publis
   key has been read back from the phone's storage.
 - The list of your machines: name, address, port, user, verified host key and the name of the key
   a machine uses. Beside it, in `shared.json`, what was last read of each machine's shared name and
-  place, a change not yet sent to it, and the identifier and home folder that tell two entries of one
-  account apart.
+  place, a change not yet sent to it, and what tells two entries of one account apart: the
+  identifier of the machine and the home folder, or on Windows the name of the computer and the
+  engine's folder.
 - The settings: language, terminal and theme, with your custom colours. A copy of the colours of the
   last theme is also kept in the local storage of the application, to show it from start-up, and so
   are the dictation language (`drover.dictation`), the silence that ends a dictation, its longest time
@@ -77,11 +78,12 @@ To the machines you have added, over an encrypted SSH connection:
 - the commands that list, open, name, order, hide and close your sessions. Which sessions you hid
   from the column is kept on the machine, with their order (in the engine's list of your tabs, or on
   the `tmux` session), so that your other devices hide them too;
-- the name and the place of each Linux or macOS machine, without being asked: the machine keeps them
+- the name and the place of each machine, without being asked: the machine keeps them
   in two small files of your account, so that your other devices show the same. A machine that holds
   none is given those of the first of your devices that reads it, and a rename or a move is written to
-  it. Anyone who uses that account sees them and can change them. Drover reads them each time it lists
-  the machine, and only after its host key is checked;
+  it. Anyone who uses that account sees them and can change them. On a Windows machine its session
+  engine, from version 0.34.0, writes them. Drover reads them each time it lists the machine, and only
+  after its host key is checked;
 - Drover's session engine, only when you ask for it to be installed or updated. It runs on the
   machine, does not listen on the network and does not write terminal content to disk. On the
   machine, the engine keeps a list of your open tabs (name, order, title, folder, agent and the
@@ -303,8 +305,9 @@ texte va au service de synthèse vocale du système, qui sur Android peut l'envo
   à une ouverture suivante, une fois la clé relue depuis le stockage du téléphone.
 - La liste de vos machines : nom, adresse, port, utilisateur, clé d'hôte vérifiée et le nom de la
   clé qu'une machine utilise. À côté, dans `shared.json`, ce qui a été lu en dernier du nom et de la
-  place partagés de chaque machine, un changement pas encore envoyé, et l'identifiant et le dossier
-  personnel qui distinguent deux entrées d'un même compte.
+  place partagés de chaque machine, un changement pas encore envoyé, et ce qui distingue deux
+  entrées d'un même compte : l'identifiant de la machine et le dossier personnel, ou sous Windows le
+  nom de l'ordinateur et le dossier du moteur.
 - Les réglages : langue, terminal et thème, avec vos couleurs personnalisées. Une copie des couleurs
   du dernier thème est aussi gardée dans le stockage local de l'application, pour l'afficher dès le
   démarrage, de même que la langue de dictée (`drover.dictation`), le silence qui termine une dictée,
@@ -354,11 +357,13 @@ Aux machines que vous avez ajoutées, par une connexion SSH chiffrée :
   sessions vous avez masquées de la colonne est gardé sur la machine, avec leur ordre (dans la liste
   de vos onglets que tient le moteur, ou sur la session `tmux`), pour que vos autres appareils les
   masquent aussi ;
-- le nom et la place de chaque machine Linux ou macOS, sans que vous le demandiez : la machine les
+- le nom et la place de chaque machine, sans que vous le demandiez : la machine les
   garde dans deux petits fichiers de votre compte, pour que vos autres appareils affichent les mêmes.
   Une machine qui n'en a pas reçoit ceux du premier de vos appareils qui la lit, et un renommage ou un
   déplacement y est écrit. Toute personne qui utilise ce compte les voit et peut les changer. Drover
-  les lit à chaque fois qu'il liste la machine, et seulement après la vérification de sa clé d'hôte ;
+  les lit à chaque fois qu'il liste la machine, et seulement après la vérification de sa clé d'hôte.
+  Sur une machine Windows, c'est son moteur de sessions, à partir de la version 0.34.0, qui les
+  écrit ;
 - le moteur de sessions de Drover, seulement quand vous demandez son installation ou sa mise à
   jour. Il fonctionne sur la machine, n'écoute pas sur le réseau et n'écrit pas le contenu des
   terminaux sur le disque. Sur la machine, le moteur garde la liste de vos onglets ouverts (nom,

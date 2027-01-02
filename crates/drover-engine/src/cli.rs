@@ -2,16 +2,17 @@
 use crate::client::attach_frames;
 use crate::client::{attach, converse, ensure_running, Daemons, SERVE_COMMAND};
 use crate::daemon::serve;
-#[cfg(any(windows, test))]
-use crate::failure::report;
-use crate::failure::Failure;
+use crate::failure::{report, Failure};
 use crate::history::LINES_MAX;
 use crate::hooks::{self, REPORT_COMMAND};
+use crate::machine::Files;
 use crate::names::{valid_token, TOKEN_VARIABLE};
 use crate::protocol::{directory, history, number, position, tab_name, title, Request, Size};
 #[cfg(target_os = "linux")]
 use crate::pty::{become_shell, OWN_EXECUTABLE, SHELL_COMMAND};
 use crate::reply::{self, SAID_COMMAND};
+#[cfg(windows)]
+use crate::runtime::machine_files;
 use crate::runtime::GENERATION;
 use crate::status::Reported;
 use crate::tab::now;
@@ -241,12 +242,29 @@ fn version() -> String {
     )
 }
 
+#[cfg(not(windows))]
+fn machine_files() -> Option<Files> {
+    None
+}
+
+fn listed(rows: &str, files: Option<Files>) -> String {
+    let held = files.and_then(|files| files.report().map_err(report).ok());
+    format!("{}{rows}{NOW_MARKER}|{}\n", held.unwrap_or_default(), now())
+}
+
 fn asked(
     request: Request,
     steps_down: impl FnOnce() -> Result<bool, Failure>,
+    files: impl FnOnce() -> Option<Files>,
 ) -> Result<String, Failure> {
     match request {
-        Request::List => send(&Request::List).map(|rows| format!("{rows}{NOW_MARKER}|{}\n", now())),
+        Request::List => send(&Request::List).map(|rows| listed(&rows, files())),
+        Request::Machine(keep) => {
+            if steps_down()? {
+                return Err(Failure::NotLowered);
+            }
+            files().ok_or(Failure::Protocol)?.keep(&keep)
+        }
         Request::Hooks { action, agent } => {
             if steps_down()? {
                 return Err(Failure::NotLowered);
@@ -258,7 +276,7 @@ fn asked(
 }
 
 fn ask(request: Request) -> Result<String, Failure> {
-    asked(request, steps_down)
+    asked(request, steps_down, machine_files)
 }
 
 fn perform(command: Command) -> Result<String, Failure> {
@@ -710,7 +728,7 @@ mod tests {
         crate::conversation::converse(
             io::Cursor::new(&b"hooks\tstatus\t\nhooks\tremove\tcopilot\n"[..]),
             &mut said,
-            |request| asked(request, || Ok(true)),
+            |request| asked(request, || Ok(true), || None),
             "",
         )
         .unwrap();
@@ -718,6 +736,41 @@ mod tests {
             String::from_utf8(said).unwrap(),
             "no not_lowered\n//end\nno not_lowered\n//end\n"
         );
+    }
+
+    #[test]
+    fn the_name_of_the_machine_is_written_only_by_an_engine_that_is_not_elevated() {
+        let folder = tempfile::tempdir().unwrap();
+        let files = || Some(Files::in_folder(folder.path(), None, None));
+        let line = "machine\tname\tDesk\n";
+        let request = Request::parse(line).unwrap();
+        assert_eq!(
+            asked(request.clone(), || Ok(true), files),
+            Err(Failure::NotLowered)
+        );
+        assert_eq!(
+            asked(request.clone(), || Err(Failure::Protocol), files),
+            Err(Failure::Protocol)
+        );
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+        let said = asked(request.clone(), || Ok(false), files).unwrap();
+        assert!(said.contains("__drover_machine_name|Desk\n"), "{said:?}");
+        assert_eq!(
+            asked(request, || Ok(false), || None),
+            Err(Failure::Protocol)
+        );
+        assert!(parse(&["machine", "name", "Desk"]).is_err());
+    }
+
+    #[test]
+    fn a_listing_says_the_name_and_rank_before_the_tabs() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("machine.name"), "Desk\n").unwrap();
+        let files = Files::in_folder(folder.path(), None, None);
+        let said = listed("//|drv_a_bash_1|0\n", Some(files));
+        let expected = "__drover_machine_account|\n__drover_machine_name|Desk\n__drover_machine_rank|\n//|drv_a_bash_1|0\n__drover_now|";
+        assert!(said.starts_with(expected), "{said:?}");
+        assert!(listed("", None).starts_with("__drover_now|"));
     }
 
     #[test]

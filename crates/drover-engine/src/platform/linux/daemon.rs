@@ -584,7 +584,9 @@ impl Engine {
             Request::Report { tab, state } => self.told(&tab, state)?,
             Request::Said { tab, text } => self.said(&tab, text)?,
             Request::Reply { name, action } => return Ok(self.find(&name)?.reply(action)),
-            Request::Attach { .. } | Request::Hooks { .. } => return Err(Failure::Protocol),
+            Request::Attach { .. } | Request::Hooks { .. } | Request::Machine(_) => {
+                return Err(Failure::Protocol)
+            }
         }
         Ok(String::new())
     }

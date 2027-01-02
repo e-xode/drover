@@ -564,6 +564,7 @@ mod tests {
             REPLYING,
             RECOMMENDED,
             crate::windows_cli::NEEDED,
+            crate::windows_cli::SHARING,
         ] {
             assert!(floor <= carried, "{floor:?}");
         }

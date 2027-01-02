@@ -187,7 +187,7 @@ impl Daemons {
 
     pub fn ask(&self, request: &Request) -> Result<String, Failure> {
         match request {
-            Request::Attach { .. } => Err(Failure::Protocol),
+            Request::Attach { .. } | Request::Machine(_) => Err(Failure::Protocol),
             Request::New { .. } => self.create(request),
             Request::Stop => self.stop(),
             Request::Report { .. } | Request::Said { .. } => {

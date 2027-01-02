@@ -111,6 +111,18 @@ enum Way {
     Asked(Asker),
 }
 
+enum Keeper {
+    Here(Arc<LocalEngine>),
+    Shell,
+    Engine(Asker),
+}
+
+enum Keeping {
+    By(Keeper),
+    Never,
+    NotNow,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Effect {
     Reads,
@@ -227,7 +239,11 @@ impl Asker {
     }
 
     fn listed(&self, version: Reply, rows: Reply) -> Result<Listing, CoreError> {
-        ask::listing(version, rows, self.needed())
+        let lacks_names =
+            matches!(self, Asker::Windows(..)) && ask::older_than(&version, windows_cli::SHARING);
+        let mut listing = ask::listing(version, rows, self.needed())?;
+        listing.lacks_names = lacks_names;
+        Ok(listing)
     }
 
     async fn without_engine(&self, state: CoreError) -> Listing {
@@ -933,13 +949,17 @@ impl Drover {
             return Ok(());
         }
         let sent_to = Reached::of(&self.config.get(machine_id)?);
-        let written = match self.takes_names(machine_id).await {
-            Ok(false) => return self.shared.unsupported(&self.config, machine_id),
-            Ok(true) => {
+        let written = match self.keeping(machine_id).await {
+            Ok(Keeping::Never) => return self.shared.unsupported(&self.config, machine_id),
+            Ok(Keeping::NotNow) => {
+                self.shared.write_failed(machine_id);
+                return Ok(());
+            }
+            Ok(Keeping::By(keeper)) => {
                 let Some(due) = self.shared.sending(&self.config, machine_id)? else {
                     return Ok(());
                 };
-                self.write_names(machine_id, &due)
+                self.write_names(machine_id, keeper, &due)
                     .await
                     .map(|held| (due, held))
             }
@@ -957,24 +977,10 @@ impl Drover {
         }
     }
 
-    async fn takes_names(&self, machine_id: &str) -> Result<bool, CoreError> {
-        Ok(self.is_local(machine_id).await? || !self.connection(machine_id).await?.is_windows())
-    }
-
-    async fn write_names(&self, machine_id: &str, due: &Due) -> Result<HeldNames, CoreError> {
-        if self.is_local(machine_id).await? {
-            let engine = self.local.clone().ok_or(CoreError::EngineUnsupported)?;
-            let due = due.clone();
-            return locally(&engine, LOCAL_PATIENCE, move |engine| engine.hold(&due)).await;
+    async fn lacks_windows_engine(&self, machine_id: &str) -> bool {
+        if self.carries(windows_cli::SYSTEM) {
+            return false;
         }
-        let command = tmux::share_command(due)?;
-        let output = self.change(machine_id, &command).await?;
-        tmux::read_share(&output).ok_or_else(|| {
-            CoreError::RemoteCommand("the machine did not say the name it holds".to_string())
-        })
-    }
-
-    async fn runs_windows(&self, machine_id: &str) -> bool {
         let link = self.link(machine_id).await;
         let current = link.lock().await;
         current
@@ -983,15 +989,68 @@ impl Drover {
             .is_some_and(|connection| connection.is_windows())
     }
 
+    async fn keeping(&self, machine_id: &str) -> Result<Keeping, CoreError> {
+        let asker = match self.way(machine_id).await? {
+            Way::Asked(Asker::Local(engine)) => return Ok(Keeping::By(Keeper::Here(engine))),
+            Way::Asked(asker) => asker,
+            Way::Sh if self.lacks_windows_engine(machine_id).await => return Ok(Keeping::Never),
+            Way::Sh => return Ok(Keeping::By(Keeper::Shell)),
+        };
+        let version = match asker.one(ask::version()).await {
+            Ok(version) => version,
+            Err(CoreError::EngineRequired) => return Ok(Keeping::NotNow),
+            Err(err) => return Err(err),
+        };
+        Ok(
+            match engine_cli::read_version(ask::accepted(version)?.trim()) {
+                Ok(installed) if installed >= windows_cli::SHARING => {
+                    Keeping::By(Keeper::Engine(asker))
+                }
+                Ok(_) => Keeping::Never,
+                Err(_) => Keeping::NotNow,
+            },
+        )
+    }
+
+    async fn write_names(
+        &self,
+        machine_id: &str,
+        keeper: Keeper,
+        due: &Due,
+    ) -> Result<HeldNames, CoreError> {
+        let said = match keeper {
+            Keeper::Here(engine) => {
+                let due = due.clone();
+                return locally(&engine, LOCAL_PATIENCE, move |engine| engine.hold(&due)).await;
+            }
+            Keeper::Engine(asker) => {
+                let _held = asker.hold();
+                let mut said = String::new();
+                for reply in asker.ask(ask::names(due)?).await? {
+                    said = ask::accepted(reply)?;
+                }
+                said
+            }
+            Keeper::Shell => {
+                let command = tmux::share_command(due)?;
+                self.change(machine_id, &command).await?
+            }
+        };
+        tmux::read_share(&said).ok_or_else(|| {
+            CoreError::RemoteCommand("the machine did not say the name it holds".to_string())
+        })
+    }
+
     async fn follow_shared(
         &self,
         machine_id: &str,
         stamp: u64,
         heard: Option<HeldNames>,
+        lacks_names: bool,
     ) -> Sharing {
         let mut sharing = Sharing::default();
         if let Err(err) = self
-            .merge_shared(machine_id, stamp, heard, &mut sharing)
+            .merge_shared(machine_id, stamp, heard, lacks_names, &mut sharing)
             .await
         {
             sharing.sharing_failure = Some(err);
@@ -1005,6 +1064,7 @@ impl Drover {
         machine_id: &str,
         stamp: u64,
         heard: Option<HeldNames>,
+        lacks_names: bool,
         sharing: &mut Sharing,
     ) -> Result<(), CoreError> {
         let heard = if self.is_local(machine_id).await? {
@@ -1012,7 +1072,7 @@ impl Drover {
                 Some(engine) => locally(engine, LOCAL_PATIENCE, |engine| engine.held()).await?,
                 None => None,
             }
-        } else if self.runs_windows(machine_id).await {
+        } else if lacks_names || self.lacks_windows_engine(machine_id).await {
             self.shared.unsupported(&self.config, machine_id)?;
             None
         } else {
@@ -1189,7 +1249,9 @@ impl Drover {
             Way::Asked(asker) => bundled_engine_for(asker.system())?,
         };
         self.engine_install_from_needing(machine_id, &engine, floor)
-            .await
+            .await?;
+        self.shared.reachable_again(machine_id);
+        Ok(())
     }
 
     pub async fn hooks(&self, machine_id: &str, change: HookChange) -> Result<Hooks, CoreError> {
@@ -1361,7 +1423,9 @@ impl Drover {
         match self.listed_now(machine_id).await {
             Ok(mut listing) => {
                 let heard = listing.held.take();
-                listing.sharing = Box::pin(self.follow_shared(machine_id, stamp, heard)).await;
+                let lacks_names = listing.lacks_names;
+                listing.sharing =
+                    Box::pin(self.follow_shared(machine_id, stamp, heard, lacks_names)).await;
                 Ok(listing)
             }
             Err(err) => {
@@ -3332,6 +3396,126 @@ mod tests {
         assert!(drover.shared_due().unwrap().is_empty());
         drover.shared_publish(&machine.id).await.unwrap();
         assert_eq!(stub.commands(), sent);
+    }
+
+    fn said_by_an_engine(bodies: &[&str]) -> String {
+        bodies
+            .iter()
+            .map(|body| format!("ok\n{body}//end\n"))
+            .collect()
+    }
+
+    fn engine_of(version: &str) -> String {
+        format!("drover-engine {version} contract 1 build 26100\n")
+    }
+
+    fn engine_names(name: &str, rank: &str) -> String {
+        format!("__drover_machine_account|DESK|C:\\x\n__drover_machine_name|{name}\n__drover_machine_rank|{rank}\n")
+    }
+
+    fn engine_listing(version: &str, held: &str) -> String {
+        let rows = format!("{held}//|drv_a_bash_1|0|5|1|||||C:\\work\n__drover_now|9\n");
+        said_by_an_engine(&[&engine_of(version), &rows])
+    }
+
+    async fn windows_desk(dir: &std::path::Path) -> (Arc<Drover>, StubMachine, String) {
+        let (mut drover, _) = plain_drover(dir);
+        drover.carried = vec![windows_cli::SYSTEM];
+        let stub = StubMachine::start_windows().await;
+        let machine = drover
+            .machine_add(machine_at("desk", stub.port, &stub.host_key))
+            .unwrap();
+        (Arc::new(drover), stub, machine.id)
+    }
+
+    #[tokio::test]
+    async fn a_windows_engine_without_the_words_is_sent_none_and_is_shared_once_updated() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, stub, id) = windows_desk(dir.path()).await;
+        stub.answer_in_turn(&["no probe line\n"]);
+        stub.answer_with(&engine_listing("0.33.0", ""));
+
+        let listing = drover.sessions_list(&id).await.unwrap();
+
+        assert_eq!(listing.sessions.len(), 1);
+        let sent = stub.commands();
+        drover.machine_rename(&id, "Desk").unwrap();
+        drover.shared_publish(&id).await.unwrap();
+        assert!(drover.shared_due().unwrap().is_empty());
+        assert_eq!(stub.commands(), sent);
+
+        stub.answer_with(&engine_listing("0.34.0", &engine_names("Tower", "5")));
+        drover.sessions_list(&id).await.unwrap();
+        assert_eq!(label_of(&drover, &id), "Tower");
+    }
+
+    #[tokio::test]
+    async fn a_windows_engine_is_read_at_a_listing_and_written_after_its_version_is_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, stub, id) = windows_desk(dir.path()).await;
+        stub.answer_in_turn(&["no probe line\n"]);
+        stub.answer_with(&engine_listing("0.34.0", &engine_names("Tower", "5")));
+
+        drover.sessions_list(&id).await.unwrap();
+
+        assert_eq!(label_of(&drover, &id), "Tower");
+        let sent = stub.commands();
+        drover.machine_rename(&id, "Forge").unwrap();
+        stub.answer_in_turn(&[
+            &said_by_an_engine(&[&engine_of("0.34.0")]),
+            &said_by_an_engine(&[&engine_names("Forge", "5")]),
+        ]);
+        drover.shared_publish(&id).await.unwrap();
+        assert_eq!(stub.commands(), sent + 2);
+        assert!(drover.shared_due().unwrap().is_empty());
+        assert_eq!(label_of(&drover, &id), "Forge");
+    }
+
+    #[tokio::test]
+    async fn a_windows_machine_that_holds_nothing_is_given_its_name_and_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drover, stub, id) = windows_desk(dir.path()).await;
+        stub.answer_in_turn(&["no probe line\n"]);
+        stub.answer_with(&engine_listing("0.34.0", &engine_names("", "")));
+
+        drover.sessions_list(&id).await.unwrap();
+
+        assert_eq!(drover.shared_due().unwrap(), std::slice::from_ref(&id));
+        let sent = stub.commands();
+        stub.answer_in_turn(&[
+            &said_by_an_engine(&[&engine_of("0.34.0")]),
+            &said_by_an_engine(&[&engine_names("desk", ""), &engine_names("desk", "1048576")]),
+        ]);
+        drover.shared_publish(&id).await.unwrap();
+        assert_eq!(stub.commands(), sent + 2);
+        assert!(drover.shared_due().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_change_an_engine_cannot_take_yet_is_kept() {
+        let version = said_by_an_engine(&[&engine_of("0.34.0")]);
+        let cases: [(&[&str], bool); 3] = [
+            (&[&version, "no not_lowered\n//end\n"], true),
+            (&[""], false),
+            (&["no unsafe_runtime\n//end\n"], true),
+        ];
+        for (answers, fails) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let (drover, stub, id) = windows_desk(dir.path()).await;
+            stub.answer_in_turn(&["no probe line\n"]);
+            stub.answer_with(&engine_listing("0.34.0", &engine_names("desk", "5")));
+            drover.sessions_list(&id).await.unwrap();
+            drover.machine_rename(&id, "Forge").unwrap();
+
+            stub.answer_in_turn(answers);
+            let written = drover.shared_publish(&id).await;
+
+            assert_eq!(written.is_err(), fails, "{answers:?}");
+            assert!(!drover.shared_waits(&id));
+            drover.shared.reachable_again(&id);
+            assert!(drover.shared_waits(&id), "{answers:?}");
+            assert_eq!(label_of(&drover, &id), "Forge");
+        }
     }
 
     #[cfg(unix)]

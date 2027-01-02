@@ -187,6 +187,8 @@ pub struct Listing {
     pub windows_build: Option<u32>,
     #[serde(skip)]
     pub held: Option<Held>,
+    #[serde(skip)]
+    pub lacks_names: bool,
     #[serde(flatten)]
     pub sharing: Sharing,
 }
@@ -200,6 +202,7 @@ impl Listing {
             unsaved: false,
             windows_build: None,
             held: None,
+            lacks_names: false,
             sharing: Sharing::default(),
         }
     }
@@ -528,6 +531,7 @@ pub fn read_list(output: &str) -> Result<(Listing, Glance), CoreError> {
         unsaved,
         windows_build: None,
         held: read_held(output),
+        lacks_names: false,
         sharing: Sharing::default(),
     };
     let answered = marks(output, ANSWERED_MARKER);

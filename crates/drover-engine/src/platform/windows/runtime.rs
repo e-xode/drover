@@ -1,4 +1,5 @@
-use crate::failure::Failure;
+use crate::failure::{report, Failure};
+use crate::machine::Files;
 use crate::windows_text::{namespace, pipe_leaf};
 use drover_winsys::{build_number, Identity, Level, Listener, Pipe};
 use std::env;
@@ -8,6 +9,7 @@ pub const BASE_VARIABLE: &str = "DROVER_ENGINE_NAMESPACE";
 pub const GENERATION: &str = "2";
 const DATA_VARIABLE: &str = "LOCALAPPDATA";
 const ENGINE_FOLDER: &str = "drover-engine";
+const COMPUTER_VARIABLE: &str = "COMPUTERNAME";
 
 pub struct Runtime {
     identity: Identity,
@@ -29,12 +31,21 @@ fn own_namespace() -> Result<Option<String>, Failure> {
         .ok_or(Failure::UnsafeRuntime)
 }
 
-fn kept_of(level: &str, namespace: Option<&str>) -> Option<PathBuf> {
+fn engine_folder() -> Option<PathBuf> {
     let folder = PathBuf::from(env::var_os(DATA_VARIABLE)?).join(ENGINE_FOLDER);
+    folder.is_absolute().then_some(folder)
+}
+
+fn kept_of(level: &str, namespace: Option<&str>) -> Option<PathBuf> {
     let suffix = namespace.map_or_else(String::new, |namespace| format!("-{namespace}"));
-    folder
-        .is_absolute()
-        .then(|| folder.join(format!("sessions-{level}{suffix}.tabs")))
+    engine_folder().map(|folder| folder.join(format!("sessions-{level}{suffix}.tabs")))
+}
+
+pub fn machine_files() -> Option<Files> {
+    let namespace = own_namespace().map_err(report).ok()?;
+    let computer = env::var(COMPUTER_VARIABLE).ok();
+    engine_folder()
+        .map(|folder| Files::in_folder(&folder, namespace.as_deref(), computer.as_deref()))
 }
 
 impl Runtime {
