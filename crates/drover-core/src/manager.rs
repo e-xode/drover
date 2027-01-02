@@ -41,7 +41,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, MutexGuard, Notify};
 
 const NO_FLOOR: Version = (0, 0, 0);
 const LOCAL_PATIENCE: Duration = Duration::from_secs(20);
@@ -381,6 +381,14 @@ fn is_the_saved_machine(machine: &Machine, test: &MachineTest, host_key: &Public
         && machine.user == test.user
         && parse_host_key(&machine.host_key)
             .is_ok_and(|saved| saved.key_data() == host_key.key_data())
+}
+
+async fn release(mut state: MutexGuard<'_, LinkState>) {
+    let outdated = std::mem::take(&mut *state).connection;
+    drop(state);
+    if let Some(connection) = outdated {
+        connection.close().await;
+    }
 }
 
 fn read_output(connection: &Connection, output: ExecOutput) -> Result<String, CoreError> {
@@ -768,15 +776,11 @@ impl Drover {
         let signs_in_otherwise =
             machine.key != previous.key || machine.sign_in != previous.sign_in || retyped;
         if retargeted || signs_in_otherwise {
-            let mut state = match held.take() {
+            let state = match held.take() {
                 Some(state) => state,
                 None => link.lock().await,
             };
-            let outdated = std::mem::take(&mut *state).connection;
-            drop(state);
-            if let Some(connection) = outdated {
-                connection.close().await;
-            }
+            release(state).await;
         }
         if moved || machine.user != previous.user {
             self.shared.forget(&self.config, id);
@@ -1379,8 +1383,14 @@ impl Drover {
         host_key: &str,
     ) -> Result<Machine, CoreError> {
         let info = HostKeyInfo::from_public_key(&parse_host_key(host_key)?)?;
+        let link = self.link(id).await;
+        let state = link.lock().await;
+        let known = self.config.get(id)?;
+        if known.sign_in == SignInMethod::Password && known.host_key != info.public_key {
+            self.forget_password(id)?;
+        }
         let machine = self.config.replace_host_key(id, &info.public_key)?;
-        self.drop_connection(id).await;
+        release(state).await;
         Ok(machine)
     }
 
@@ -1395,10 +1405,7 @@ impl Drover {
 
     async fn drop_connection(&self, id: &str) {
         let link = self.link(id).await;
-        let previous = std::mem::take(&mut *link.lock().await);
-        if let Some(connection) = previous.connection {
-            connection.close().await;
-        }
+        release(link.lock().await).await;
     }
 
     async fn drop_broken(&self, id: &str, broken: &Arc<Connection>) {
@@ -3948,6 +3955,51 @@ mod tests {
 
         assert_eq!(stub.passwords_received(), 1);
         assert_eq!(stub.commands(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_accepted_new_host_key_gets_no_password_until_it_is_typed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let keychain = Keychain::default();
+        let stub = StubMachine::start_signing_in(SignIn::PasswordMethod).await;
+        let former = StubMachine::start().await;
+        let drover = opened_with(dir.path(), keychain.clone());
+        let mut new = password_machine(&stub, STUB_PASSWORD);
+        new.host_key.clone_from(&former.host_key);
+        let machine = drover.machine_add(new).unwrap();
+        assert_eq!(signing_in(&drover, &machine.id).await, "host_key_changed");
+        drover
+            .machine_trust_host_key(&machine.id, &machine.host_key)
+            .await
+            .unwrap();
+        assert_eq!(keychain.held().len(), 1);
+
+        let trusted = drover
+            .machine_trust_host_key(&machine.id, &stub.host_key)
+            .await
+            .unwrap();
+
+        assert!(keychain.held().is_empty());
+        assert_eq!(signing_in(&drover, &machine.id).await, "password_needed");
+        let restarted = opened_with(dir.path(), keychain);
+        assert_eq!(signing_in(&restarted, &machine.id).await, "password_needed");
+        assert!(matches!(
+            drover.machine_test(dir.path(), stored_test(&trusted)).await,
+            Err(CoreError::PasswordNeeded)
+        ));
+        assert_eq!(stub.passwords_received(), 0);
+
+        drover
+            .machine_update(
+                &machine.id,
+                change_of(&trusted, |change| {
+                    change.password = Some(password(STUB_PASSWORD))
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(signing_in(&drover, &machine.id).await, "signed_in");
+        assert_eq!(stub.passwords_received(), 1);
     }
 
     #[tokio::test]
