@@ -8,7 +8,8 @@ All notable changes to Drover are documented here. The format follows
 
 ### Changed
 
-- The Linux package pages give drover.e-xode.net as Drover's website.
+- The Linux package pages and, on Windows, the links of Drover's entry in the installed programs
+  give drover.e-xode.net as Drover's website.
 
 ## [0.34.0] - 2027-01-02
 

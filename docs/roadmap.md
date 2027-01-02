@@ -8,7 +8,6 @@ What is planned, with no dates and no promise. What has shipped is in the
 - **System notifications**: the settings list them as coming soon; today notices stay inside the
   window.
 - **iPhone**: the iPhone version is in development.
-- **Google Play**: the Android application, published there ([what is ready](google-play.md)).
 - **Watching from a phone**: follow a session without imposing the phone's size on the computer.
 - **macOS and ARM, last**: Windows, Linux and Android come first. Until then there is no macOS
   application, and on macOS and Linux on ARM `tmux` keeps the sessions.
